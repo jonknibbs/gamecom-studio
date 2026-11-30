@@ -7,9 +7,10 @@
 //!    and the kernel must reassemble to *identical* bytes. This fixes which alias to pick.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
 
 use gc_asm::assemble_instr;
+
+mod common;
 use gc_core::cpu::{Flow, Instr, decode, disasm};
 
 fn decode_bytes(addr: u16, bytes: &[u8]) -> Instr {
@@ -67,11 +68,6 @@ fn encoding_space_round_trips() {
     assert!(failures.is_empty(), "{} encodings did not round-trip", failures.len());
 }
 
-/// The commercial carts and the BIOS, which live in the emulator repo and are never copied here.
-fn rom_dir() -> Option<PathBuf> {
-    gc_core::bios::default_rom_dir().filter(|d| d.is_dir())
-}
-
 /// A cart image laid out as the emulator maps it: 2 MiB, smaller images mirrored,
 /// 1.75 MiB images at 0x40000. Bank N (>= 0x20) is at N << 13.
 fn normalise(file: &[u8]) -> Vec<u8> {
@@ -113,67 +109,13 @@ fn reachable(roots: &[u16], window: std::ops::Range<u16>, read: impl Fn(u16) -> 
     out
 }
 
-/// The same instruction with every `rN` / `rrN` operand written as its register-file
-/// address (`$0N`), which selects the address-byte forms (`40 00 02` rather than `10 10`
-/// for `cmp r2, r0`). The disassembler prints both as `rN`.
-fn registers_as_addresses(text: &str) -> String {
-    let Some((m, ops)) = text.split_once(' ') else { return text.to_owned() };
-    let ops: Vec<String> = ops
-        .split(',')
-        .map(|o| {
-            let o = o.trim();
-            let n = o.strip_prefix("rr").or_else(|| o.strip_prefix('r'));
-            match n.and_then(|n| n.parse::<u8>().ok()) {
-                Some(n) => format!("${n:02X}"),
-                None => o.to_owned(),
-            }
-        })
-        .collect();
-    format!("{m} {}", ops.join(", "))
-}
-
-struct Tally {
-    total: usize,
-    exact: usize,
-    /// Identical only when registers are written as addresses.
-    by_address: usize,
-    /// opcode -> (count, example)
-    differ: BTreeMap<u8, (usize, String)>,
-}
-
-impl Tally {
-    fn new() -> Self {
-        Tally { total: 0, exact: 0, by_address: 0, differ: BTreeMap::new() }
-    }
-
-    fn check(&mut self, i: &Instr, source: &str) {
-        self.total += 1;
-        let text = disasm(i);
-        match assemble_instr(&text, i.addr) {
-            Ok(b) if b == i.raw() => self.exact += 1,
-            _ if assemble_instr(&registers_as_addresses(&text), i.addr).as_deref() == Ok(i.raw()) => {
-                self.exact += 1;
-                self.by_address += 1;
-                println!("  by address: {:02X?} `{}`  ({source} {:04X})", i.raw(), registers_as_addresses(&text), i.addr);
-            }
-            other => {
-                let e = self.differ.entry(i.opcode()).or_default();
-                e.0 += 1;
-                if e.1.is_empty() {
-                    e.1 = format!("{:02X?} `{text}` -> {other:02X?}  ({source} {:04X})", i.raw(), i.addr);
-                }
-            }
-        }
-    }
-}
-
 #[test]
 fn commercial_code_reassembles_identically() {
-    let Some(dir) = rom_dir() else {
+    let Some(dir) = common::rom_dir() else {
         eprintln!("skipped: no ROM dir");
         return;
     };
-    let mut tally = Tally::new();
+    let mut tally = common::Tally::new();
 
     // Kernel bank 2 is fixed at 2000-3FFF. Roots: cold boot, the main loop, and every
     // system-call table entry (133 big-endian words at 3DA4) that points into the window.
@@ -206,12 +148,5 @@ fn commercial_code_reassembles_identically() {
         }
     }
 
-    println!(
-        "real code: {} instructions, {} identical ({} with registers written as addresses)",
-        tally.total, tally.exact, tally.by_address
-    );
-    for (op, (n, example)) in &tally.differ {
-        println!("  differ {op:02X}: {n:6}  e.g. {example}");
-    }
-    assert_eq!(tally.exact, tally.total, "some real instructions reassemble differently");
+    tally.report("reachable code");
 }

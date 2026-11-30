@@ -9,8 +9,8 @@ Status (2026-11-30): moved to its own repo (this one). Phase 0's header work is 
 `gc-pack` parses and writes the header and runs both security checks, and all 24 cart
 files pass (`gcs cartinfo`). `gcs hello` builds a hello ROM that boots from the BIOS menu in our
 emulator. Phase 1: `gc-asm` assembles source (`gcs asm`), passes the round trip over the
-encoding space and the reachable code in the kernel and every cart, and builds the hello ROM
-from `hello.s`. Left: a larger executed-code corpus, macros, and hardware runs.
+encoding space, the reachable code and the 62,667 instructions the carts execute in the
+emulator, and builds the hello ROM from `hello.s`. Left: macros, and hardware runs.
 
 ## 1. What exists today
 
