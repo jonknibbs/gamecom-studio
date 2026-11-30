@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/project.schema.json",
+  "title": "Game.com Studio project (project.json)",
+  "description": "The project's root file. Scenes, sprites, backgrounds and scripts are found by scanning their folders, not listed here.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-project" },
+    "version": { "const": 1 },
+    "cart": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The name in the cart header and BIOS menu.",
+          "type": "string",
+          "pattern": "^[ -~]{1,9}$"
+        },
+        "programId": {
+          "description": "Cart header program id, as 4 hex digits. It also keys the BIOS save record. 0000 means the game doesn't save.",
+          "type": "string",
+          "pattern": "^[0-9A-F]{4}$"
+        },
+        "icon": {
+          "description": "The 64x64 BIOS menu icon.",
+          "type": "object",
+          "properties": {
+            "source": { "$ref": "common.schema.json#/$defs/pngPath" },
+            "import": { "$ref": "common.schema.json#/$defs/imageImport" }
+          },
+          "required": ["source"],
+          "additionalProperties": false
+        },
+        "romSize": {
+          "description": "Cart image size. auto picks the smallest that fits.",
+          "enum": ["auto", "256K", "512K", "1M", "2M"],
+          "default": "auto"
+        }
+      },
+      "required": ["name", "programId"],
+      "additionalProperties": false
+    },
+    "start": {
+      "type": "object",
+      "properties": {
+        "scene": { "$ref": "common.schema.json#/$defs/id" },
+        "x": { "$ref": "common.schema.json#/$defs/int16" },
+        "y": { "$ref": "common.schema.json#/$defs/int16" },
+        "direction": { "$ref": "common.schema.json#/$defs/direction" }
+      },
+      "required": ["scene", "x", "y"],
+      "additionalProperties": false
+    },
+    "player": {
+      "description": "The player actor, present in every top-down scene.",
+      "type": "object",
+      "properties": {
+        "sprite": { "$ref": "common.schema.json#/$defs/id" },
+        "speed": { "$ref": "common.schema.json#/$defs/speed" }
+      },
+      "required": ["sprite", "speed"],
+      "additionalProperties": false
+    },
+    "variables": {
+      "description": "Global variables and flags, keyed by id.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/variable" }
+    },
+    "constants": {
+      "description": "Compile-time numbers, keyed by id. They take no RAM.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/identifier" },
+          "value": { "$ref": "common.schema.json#/$defs/int16" },
+          "description": { "type": "string", "maxLength": 256 }
+        },
+        "required": ["name", "value"],
+        "additionalProperties": false
+      }
+    },
+    "save": {
+      "type": "object",
+      "properties": {
+        "layoutVersion": {
+          "description": "Written into the save record. The editor increments it whenever the set of saved variables, or a saved variable's range, changes, so old saves read as 'no save'.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "password": {
+          "description": "Variables a password encodes. Uses the same bit packing as saves.",
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/id" },
+          "uniqueItems": true
+        }
+      },
+      "required": ["layoutVersion"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["format", "version", "cart", "start", "player"],
+  "additionalProperties": false,
+
+  "$defs": {
+    "variable": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/identifier" },
+        "kind": { "enum": ["number", "flag"] },
+        "initial": {},
+        "min": { "$ref": "common.schema.json#/$defs/int16" },
+        "max": { "$ref": "common.schema.json#/$defs/int16" },
+        "saved": {
+          "description": "Stored in the 62 bytes of the save record. A flag takes 1 bit; a number takes the bits its min-max range needs, or 16 without a range.",
+          "type": "boolean",
+          "default": false
+        },
+        "description": { "type": "string", "maxLength": 256 }
+      },
+      "required": ["name", "kind"],
+      "additionalProperties": false,
+      "if": { "properties": { "kind": { "const": "flag" } } },
+      "then": {
+        "properties": { "initial": { "type": "boolean", "default": false } },
+        "not": { "anyOf": [{ "required": ["min"] }, { "required": ["max"] }] }
+      },
+      "else": {
+        "properties": { "initial": { "$ref": "common.schema.json#/$defs/int16", "default": 0 } },
+        "dependentRequired": { "min": ["max"], "max": ["min"] }
+      }
+    }
+  }
+}

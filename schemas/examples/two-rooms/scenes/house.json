@@ -1,0 +1,131 @@
+{
+  "$schema": "../../../scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_house",
+  "name": "House",
+  "type": "topdown",
+  "world": { "x": 0, "y": 0 },
+  "background": "bg_house",
+  "collision": [
+    "#########################",
+    "#########################",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##......####...........##",
+    "##......####...........##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "###########...##########",
+    "###########...##########"
+  ],
+  "variables": {
+    "sv_talks": { "name": "talks", "initial": 0 }
+  },
+  "actors": {
+    "a_old_man": {
+      "name": "Old man",
+      "sprite": "sp_old_man",
+      "x": 150,
+      "y": 70,
+      "direction": "left",
+      "movement": { "type": "static" },
+      "scripts": {
+        "interact": [
+          { "id": "e_h1", "type": "actor.face", "actor": "$self", "towards": "$player" },
+          { "id": "e_h2", "type": "var.add", "var": "sv_talks", "value": 1 },
+          {
+            "id": "e_h3",
+            "type": "control.if",
+            "condition": { "var": "v_has_key" },
+            "then": [
+              { "id": "e_h4", "type": "text.show", "pages": ["The garden is through the door."] }
+            ],
+            "else": [
+              {
+                "id": "e_h5",
+                "type": "text.choice",
+                "var": "v_answer",
+                "prompt": "A key costs {$v_coins}... I mean 5 coins. Buy it?",
+                "options": ["Yes", "No"],
+                "cancel": 1
+              },
+              {
+                "id": "e_h6",
+                "type": "control.if",
+                "condition": {
+                  "op": "and",
+                  "args": [
+                    { "op": "==", "args": [{ "var": "v_answer" }, 0] },
+                    { "op": ">=", "args": [{ "var": "v_coins" }, { "const": "c_key_price" }] }
+                  ]
+                },
+                "then": [
+                  {
+                    "id": "e_h7",
+                    "type": "var.add",
+                    "var": "v_coins",
+                    "value": { "op": "neg", "args": [{ "const": "c_key_price" }] }
+                  },
+                  { "id": "e_h8", "type": "flag.set", "flag": "v_has_key", "value": true },
+                  { "id": "e_h9", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 8 } },
+                  { "id": "e_h10", "type": "save.save" }
+                ],
+                "else": [
+                  { "id": "e_h11", "type": "text.show", "pages": ["Come back with coins."] }
+                ]
+              }
+            ]
+          },
+          { "id": "e_h12", "type": "flag.set", "flag": "v_met_man", "value": true }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "t_door": {
+      "name": "Door",
+      "rect": { "x": 88, "y": 152, "w": 24, "h": 8 },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_h13",
+            "type": "control.if",
+            "condition": { "var": "v_has_key" },
+            "then": [
+              { "id": "e_h14", "type": "scene.change", "scene": "sc_garden", "transition": "fade" }
+            ],
+            "else": [
+              { "id": "e_h15", "type": "text.show", "pages": ["It's locked."] },
+              { "id": "e_h16", "type": "actor.move_by", "actor": "$player", "dx": 0, "dy": -8 }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "animatedAreas": {
+    "aa_torch": { "name": "Torch", "x": 40, "y": 20, "sprite": "sp_torch", "animation": "burn" }
+  },
+  "scripts": {
+    "init": [
+      { "id": "e_h17", "type": "comment", "text": "Gives a starting purse on a new game only." },
+      {
+        "id": "e_h18",
+        "type": "save.if_saved",
+        "then": [{ "id": "e_h19", "type": "save.load" }],
+        "else": [{ "id": "e_h20", "type": "control.call", "script": "scr_give_coins", "args": [7] }]
+      }
+    ]
+  }
+}

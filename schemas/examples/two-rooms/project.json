@@ -1,0 +1,31 @@
+{
+  "$schema": "../../project.schema.json",
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "TWO ROOMS",
+    "programId": "7A01",
+    "icon": { "source": "icon.png" },
+    "romSize": "auto"
+  },
+  "start": { "scene": "sc_house", "x": 100, "y": 120, "direction": "up" },
+  "player": { "sprite": "sp_hero", "speed": 1.5 },
+  "variables": {
+    "v_coins": {
+      "name": "coins",
+      "kind": "number",
+      "initial": 0,
+      "min": 0,
+      "max": 999,
+      "saved": true,
+      "description": "Coins the player carries."
+    },
+    "v_has_key": { "name": "has_key", "kind": "flag", "saved": true },
+    "v_met_man": { "name": "met_old_man", "kind": "flag" },
+    "v_answer": { "name": "answer", "kind": "number" }
+  },
+  "constants": {
+    "c_key_price": { "name": "KEY_PRICE", "value": 5 }
+  },
+  "save": { "layoutVersion": 1, "password": ["v_coins", "v_has_key"] }
+}

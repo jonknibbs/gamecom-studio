@@ -1,0 +1,46 @@
+{
+  "$schema": "../../../scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_garden",
+  "name": "Garden",
+  "type": "pointclick",
+  "world": { "x": 240, "y": 0 },
+  "background": "bg_garden",
+  "touchRegions": {
+    "tr_well": {
+      "name": "Well",
+      "col": 2,
+      "row": 3,
+      "cols": 3,
+      "rows": 3,
+      "scripts": {
+        "tap": [
+          { "id": "e_g1", "type": "var.random", "var": "v_answer", "min": 1, "max": 3 },
+          { "id": "e_g2", "type": "control.call", "script": "scr_give_coins", "args": [{ "var": "v_answer" }] },
+          { "id": "e_g3", "type": "scene.shake", "ticks": 10 }
+        ]
+      }
+    },
+    "tr_back": {
+      "name": "Back to the house",
+      "col": 0,
+      "row": 9,
+      "cols": 13,
+      "scripts": {
+        "tap": [
+          { "id": "e_g4", "type": "scene.change", "scene": "sc_house", "x": 100, "y": 140, "direction": "up" }
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "init": [
+      { "id": "e_g5", "type": "sound.music", "music": "mu_garden" },
+      { "id": "e_g6", "type": "text.show", "pages": ["Tap the well."], "position": "top" }
+    ],
+    "touch": [
+      { "id": "e_g7", "type": "text.show", "pages": ["Nothing there."], "disabled": true }
+    ]
+  }
+}

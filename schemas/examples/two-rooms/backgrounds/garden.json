@@ -1,0 +1,9 @@
+{
+  "$schema": "../../../background.schema.json",
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_garden",
+  "name": "Garden",
+  "source": "backgrounds/garden.png",
+  "import": { "dither": "ordered", "contrast": 10 }
+}

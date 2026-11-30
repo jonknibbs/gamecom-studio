@@ -1,0 +1,20 @@
+{
+  "$schema": "../../../sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_torch",
+  "name": "Torch flame",
+  "source": "sprites/torch.png",
+  "hitbox": { "x": 0, "y": 0, "w": 1, "h": 1 },
+  "animations": {
+    "burn": {
+      "facings": {
+        "all": [
+          { "rect": { "x": 0, "y": 0, "w": 8, "h": 12 }, "origin": { "x": 0, "y": 0 }, "duration": 6 },
+          { "rect": { "x": 8, "y": 0, "w": 8, "h": 12 }, "origin": { "x": 0, "y": 0 }, "duration": 6 },
+          { "rect": { "x": 16, "y": 0, "w": 8, "h": 12 }, "origin": { "x": 0, "y": 0 }, "duration": 6 }
+        ]
+      }
+    }
+  }
+}

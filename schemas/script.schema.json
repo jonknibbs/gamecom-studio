@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/script.schema.json",
+  "title": "Game.com Studio custom script (scripts/*.json)",
+  "description": "A script any other script can call with control.call. Parameters are read like variables ({\"var\": <param id>}).",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-script" },
+    "version": { "const": 1 },
+    "id": { "$ref": "common.schema.json#/$defs/id" },
+    "name": { "$ref": "common.schema.json#/$defs/name" },
+    "params": {
+      "description": "In call order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/id" },
+          "name": { "$ref": "common.schema.json#/$defs/identifier" }
+        },
+        "required": ["id", "name"],
+        "additionalProperties": false
+      },
+      "maxItems": 4
+    },
+    "script": { "$ref": "common.schema.json#/$defs/script" }
+  },
+  "required": ["format", "version", "id", "name", "script"],
+  "additionalProperties": false
+}

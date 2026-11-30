@@ -1,0 +1,61 @@
+# Project file schemas (format version 1)
+
+JSON Schema (draft 2020-12) for Game.com Studio project files. The design behind them is in
+`docs/editor-plan.md`. `examples/two-rooms/` is a small project that uses most features. It
+has no art yet: it exists to test the schemas.
+
+| File | Schema | `format` |
+|---|---|---|
+| `project.json` | `project.schema.json` | `gcs-project` |
+| `scenes/*.json` | `scene.schema.json` | `gcs-scene` |
+| `sprites/*.json` | `sprite.schema.json` | `gcs-sprite` |
+| `backgrounds/*.json` | `background.schema.json` | `gcs-background` |
+| `scripts/*.json` | `script.schema.json` | `gcs-script` |
+| (shared definitions) | `common.schema.json` | |
+
+Check them with `python tools/check_schemas.py` (needs `pip install jsonschema`). It validates
+the schemas themselves, the example project, and 25 deliberately broken copies that must fail.
+
+## Conventions
+
+- **Every file has `format` and `version`.** The editor migrates old versions on load; the
+  compiler accepts only the current one.
+- **Ids, not names.** Everything that can be referenced has an id that never changes. Ids are
+  unique across the whole project, so a reference such as `{"var": "v_coins"}` doesn't say
+  which kind of variable it is: global, scene, actor or script parameter. The editor makes ids;
+  the prefixes in the example (`v_`, `sc_`, `sp_`) are only for readability.
+  **Exception:** animations are referenced by name, so `actor.set_animation "attack"` works for
+  any sprite that has an `attack`, and `idle`/`walk`/`jump`/`fall`/`hurt` are picked
+  automatically.
+- **Keyed objects for collections, arrays for sequences.** Variables, actors, triggers and
+  animations are objects keyed by id (or name), saved with sorted keys, so git diffs stay small.
+  Events, frames and parameters are arrays because order matters.
+- **Collision** is stored as text rows (`.` open, `#` solid), so it diffs and reviews well.
+- **Expressions** are trees (`{"op": "+", "args": [...]}`), not text. The editor shows them as
+  text and parses what the user types.
+- **Text** can include `{$id}` to print a variable's value.
+- **Ticks** are 1/60 s (Timer1-driven game logic; see editor-plan.md §6.4).
+- Discovery: the compiler reads every `*.json` in `scenes/`, `sprites/`, `backgrounds/` and
+  `scripts/`. `project.json` doesn't list them.
+
+## What the compiler must check (the schemas can't)
+
+- Every referenced id exists and has the right kind (a `flag.set` names a flag, `scene.change`
+  names a scene, a `control.call` passes no more args than the script has params).
+- Ids are unique across the project; event ids are unique too.
+- Collision has one row per 8 pixels of the background's height, each one cell per 8 pixels of
+  its width.
+- A background is 200x160; source images and Aseprite frame numbers exist.
+- `min <= max`, `initial` lies inside the range, `text.choice.cancel` is less than the number
+  of options.
+- An animation's `then` names an animation in the same sprite.
+- Saved variables fit in 62 bytes (496 bits); saved variables with program id `0000` are an
+  error.
+- Text fits the text box in the project font.
+- RAM: globals, flags, scene variables and actors fit in the engine's budget.
+- References to music and sounds (`mu_…`, `sfx_…`) resolve once those file types exist (phase 6).
+
+## Not yet covered
+
+Fonts, music and sound-effect files, scrolling scenes, platformer and shmup scene types, and
+the assembly-routine event. Each will bump only the schema it changes.

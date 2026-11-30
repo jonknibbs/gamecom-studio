@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/sprite.schema.json",
+  "title": "Game.com Studio sprite (sprites/*.json)",
+  "description": "Animations cut from one source image. Pen 0 is transparent. Mirrored facings are drawn by the DMA with reversed X, so 'side' frames face right and 'left' is only needed for art that isn't symmetrical.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-sprite" },
+    "version": { "const": 1 },
+    "id": { "$ref": "common.schema.json#/$defs/id" },
+    "name": { "$ref": "common.schema.json#/$defs/name" },
+    "source": {
+      "description": "A PNG sheet, or an Aseprite file (frames are then numbered as in Aseprite).",
+      "allOf": [
+        { "$ref": "common.schema.json#/$defs/path" },
+        { "pattern": "\\.(png|aseprite|ase)$" }
+      ]
+    },
+    "import": { "$ref": "common.schema.json#/$defs/imageImport" },
+    "hitbox": {
+      "description": "Relative to the frame origin (usually the feet). The same for every frame, so movement doesn't jitter with the art.",
+      "$ref": "common.schema.json#/$defs/rect"
+    },
+    "animations": {
+      "description": "Keyed by name. idle, walk, jump, fall and hurt are used automatically by the engine; other names are played by scripts. Names are the one thing referenced by name, so one 'Set animation attack' works for any sprite that has it.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/animation" },
+      "minProperties": 1
+    }
+  },
+  "required": ["format", "version", "id", "name", "source", "hitbox", "animations"],
+  "additionalProperties": false,
+
+  "$defs": {
+    "animation": {
+      "type": "object",
+      "properties": {
+        "facings": {
+          "description": "all: one set for every direction. side: right, mirrored for left. down + up + side: three sets. left: an unmirrored left set.",
+          "type": "object",
+          "properties": {
+            "all": { "$ref": "#/$defs/frames" },
+            "down": { "$ref": "#/$defs/frames" },
+            "up": { "$ref": "#/$defs/frames" },
+            "side": { "$ref": "#/$defs/frames" },
+            "left": { "$ref": "#/$defs/frames" }
+          },
+          "additionalProperties": false,
+          "minProperties": 1,
+          "dependentRequired": {
+            "left": ["side"],
+            "down": ["up", "side"],
+            "up": ["down", "side"]
+          },
+          "if": { "required": ["all"] },
+          "then": { "maxProperties": 1 }
+        },
+        "loop": {
+          "description": "loop: repeat. once: play then switch to 'then' (or back to the automatic state). hold: stop on the last frame. pingpong: forwards then backwards.",
+          "enum": ["loop", "once", "hold", "pingpong"],
+          "default": "loop"
+        },
+        "then": { "$ref": "common.schema.json#/$defs/identifier" }
+      },
+      "required": ["facings"],
+      "additionalProperties": false,
+      "dependentSchemas": {
+        "then": { "properties": { "loop": { "const": "once" } }, "required": ["loop"] }
+      }
+    },
+    "frames": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/frame" },
+      "minItems": 1,
+      "maxItems": 64
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "rect": {
+          "description": "The frame's rectangle in a PNG sheet.",
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "sourceFrame": {
+          "description": "The frame number in an Aseprite file.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "origin": {
+          "description": "The actor's position within the frame, in frame pixels.",
+          "$ref": "common.schema.json#/$defs/point"
+        },
+        "duration": {
+          "description": "In ticks (60 per second).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "events": {
+          "description": "Things that happen when this frame is shown.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/frameEvent" }
+        }
+      },
+      "required": ["origin", "duration"],
+      "oneOf": [{ "required": ["rect"] }, { "required": ["sourceFrame"] }],
+      "additionalProperties": false
+    },
+    "frameEvent": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["sound", "signal", "palette"] }
+      },
+      "required": ["type"],
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "sound" } } },
+          "then": {
+            "properties": { "type": true, "sound": { "$ref": "common.schema.json#/$defs/id" } },
+            "required": ["sound"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "signal" } } },
+          "then": {
+            "description": "Wakes scripts waiting in actor.wait_signal.",
+            "properties": { "type": true, "name": { "$ref": "common.schema.json#/$defs/identifier" } },
+            "required": ["name"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "palette" } } },
+          "then": {
+            "properties": { "type": true, "effect": { "$ref": "common.schema.json#/$defs/paletteEffect" } },
+            "required": ["effect"],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  }
+}

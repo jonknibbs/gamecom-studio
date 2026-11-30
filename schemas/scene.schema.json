@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/scene.schema.json",
+  "title": "Game.com Studio scene (scenes/*.json)",
+  "description": "One screen (or, once scrolling exists, one area). The scene's size is its background's size.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-scene" },
+    "version": { "const": 1 },
+    "id": { "$ref": "common.schema.json#/$defs/id" },
+    "name": { "$ref": "common.schema.json#/$defs/name" },
+    "type": {
+      "description": "topdown: the player walks on a collision grid. pointclick: no player; touch regions and menus drive it.",
+      "enum": ["topdown", "pointclick"]
+    },
+    "world": {
+      "description": "Where the editor's World view draws this scene. No effect on the game.",
+      "$ref": "common.schema.json#/$defs/point"
+    },
+    "background": { "$ref": "common.schema.json#/$defs/id" },
+    "collision": {
+      "description": "Solid cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid. Other characters are reserved (one-way, ladder). A 200x160 scene has 20 rows of 25.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[.#]{1,128}$" },
+      "minItems": 1,
+      "maxItems": 128
+    },
+    "variables": {
+      "description": "Scene variables, keyed by id. Reset to their initial values on entering the scene.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/localVariable" },
+      "maxProperties": 32
+    },
+    "actors": {
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/actor" },
+      "maxProperties": 15
+    },
+    "triggers": {
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/trigger" }
+    },
+    "touchRegions": {
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/touchRegion" }
+    },
+    "animatedAreas": {
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/animatedArea" }
+    },
+    "scripts": {
+      "type": "object",
+      "properties": {
+        "init": { "$ref": "common.schema.json#/$defs/script" },
+        "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
+        "touch": { "description": "A tap outside every touch region.", "$ref": "common.schema.json#/$defs/script" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["format", "version", "id", "name", "type", "background"],
+  "additionalProperties": false,
+
+  "$defs": {
+    "localVariable": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/identifier" },
+        "initial": { "$ref": "common.schema.json#/$defs/int16", "default": 0 }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "actor": {
+      "description": "15 per scene plus the player makes the engine's 16 actor slots.",
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "sprite": { "$ref": "common.schema.json#/$defs/id" },
+        "x": { "$ref": "common.schema.json#/$defs/int16" },
+        "y": { "$ref": "common.schema.json#/$defs/int16" },
+        "direction": { "$ref": "common.schema.json#/$defs/direction", "default": "down" },
+        "animation": {
+          "description": "Starting animation. Left out: the automatic idle/walk state.",
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "movement": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player.",
+              "enum": ["static", "wander", "follow"],
+              "default": "static"
+            },
+            "speed": { "$ref": "common.schema.json#/$defs/speed" }
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        },
+        "solid": { "description": "Blocks the player and other actors.", "type": "boolean", "default": true },
+        "visible": { "type": "boolean", "default": true },
+        "palette": { "$ref": "common.schema.json#/$defs/paletteEffect" },
+        "variables": {
+          "description": "Actor variables, keyed by id. At most 4.",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+          "additionalProperties": { "$ref": "#/$defs/localVariable" },
+          "maxProperties": 4
+        },
+        "scripts": {
+          "type": "object",
+          "properties": {
+            "init": { "$ref": "common.schema.json#/$defs/script" },
+            "interact": { "description": "The player presses A while facing this actor.", "$ref": "common.schema.json#/$defs/script" },
+            "hit": { "description": "The player touches this actor.", "$ref": "common.schema.json#/$defs/script" },
+            "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
+            "animationEnd": { "description": "A once or hold animation ends.", "$ref": "common.schema.json#/$defs/script" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["name", "sprite", "x", "y"],
+      "additionalProperties": false
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "rect": { "$ref": "common.schema.json#/$defs/rect" },
+        "scripts": {
+          "type": "object",
+          "properties": {
+            "enter": { "$ref": "common.schema.json#/$defs/script" },
+            "leave": { "$ref": "common.schema.json#/$defs/script" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["name", "rect"],
+      "additionalProperties": false
+    },
+    "touchRegion": {
+      "description": "A block of cells on the 13x10 touch grid.",
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 12 },
+        "row": { "type": "integer", "minimum": 0, "maximum": 9 },
+        "cols": { "type": "integer", "minimum": 1, "maximum": 13, "default": 1 },
+        "rows": { "type": "integer", "minimum": 1, "maximum": 10, "default": 1 },
+        "scripts": {
+          "type": "object",
+          "properties": {
+            "tap": { "$ref": "common.schema.json#/$defs/script" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["name", "col", "row"],
+      "additionalProperties": false
+    },
+    "animatedArea": {
+      "description": "A spot of background animation (water, torches), drawn from a sprite's animation.",
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "x": { "$ref": "common.schema.json#/$defs/int16" },
+        "y": { "$ref": "common.schema.json#/$defs/int16" },
+        "sprite": { "$ref": "common.schema.json#/$defs/id" },
+        "animation": { "$ref": "common.schema.json#/$defs/identifier" }
+      },
+      "required": ["name", "x", "y", "sprite", "animation"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "../../../script.schema.json",
+  "format": "gcs-script",
+  "version": 1,
+  "id": "scr_give_coins",
+  "name": "Give coins",
+  "params": [{ "id": "p_amount", "name": "amount" }],
+  "script": [
+    { "id": "e_gc1", "type": "var.add", "var": "v_coins", "value": { "var": "p_amount" } },
+    { "id": "e_gc2", "type": "text.show", "pages": ["You got {$p_amount} coins.\nNow you have {$v_coins}."] }
+  ]
+}

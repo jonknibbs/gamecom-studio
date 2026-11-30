@@ -1,0 +1,66 @@
+{
+  "$schema": "../../../sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_hero",
+  "name": "Hero",
+  "source": "sprites/hero.aseprite",
+  "hitbox": { "x": -6, "y": -6, "w": 12, "h": 6 },
+  "animations": {
+    "idle": {
+      "facings": {
+        "down": [{ "sourceFrame": 0, "origin": { "x": 8, "y": 22 }, "duration": 30 }],
+        "up": [{ "sourceFrame": 1, "origin": { "x": 8, "y": 22 }, "duration": 30 }],
+        "side": [{ "sourceFrame": 2, "origin": { "x": 8, "y": 22 }, "duration": 30 }]
+      }
+    },
+    "walk": {
+      "facings": {
+        "down": [
+          { "sourceFrame": 3, "origin": { "x": 8, "y": 22 }, "duration": 8 },
+          { "sourceFrame": 4, "origin": { "x": 8, "y": 22 }, "duration": 8 }
+        ],
+        "up": [
+          { "sourceFrame": 5, "origin": { "x": 8, "y": 22 }, "duration": 8 },
+          { "sourceFrame": 6, "origin": { "x": 8, "y": 22 }, "duration": 8 }
+        ],
+        "side": [
+          { "sourceFrame": 7, "origin": { "x": 8, "y": 22 }, "duration": 8 },
+          { "sourceFrame": 8, "origin": { "x": 8, "y": 22 }, "duration": 8 }
+        ]
+      }
+    },
+    "attack": {
+      "loop": "once",
+      "then": "idle",
+      "facings": {
+        "side": [
+          { "sourceFrame": 9, "origin": { "x": 8, "y": 22 }, "duration": 4 },
+          {
+            "sourceFrame": 10,
+            "origin": { "x": 8, "y": 22 },
+            "duration": 6,
+            "events": [
+              { "type": "signal", "name": "swing" },
+              { "type": "sound", "sound": "sfx_swish" }
+            ]
+          },
+          { "sourceFrame": 11, "origin": { "x": 8, "y": 22 }, "duration": 8 }
+        ]
+      }
+    },
+    "hurt": {
+      "loop": "hold",
+      "facings": {
+        "all": [
+          {
+            "sourceFrame": 12,
+            "origin": { "x": 8, "y": 22 },
+            "duration": 20,
+            "events": [{ "type": "palette", "effect": { "effect": "flash", "pen": 0, "ticks": 6 } }]
+          }
+        ]
+      }
+    }
+  }
+}
