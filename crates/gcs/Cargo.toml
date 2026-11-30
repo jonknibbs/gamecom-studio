@@ -1,0 +1,13 @@
+[package]
+name = "gcs"
+description = "Game.com studio command line: cartinfo, asm, pack, studio build"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gc-pack.workspace = true
+
+[dev-dependencies]
+gc-core.workspace = true

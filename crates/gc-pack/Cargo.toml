@@ -1,0 +1,10 @@
+[package]
+name = "gc-pack"
+description = "Game.com cartridge header: parse, verify and write (ROM packer)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# No dependencies: this crate must also build for WASM (the web editor's Export).
+[dependencies]

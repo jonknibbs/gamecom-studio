@@ -1,0 +1,14 @@
+[package]
+name = "gc-asm"
+description = "Open SM8521 assembler and linker for the Game.com"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# No runtime dependencies so it builds for WASM. gc-core is only used by tests:
+# its decoder/disassembler is the oracle for the round-trip test.
+[dependencies]
+
+[dev-dependencies]
+gc-core.workspace = true

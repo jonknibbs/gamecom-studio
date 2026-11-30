@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+# The emulator lives in the sibling repo; a path dependency keeps both in step.
+gc-core = { path = "../Game.com Recomp/emulator/crates/gc-core" }
+gc-pack = { path = "crates/gc-pack" }
+
+[profile.dev.package."*"]
+opt-level = 2
