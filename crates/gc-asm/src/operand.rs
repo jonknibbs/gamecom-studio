@@ -6,15 +6,17 @@
 //! | `IE0`, `MMU2`, `SP`, ... | on-chip register (a zero-page address) |
 //! | `$xx` (1-2 hex digits) | zero-page address |
 //! | `$xxxx` (3-4 hex digits) | 16-bit address (also branch targets) |
-//! | `#$xx`, `#12` | immediate, hex or decimal |
+//! | `#$xx`, `#12`, `#-1` | immediate, hex or decimal |
 //! | `@r1`, `@rr2`, `@$xx`, `@$xxxx`, `@$xxxx(r1)` | indirect |
 //! | `(r1)+`, `-(r1)`, `(rr2)+`, `-(rr2)` | post-increment, pre-decrement |
 //! | `$xx(r1)`, `$xxxx(rr2)` | indexed |
 //! | `BF` | the bit flag (bit-move instructions) |
 //! | `z`, `nz`, `c`, `ult`, ... | branch condition |
 //!
-//! Whether a `$` address is zero-page or 16-bit is decided by its digit count, as the
-//! disassembler prints it, because several instructions exist in both forms.
+//! Whether an address is zero-page or 16-bit is decided by its digit count when it is a
+//! single hex literal, as the disassembler prints it (several instructions exist in both
+//! forms), and otherwise by its value. With the assembler, every number can be an
+//! expression ([`crate::expr`]).
 //!
 //! `rN` and `$0N` are the same register-file byte, but only `rN` may use the short forms
 //! with a 3-bit register field: `cmp r2, r0` is `10 10`, `cmp $02, r0` is `40 00 02`.
@@ -28,7 +30,7 @@ pub enum Op {
     RR(u8),
     Zp(u8),
     Abs(u16),
-    Imm(u16),
+    Imm(i32),
     IndR(u8),
     IndRR(u8),
     IndZp(u8),
@@ -52,24 +54,31 @@ pub const COND: [&str; 16] = [
     "f", "lt", "le", "ule", "ov", "mi", "z", "c", "", "ge", "gt", "ugt", "nov", "pl", "nz", "nc",
 ];
 
-fn number(s: &str) -> Result<(u16, usize), String> {
+/// A number an operand evaluated to. `hex_digits` is set when it was written as one hex
+/// literal; it decides between zero page (1-2 digits) and 16-bit (3-4 digits).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Num {
+    pub value: i64,
+    pub hex_digits: Option<usize>,
+}
+
+/// Evaluates the expression parts of an operand.
+pub type Eval<'a> = dyn FnMut(&str) -> Result<Num, String> + 'a;
+
+/// Literal-only evaluator: `$hex` or decimal, as the disassembler prints.
+fn literal(s: &str) -> Result<Num, String> {
+    let s = s.trim();
     let (digits, radix) = match s.strip_prefix('$') {
         Some(h) => (h, 16),
         None => (s, 10),
     };
-    if digits.is_empty() {
-        return Err(format!("expected a number: {s:?}"));
-    }
-    let v = u32::from_str_radix(digits, radix).map_err(|_| format!("bad number: {s:?}"))?;
-    if v > 0xFFFF {
-        return Err(format!("number out of range: {s:?}"));
-    }
-    Ok((v as u16, if radix == 16 { digits.len() } else { 0 }))
+    let value = i64::from_str_radix(digits, radix).map_err(|_| format!("bad number: {s:?}"))?;
+    Ok(Num { value, hex_digits: (radix == 16).then_some(digits.len()) })
 }
 
 /// `rN` or `rrN`.
 fn register(s: &str) -> Option<Op> {
-    let l = s.to_ascii_lowercase();
+    let l = s.trim().to_ascii_lowercase();
     if let Some(n) = l.strip_prefix("rr") {
         let n: u8 = n.parse().ok()?;
         return (n <= 14 && n.is_multiple_of(2)).then_some(Op::RR(n));
@@ -78,16 +87,36 @@ fn register(s: &str) -> Option<Op> {
     (n <= 15).then_some(Op::R(n))
 }
 
-/// An address operand: `$xx`, `$xxxx` or a register name.
-fn address(s: &str) -> Result<Op, String> {
-    if s.starts_with('$') {
-        let (v, digits) = number(s)?;
-        return Ok(if digits <= 2 { Op::Zp(v as u8) } else { Op::Abs(v) });
-    }
-    names::addr(s).map(Op::Zp).ok_or_else(|| format!("unknown operand: {s:?}"))
+fn word(n: Num, what: &str) -> Result<u16, String> {
+    u16::try_from(n.value).map_err(|_| format!("{what} out of range: {}", n.value))
 }
 
+/// An address: zero page or 16-bit, from how it was written, else from its value.
+fn address(n: Num) -> Result<Op, String> {
+    let v = word(n, "address")?;
+    Ok(match n.hex_digits {
+        Some(d) if d <= 2 => Op::Zp(v as u8),
+        Some(_) => Op::Abs(v),
+        None if v <= 0xFF => Op::Zp(v as u8),
+        None => Op::Abs(v),
+    })
+}
+
+/// If `s` is `<prefix>(<register>)`, the prefix and the register.
+fn indexed(s: &str) -> Option<(&str, Op)> {
+    let body = s.strip_suffix(')')?;
+    let open = body.rfind('(')?;
+    let reg = register(&body[open + 1..])?;
+    Some((&body[..open], reg))
+}
+
+/// Parse an operand whose numbers are literals.
 pub fn parse(s: &str) -> Result<Op, String> {
+    parse_with(s, &mut literal)
+}
+
+/// Parse an operand, evaluating its expression parts with `eval`.
+pub fn parse_with(s: &str, eval: &mut Eval) -> Result<Op, String> {
     let s = s.trim();
     if s.eq_ignore_ascii_case("BF") {
         return Ok(Op::BF);
@@ -98,11 +127,18 @@ pub fn parse(s: &str) -> Result<Op, String> {
     if let Some(r) = register(s) {
         return Ok(r);
     }
+    if let Some(a) = names::addr(s) {
+        return Ok(Op::Zp(a));
+    }
     if let Some(imm) = s.strip_prefix('#') {
-        return Ok(Op::Imm(number(imm)?.0));
+        let v = eval(imm)?.value;
+        if !(-0x8000..=0xFFFF).contains(&v) {
+            return Err(format!("immediate out of range: {v}"));
+        }
+        return Ok(Op::Imm(v as i32));
     }
     if let Some(inner) = s.strip_prefix('@') {
-        return match parse(inner)? {
+        return match parse_with(inner, eval)? {
             Op::R(n) => Ok(Op::IndR(n)),
             Op::RR(n) => Ok(Op::IndRR(n)),
             Op::Zp(a) => Ok(Op::IndZp(a)),
@@ -111,33 +147,29 @@ pub fn parse(s: &str) -> Result<Op, String> {
             _ => Err(format!("bad indirect operand: {s:?}")),
         };
     }
-    let reg_in_parens = |inner: &str| {
-        register(inner).ok_or_else(|| format!("expected a register in {s:?}"))
-    };
-    if let Some(inner) = s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')) {
-        return match reg_in_parens(inner)? {
-            Op::R(n) => Ok(Op::PreDec(n)),
-            Op::RR(n) => Ok(Op::PreDecW(n)),
+    if let Some(r) = s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).and_then(register) {
+        return Ok(match r {
+            Op::R(n) => Op::PreDec(n),
+            Op::RR(n) => Op::PreDecW(n),
             _ => unreachable!(),
-        };
+        });
     }
-    if let Some(inner) = s.strip_prefix('(').and_then(|r| r.strip_suffix(")+")) {
-        return match reg_in_parens(inner)? {
-            Op::R(n) => Ok(Op::PostInc(n)),
-            Op::RR(n) => Ok(Op::PostIncW(n)),
+    if let Some(r) = s.strip_prefix('(').and_then(|r| r.strip_suffix(")+")).and_then(register) {
+        return Ok(match r {
+            Op::R(n) => Op::PostInc(n),
+            Op::RR(n) => Op::PostIncW(n),
             _ => unreachable!(),
-        };
+        });
     }
-    if let Some((disp, rest)) = s.split_once('(') {
-        let inner = rest.strip_suffix(')').ok_or_else(|| format!("missing ')': {s:?}"))?;
-        let (d, _) = number(disp)?;
-        return match reg_in_parens(inner)? {
-            Op::R(n) => Ok(Op::Idx(d, n)),
-            Op::RR(n) => Ok(Op::IdxW(d, n)),
+    if let Some((disp, r)) = indexed(s).filter(|(d, _)| !d.trim().is_empty()) {
+        let d = word(eval(disp)?, "displacement")?;
+        return Ok(match r {
+            Op::R(n) => Op::Idx(d, n),
+            Op::RR(n) => Op::IdxW(d, n),
             _ => unreachable!(),
-        };
+        });
     }
-    address(s)
+    address(eval(s)?)
 }
 
 #[cfg(test)]
@@ -154,6 +186,7 @@ mod tests {
             ("$C5", Op::Zp(0xC5)),
             ("$0108", Op::Abs(0x0108)),
             ("#$5FA0", Op::Imm(0x5FA0)),
+            ("#-1", Op::Imm(-1)),
             ("#3", Op::Imm(3)),
             ("@r3", Op::IndR(3)),
             ("@rr2", Op::IndRR(2)),

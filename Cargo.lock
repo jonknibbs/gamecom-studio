@@ -22,6 +22,7 @@ version = "0.1.0"
 name = "gcs"
 version = "0.1.0"
 dependencies = [
+ "gc-asm",
  "gc-core",
  "gc-pack",
 ]

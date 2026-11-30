@@ -7,8 +7,10 @@ a flash cart, on real hardware.
 
 Status (2026-11-30): moved to its own repo (this one). Phase 0's header work is done:
 `gc-pack` parses and writes the header and runs both security checks, and all 24 cart
-files pass (`gcs cartinfo`). `gcs hello` builds a hand-assembled hello ROM that boots from the
-BIOS menu in our emulator. Next: `gc-asm`.
+files pass (`gcs cartinfo`). `gcs hello` builds a hello ROM that boots from the BIOS menu in our
+emulator. Phase 1: `gc-asm` assembles source (`gcs asm`), passes the round trip over the
+encoding space and the reachable code in the kernel and every cart, and builds the hello ROM
+from `hello.s`. Left: a larger executed-code corpus, macros, and hardware runs.
 
 ## 1. What exists today
 
@@ -149,6 +151,8 @@ differ between games.
   to WASM).
 
 ### 3.5 Editor
+
+The detailed plan for the GUI, variables, graphics and animation is in `editor-plan.md`.
 
 Recommendation: a **web app** (TypeScript + React, canvas scene editor), with
 the compiler and `gc-core` compiled to WASM. Anyone can open it with nothing

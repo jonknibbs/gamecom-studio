@@ -12,6 +12,7 @@ license = "MIT"
 # The emulator lives in the sibling repo; a path dependency keeps both in step.
 gc-core = { path = "../Game.com Recomp/emulator/crates/gc-core" }
 gc-pack = { path = "crates/gc-pack" }
+gc-asm = { path = "crates/gc-asm" }
 
 [profile.dev.package."*"]
 opt-level = 2

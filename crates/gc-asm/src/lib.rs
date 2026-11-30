@@ -1,13 +1,19 @@
-//! Open SM8521 assembler and linker (phase 1, in progress).
+//! Open SM8521 assembler for the Game.com.
 //!
-//! So far: a one-instruction encoder that reads gc-core's disassembler syntax. It is held
-//! to the decoder by `tests/round_trip.rs`: every encoding the decoder knows must reassemble
-//! to an instruction that disassembles the same, and the code in every commercial cart and
-//! the kernel must reassemble to identical bytes.
+//! [`assemble`] turns source (syntax in [`asm`]) into a header-relative cart image plus
+//! symbols; `gcs` packs it with gc-pack. Instructions use gc-core's disassembler syntax
+//! with expressions for numbers. The encoder is held to the decoder by
+//! `tests/round_trip.rs`: every encoding the decoder knows must reassemble to an
+//! instruction that disassembles the same, and the code in every commercial cart and the
+//! kernel must reassemble to identical bytes.
 
+pub mod asm;
 pub mod encode;
+pub mod expr;
 pub mod names;
 pub mod operand;
+
+pub use asm::{CartInfo, Loader, Output, Symbol, assemble};
 
 use std::fmt;
 

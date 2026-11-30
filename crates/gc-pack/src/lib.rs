@@ -253,7 +253,7 @@ impl ChipSize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackError {
     TooLarge { body: usize, capacity: usize },
-    /// All three security-check-2 bytes fall inside the body, so none can be adjusted.
+    /// All three security-check-2 bytes are in use, so none can be adjusted.
     /// Pick another program id (it selects the table row) or leave one of these offsets free.
     CheckBytesInBody { offsets: [u16; 3] },
 }
@@ -266,8 +266,8 @@ impl fmt::Display for PackError {
             }
             PackError::CheckBytesInBody { offsets } => write!(
                 f,
-                "security check bytes at {:04X}, {:04X}, {:04X} are all inside the body; \
-                 choose another program id",
+                "security check bytes at {:04X}, {:04X}, {:04X} are all in use; \
+                 choose another program id or leave one free",
                 offsets[0], offsets[1], offsets[2]
             ),
         }
@@ -276,9 +276,21 @@ impl fmt::Display for PackError {
 
 /// Build a cart image: `body` follows the header (so body byte 0 is CPU `4020` when the
 /// entry bank is mapped at MMU2), the rest is filled with [`FILL`], the header checksum is
-/// computed from the program id, and one unused security-check-2 byte is set so the check
-/// passes.
+/// computed from the program id, and one security-check-2 byte past the body is set so the
+/// check passes.
 pub fn pack(header: &Header, body: &[u8], size: ChipSize) -> Result<Vec<u8>, PackError> {
+    let end = HEADER_LEN + body.len();
+    pack_with(header, body, size, |o| o >= end)
+}
+
+/// As [`pack`], but `is_free(offset)` says which header-relative offsets the program does
+/// not use, so the security-check-2 byte can go in a gap inside the body.
+pub fn pack_with(
+    header: &Header,
+    body: &[u8],
+    size: ChipSize,
+    is_free: impl Fn(usize) -> bool,
+) -> Result<Vec<u8>, PackError> {
     if body.len() > size.capacity() {
         return Err(PackError::TooLarge { body: body.len(), capacity: size.capacity() });
     }
@@ -291,11 +303,10 @@ pub fn pack(header: &Header, body: &[u8], size: ChipSize) -> Result<Vec<u8>, Pac
     image[base + HEADER_LEN..base + HEADER_LEN + body.len()].copy_from_slice(body);
 
     let offsets = ROM_CHECK_TABLE[(header.checksum & 0xF) as usize];
-    let used = HEADER_LEN + body.len();
     let fix = *offsets
         .iter()
         .rev()
-        .find(|&&o| o as usize >= used)
+        .find(|&&o| is_free(o as usize))
         .ok_or(PackError::CheckBytesInBody { offsets })?;
     let others = offsets
         .iter()
@@ -340,6 +351,16 @@ mod tests {
                 assert_eq!(&image[b..b + body.len()], &body);
             }
         }
+    }
+
+    #[test]
+    fn pack_with_uses_a_gap_in_the_body() {
+        // Program id 0: checksum A5, row 5 = 08A7, 6B41, 5673. Only 08A7 is free.
+        let body = vec![0x11u8; 0x8000];
+        let image = pack_with(&hello_header(0), &body, ChipSize::K256, |o| o == 0x08A7).unwrap();
+        verify(&image).unwrap();
+        assert_ne!(image[0x08A7], 0x11);
+        assert_eq!(image[0x5673], 0x11);
     }
 
     #[test]

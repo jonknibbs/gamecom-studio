@@ -55,27 +55,32 @@ fn w3(n: u8) -> Option<u8> {
     rr3(&RR(n))
 }
 
+/// An 8-bit immediate; -128..=-1 are taken as their two's complement byte.
 fn imm8(o: &Op) -> Option<u8> {
     match *o {
-        Imm(v) if v <= 0xFF => Some(v as u8),
+        Imm(v) if (-0x80..=0xFF).contains(&v) => Some(v as u8),
         _ => None,
     }
 }
 
 fn imm16(o: &Op) -> Option<u16> {
     match *o {
-        Imm(v) => Some(v),
+        Imm(v) => Some(v as u16),
         _ => None,
     }
 }
 
 fn bit(o: &Op) -> Option<u8> {
-    imm8(o).filter(|&b| b < 8)
+    match *o {
+        Imm(v) if (0..8).contains(&v) => Some(v as u8),
+        _ => None,
+    }
 }
 
 fn target(o: &Op) -> Option<u16> {
     match *o {
         Abs(t) => Some(t),
+        Zp(t) => Some(t as u16),
         _ => None,
     }
 }
@@ -266,7 +271,7 @@ pub fn encode(mnemonic: &str, ops: &[Op], addr: u16) -> Option<Vec<u8>> {
         }
         ("db", [v]) => match *v {
             Zp(b) => Some(vec![b]),
-            Imm(b) if b <= 0xFF => Some(vec![b as u8]),
+            Imm(_) => Some(vec![imm8(v)?]),
             _ => None,
         },
         _ => None,

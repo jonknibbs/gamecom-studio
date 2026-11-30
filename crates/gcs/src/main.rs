@@ -6,6 +6,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage:
   gcs cartinfo [ROM...]     header fields and both security checks
                             (default: every .tgc in the emulator's Roms/)
+  gcs asm SRC [-o OUT]      assemble SRC into a cart (default: out/<name>.tgc), plus a
+                            .sym file of labels beside it
   gcs hello [OUT]           write the phase 0 hello ROM (default: out/hello.tgc)";
 
 /// Commercial carts, used as default test input. Not shipped, not committed.
@@ -17,6 +19,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("cartinfo") => cartinfo(&args[1..]),
+        Some("asm") => asm(&args[1..]),
         Some("hello") => hello(args.get(1).map_or("out/hello.tgc", String::as_str)),
         _ => {
             eprintln!("{USAGE}");
@@ -25,21 +28,66 @@ fn main() -> ExitCode {
     }
 }
 
-fn hello(out: &str) -> ExitCode {
-    let out = Path::new(out);
-    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty())
-        && let Err(e) = std::fs::create_dir_all(dir)
-    {
-        eprintln!("{}: {e}", dir.display());
-        return ExitCode::FAILURE;
+fn write(path: &Path, data: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    match std::fs::write(out, gcs::hello::rom()) {
-        Ok(()) => {
-            println!("wrote {}", out.display());
-            ExitCode::SUCCESS
-        }
+    std::fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+fn hello(out: &str) -> ExitCode {
+    match write(Path::new(out), &gcs::hello::rom()) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{}: {e}", out.display());
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn asm(args: &[String]) -> ExitCode {
+    let (src, out) = match args {
+        [src] => (src, None),
+        [src, o, out] if o == "-o" => (src, Some(out)),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let src = Path::new(src);
+    let out = out.map_or_else(
+        || Path::new("out").join(src.file_stem().unwrap_or_default()).with_extension("tgc"),
+        PathBuf::from,
+    );
+    let text = match std::fs::read_to_string(src) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{}: {e}", src.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    // Included files are found relative to the source file.
+    let dir = src.parent().unwrap_or(Path::new(""));
+    let loader = |name: &str| std::fs::read(dir.join(name)).map_err(|e| e.to_string());
+    let output = match gc_asm::assemble(&src.display().to_string(), &text, &loader) {
+        Ok(o) => o,
+        Err(errors) => {
+            for e in &errors {
+                eprintln!("{e}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = gcs::build::cart(&output).and_then(|rom| {
+        write(&out, &rom)?;
+        write(&out.with_extension("sym"), gcs::build::symbol_file(&output).as_bytes())
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
             ExitCode::FAILURE
         }
     }
