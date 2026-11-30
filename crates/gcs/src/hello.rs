@@ -4,93 +4,22 @@
 //! On the BIOS's run message the code copies the 200x160 image (8000 bytes, in VRAM's
 //! column-major layout) from ROM into both VRAM pages, so it shows whichever page the LCD
 //! is on, then spins forever. It touches no BIOS state and no LCD registers. The font is
-//! drawn here for this ROM (clean-room).
+//! drawn with the studio's own font (`font.rs`).
 
 pub const SOURCE: &str = include_str!("hello.s");
 
-pub const SCREEN_W: usize = 200;
-pub const SCREEN_H: usize = 160;
-/// One VRAM page's worth of screen: 200 columns of 40 bytes.
-pub const SCREEN_BYTES: usize = SCREEN_W * SCREEN_H / 4;
-
-/// Pixel values (2 bits). With every LCDC palette, 0 is the lightest pen and 3 the darkest.
-const PAPER: u8 = 0;
-const INK: u8 = 3;
-const MID: u8 = 2;
-
-/// 5x7 glyphs, drawn for this ROM.
-#[rustfmt::skip]
-const FONT: &[(char, [&str; 7])] = &[
-    (' ', [".....", ".....", ".....", ".....", ".....", ".....", "....."]),
-    ('!', ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."]),
-    ('.', [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."]),
-    ('A', [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"]),
-    ('C', [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."]),
-    ('D', ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."]),
-    ('E', ["#####", "#....", "#....", "####.", "#....", "#....", "#####"]),
-    ('G', [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"]),
-    ('H', ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"]),
-    ('I', [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."]),
-    ('L', ["#....", "#....", "#....", "#....", "#....", "#....", "#####"]),
-    ('M', ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"]),
-    ('O', [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."]),
-    ('S', [".####", "#....", "#....", ".###.", "....#", "....#", "####."]),
-    ('T', ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."]),
-    ('U', ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."]),
-];
-
-struct Canvas([[u8; SCREEN_W]; SCREEN_H]);
-
-impl Canvas {
-    fn rect(&mut self, x0: usize, y0: usize, w: usize, h: usize, v: u8) {
-        for row in &mut self.0[y0..y0 + h] {
-            row[x0..x0 + w].fill(v);
-        }
-    }
-
-    /// Text centred horizontally, each font pixel drawn as a `scale` x `scale` block.
-    fn text(&mut self, y: usize, scale: usize, s: &str) {
-        let advance = 6 * scale;
-        let width = s.chars().count() * advance - scale;
-        let x0 = (SCREEN_W - width) / 2;
-        for (i, ch) in s.chars().enumerate() {
-            let glyph = FONT
-                .iter()
-                .find(|(c, _)| *c == ch)
-                .unwrap_or_else(|| panic!("no glyph for {ch:?}"))
-                .1;
-            for (gy, line) in glyph.iter().enumerate() {
-                for (gx, px) in line.bytes().enumerate() {
-                    if px == b'#' {
-                        self.rect(x0 + i * advance + gx * scale, y + gy * scale, scale, scale, INK);
-                    }
-                }
-            }
-        }
-    }
-
-    /// VRAM layout: column x is 40 bytes at x*40, four pixels per byte, top pixel in the high bits.
-    fn to_vram(&self) -> Vec<u8> {
-        let mut out = vec![0u8; SCREEN_BYTES];
-        for (y, row) in self.0.iter().enumerate() {
-            for (x, &v) in row.iter().enumerate() {
-                out[x * 40 + y / 4] |= v << (6 - 2 * (y % 4));
-            }
-        }
-        out
-    }
-}
+use crate::font::{Canvas, MID, SCREEN_H, SCREEN_W};
 
 /// The screen image in VRAM layout.
 pub fn screen() -> Vec<u8> {
-    let mut c = Canvas([[PAPER; SCREEN_W]; SCREEN_H]);
+    let mut c = Canvas::default();
     // A two-pixel frame, inset four pixels.
     c.rect(4, 4, SCREEN_W - 8, 2, MID);
     c.rect(4, SCREEN_H - 6, SCREEN_W - 8, 2, MID);
     c.rect(4, 4, 2, SCREEN_H - 8, MID);
     c.rect(SCREEN_W - 6, 4, 2, SCREEN_H - 8, MID);
-    c.text(40, 5, "HELLO!");
-    c.text(100, 2, "GAME.COM STUDIO");
+    c.text_centred(40, 5, "HELLO!");
+    c.text_centred(100, 2, "GAME.COM STUDIO");
     c.to_vram()
 }
 
@@ -108,6 +37,7 @@ pub fn rom() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::font::SCREEN_BYTES;
     use gc_core::cpu::{decode, disasm};
 
     /// The phase 0 code as first assembled by hand, checked against gc-core's decoder.

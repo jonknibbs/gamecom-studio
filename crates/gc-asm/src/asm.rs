@@ -5,7 +5,7 @@
 //!         .program_id 0           ;   save id (0 = no save),
 //!         .chip 256K              ;   image size (256K, 512K, 1M, 2M; default: smallest fit)
 //!         .entry start            ;   entry label (default 20:4020)
-//! SCREEN = $A000                  ; constant
+//! SCREEN = $A000                  ; constant (register names work too: `#DMX1` is `#$35`)
 //!         .bank $20               ; cart bank (default $20, the header's bank)
 //!         .org $4020              ; CPU address (default $4020, just after the header)
 //! start:  movw rr0, #SCREEN       ; global label
@@ -258,8 +258,9 @@ struct Pass<'a> {
 }
 
 impl Context for Pass<'_> {
+    /// Symbols, then on-chip register names (`#DMX1` is `#$35`).
     fn symbol(&self, name: &str) -> Option<i64> {
-        self.lookup(name).map(|s| s.value)
+        self.lookup(name).map(|s| s.value).or_else(|| names::addr(name).map(i64::from))
     }
     fn bank(&self, name: &str) -> Option<u8> {
         self.lookup(name).and_then(|s| s.bank)
@@ -640,6 +641,14 @@ mod tests {
         // A 16-bit address takes the long form.
         let out = asm("mov r0, var\nvar = $E000\n").unwrap();
         assert_eq!(bytes_at(&out, 0x4020, 4), [0x38, 0x80, 0xE0, 0x00]);
+    }
+
+    #[test]
+    fn register_names_are_values() {
+        let out = asm("mov r4, #DMX1
+mov r5, #LCDC + 1
+").unwrap();
+        assert_eq!(bytes_at(&out, 0x4020, 4), [0xC4, 0x35, 0xC5, 0x31]);
     }
 
     #[test]
