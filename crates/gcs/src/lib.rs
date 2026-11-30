@@ -2,5 +2,6 @@
 
 pub mod build;
 pub mod calib;
+pub mod demo;
 pub mod font;
 pub mod hello;

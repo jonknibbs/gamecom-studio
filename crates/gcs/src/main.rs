@@ -9,7 +9,8 @@ const USAGE: &str = "usage:
   gcs asm SRC [-o OUT]      assemble SRC into a cart (default: out/<name>.tgc), plus a
                             .sym file of labels beside it
   gcs hello [OUT]           write the phase 0 hello ROM (default: out/hello.tgc)
-  gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)";
+  gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)
+  gcs demo [OUT]            write the engine demo (default: out/demo.tgc)";
 
 /// Commercial carts, used as default test input. Not shipped, not committed.
 pub fn default_roms_dir() -> PathBuf {
@@ -22,6 +23,7 @@ fn main() -> ExitCode {
         Some("cartinfo") => cartinfo(&args[1..]),
         Some("asm") => asm(&args[1..]),
         Some("hello") => rom(args.get(1).map_or("out/hello.tgc", String::as_str), gcs::hello::rom),
+        Some("demo") => rom(args.get(1).map_or("out/demo.tgc", String::as_str), gcs::demo::rom),
         Some("calib") => rom(args.get(1).map_or("out/calib.tgc", String::as_str), gcs::calib::rom),
         _ => {
             eprintln!("{USAGE}");
