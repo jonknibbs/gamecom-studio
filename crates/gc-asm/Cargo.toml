@@ -12,3 +12,4 @@ license.workspace = true
 
 [dev-dependencies]
 gc-core.workspace = true
+gc-pack.workspace = true

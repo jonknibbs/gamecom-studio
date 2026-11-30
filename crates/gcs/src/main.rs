@@ -27,11 +27,11 @@ fn main() -> ExitCode {
 
 fn hello(out: &str) -> ExitCode {
     let out = Path::new(out);
-    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
-        if let Err(e) = std::fs::create_dir_all(dir) {
-            eprintln!("{}: {e}", dir.display());
-            return ExitCode::FAILURE;
-        }
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty())
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
+        eprintln!("{}: {e}", dir.display());
+        return ExitCode::FAILURE;
     }
     match std::fs::write(out, gcs::hello::rom()) {
         Ok(()) => {
