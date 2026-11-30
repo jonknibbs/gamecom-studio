@@ -1,0 +1,53 @@
+# Game.com Studio
+
+Open tools for making homebrew games for the Tiger Game.com handheld. The goal is a
+"GB Studio for the Game.com": draw scenes, place actors, wire up events, press Play, and export
+a cartridge image that runs in emulators and, through a flash cart, on real hardware.
+
+Early days. What works today:
+
+- **`gc-pack`**: reads, writes and verifies the cartridge header, including both security
+  checks the console makes.
+- **`gc-asm`**: an SM8521 assembler. It is tested by reassembling the code of commercial carts
+  and requiring identical bytes.
+- **`gcs`**: the command line.
+
+```
+gcs cartinfo [ROM...]     header fields and both security checks
+gcs asm SRC [-o OUT]      assemble SRC into a cart image, plus a .sym file of labels
+gcs hello [OUT]           write a small test ROM
+```
+
+The plan, including the editor, the engine and the project file formats, is in
+[`docs/plan.md`](docs/plan.md) and [`docs/editor-plan.md`](docs/editor-plan.md). Project file
+schemas are in [`schemas/`](schemas/).
+
+## Building
+
+```
+cargo build --release
+cargo test
+```
+
+Building needs the companion emulator crate, `gc-core`, at `../Game.com Recomp/emulator`. It is
+not yet published, so for now this repository builds only next to it. Tests that need
+commercial cartridge images or BIOS dumps skip when they aren't present. None are included here,
+and none will be.
+
+## Clean-room policy
+
+This project contains no code, graphics, fonts, BIOS data or development tools from Tiger
+Electronics, and accepts no contributions that do. Hardware behaviour comes from public
+documentation and from observing hardware and emulators. Facts needed so the console will
+start a game, such as the header layout and the security-check table, are credited where they
+are used.
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE).
+
+## Trademarks
+
+Game.com is a trademark of Tiger Electronics, now owned by Hasbro. This project is not
+affiliated with, endorsed by or sponsored by Tiger Electronics or Hasbro. The name is used only
+to describe the hardware these tools target.
