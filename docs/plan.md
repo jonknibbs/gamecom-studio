@@ -7,7 +7,7 @@ a flash cart, on real hardware.
 
 ## Status (2026-12-01)
 
-Phases 0-3 are done in the emulator; five phases (4-8) are left. Hardware runs for 0-2
+Phases 0-4 are done in the emulator; four phases (5-8) are left. Hardware runs for 0-2
 are waiting for a game.flash cart.
 
 | # | Phase | State |
@@ -16,8 +16,8 @@ are waiting for a game.flash cart.
 | 1 | `gc-asm` | Done: `gcs asm`; round trip over the whole encoding space, the reachable code and the 62,667 instructions the carts execute. Left: macros, a hardware run |
 | 2 | Calibration ROM | Built: `gcs calib` (`docs/calibration.md`). Left: the hardware photo, which sets the DMA budget |
 | 3 | Engine v0 | Done in the emulator: `gcs demo` walks, talks (text box, choices) and changes room (`docs/engine.md`) |
-| 4 | `gc-studio` compiler | Next |
-| 5 | Editor MVP | |
+| 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. Left: Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |
+| 5 | Editor MVP | Next |
 | 6 | Sound, touch scenes, save/load | |
 | 7 | Platformer, shmup, scrolling | |
 | 8 | Open BIOS, desktop app, docs | |

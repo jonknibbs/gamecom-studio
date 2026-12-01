@@ -8,6 +8,11 @@ const SIZES: [ChipSize; 4] = [ChipSize::K256, ChipSize::K512, ChipSize::M1, Chip
 /// Pack an assembled program into a cart image, using its `.title`, `.program_id`,
 /// `.chip` and `.entry` settings.
 pub fn cart(out: &Output) -> Result<Vec<u8>, String> {
+    cart_with_icon(out, Icon::None)
+}
+
+/// As [`cart`], with a menu icon.
+pub fn cart_with_icon(out: &Output, icon: Icon) -> Result<Vec<u8>, String> {
     let c = &out.cart;
     let title = c.title.as_deref().ok_or("missing .title")?;
     let mut name = *b"         ";
@@ -30,7 +35,7 @@ pub fn cart(out: &Output) -> Result<Vec<u8>, String> {
         entry_bank,
         entry_addr,
         flags: flags::SLOT1 | flags::SLOT2,
-        icon: Icon::None,
+        icon,
         name,
         program_id: c.program_id.unwrap_or(0),
         checksum: 0, // computed by pack

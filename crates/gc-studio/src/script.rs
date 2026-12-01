@@ -1,0 +1,941 @@
+//! Events and expressions to VM bytecode (engine/vm.s), written as assembly for gc-asm.
+//!
+//! The compiler tracks the thread's stack depth at every point, so script parameters and
+//! loop counters live on the stack and are reached with PICK and PUT.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::Diag;
+use crate::engine::{TEXT_COLS, TEXT_LINES};
+use crate::json::Value;
+use crate::project::{LATER, N, Script};
+
+/// What an id names.
+#[derive(Debug, Clone)]
+pub enum Sym {
+    Global(u8),
+    Flag(u16),
+    Const(i32),
+    SceneVar { scene: String, slot: u8 },
+    ActorVar { actor: String, n: u8 },
+    Param { script: String, i: usize },
+    Scene(String),
+    Script { label: String, params: usize },
+    Actor { scene: String, index: u8 },
+    Other(&'static str),
+}
+
+/// Who a script belongs to.
+pub struct Ctx<'a> {
+    pub scene: Option<&'a str>,
+    /// The actor whose script this is.
+    pub actor: Option<&'a str>,
+    /// The custom script this is, and its parameter count.
+    pub custom: Option<(&'a str, usize)>,
+}
+
+/// One compiled script body.
+pub struct Body {
+    pub lines: Vec<String>,
+    /// Most stack entries it uses itself.
+    pub max: i32,
+    /// Custom scripts it calls, with the depth at the call (arguments included).
+    pub calls: Vec<(i32, String)>,
+}
+
+/// State shared by every script in a build.
+pub struct Gen<'a> {
+    pub syms: &'a HashMap<String, Sym>,
+    labels: u32,
+    /// Strings, emitted after the scripts.
+    pub data: Vec<String>,
+    pub warnings: Vec<Diag>,
+    event_ids: HashSet<String>,
+}
+
+enum Item {
+    Byte(String),
+    Word(String),
+    Label(String),
+    Comment(String),
+}
+
+/// How a script ends.
+pub enum End {
+    Stop,
+    Ret,
+    /// Loop forever, once a tick.
+    EveryTick,
+}
+
+impl<'a> Gen<'a> {
+    pub fn new(syms: &'a HashMap<String, Sym>) -> Self {
+        Gen { syms, labels: 0, data: vec![], warnings: vec![], event_ids: HashSet::new() }
+    }
+
+    fn label(&mut self) -> String {
+        self.labels += 1;
+        format!("g_l{}", self.labels)
+    }
+
+    /// Compile `prologue` (opcode lines, stack-neutral) then the script's events, then the end.
+    pub fn compile(&mut self, cx: &Ctx, label: &str, prologue: &[&str], script: Option<&Script>, end: End) -> Result<Body, Diag> {
+        let file = script.map_or(String::new(), |s| s.file.clone());
+        let mut sc = Sc { g: self, cx, items: vec![], depth: 0, max: 0, calls: vec![], file: file.clone() };
+        sc.items.push(Item::Label(label.to_owned()));
+        for p in prologue {
+            for b in p.split(',') {
+                sc.items.push(Item::Byte(b.trim().to_owned()));
+            }
+        }
+        let top = sc.g.label();
+        sc.items.push(Item::Label(top.clone()));
+        if let Some(s) = script {
+            sc.events(&s.node()).map_err(|message| Diag { file: file.clone(), message })?;
+        }
+        match end {
+            End::Stop => sc.op("STOP", 0),
+            End::Ret => sc.op("RET", 0),
+            End::EveryTick => {
+                sc.op("WAIT", 0);
+                sc.w("1");
+                sc.op("JMP", 0);
+                sc.w(&top);
+            }
+        }
+        Ok(Body { lines: lines(&sc.items), max: sc.max, calls: sc.calls })
+    }
+}
+
+/// Assembly lines for items: runs of bytes and of words share a line.
+fn lines(items: &[Item]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut run: Vec<&str> = vec![];
+    let mut kind = "";
+    let flush = |out: &mut Vec<String>, run: &mut Vec<&str>, kind: &str| {
+        if !run.is_empty() {
+            out.push(format!("        {kind} {}", run.join(", ")));
+            run.clear();
+        }
+    };
+    for it in items {
+        match it {
+            Item::Byte(b) | Item::Word(b) => {
+                let k = if matches!(it, Item::Byte(_)) { ".db" } else { ".dw" };
+                if k != kind || run.len() >= 12 {
+                    flush(&mut out, &mut run, kind);
+                    kind = k;
+                }
+                run.push(b);
+            }
+            Item::Label(l) => {
+                flush(&mut out, &mut run, kind);
+                out.push(format!("{l}:"));
+            }
+            Item::Comment(c) => {
+                flush(&mut out, &mut run, kind);
+                out.push(format!("        ; {c}"));
+            }
+        }
+    }
+    flush(&mut out, &mut run, kind);
+    out
+}
+
+/// Bytes of a string for `.db`: printable runs quoted, the rest as numbers.
+pub fn db_string(bytes: &[u8]) -> String {
+    let mut parts = vec![];
+    let mut quoted = String::new();
+    for &b in bytes {
+        if (32..127).contains(&b) && b != b'"' && b != b'\\' {
+            quoted.push(b as char);
+        } else {
+            if !quoted.is_empty() {
+                parts.push(format!("\"{quoted}\""));
+                quoted.clear();
+            }
+            parts.push(b.to_string());
+        }
+    }
+    if !quoted.is_empty() {
+        parts.push(format!("\"{quoted}\""));
+    }
+    format!("        .db {}", parts.join(", "))
+}
+
+const BUTTONS: &[(&str, u8, u8)] = &[
+    // name, pad bit, pad2 bit (0xFF: none)
+    ("up", 0, 0xFF),
+    ("down", 1, 0xFF),
+    ("left", 2, 0xFF),
+    ("right", 3, 0xFF),
+    ("pause", 5, 0xFF),
+    ("a", 7, 0xFF),
+    ("b", 0xFF, 0),
+    ("c", 0xFF, 1),
+    ("d", 0xFF, 3),
+];
+
+fn dir_name(s: &str) -> Option<&'static str> {
+    Some(match s {
+        "down" => "DIR_DOWN",
+        "up" => "DIR_UP",
+        "right" => "DIR_RIGHT",
+        "left" => "DIR_LEFT",
+        _ => return None,
+    })
+}
+
+/// One script being compiled.
+struct Sc<'g, 'a, 'c> {
+    g: &'g mut Gen<'a>,
+    cx: &'c Ctx<'c>,
+    items: Vec<Item>,
+    depth: i32,
+    max: i32,
+    calls: Vec<(i32, String)>,
+    file: String,
+}
+
+fn wrap16(v: i64) -> i32 {
+    v as u16 as i16 as i32
+}
+
+impl Sc<'_, '_, '_> {
+    fn b(&mut self, s: impl Into<String>) {
+        self.items.push(Item::Byte(s.into()));
+    }
+    fn w(&mut self, s: impl Into<String>) {
+        self.items.push(Item::Word(s.into()));
+    }
+    fn op(&mut self, name: &str, effect: i32) {
+        self.b(format!("OP_{name}"));
+        self.depth += effect;
+        self.max = self.max.max(self.depth);
+    }
+    fn place(&mut self, l: &str) {
+        self.items.push(Item::Label(l.to_owned()));
+    }
+
+    fn sym(&self, n: &N, id: &str) -> Result<Sym, String> {
+        self.g.syms.get(id).cloned().ok_or_else(|| n.err(format!("\"{id}\" doesn't exist")))
+    }
+
+    fn events(&mut self, n: &N) -> Result<(), String> {
+        for e in n.arr()? {
+            self.event(&e)?;
+        }
+        Ok(())
+    }
+
+    fn opt_events(&mut self, n: &N, key: &str) -> Result<(), String> {
+        match n.get(key) {
+            Some(b) => self.events(&b),
+            None => Ok(()),
+        }
+    }
+
+    fn event(&mut self, e: &N) -> Result<(), String> {
+        let id = e.req("id")?.str()?;
+        if !self.g.event_ids.insert(id.to_owned()) {
+            return Err(e.err(format!("event id \"{id}\" is used twice")));
+        }
+        let t = e.req("type")?.str()?;
+        if e.opt_bool("disabled", false)? || t == "comment" {
+            return Ok(());
+        }
+        self.items.push(Item::Comment(t.to_owned()));
+        self.place(&format!("g_ev_{id}"));
+        let start = self.depth;
+        match t {
+            "control.if" => {
+                let (els, end) = (self.g.label(), self.g.label());
+                self.cond(&e.req("condition")?)?;
+                self.op("JZ", -1);
+                self.w(&els);
+                self.events(&e.req("then")?)?;
+                if e.get("else").is_some() {
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&els);
+                    self.opt_events(e, "else")?;
+                    self.place(&end);
+                } else {
+                    self.place(&els);
+                }
+            }
+            "control.loop" => {
+                let (top, end) = (self.g.label(), self.g.label());
+                match e.get("count") {
+                    None => {
+                        self.place(&top);
+                        self.events(&e.req("body")?)?;
+                        self.op("JMP", 0);
+                        self.w(&top);
+                    }
+                    Some(c) => {
+                        self.expr(&c)?;
+                        self.place(&top);
+                        self.op("PICK", 1);
+                        self.b("0");
+                        self.op("JZ", -1);
+                        self.w(&end);
+                        self.events(&e.req("body")?)?;
+                        self.op("PICK", 1);
+                        self.b("0");
+                        self.push_const(1);
+                        self.alu("SUB");
+                        self.op("PUT", -1);
+                        self.b("0");
+                        self.op("JMP", 0);
+                        self.w(&top);
+                        self.place(&end);
+                        self.op("DROP", -1);
+                    }
+                }
+            }
+            "control.while" => {
+                let (top, end) = (self.g.label(), self.g.label());
+                self.place(&top);
+                self.cond(&e.req("condition")?)?;
+                self.op("JZ", -1);
+                self.w(&end);
+                self.events(&e.req("body")?)?;
+                self.op("JMP", 0);
+                self.w(&top);
+                self.place(&end);
+            }
+            "control.wait" => {
+                let t = e.req("ticks")?;
+                match self.fold(&t) {
+                    Some(v) if v <= 0 => {}
+                    Some(v) => {
+                        self.op("WAIT", 0);
+                        self.w(v.to_string());
+                    }
+                    None => {
+                        self.expr(&t)?;
+                        self.op("WAITV", -1);
+                    }
+                }
+            }
+            "control.wait_until" => {
+                let (top, end) = (self.g.label(), self.g.label());
+                self.place(&top);
+                self.cond(&e.req("condition")?)?;
+                self.op("JNZ", -1);
+                self.w(&end);
+                self.op("WAIT", 0);
+                self.w("1");
+                self.op("JMP", 0);
+                self.w(&top);
+                self.place(&end);
+            }
+            "control.call" => {
+                let s = e.req("script")?;
+                let id = s.str()?;
+                let Sym::Script { label, params } = self.sym(&s, id)? else {
+                    return Err(s.err(format!("\"{id}\" is not a script")));
+                };
+                let args = match e.get("args") {
+                    Some(a) => a.arr()?,
+                    None => vec![],
+                };
+                if args.len() > params {
+                    return Err(e.err(format!("\"{id}\" takes {params} arguments, not {}", args.len())));
+                }
+                for a in &args {
+                    self.expr(a)?;
+                }
+                for _ in args.len()..params {
+                    self.push_const(0);
+                }
+                self.calls.push((self.depth, id.to_owned()));
+                self.op("CALL", 0);
+                self.w(&label);
+                for _ in 0..params {
+                    self.op("DROP", -1);
+                }
+            }
+            "control.stop" => self.op("STOP", 0),
+            "var.set" => {
+                self.expr(&e.req("value")?)?;
+                self.store(&e.req("var")?)?;
+            }
+            "var.add" => {
+                let v = e.req("var")?;
+                self.load(&v, v.str()?)?;
+                self.expr(&e.req("value")?)?;
+                self.alu("ADD");
+                self.store(&v)?;
+            }
+            "var.random" => {
+                let (lo, hi) = (e.req("min")?, e.req("max")?);
+                match (self.fold(&lo), self.fold(&hi)) {
+                    (Some(a), Some(b)) => {
+                        if b < a {
+                            return Err(e.err("max is less than min"));
+                        }
+                        self.push_const(b - a + 1);
+                        self.op("RND", 0);
+                        if a != 0 {
+                            self.push_const(a);
+                            self.alu("ADD");
+                        }
+                    }
+                    _ => {
+                        self.expr(&hi)?;
+                        self.expr(&lo)?;
+                        self.alu("SUB");
+                        self.push_const(1);
+                        self.alu("ADD");
+                        self.op("RND", 0);
+                        self.expr(&lo)?;
+                        self.alu("ADD");
+                    }
+                }
+                self.store(&e.req("var")?)?;
+            }
+            "flag.set" | "flag.toggle" => {
+                let f = e.req("flag")?;
+                let id = f.str()?;
+                let Sym::Flag(i) = self.sym(&f, id)? else {
+                    return Err(f.err(format!("\"{id}\" is not a flag")));
+                };
+                if t == "flag.set" {
+                    self.push_const(e.req("value")?.bool()? as i32);
+                } else {
+                    self.op("FLAG", 1);
+                    self.w(i.to_string());
+                    self.alu("NOT");
+                }
+                self.op("SETFLAG", -1);
+                self.w(i.to_string());
+            }
+            "actor.move_to" | "actor.move_by" => {
+                let a = self.actor(&e.req("actor")?)?;
+                if e.opt_bool("collide", false)? {
+                    self.g.warnings.push(Diag {
+                        file: self.file.clone(),
+                        message: e.err("scripted moves ignore collision in engine v0"),
+                    });
+                }
+                if t == "actor.move_to" {
+                    self.expr(&e.req("x")?)?;
+                    self.expr(&e.req("y")?)?;
+                } else {
+                    for (k, prop) in [("dx", "0"), ("dy", "1")] {
+                        self.op("AGET", 1);
+                        self.b(a);
+                        self.b(prop);
+                        self.expr(&e.req(k)?)?;
+                        self.alu("ADD");
+                    }
+                }
+                self.op("AMOVEV", -2);
+                self.b(a);
+                self.b(if e.opt_bool("wait", true)? { "1" } else { "0" });
+            }
+            "actor.set_position" => {
+                let a = self.actor(&e.req("actor")?)?;
+                self.expr(&e.req("x")?)?;
+                self.expr(&e.req("y")?)?;
+                self.op("APOSV", -2);
+                self.b(a);
+            }
+            "actor.face" => {
+                let a = self.actor(&e.req("actor")?)?;
+                if let Some(d) = e.get("direction") {
+                    let name = dir_name(d.str()?).ok_or_else(|| d.err("not a direction"))?;
+                    self.op("AFACE", 0);
+                    self.b(a);
+                    self.b(name);
+                } else {
+                    let other = self.actor(&e.req("towards")?)?;
+                    self.op("AFACEA", 0);
+                    self.b(a);
+                    self.b(other);
+                }
+            }
+            "actor.show" | "actor.hide" => {
+                let a = self.actor(&e.req("actor")?)?;
+                self.op(if t == "actor.show" { "ASHOW" } else { "AHIDE" }, 0);
+                self.b(a);
+            }
+            "text.show" => {
+                if e.opt_str("position")? == Some("top") {
+                    self.g.warnings.push(Diag {
+                        file: self.file.clone(),
+                        message: e.err("engine v0 shows text at the bottom only"),
+                    });
+                }
+                for p in e.req("pages")?.arr()? {
+                    let (label, values) = self.text(&p, &[])?;
+                    self.op("TEXT", -values);
+                    self.w(label);
+                }
+            }
+            "text.choice" => {
+                let opts = e.req("options")?.arr()?;
+                if opts.len() != 2 {
+                    return Err(e.err("engine v0 shows 2 options"));
+                }
+                let mut options = vec![];
+                for o in &opts {
+                    let s = o.str()?;
+                    if s.len() > TEXT_COLS - 2 || s.contains('{') || s.contains('\n') {
+                        return Err(o.err(format!("an option is one line of up to {} characters", TEXT_COLS - 2)));
+                    }
+                    options.push(s);
+                }
+                let prompt = match e.get("prompt") {
+                    Some(p) => (p.str()?, p),
+                    None => ("", e.clone()),
+                };
+                let (label, values) = self.text_of(&prompt.1, prompt.0, &options)?;
+                let cancel = match e.opt_int_in("cancel", 0, 1)? {
+                    Some(c) => c.to_string(),
+                    None => "$FF".into(),
+                };
+                self.op("CHOICE", 1 - values);
+                self.w(label);
+                self.b(cancel);
+                self.store(&e.req("var")?)?;
+            }
+            "scene.change" => {
+                let s = e.req("scene")?;
+                let id = s.str()?;
+                let Sym::Scene(label) = self.sym(&s, id)? else {
+                    return Err(s.err(format!("\"{id}\" is not a scene")));
+                };
+                match (e.get("x"), e.get("y")) {
+                    (Some(x), Some(y)) => {
+                        self.push_const(x.int_in(-32768, 32767)? as i32);
+                        self.push_const(y.int_in(-32768, 32767)? as i32);
+                    }
+                    (None, None) => {
+                        for prop in ["0", "1"] {
+                            self.op("AGET", 1);
+                            self.b("0");
+                            self.b(prop);
+                        }
+                    }
+                    _ => return Err(e.err("give both x and y, or neither")),
+                }
+                let d = match e.get("direction") {
+                    Some(d) => dir_name(d.str()?).ok_or_else(|| d.err("not a direction"))?,
+                    None => "$FF",
+                };
+                self.op("SCENEV", -2);
+                self.w(label);
+                self.b(d);
+            }
+            "input.wait" => {
+                if e.opt_bool("touch", false)? {
+                    return Err(e.err(format!("waiting for a tap: {LATER}")));
+                }
+                let (mut pad, mut pad2) = (0u8, 0u8);
+                for b in e.req("buttons")?.arr()? {
+                    let name = b.str()?;
+                    let &(_, p, p2) =
+                        BUTTONS.iter().find(|(n, ..)| *n == name).ok_or_else(|| b.err(format!("unknown button \"{name}\"")))?;
+                    if p != 0xFF {
+                        pad |= 1 << p;
+                    }
+                    if p2 != 0xFF {
+                        pad2 |= 1 << p2;
+                    }
+                }
+                self.op("WAITBTN", 0);
+                self.b(format!("${pad:02X}"));
+                self.b(format!("${pad2:02X}"));
+            }
+            "raw.bytecode" => {
+                let h = e.req("hex")?;
+                let s = h.str()?;
+                if s.len() % 2 != 0 || !s.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    return Err(h.err("expected pairs of hex digits"));
+                }
+                for i in (0..s.len()).step_by(2) {
+                    self.b(format!("${}", &s[i..i + 2]));
+                }
+            }
+            _ => return Err(e.err(format!("\"{t}\": {LATER}"))),
+        }
+        if self.depth != start {
+            // Every event leaves the stack as it found it.
+            unreachable!("event {id} left the stack at {} (was {start})", self.depth);
+        }
+        Ok(())
+    }
+
+    /// The actor operand for an actorRef.
+    fn actor(&self, n: &N) -> Result<&'static str, String> {
+        Ok(match n.str()? {
+            "$self" => "SELF",
+            "$player" => "0",
+            id => match self.sym(n, id)? {
+                Sym::Actor { scene, index } if Some(scene.as_str()) == self.cx.scene => {
+                    // Leaked strings stay small: one per actor index.
+                    INDEXES[index as usize]
+                }
+                Sym::Actor { .. } => return Err(n.err(format!("actor \"{id}\" is in another scene"))),
+                _ => return Err(n.err(format!("\"{id}\" is not an actor"))),
+            },
+        })
+    }
+
+    fn push_const(&mut self, v: i32) {
+        let v = wrap16(v as i64);
+        if (0..=255).contains(&v) {
+            self.op("PUSHB", 1);
+            self.b(v.to_string());
+        } else {
+            self.op("PUSH", 1);
+            self.w(v.to_string());
+        }
+    }
+
+    fn alu(&mut self, name: &str) {
+        let unary = matches!(name, "NOT" | "NEG" | "ABS");
+        self.op("ALU", if unary { 0 } else { -1 });
+        self.b(format!("ALU_{name}"));
+    }
+
+    fn load(&mut self, n: &N, id: &str) -> Result<(), String> {
+        match self.sym(n, id)? {
+            Sym::Global(i) => {
+                self.op("LOAD", 1);
+                self.b(i.to_string());
+            }
+            Sym::Flag(i) => {
+                self.op("FLAG", 1);
+                self.w(i.to_string());
+            }
+            Sym::Const(v) => self.push_const(v),
+            Sym::SceneVar { scene, slot } => {
+                if Some(scene.as_str()) != self.cx.scene {
+                    return Err(n.err(format!("\"{id}\" belongs to scene \"{scene}\"")));
+                }
+                self.op("LOAD", 1);
+                self.b(slot.to_string());
+            }
+            Sym::ActorVar { actor, n: k } => {
+                if Some(actor.as_str()) != self.cx.actor {
+                    return Err(n.err(format!("\"{id}\" can only be used in the scripts of actor \"{actor}\"")));
+                }
+                self.op("LOADL", 1);
+                self.b(k.to_string());
+            }
+            Sym::Param { script, i } => {
+                let Some((me, count)) = self.cx.custom.filter(|(s, _)| *s == script) else {
+                    return Err(n.err(format!("\"{id}\" is a parameter of script \"{script}\"")));
+                };
+                let _ = me;
+                let k = self.depth + count as i32 - i as i32;
+                self.op("PICK", 1);
+                self.b(k.to_string());
+            }
+            _ => return Err(n.err(format!("\"{id}\" is not a variable"))),
+        }
+        Ok(())
+    }
+
+    fn store(&mut self, n: &N) -> Result<(), String> {
+        let id = n.str()?;
+        match self.sym(n, id)? {
+            Sym::Global(i) => {
+                self.op("STORE", -1);
+                self.b(i.to_string());
+            }
+            Sym::Flag(_) => return Err(n.err(format!("\"{id}\" is a flag: use flag.set"))),
+            Sym::SceneVar { scene, slot } => {
+                if Some(scene.as_str()) != self.cx.scene {
+                    return Err(n.err(format!("\"{id}\" belongs to scene \"{scene}\"")));
+                }
+                self.op("STORE", -1);
+                self.b(slot.to_string());
+            }
+            Sym::ActorVar { actor, n: k } => {
+                if Some(actor.as_str()) != self.cx.actor {
+                    return Err(n.err(format!("\"{id}\" can only be used in the scripts of actor \"{actor}\"")));
+                }
+                self.op("STOREL", -1);
+                self.b(k.to_string());
+            }
+            Sym::Param { script, i } => {
+                let Some((_, count)) = self.cx.custom.filter(|(s, _)| *s == script) else {
+                    return Err(n.err(format!("\"{id}\" is a parameter of script \"{script}\"")));
+                };
+                self.depth -= 1;
+                let k = self.depth + count as i32 - i as i32;
+                self.depth += 1;
+                self.op("PUT", -1);
+                self.b(k.to_string());
+            }
+            _ => return Err(n.err(format!("\"{id}\" is not a variable"))),
+        }
+        Ok(())
+    }
+
+    /// A constant expression's value (16-bit, as the engine computes it).
+    fn fold(&self, e: &N) -> Option<i32> {
+        match e.v {
+            Value::Num(v) if v.fract() == 0.0 => Some(wrap16(*v as i64)),
+            Value::Obj(_) => {
+                if let Some(c) = e.get("const") {
+                    return match self.g.syms.get(c.str().ok()?) {
+                        Some(Sym::Const(v)) => Some(*v),
+                        _ => None,
+                    };
+                }
+                let op = e.get("op")?.str().ok()?;
+                if op == "rnd" {
+                    return None;
+                }
+                let args: Vec<i32> = e.get("args")?.arr().ok()?.iter().map(|a| self.fold(a)).collect::<Option<_>>()?;
+                let (a, b) = (*args.first()? as i64, args.get(1).copied().unwrap_or(0) as i64);
+                let r = match (op, args.len()) {
+                    ("+", 2) => a + b,
+                    ("-", 2) => a - b,
+                    ("*", 2) => a * b,
+                    ("/", 2) => if b == 0 { 0 } else { a / b },
+                    ("%", 2) => if b == 0 { a } else { a % b },
+                    ("==", 2) => (a == b) as i64,
+                    ("!=", 2) => (a != b) as i64,
+                    ("<", 2) => (a < b) as i64,
+                    ("<=", 2) => (a <= b) as i64,
+                    (">", 2) => (a > b) as i64,
+                    (">=", 2) => (a >= b) as i64,
+                    ("and", 2) => (a != 0 && b != 0) as i64,
+                    ("or", 2) => (a != 0 || b != 0) as i64,
+                    ("min", 2) => a.min(b),
+                    ("max", 2) => a.max(b),
+                    ("neg", 1) => -a,
+                    ("not", 1) => (a == 0) as i64,
+                    ("abs", 1) => a.abs(),
+                    _ => return None,
+                };
+                Some(wrap16(r))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether an expression's value is always 0 or 1.
+    fn is_bool(&self, e: &N) -> bool {
+        if let Some(v) = self.fold(e) {
+            return v == 0 || v == 1;
+        }
+        if let Some(Ok(id)) = e.get("var").map(|v| v.str()) {
+            return matches!(self.g.syms.get(id), Some(Sym::Flag(_)));
+        }
+        matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
+    }
+
+    /// A condition: any value, tested against 0.
+    fn cond(&mut self, e: &N) -> Result<(), String> {
+        self.expr(e)
+    }
+
+    /// Push an expression's value.
+    fn expr(&mut self, e: &N) -> Result<(), String> {
+        if let Some(v) = self.fold(e) {
+            self.push_const(v);
+            return Ok(());
+        }
+        match e.v {
+            Value::Obj(_) => {}
+            _ => return Err(e.err("expected a whole number or an expression")),
+        }
+        if let Some(v) = e.get("var") {
+            return self.load(&v, v.str()?);
+        }
+        if let Some(c) = e.get("const") {
+            let id = c.str()?;
+            return Err(c.err(format!("\"{id}\" is not a constant")));
+        }
+        if e.get("engine").is_some() {
+            return Err(e.err(format!("engine values: {LATER}")));
+        }
+        if let Some(a) = e.get("actor") {
+            let a = self.actor(&a)?;
+            let p = e.req("prop")?;
+            let prop = match p.str()? {
+                "x" => "0",
+                "y" => "1",
+                "direction" => "2",
+                "visible" => "3",
+                s => return Err(p.err(format!("unknown property \"{s}\""))),
+            };
+            self.op("AGET", 1);
+            self.b(a);
+            self.b(prop);
+            return Ok(());
+        }
+        let opn = e.req("op")?;
+        let op = opn.str()?;
+        let args = e.req("args")?.arr()?;
+        let unary = matches!(op, "neg" | "not" | "abs" | "rnd");
+        if args.len() != if unary { 1 } else { 2 } {
+            return Err(e.err(format!("\"{op}\" takes {} argument(s)", if unary { 1 } else { 2 })));
+        }
+        if op == "and" || op == "or" {
+            for a in &args {
+                self.expr(a)?;
+                if !self.is_bool(a) {
+                    self.push_const(0);
+                    self.alu("NE");
+                }
+            }
+            self.alu(if op == "and" { "AND" } else { "OR" });
+            return Ok(());
+        }
+        for a in &args {
+            self.expr(a)?;
+        }
+        let name = match op {
+            "+" => "ADD",
+            "-" => "SUB",
+            "*" => "MUL",
+            "/" => "DIV",
+            "%" => "MOD",
+            "==" => "EQ",
+            "!=" => "NE",
+            "<" => "LT",
+            "<=" => "LE",
+            ">" => "GT",
+            ">=" => "GE",
+            "min" => "MIN",
+            "max" => "MAX",
+            "neg" => "NEG",
+            "not" => "NOT",
+            "abs" => "ABS",
+            "rnd" => {
+                self.op("RND", 0);
+                return Ok(());
+            }
+            _ => return Err(opn.err(format!("unknown operator \"{op}\""))),
+        };
+        self.alu(name);
+        Ok(())
+    }
+
+    /// A text page: pushes its values and returns the string's label and the value count.
+    fn text(&mut self, n: &N, options: &[&str]) -> Result<(String, i32), String> {
+        let s = n.str()?;
+        self.text_of(n, s, options)
+    }
+
+    fn text_of(&mut self, n: &N, s: &str, options: &[&str]) -> Result<(String, i32), String> {
+        let (body, ids) = layout(s, if options.is_empty() { TEXT_LINES } else { TEXT_LINES - options.len() })
+            .map_err(|m| n.err(m))?;
+        // The engine pops the first value first, so push them last to first.
+        for id in ids.iter().rev() {
+            self.load(n, id)?;
+        }
+        let mut bytes = body;
+        for o in options {
+            bytes.push(10);
+            bytes.extend_from_slice(b"  ");
+            bytes.extend(o.bytes());
+        }
+        bytes.push(0);
+        let label = self.g.label();
+        self.g.data.push(format!("{label}:"));
+        self.g.data.push(db_string(&bytes));
+        Ok((label, ids.len() as i32))
+    }
+}
+
+const INDEXES: [&str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"];
+
+/// The widest a value prints: "-32768".
+const VALUE_WIDTH: usize = 6;
+
+/// Lay text out for the text box: word-wrapped to TEXT_COLS, at most `max_lines` lines.
+/// `{$id}` becomes byte 1 (a value, popped when drawn). Returns the bytes (without the
+/// final 0) and the ids of the values in order.
+pub fn layout(s: &str, max_lines: usize) -> Result<(Vec<u8>, Vec<String>), String> {
+    enum Tok {
+        Ch(u8),
+        Val,
+    }
+    let mut ids = vec![];
+    let mut lines: Vec<Vec<u8>> = vec![];
+    for para in s.split('\n') {
+        // Words of tokens.
+        let mut words: Vec<Vec<Tok>> = vec![vec![]];
+        let mut rest = para;
+        while let Some(c) = rest.chars().next() {
+            if let Some(after) = rest.strip_prefix("{$") {
+                let end = after.find('}').ok_or("a {$ has no closing }")?;
+                ids.push(after[..end].to_owned());
+                words.last_mut().unwrap().push(Tok::Val);
+                rest = &after[end + 1..];
+                continue;
+            }
+            rest = &rest[c.len_utf8()..];
+            if c == ' ' {
+                words.push(vec![]);
+            } else if c.is_ascii_lowercase() || (' '..='_').contains(&c) {
+                words.last_mut().unwrap().push(Tok::Ch(c as u8));
+            } else {
+                return Err(format!("the font has no '{c}'"));
+            }
+        }
+        let width = |w: &[Tok]| w.iter().map(|t| if matches!(t, Tok::Val) { VALUE_WIDTH } else { 1 }).sum::<usize>();
+        let mut line: Vec<u8> = vec![];
+        let mut used = 0;
+        for word in words {
+            let ww = width(&word);
+            if used > 0 && used + 1 + ww > TEXT_COLS {
+                lines.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            if used > 0 {
+                line.push(b' ');
+                used += 1;
+            }
+            if ww > TEXT_COLS {
+                return Err(format!("a word is longer than a line ({TEXT_COLS} characters)"));
+            }
+            for t in word {
+                line.push(match t {
+                    Tok::Ch(c) => c,
+                    Tok::Val => 1,
+                });
+            }
+            used += ww;
+        }
+        lines.push(line);
+    }
+    if lines.len() > max_lines {
+        return Err(format!("text takes {} lines; {max_lines} fit", lines.len()));
+    }
+    Ok((lines.join(&10u8), ids))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_wraps_and_marks_values() {
+        let (b, ids) = layout("You got {$p_amount} coins.\nNow you have {$v_coins}.", 3).unwrap();
+        assert_eq!(b, b"You got \x01 coins.\nNow you have \x01.");
+        assert_eq!(ids, ["p_amount", "v_coins"]);
+        let (b, _) = layout("Hello, traveller! The garden is through the door to the east.", 3).unwrap();
+        assert_eq!(String::from_utf8(b).unwrap(), "Hello, traveller! The garden is\nthrough the door to the east.");
+        assert!(layout("a\nb\nc\nd", 3).unwrap_err().contains("4 lines"));
+        assert!(layout("caf\u{e9}", 3).unwrap_err().contains("font"));
+        // A value counts as 6 characters.
+        let (b, _) = layout("12345678901234567890123456 {$x}", 3).unwrap();
+        assert_eq!(b.iter().filter(|&&c| c == 10).count(), 1);
+    }
+
+    #[test]
+    fn strings_for_the_assembler() {
+        assert_eq!(db_string(b"Hi \"x\"\n\x01"), "        .db \"Hi \", 34, \"x\", 34, 10, 1");
+    }
+}

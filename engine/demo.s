@@ -16,6 +16,9 @@ V_TALKS = 0                     ; times the old man was talked to
 V_VISITS = 1                    ; times the room was entered
 V_ANSWER = 2                    ; the last answer to the old man (0 yes, 1 no)
 FL_MET = 0                      ; the old man has been talked to
+PLAYER_SPEED = $0100            ; a pixel a tick
+var_init:                       ; every variable starts at 0
+VAR_INIT_LEN = 0
 
 ; ---------------------------------------------------------------- scenes
 start_scene = scene_room
@@ -24,10 +27,9 @@ scene_room:
         .db ROOM
         .dw room_grid
         .dw room_init
-        .db 1                   ; exits: x, y, w, h, scene, arrival x, y
+        .db 1                   ; triggers: x, y, w, h, enter script, leave script
         .db 196, 64, 4, 32
-        .dw scene_garden
-        .db 10, 77
+        .dw to_garden, 0
         .db 2                   ; actors: flags, sprite, x, y, facing, talk script
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 80, DIR_DOWN
         .dw 0
@@ -40,13 +42,22 @@ scene_garden:
         .dw 0
         .db 1
         .db 0, 64, 4, 32
-        .dw scene_room
-        .db 182, 77
+        .dw to_room, 0
         .db 1
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 100, 130, DIR_DOWN
         .dw 0
 
 ; ---------------------------------------------------------------- scripts
+; The doors.
+to_garden:
+        .db OP_SCENE
+        .dw scene_garden
+        .db 10, 77, OP_STOP
+to_room:
+        .db OP_SCENE
+        .dw scene_room
+        .db 182, 77, OP_STOP
+
 ; Count visits; from the third, the old man waits by the rug instead.
 room_init:
         .db OP_LOAD, V_VISITS, OP_PUSHB, 1, OP_ALU, ALU_ADD, OP_STORE, V_VISITS
@@ -65,6 +76,7 @@ man_talk:
         .dw msg_hello
         .db OP_CHOICE
         .dw msg_ask
+        .db $FF                 ; B does nothing
         .db OP_DUP, OP_STORE, V_ANSWER
         .db OP_JNZ
         .dw .no

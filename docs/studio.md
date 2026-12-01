@@ -1,0 +1,134 @@
+# The studio compiler (phase 4)
+
+`gc-studio` turns a project folder (the formats in `schemas/`) into a cart image. The editor
+(phase 5) will run the same crate compiled to WASM; until then, the command line does it:
+
+```
+gcs studio build examples/demo                  # writes examples/demo/build/demo.tgc
+gcs studio build DIR -o out/game.tgc            # .sym, .map and .s are written beside it
+```
+
+| Output | What |
+|---|---|
+| `.tgc` | the cart image, both security checks passing |
+| `.sym` | every label, `BB:AAAA name`, as `gcs asm` writes |
+| `.map` | JSON: each variable's RAM address (flags with their bit), each scene's address, each event's address (`g_ev_<id>` labels). For the editor's live watch and, later, script tracing |
+| `.s` | the generated assembly, for reading and debugging |
+
+Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.scripts.interact[2]: "v_x" doesn't exist`), and a build reports all the errors it can find, not just the first.
+
+## How it works
+
+1. **Load** `project.json` and every `*.json` in `scenes/`, `sprites/`, `backgrounds/` and
+   `scripts/`, with a small JSON parser that keeps key order and reports line and column.
+   Anything engine v0 can't do yet is an error that says so (below).
+2. **Names.** Every id gets a meaning: a global variable slot (0-255), a flag (0-1023), a
+   constant, a scene, an actor index, and so on. Ids must be unique across the project.
+   Scene variables take the slots after the globals, and every scene reuses the same ones.
+3. **Images.** PNGs are converted to the four pens (`image.rs`): up to 4 opaque colours map
+   exactly (by `colourOrder`, or by brightness), anything else is quantised by luminance with
+   brightness, contrast and optional ordered or error-diffusion dithering. Transparent pixels
+   are pen 0, which sprites don't draw. Backgrounds must be 200x160.
+4. **Sprites.** Each frame is cut from its sheet and trimmed to its visible pixels; identical
+   frames, animations and sprite records are stored once. Facings: `all` serves every
+   direction; `side` faces right and is mirrored by the DMA for left, unless the sprite has a
+   `left` set; down and up use `down` and `up` when given, else `side`. A mirrored frame is
+   reflected about the origin, so asymmetric art stays in place. Ping-pong animations are
+   unrolled into a loop. The engine knows two animations per actor: the one it stands with
+   (`idle`, or the actor's `animation`) and `walk` (or the standing one if there is none).
+5. **Image banks.** Each background starts a 256x256 bank; frames are packed into the space
+   left (a guillotine packer), then into new banks. The bank pair holding a security check 2
+   byte is skipped (`docs/engine.md`, "Packing constraint").
+6. **Scripts** become VM bytecode (`script.rs`). The compiler tracks the thread's stack depth
+   everywhere, so custom script parameters and loop counters live on the stack and are reached
+   with PICK and PUT, and it checks that no thread can need more than the 16 stack entries,
+   following calls. Recursion is an error.
+7. **Assembly.** One file, `game.s`, includes the engine and holds every table, script,
+   string and collision grid, then the image banks. gc-asm assembles it and gc-pack packs it.
+   The engine, scripts and data must fit in banks `$20`-`$21` (16,352 bytes); the summary line
+   shows how much they take.
+
+### Where things go at run time
+
+| Project | Engine |
+|---|---|
+| the player | actor 0 in every scene, moved by the D-pad at `player.speed` |
+| scene actors | actors 1-15, in file order |
+| animated areas | actors after them: visible, not solid, playing their animation |
+| actor `interact` | its talk script: locks the player, which is unlocked when the script ends |
+| actor `init`, `update`; scene `update` | threads the scene's init script starts (`update` runs its events, waits a tick and repeats) |
+| actor variables with initial values | set by the actor's init thread |
+| scene variables | reset by the scene's init script |
+| global variables and flags | `var_init`, copied into RAM at boot |
+| triggers | the scene's trigger table, with enter and leave scripts |
+| custom scripts | subroutines: the caller pushes the arguments (0 for any left out), calls and drops them |
+| text | word-wrapped to 31 characters a line, at most 3 lines a page (2 with a choice's options); `{$id}` prints a variable, counted as 6 characters |
+| positions | the origin, as in the editor; the engine keeps hitbox corners and converts |
+
+## What engine v0 supports
+
+Scenes: `topdown`, a background, collision, scene variables, actors, triggers, animated
+areas, and `init` and `update` scripts. Actors: `static` movement, `solid`, `visible`,
+`direction`, a starting `animation`, up to 4 variables, and `init`, `interact` and `update`
+scripts. Sprites: PNG sheets with `rect` frames, all facing sets, loop and ping-pong.
+
+Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.while`,
+`control.wait`, `control.wait_until`, `control.call`, `control.stop`, `var.set`, `var.add`,
+`var.random`, `flag.set`, `flag.toggle`, `actor.move_to`, `actor.move_by`,
+`actor.set_position`, `actor.face` (a direction or towards an actor), `actor.show`,
+`actor.hide`, `text.show`, `text.choice` (2 options, with an optional B cancel),
+`scene.change`, `input.wait` (buttons), `raw.bytecode`. Disabled events are left out.
+
+Expressions: numbers, variables, flags, script parameters, constants, actor `x`, `y`,
+`direction` and `visible`, and every operator in the schema. Constant parts are folded at
+compile time with the engine's 16-bit rules.
+
+### Not yet (each is a build error that says so)
+
+| What | When |
+|---|---|
+| `pointclick` scenes, touch regions, scene `touch` scripts, `input.wait` with `touch` | phase 6 (touch) |
+| sound and music events, frame sound events, the WAV converter | phase 6 (the sound driver comes first) |
+| save and password events | phase 6 |
+| Aseprite sources (`sourceFrame`) | next: the decoder needs only zlib, which the png crate brings |
+| the cart icon (a warning; the cart builds without one) | next: needs a check of how the BIOS reads its coordinates |
+| `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
+| 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
+
+Scripted moves ignore collision in v0; an event that asks for `"collide": true` gets a
+warning. Once/hold animations and `then` loop (a warning says so), and frame events are
+ignored with a warning.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| engine, scripts, strings, scene data, grids | 16,352 bytes (banks `$20`-`$21`); about 9.9 KB are free with the demo |
+| global variables plus the largest scene's variables | 256 |
+| flags | 1024 |
+| actors per scene (player, actors, animated areas) | 16 |
+| triggers per scene | 16 |
+| threads at a scene's start (init, actor init and update threads, scene update) | 8 |
+| stack per thread | 16 words |
+| distinct sprite frames | 256 |
+| image banks | up to `$7F` (a 2 MiB cart); the cart size is the smallest that fits unless `romSize` says |
+
+A collision grid takes 500 bytes and identical grids are shared, so the first limit to hit is
+likely the 16 KB: far data banks come later.
+
+## Tests
+
+- `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text
+  layout.
+- `crates/gc-studio/tests/features.rs`: a feature project built in memory and run under the
+  BIOS (calls with parameters, loops, expressions, initial values, flags, actor and scene
+  variables and threads, text, choice cancel, waiting for a button, moves, facing, visibility,
+  trigger enter and leave, speed 1.5, ping-pong, left facings), every kind of error, and
+  the security check bank.
+- `crates/gcs/src/demo.rs`, `phase4_example_project_plays_like_the_phase3_demo`: phase 4's
+  "done when". `examples/demo` is the phase 3 demo as a project (its art is `demo.rs`'s, as
+  PNGs; `the_example_art_is_the_demo_art` keeps them equal). Compiled, it plays like the
+  hand-written demo, whose screens the phase 3 tests check pixel by pixel: same input, same
+  screen, through talking (yes and no), both doors twice and the third-visit script. The only
+  differences allowed are a frame or two while the CPU draws the text box, because the
+  compiled cart blits trimmed frames and so reaches the vblank at a slightly different point.

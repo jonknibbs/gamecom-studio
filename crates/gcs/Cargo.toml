@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 gc-pack.workspace = true
 gc-asm.workspace = true
+gc-studio.workspace = true
 
 [dev-dependencies]
 gc-core.workspace = true

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../schemas/project.schema.json",
+  "format": "gcs-project",
+  "version": 1,
+  "cart": { "name": "DEMO", "programId": "0000" },
+  "start": { "scene": "sc_room", "x": 45, "y": 86, "direction": "down" },
+  "player": { "sprite": "sp_hero", "speed": 1 },
+  "variables": {
+    "v_answer": { "name": "answer", "kind": "number", "description": "The last answer to the old man: 0 yes, 1 no." },
+    "v_met": { "name": "met_old_man", "kind": "flag" },
+    "v_talks": { "name": "talks", "kind": "number", "description": "Times the old man was talked to." },
+    "v_visits": { "name": "visits", "kind": "number", "description": "Times the room was entered." }
+  }
+}

@@ -10,12 +10,15 @@ Early days. What works today:
   checks the console makes.
 - **`gc-asm`**: an SM8521 assembler. It is tested by reassembling the code of commercial carts
   and requiring identical bytes.
+- **`gc-studio`**: the compiler. It turns a project (scenes, sprites, backgrounds and
+  event scripts as JSON, art as PNG) into a cartridge image for the engine in `engine/`.
 - **`gcs`**: the command line.
 
 ```
 gcs cartinfo [ROM...]     header fields and both security checks
 gcs asm SRC [-o OUT]      assemble SRC into a cart image, plus a .sym file of labels
 gcs hello [OUT]           write a small test ROM
+gcs studio build DIR      compile a studio project, such as examples/demo
 ```
 
 The plan, including the editor, the engine and the project file formats, is in

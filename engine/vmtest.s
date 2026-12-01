@@ -11,16 +11,26 @@
         .org $4020
         .include "engine.s"
 
+PLAYER_SPEED = $0100
+var_init:
+        .dw 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .dw 0, 0, 0, 0, 0, 0, 0
+        .dw 1234                ; v31 starts at 1234
+VAR_INIT_LEN = 64
+
 start_scene:
         .db ROOM
         .dw room_grid
         .dw t_init
-        .db 0                   ; no exits
-        .db 1
+        .db 0                   ; no triggers
+        .db 2
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 110, DIR_DOWN    ; drawn at y 100-115: under the box's top edge
         .dw 0
+        .db F_ACTIVE | F_VISIBLE, SPR_MAN, 100, 20, DIR_DOWN
+        .dw 0
 
-; Results: v0..v14 as listed in the test, v15 = $BEEF when the script got to the end.
+; Results: v0..v14 and v16..v31 as listed in the test, v15 = $BEEF when the script got to
+; the end.
 t_init:
         .db OP_PUSHB, 7, OP_PUSHB, 6, OP_ALU, ALU_MUL, OP_STORE, 0              ; 42
         .db OP_PUSH
@@ -78,6 +88,46 @@ t_init:
         .db OP_ALU, ALU_XOR, OP_PUSH
         .dw $0FF0
         .db OP_ALU, ALU_AND, OP_STORE, 14                                       ; $0FF0
+        ; v16, v17: PICK and PUT
+        .db OP_PUSHB, 5, OP_PUSHB, 6, OP_PICK, 1, OP_STORE, 16                 ; 5
+        .db OP_PUSHB, 9, OP_PUT, 1, OP_DROP, OP_STORE, 17                       ; 9
+        ; v18-v23: signed division and remainder, min, max, abs
+        .db OP_PUSH
+        .dw -7
+        .db OP_PUSHB, 2, OP_ALU, ALU_DIV, OP_STORE, 18                          ; -3
+        .db OP_PUSH
+        .dw -7
+        .db OP_PUSHB, 2, OP_ALU, ALU_MOD, OP_STORE, 19                          ; -1
+        .db OP_PUSHB, 7, OP_PUSH
+        .dw -2
+        .db OP_ALU, ALU_DIV, OP_STORE, 20                                       ; -3
+        .db OP_PUSHB, 3, OP_PUSH
+        .dw -4
+        .db OP_ALU, ALU_MIN, OP_STORE, 21                                       ; -4
+        .db OP_PUSHB, 3, OP_PUSH
+        .dw -4
+        .db OP_ALU, ALU_MAX, OP_STORE, 22                                       ; 3
+        .db OP_PUSH
+        .dw -9
+        .db OP_ALU, ALU_ABS, OP_STORE, 23                                       ; 9
+        ; v24, v25: the player's origin (the demo sprites' origin is the hitbox corner)
+        .db OP_AGET, 0, 0, OP_STORE, 24                                         ; 40
+        .db OP_AGET, 0, 1, OP_STORE, 25                                         ; 110
+        ; The old man: put him at 150, 20, then walk him to 160, 20 without waiting
+        .db OP_PUSHB, 150, OP_PUSHB, 20, OP_APOSV, 1
+        .db OP_AGET, 1, 0, OP_STORE, 26                                         ; 150
+        .db OP_PUSHB, 160, OP_PUSHB, 20, OP_AMOVEV, 1, 0
+        .db OP_AGET, 1, 0, OP_STORE, 27                                         ; 150: not yet
+        .db OP_STARTA, 1
+        .dw .owned                                                              ; his variable 0 = 33
+        .db OP_START
+        .dw .locker
+        .db OP_WAIT
+        .dw 20
+        .db OP_AFACEA, 1, 0                                                     ; the player is left and below
+        .db OP_AGET, 1, 2, OP_STORE, 28                                         ; DIR_LEFT
+        .db OP_AGET, 1, 0, OP_STORE, 29                                         ; 160: arrived
+        .db OP_AGET, 1, 3, OP_STORE, 30                                         ; visible: 1
         .db OP_PUSH
         .dw $BEEF
         .db OP_STORE, 15
@@ -85,8 +135,16 @@ t_init:
         ; and a fourth line dropped.
         .db OP_TEXT
         .dw .msg
+        ; Values in text: the first one pops first.
+        .db OP_PUSHB, 0, OP_LOAD, 31, OP_PUSH
+        .dw -1234
+        .db OP_TEXT
+        .dw .values
         .db OP_STOP
 .msg:   .db "Lower case: abc~\n0123456789012345678901234567890123\nLINE 3\nLINE 4", 0
+.values: .db "VALUE ", 1, " AND ", 1, "\nZERO ", 1, 0
+.owned: .db OP_PUSHB, 33, OP_STOREL, 0, OP_STOP
+.locker: .db OP_LOCK, OP_STOP                                                   ; unlocks as it stops
 .sub:   .db OP_PUSHB, 99, OP_STORE, 7, OP_RET
 .other: .db OP_PUSHB, 77, OP_STORE, 8, OP_STOP
 

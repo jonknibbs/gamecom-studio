@@ -25,8 +25,10 @@ OP_CALL = 13                    ; address: push the return address, jump
 OP_RET = 14                     ; pop the return address
 OP_WAIT = 15                    ; ticks (word)
 OP_WAITV = 16                   ; pop ticks
-OP_WAITBTN = 17                 ; pad mask: wait until one of those buttons is newly pressed
-OP_LOCK = 18                    ; the D-pad stops moving the player
+OP_WAITBTN = 17                 ; pad mask, pad2 mask: wait until one of those buttons is
+                                ; newly pressed
+OP_LOCK = 18                    ; the D-pad stops moving the player until UNLOCK, or until
+                                ; this thread stops
 OP_UNLOCK = 19
 OP_AMOVE = 20                   ; actor, x, y: walk there (ignores collision), wait until there
 OP_APOS = 21                    ; actor, x, y: put it there
@@ -39,11 +41,25 @@ OP_DUP = 27
 OP_DROP = 28
 OP_START = 29                   ; address: start a thread with the same owner
 OP_TEXT = 30                    ; string: show it in the text box, wait for A, close it
-OP_CHOICE = 31                  ; string: prompt and options; push the chosen option (0-1)
-VM_OP_COUNT = 32
+OP_CHOICE = 31                  ; string, cancel: prompt and options; push the chosen option
+                                ; (0-1), or the cancel index when B is pressed ($FF: B
+                                ; does nothing)
+OP_PICK = 32                    ; n: push a copy of the stack entry n below the top
+OP_PUT = 33                     ; n: pop, then store it in the entry n below the top
+OP_AGET = 34                    ; actor, property: push its origin x (0), origin y (1),
+                                ; facing (2) or visibility (3: 1/0)
+OP_AMOVEV = 35                  ; actor, wait: pop y, x (origin); walk there; wait=1: until
+                                ; it arrives
+OP_APOSV = 36                   ; actor: pop y, x (origin); put it there
+OP_AFACEA = 37                  ; actor, other: face towards the other actor
+OP_STARTA = 38                  ; actor, address: start a thread owned by that actor
+OP_SCENEV = 39                  ; scene (word), facing ($FF: keep): pop y, x (the player's
+                                ; origin there); change scene
+VM_OP_COUNT = 40
 
-; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0;
-; division and remainder are unsigned (x / 0 = 0, x % 0 = x).
+; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
+; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
+; x % 0 = x).
 ALU_ADD = 0
 ALU_SUB = 1
 ALU_MUL = 2
@@ -58,8 +74,11 @@ ALU_LT = 10
 ALU_LE = 11
 ALU_GT = 12
 ALU_GE = 13
-ALU_NOT = 14                    ; unary: 1 if zero, else 0
-ALU_NEG = 15                    ; unary
+ALU_MIN = 14
+ALU_MAX = 15
+ALU_NOT = 16                    ; unary: 1 if zero, else 0
+ALU_NEG = 17                    ; unary
+ALU_ABS = 18                    ; unary
 ALU_UNARY = ALU_NOT
 
 SELF = $FF                      ; actor operand: the thread's owner (the player if none)
@@ -126,6 +145,9 @@ run_threads:
         br nz, .text
         mov r0, pad_new
         and r0, T_ARG(rr14)
+        mov r1, pad2_new
+        and r1, T_WAIT(rr14)
+        or r0, r1
         cmp r0, #0
         br z, .next
         br .go
@@ -171,7 +193,8 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_flag, op_setflag, op_alu, op_jmp, op_jz, op_jnz, op_call, op_ret
         .dw op_wait, op_waitv, op_waitbtn, op_lock, op_unlock, op_amove, op_apos
         .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
-        .dw op_text, op_choice
+        .dw op_text, op_choice, op_pick, op_put, op_aget, op_amovev, op_aposv, op_afacea
+        .dw op_starta, op_scenev
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -276,11 +299,58 @@ vm_flag:
 bit_masks:
         .db $01, $02, $04, $08, $10, $20, $40, $80
 
+; rr8 = the address of the stack entry n below the top (n: byte operand at the PC), and
+; r4 = 1; r4 = 0 if there is no such entry.
+pick_slot:
+        mov r7, (rr12)+
+        mov r4, T_SP(rr14)
+        cmp r7, r4
+        br nc, .none
+        sub r4, r7
+        dec r4
+        call stack_slot
+        mov r4, #1
+        ret
+.none:  clr r4
+        ret
+
+; r4 = the offset (signed) from the origin to the hitbox of the actor at rr10, along x
+; (r7 = 0) or y (r7 = 1). Uses rr8.
+origin_off:
+        mov r4, A_SPRITE(rr10)
+        call sprite_addr
+        add r9, r7
+        adc r8, #0
+        mov r4, 2(rr8)
+        ret
+
+; Pop y, then x: an origin for the actor at rr10. r0, r1 = its hitbox position there.
+pop_xy: call vm_pop
+        mov r2, r1
+        call vm_pop
+        mov r3, r1
+        clr r7
+        call origin_off
+        add r3, r4
+        mov r7, #1
+        call origin_off
+        add r2, r4
+        mov r0, r3
+        mov r1, r2
+        ret
+
 ; ---------------------------------------------------------------- opcodes
+; The thread ends; if it locked the player, the player is unlocked.
 op_stop:
         clr r0
         mov T_STATE(rr14), r0
-        ret                     ; out of vm_run
+        mov r0, lock
+        dec r0
+        cmp r0, r15
+        br nz, .out
+        clr r0
+        mov lock, r0
+.out:   ret                     ; out of vm_run
 
 op_push:
         call vm_word
@@ -342,7 +412,7 @@ op_alu: mov r7, (rr12)+
         call vm_pop
         movw rr2, rr0           ; b
 .unary: call vm_pop             ; a
-        cmp r7, #ALU_NEG + 1
+        cmp r7, #ALU_ABS + 1
         br nc, alu_done         ; unknown: leave a
         sll r7
         jmp @alu_ops(r7)
@@ -351,7 +421,19 @@ alu_done:
 
 alu_ops:
         .dw alu_add, alu_sub, alu_mul, alu_div, alu_mod, alu_and, alu_or, alu_xor
-        .dw alu_eq, alu_ne, alu_lt, alu_le, alu_gt, alu_ge, alu_not, alu_neg
+        .dw alu_eq, alu_ne, alu_lt, alu_le, alu_gt, alu_ge, alu_min, alu_max
+        .dw alu_not, alu_neg, alu_abs
+
+alu_min: cmpw rr0, rr2
+        br le, alu_done
+        movw rr0, rr2
+        br alu_done
+alu_max: cmpw rr0, rr2
+        br ge, alu_done
+        movw rr0, rr2
+        br alu_done
+alu_abs: bbc r0, #7, alu_done
+        br alu_neg
 
 alu_add: addw rr0, rr2
         br alu_done
@@ -389,10 +471,10 @@ alu_ge: cmpw rr0, rr2
         br ge, alu_true
 alu_false:
         movw rr0, #0
-        br alu_done
+        jmp push_next
 alu_true:
         movw rr0, #1
-        br alu_done
+        jmp push_next
 
 ; rr0 = a * b, low 16 bits: al*bl + ((ah*bl + al*bh) << 8).
 alu_mul:
@@ -410,12 +492,36 @@ alu_mul:
         jmp alu_done
 
 alu_div:
-        call udiv
+        call sdiv
         jmp alu_done
 alu_mod:
-        call udiv
+        call sdiv
         movw rr0, rr8
         jmp alu_done
+
+; Signed rr0 / rr2, truncating: quotient in rr0, remainder (with the dividend's sign) in
+; rr8. Uses r4, r10, r11.
+sdiv:   mov r10, r0             ; bit 7: the remainder's sign
+        mov r11, r0
+        xor r11, r2             ; bit 7: the quotient's sign
+        bbc r0, #7, .a
+        com r0
+        com r1
+        addw rr0, #1
+.a:     bbc r2, #7, .b
+        com r2
+        com r3
+        addw rr2, #1
+.b:     call udiv
+        bbc r11, #7, .q
+        com r0
+        com r1
+        addw rr0, #1
+.q:     bbc r10, #7, .r
+        com r8
+        com r9
+        addw rr8, #1
+.r:     ret
 
 ; Unsigned rr0 / rr2: quotient in rr0, remainder in rr8 (rr2 = 0: rr0 = 0, rr8 = a).
 udiv:   movw rr8, #0
@@ -471,6 +577,8 @@ op_ret: call vm_pop
 op_wait:
         call vm_word
 wait_rr0:
+        cmpw rr0, #0            ; 0: carry on next tick
+        jmp z, vm_yield
         movw T_WAIT(rr14), rr0
         mov r0, #TS_TICKS
         mov T_STATE(rr14), r0
@@ -482,12 +590,15 @@ op_waitv:
 op_waitbtn:
         mov r0, (rr12)+
         mov T_ARG(rr14), r0
+        mov r0, (rr12)+
+        mov T_WAIT(rr14), r0
         mov r0, #TS_BUTTON
         mov T_STATE(rr14), r0
         jmp vm_yield
 
 op_lock:
-        mov r0, #1
+        mov r0, r15             ; the thread record's low byte, plus 1: never 0
+        inc r0
         mov lock, r0
         jmp vm_next
 op_unlock:
@@ -504,6 +615,7 @@ op_amove:
         mov r0, A_FLAGS(rr10)
         or r0, #F_MOVING
         mov A_FLAGS(rr10), r0
+amove_wait:
         movw rr0, rr10          ; T_ARG = actor index = (rr10 - actors) / 32
         subw rr0, #actors
         srl r1
@@ -556,6 +668,8 @@ op_scene:
         mov next_x, r0
         mov r0, (rr12)+
         mov next_y, r0
+        mov r0, #$FF
+        mov next_dir, r0
         jmp vm_yield
 
 op_rnd: call random             ; rr0 = random
@@ -597,7 +711,129 @@ op_text:
 op_choice:
         call vm_word
         call show_choice
+        mov r0, (rr12)+
+        mov T_WAIT(rr14), r0    ; the cancel index
         mov r0, #TS_CHOICE
 text_wait:
         mov T_STATE(rr14), r0
+        jmp vm_yield
+
+op_pick:
+        call pick_slot
+        movw rr0, #0
+        cmp r4, #0
+        jmp z, push_next
+        movw rr0, @rr8
+        jmp push_next
+op_put: call vm_pop
+        call pick_slot
+        cmp r4, #0
+        br z, .none
+        movw @rr8, rr0
+.none:  jmp vm_next
+
+op_aget:
+        call vm_actor
+        mov r7, (rr12)+
+        cmp r7, #2
+        br nc, .dir
+        call origin_off         ; origin = hitbox position - offset
+        clr r2
+        mov r3, r4
+        bbc r3, #7, .pos
+        mov r2, #$FF
+.pos:   movw rr8, rr10
+        add r9, r7
+        adc r8, #0
+        add r9, r7
+        adc r8, #0
+        clr r0
+        mov r1, A_X(rr8)
+        subw rr0, rr2
+        jmp push_next
+.dir:   clr r0
+        cmp r7, #2
+        br nz, .vis
+        mov r1, A_DIR(rr10)
+        jmp push_next
+.vis:   mov r1, A_FLAGS(rr10)
+        srl r1
+        and r1, #1
+        jmp push_next
+
+op_amovev:
+        call vm_actor
+        call pop_xy
+        mov A_TX(rr10), r0
+        mov A_TY(rr10), r1
+        mov r0, A_FLAGS(rr10)
+        or r0, #F_MOVING
+        mov A_FLAGS(rr10), r0
+        mov r0, (rr12)+         ; 1: wait until it arrives
+        cmp r0, #0
+        jmp nz, amove_wait
+        jmp vm_next
+
+op_aposv:
+        call vm_actor
+        call pop_xy
+        mov A_X(rr10), r0
+        mov A_Y(rr10), r1
+        clr r0
+        mov A_X+1(rr10), r0
+        mov A_Y+1(rr10), r0
+        jmp vm_next
+
+; Face right or left if the other actor is further away across than up or down, else
+; down or up (comparing hitbox positions).
+op_afacea:
+        call vm_actor
+        movw rr2, rr10
+        call vm_actor
+        mov r0, A_X(rr10)
+        mov r1, A_Y(rr10)
+        movw rr10, rr2
+        mov r2, A_X(rr10)
+        mov r3, A_Y(rr10)
+        mov r7, #DIR_RIGHT      ; r4 = |dx|, r7 = the way across
+        mov r4, r0
+        sub r4, r2
+        br nc, .h
+        mov r7, #DIR_LEFT
+        mov r4, r2
+        sub r4, r0
+.h:     mov r8, #DIR_DOWN       ; r9 = |dy|, r8 = the way up or down
+        mov r9, r1
+        sub r9, r3
+        br nc, .v
+        mov r8, #DIR_UP
+        mov r9, r3
+        sub r9, r1
+.v:     mov r1, r7
+        cmp r4, r9
+        br ugt, .set
+        mov r1, r8
+.set:   mov r0, A_ANIM(rr10)
+        call set_anim
+        jmp vm_next
+
+op_starta:
+        mov r2, (rr12)+
+        cmp r2, #SELF
+        br nz, .go
+        mov r2, T_OWNER(rr14)
+.go:    call vm_word
+        call thread_start
+        jmp vm_next
+
+op_scenev:
+        clr r4
+        call actor_ptr          ; the player
+        call pop_xy
+        mov next_x, r0
+        mov next_y, r1
+        call vm_word
+        movw next_scene, rr0
+        mov r0, (rr12)+
+        mov next_dir, r0
         jmp vm_yield

@@ -94,18 +94,29 @@ Actor layout, offsets in `ram.s`:
 
 ## Data (ROM)
 
-Until the phase 4 compiler exists, the demo's data is hand-written in `engine/demo.s`, with
-images and grids made by `crates/gcs/src/demo.rs`. These are the formats the compiler will
-emit. All words are big-endian.
+The phase 4 compiler (`docs/studio.md`) emits these formats from project files. The demo's
+data is hand-written in `engine/demo.s`, with images and grids made by
+`crates/gcs/src/demo.rs`. All words are big-endian.
+
+A game file includes `engine.s` and provides `start_scene`, `sprites` (a word table),
+`frames`, `var_init` with `VAR_INIT_LEN` (bytes copied over `vars` and on into `flags` at
+boot: the initial values) and `PLAYER_SPEED` (pixels a tick, 8.8 fixed point; the fraction
+carries over from tick to tick).
 
 - **Scene:** background image bank (DMBR); collision grid (word); init script (word, 0:
-  none); exits (count, then 8 bytes each: x, y, w, h, destination scene word, arrival x, y);
-  actors (count, then flags, sprite, x, y, facing and talk script word each). Actor 0 is the player. On an exit, the new scene starts with the player
-  at the arrival point, keeping its facing.
+  none); triggers (count, at most 16, then 8 bytes each: x, y, w, h, enter script word, leave
+  script word, 0: none); actors (count, then flags, sprite, x, y, facing and talk script word
+  each). Actor 0 is the player. When the player's hitbox comes to overlap a trigger, its
+  enter script starts (owned by the scene); when it stops overlapping, its leave script
+  does. The triggers the player is in when a scene starts don't fire. A door is a trigger
+  whose enter script changes scene.
 - **Collision grid:** 25x20 cells of 8x8 pixels, one byte each, row by row (500 bytes). 0 is
   open and anything else is solid; there is room for other cell types (one-way, ladder).
-- **Sprite:** hitbox width and height, animation count, then for each animation four
-  animation pointers: down, up, right, left.
+- **Sprite:** hitbox width and height, the hitbox's offset from the actor's origin (x, y,
+  signed), animation count, then for each animation four animation pointers: down, up,
+  right, left. Actors are stored by their hitbox's top-left; scripts place and read them by
+  their origin (the opcodes ending in V, and AGET), using that offset. The demo's sprites
+  have offset 0, 0.
 - **Animation:** flags (bit 0: mirrored), step count, then frame index and duration in ticks
   per step. Animations loop. A left-facing animation is the right-facing one with the mirror
   flag, drawn with DMC bit 4 (source lines read backwards).
@@ -116,8 +127,9 @@ emit. All words are big-endian.
 **Packing constraint:** the security check 2 byte has to stay unused. For program id *p*, row
 `checksum(p) & 15` of the table names three file offsets (all below `0x8C00`). At least one
 of them must hold no code or data. For id 0 those offsets are `08A7`, `5673` and `6B41`, so the
-demo keeps banks `$22`-`$23` empty. The phase 4 compiler has to reserve that byte when it
-places data.
+demo keeps banks `$22`-`$23` empty. The compiler leaves out of its image banks the bank pair
+holding the row's highest offset above `0x4000`; every row but row 10 has one, and row 10's
+offsets are all in bank `$21`, which is free unless the code and data fill it.
 
 ## Milestone 2 (2026-12-01)
 
@@ -136,7 +148,12 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 
 - **Starting scripts.** A scene's init script starts when the scene does (owner: none).
   Pressing A while facing an actor with a talk script starts that script, owned by the actor,
-  unless it is already running. A scene change ends every thread and unlocks the player.
+  unless it is already running. Triggers start their scripts (above). A scene change ends
+  every thread and unlocks the player.
+- **The stack** holds 16 words. PICK and PUT reach entries below the top, which is how the
+  compiler keeps script parameters and loop counters there.
+- **Locking.** LOCK records which thread locked the player; when that thread stops, the
+  player is unlocked.
 - **Actor operands** are scene actor indexes (0 = the player) or `SELF` ($FF): the owner,
   or the player for scene scripts. Scene scripts' actor variables are the player's.
 - **Scripted walks** move one pixel per tick, x first, with the walk animation, ignoring
@@ -149,22 +166,29 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 3, 4 | LOAD, STORE | var | push / pop a global variable |
 | 5, 6 | LOADL, STOREL | n | the owner's actor variable n (0-3) |
 | 7, 8 | FLAG, SETFLAG | flag (word) | push 0/1; pop and set or clear |
-| 9 | ALU | op | pop b, a; push a op b. add sub mul div mod and or xor, eq ne lt le gt ge (signed, 1/0), not neg (unary). div and mod are unsigned; x/0 = 0 |
+| 9 | ALU | op | pop b, a; push a op b: add sub mul div mod and or xor, eq ne lt le gt ge (signed, 1/0), min max; not neg abs are unary. div truncates towards 0 and mod takes the dividend's sign; x/0 = 0, x%0 = x |
 | 10-12 | JMP, JZ, JNZ | address | jump; pop and jump if zero / not zero |
 | 13, 14 | CALL, RET | address | the return address goes on the thread's stack |
-| 15, 16 | WAIT, WAITV | ticks (word) / pop | wait that many ticks |
-| 17 | WAITBTN | pad mask | wait for one of those buttons to be pressed |
-| 18, 19 | LOCK, UNLOCK | | stop / restore D-pad control of the player |
+| 15, 16 | WAIT, WAITV | ticks (word) / pop | wait that many ticks (0: until the next tick) |
+| 17 | WAITBTN | pad mask, pad2 mask | wait for one of those buttons to be pressed |
+| 18, 19 | LOCK, UNLOCK | | stop / restore D-pad control of the player (also restored when the locking thread stops) |
 | 20 | AMOVE | actor, x, y | walk there; the thread waits until it arrives |
 | 21 | APOS | actor, x, y | put it there |
 | 22 | AFACE | actor, facing | |
 | 23, 24 | ASHOW, AHIDE | actor | visibility (a hidden actor still blocks) |
-| 25 | SCENE | scene (word), x, y | change scene; the player arrives at x, y |
+| 25 | SCENE | scene (word), x, y | change scene; the player arrives at x, y (hitbox), keeping its facing |
 | 26 | RND | | pop n, push 0 .. n-1 |
 | 27, 28 | DUP, DROP | | |
 | 29 | START | address | start another thread with the same owner |
 | 30 | TEXT | string | show it in the text box; wait for A; close it |
-| 31 | CHOICE | string | prompt line plus 1-2 option lines; Up/Down/A; push the option's index |
+| 31 | CHOICE | string, cancel | prompt line plus 1-2 option lines; Up/Down/A; push the option's index. B picks the cancel index ($FF: B does nothing) |
+| 32, 33 | PICK, PUT | n | push a copy of the entry n below the top / pop, then store in the entry n below the top |
+| 34 | AGET | actor, property | push its origin x (0), origin y (1), facing (2), or 1 if visible (3) |
+| 35 | AMOVEV | actor, wait | pop y, x (origin): walk there; wait = 1: the thread waits until it arrives |
+| 36 | APOSV | actor | pop y, x (origin): put it there |
+| 37 | AFACEA | actor, other | face the other actor: sideways if it is further across than up or down |
+| 38 | STARTA | actor, address | start a thread owned by that actor |
+| 39 | SCENEV | scene (word), facing | pop y, x (the player's origin): change scene, facing that way ($FF: keep it) |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
@@ -175,8 +199,9 @@ checks the results.
 The text box covers rows 108-159 on both VRAM pages. The CPU draws it from 13-byte column
 patterns, and the characters from the engine font: the studio's 5x7 font, ASCII 32-95, 12
 bytes a glyph. Lowercase is drawn as uppercase and anything else as `?`. A string is bytes
-ending in 0, and byte 10 starts a new line. There are 3 lines of 31 characters, and more is
-cut off; wrapping is the compiler's job.
+ending in 0, byte 10 starts a new line, and byte 1 prints a value popped from the thread's
+stack, in decimal (the first byte 1 pops first). There are 3 lines of 31 characters, and more
+is cut off; wrapping is the compiler's job.
 
 While the box is open, the player can't move or talk. Actors whose old or new rectangle
 reaches into the box are left as they are, and all others go on being drawn, so the NPC
@@ -219,3 +244,12 @@ half under the box (`vmtest.s`), clipping to 3 lines of 31 characters, and the l
 unknown-character mapping. `phase3_demo_walk_talk_change_room` is phase 3's "done when": walk
 to the NPC, talk to him, answer, walk through the door to the garden and back, with the
 screen checked along the way.
+
+## Phase 4 additions (2026-12-01)
+
+The compiler needed a few things the phase 3 demo didn't: triggers with enter and leave
+scripts in place of exits, initial values, the player's speed, sprite origins, opcodes 32-39,
+two-mask WAITBTN, a cancel index for CHOICE, values in text, min, max and abs, signed
+division, lock ownership, and WAIT 0. `vmtest.s` tests each of them (`vm_ops_compute`, and the
+values text box in `text_is_cut_to_three_lines_of_31_and_mapped_to_the_font`), and the demo
+uses triggers for its doors.

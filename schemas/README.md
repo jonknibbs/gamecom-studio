@@ -40,6 +40,9 @@ the schemas themselves, the example project, and 25 deliberately broken copies t
 
 ## What the compiler must check (the schemas can't)
 
+The compiler (`crates/gc-studio`, `docs/studio.md`) makes these checks, except the save and
+music ones, which come with those features.
+
 - Every referenced id exists and has the right kind (a `flag.set` names a flag, `scene.change`
   names a scene, a `control.call` passes no more args than the script has params).
 - Ids are unique across the project; event ids are unique too.

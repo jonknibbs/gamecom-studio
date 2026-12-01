@@ -1,0 +1,24 @@
+{
+  "$schema": "../../../schemas/sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_old_man",
+  "name": "Old man",
+  "source": "sprites/old_man.png",
+  "hitbox": { "x": -6, "y": -6, "w": 12, "h": 6 },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          { "rect": { "x": 0, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 110 },
+          { "rect": { "x": 16, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 10 }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "all": [{ "rect": { "x": 0, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 255 }]
+      }
+    }
+  }
+}

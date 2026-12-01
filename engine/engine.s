@@ -1,8 +1,9 @@
 ; Engine v0: boot, 60 Hz tick, input, double-buffered compositor, animated actors,
-; collision grid and flip-screen exits. Design and data formats: docs/engine.md.
+; collision grid and triggers. Design and data formats: docs/engine.md.
 ; Assembled into bank $20 (the entry bank, mapped at MMU2) by a game file that provides
-; `start_scene`, `sprites` and `frames` (see demo.s). Data past 5FFF continues in bank
-; $21, which stays mapped at MMU3. The script VM is in vm.s.
+; `start_scene`, `sprites`, `frames`, `var_init` (VAR_INIT_LEN bytes copied to `vars` at
+; boot) and PLAYER_SPEED (pixels per tick, 8.8) (see demo.s). Data past 5FFF continues in
+; bank $21, which stays mapped at MMU3. The script VM is in vm.s.
 ;
 ; Register use: r0-r4, r7, r8 and r9 are scratch in every routine; r5 and r6 are loop
 ; counters that routines leave alone; rr10 points at the current actor; rr12 is scratch
@@ -21,7 +22,7 @@ SCREEN_W = 200
 SCREEN_H = 160
 GRID_W = 25                     ; collision grid: 8x8-pixel cells, one byte each (0 = open)
 GRID_H = 20
-EXIT_SIZE = 8                   ; x, y, w, h, destination scene (word), arrival x, y
+TRIG_SIZE = 8                   ; x, y, w, h, enter script (word), leave script (word)
 
 ; ---------------------------------------------------------------- entry
 ; The BIOS calls 4020 with a message in r2: 3 (init) at boot and at launch, 0 (run) once
@@ -44,7 +45,16 @@ start:  di
 .clr:   mov (rr0)+, r2
         cmpw rr0, #ram_end
         br nz, .clr
-        movw rr0, #$ACE1        ; random seed
+        movw rr0, #var_init     ; initial values of variables and flags
+        movw rr2, #vars
+        movw rr8, #VAR_INIT_LEN
+.init:  cmpw rr8, #0
+        br z, .seed
+        mov r4, (rr0)+
+        mov (rr2)+, r4
+        decw rr8
+        br .init
+.seed:  movw rr0, #$ACE1        ; random seed
         movw rng, rr0
         movw rr2, #start_scene
         call scene_start
@@ -107,8 +117,8 @@ wait_vblank:
 
 ; ---------------------------------------------------------------- scenes
 ; rr2 -> scene: background image bank, collision grid (word), init script (word, 0:
-; none), exits (count, then EXIT_SIZE bytes each), actors (count, then flags, sprite, x, y,
-; facing, talk script word each). Every script thread ends; the player is unlocked.
+; none), triggers (count, then TRIG_SIZE bytes each), actors (count, then flags, sprite,
+; x, y, facing, talk script word each). Every script thread ends; the player is unlocked.
 scene_start:
         movw rr0, #actors       ; forget every actor, what it drew, and every thread
         clr r4
@@ -125,8 +135,8 @@ scene_start:
         mov r0, (rr2)+
         mov r1, (rr2)+
         movw scene_init, rr0
-        movw scene_exits, rr2
-        mov r1, (rr2)+          ; skip the exits
+        movw scene_trigs, rr2
+        mov r1, (rr2)+          ; skip the triggers
         sll r1
         sll r1
         sll r1
@@ -157,6 +167,8 @@ scene_start:
         popw rr2
         addw rr10, #ACTOR_SIZE
         dbnz r5, .a
+        call trig_mask          ; the triggers the player starts in don't fire
+        movw trig_in, rr10
         movw rr0, scene_init
         cmpw rr0, #0
         br z, .done
@@ -164,8 +176,8 @@ scene_start:
         call thread_start
 .done:  ret
 
-; Start the queued scene with the player (actor 0) at the exit's arrival point,
-; keeping its facing.
+; Start the queued scene with the player (actor 0) at next_x, next_y, facing next_dir or,
+; if that is $FF, the way it faced.
 change_scene:
         movw rr10, #actors
         mov r0, A_DIR(rr10)
@@ -174,7 +186,11 @@ change_scene:
         call scene_start
         movw rr10, #actors
         pop r1
-        mov r0, next_x
+        mov r0, next_dir
+        cmp r0, #$FF
+        br z, .keep
+        mov r1, r0
+.keep:  mov r0, next_x
         mov A_X(rr10), r0
         mov r0, next_y
         mov A_Y(rr10), r0
@@ -182,6 +198,8 @@ change_scene:
         call set_anim
         movw rr0, #0
         movw next_scene, rr0
+        call trig_mask
+        movw trig_in, rr10
         ret
 
 ; ---------------------------------------------------------------- logic (one tick)
@@ -198,6 +216,7 @@ update: call read_input
 .anim:  call animate
 .next:  addw rr10, #ACTOR_SIZE
         dbnz r5, .a
+        call check_triggers
         call check_talk
         jmp run_threads
 
@@ -284,8 +303,9 @@ check_talk:
         movw rr0, A_SCRIPT(rr12)
         jmp thread_start
 
-; The actor at rr10 walks one pixel per tick with the D-pad, faces the way it is told
-; (left/right win over up/down), and takes any exit it steps into. Not while locked.
+; The actor at rr10 walks PLAYER_SPEED pixels per tick with the D-pad (a pixel at a time,
+; carrying the fraction over to the next tick) and faces the way it is told (left/right
+; win over up/down). Not while locked.
 move_player:
         mov r4, lock
         or r4, text_open
@@ -308,7 +328,15 @@ move_player:
         mov r1, #DIR_RIGHT
 .f4:    mov r0, #ANIM_WALK
         call set_anim
-        mov r4, pad
+        clr r4
+        mov r0, speed_acc
+        add r0, #lo(PLAYER_SPEED)
+        adc r4, #hi(PLAYER_SPEED)
+        mov speed_acc, r0
+        cmp r4, #0
+        br z, .done
+        mov move_steps, r4
+.step:  mov r4, pad
         bbc r4, #PAD_RIGHT, .m1
         mov r0, #1
         clr r1
@@ -328,7 +356,12 @@ move_player:
         clr r0
         mov r1, #$FF
         call try_move
-.m4:    jmp check_exits
+.m4:    mov r4, move_steps
+        dec r4
+        mov move_steps, r4
+        cmp r4, #0
+        br nz, .step
+.done:  ret
 
 ; Move the actor at rr10 by (r0, r1), each -1 ($FF), 0 or 1, if its hitbox there stays
 ; on screen and clear of solid cells and other solid actors.
@@ -472,18 +505,61 @@ overlaps:
 .no:    clr r4
         ret
 
-; Queue a scene change if the hitbox of the actor at rr10 overlaps one of the exits.
-check_exits:
+; ---------------------------------------------------------------- triggers
+; Start the enter script of each trigger the player (actor 0) has stepped into since the
+; last tick, and the leave script of each it has stepped out of, owned by the scene.
+; Uses r5.
+check_triggers:
+        movw rr10, #actors
+        mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .none       ; F_ACTIVE
+        call trig_mask
+        movw rr2, trig_in
+        movw trig_in, rr10
+        xorw rr2, rr10          ; rr2 = the triggers that changed
+        movw rr12, scene_trigs
+        mov r5, (rr12)+
+        cmp r5, #0
+        br z, .none
+.t:     mov r4, #6              ; leave script
+        srl r10                 ; the next trigger's bits, lowest first
+        rrc r11
+        br nc, .chg
+        mov r4, #4              ; enter script
+.chg:   srl r2
+        rrc r3
+        br nc, .next
+        pushw rr2
+        pushw rr10
+        movw rr0, rr12
+        add r1, r4
+        adc r0, #0
+        movw rr0, @rr0
+        cmpw rr0, #0
+        br z, .skip
+        mov r2, #SELF
+        call thread_start
+.skip:  popw rr10
+        popw rr2
+.next:  addw rr12, #TRIG_SIZE
+        dbnz r5, .t
+.none:  ret
+
+; rr10 = one bit per trigger (bit n: trigger n, at most 16) the player's hitbox overlaps.
+trig_mask:
+        movw rr10, #actors
         call hitbox
         mov r0, A_X(rr10)
         mov r1, A_Y(rr10)
         add r2, r0              ; r2, r3 = right and bottom edges (exclusive)
         add r3, r1
-        movw rr12, scene_exits
+        movw rr10, #0
+        movw rr8, #1            ; this trigger's bit
+        movw rr12, scene_trigs
         mov r7, (rr12)+
         cmp r7, #0
         br z, .none
-.e:     mov r4, @rr12           ; x, y, w, h
+.t:     mov r4, @rr12           ; x, y, w, h
         cmp r4, r2
         br nc, .next
         add r4, 2(rr12)
@@ -495,20 +571,17 @@ check_exits:
         add r4, 3(rr12)
         cmp r1, r4
         br nc, .next
-        movw rr8, 4(rr12)
-        movw next_scene, rr8
-        mov r4, 6(rr12)
-        mov next_x, r4
-        mov r4, 7(rr12)
-        mov next_y, r4
-        ret
-.next:  addw rr12, #EXIT_SIZE
-        dbnz r7, .e
+        orw rr10, rr8
+.next:  sll r9
+        rlc r8
+        addw rr12, #TRIG_SIZE
+        dbnz r7, .t
 .none:  ret
 
 ; ---------------------------------------------------------------- animation
-; A sprite is: hitbox w, h, animation count, then one animation pointer per animation
-; and facing (down, up, right, left). An animation is: flags (bit 0: mirrored), step
+; A sprite is: hitbox w, h, the hitbox's offset from the actor's origin x, y (signed;
+; scripts place actors by their origin), animation count, then one animation pointer per
+; animation and facing (down, up, right, left). An animation is: flags (bit 0: mirrored), step
 ; count, then frame index and duration in ticks for each step. Animations loop.
 
 ; Set the actor at rr10 to animation r0 facing r1, from its first step if that changes.
@@ -567,7 +640,7 @@ anim_ptr:
         sll r4
         add r4, A_DIR(rr10)
         sll r4
-        add r4, #3              ; past hitbox w, h and the animation count
+        add r4, #5              ; past hitbox w, h, its offset and the animation count
         add r9, r4
         adc r8, #0
         movw rr8, @rr8

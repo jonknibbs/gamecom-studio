@@ -3,16 +3,14 @@
 //! (clean-room) until the phase 4 compiler imports PNGs.
 
 use crate::font::{SCREEN_H, SCREEN_W};
+pub use gc_studio::engine::{BOX_H, BOX_Y, textbox_pixel};
 
-/// Engine and demo sources, embedded so `gcs` works from anywhere.
+/// The demo's sources, embedded so `gcs` works from anywhere. The engine's own sources are
+/// in `gc_studio::engine::SOURCES`.
 pub const FILES: &[(&str, &str)] = &[
     ("demo.s", include_str!("../../../engine/demo.s")),
     ("vmtest.s", include_str!("../../../engine/vmtest.s")),
-    ("engine.s", include_str!("../../../engine/engine.s")),
-    ("vm.s", include_str!("../../../engine/vm.s")),
-    ("ram.s", include_str!("../../../engine/ram.s")),
     ("assets.s", include_str!("../../../engine/assets.s")),
-    ("text.s", include_str!("../../../engine/text.s")),
 ];
 
 pub const GRID_W: usize = 25;
@@ -202,31 +200,6 @@ pub fn garden_grid() -> Vec<u8> {
     })
 }
 
-/// The text box (engine/text.s): rows 108-159, all 200 columns.
-pub const BOX_Y: usize = 108;
-pub const BOX_H: usize = 52;
-
-/// Pixel of the empty text box at screen column `x`, row `BOX_Y + r`: a 2-pixel frame
-/// inset 2 pixels from the sides and the top, and 2 from the bottom edge.
-pub fn textbox_pixel(x: usize, r: usize) -> u8 {
-    let frame_rows = (2..BOX_H - 2).contains(&r);
-    match x {
-        0..=1 | 198..=199 => 0,
-        2..=3 | 196..=197 => if frame_rows { 3 } else { 0 },
-        _ => if (2..4).contains(&r) || (BOX_H - 4..BOX_H - 2).contains(&r) { 3 } else { 0 },
-    }
-}
-
-/// The engine's box column patterns: blank, edge and inside (13 VRAM bytes each).
-pub fn textbox() -> Vec<u8> {
-    [0, 2, 10]
-        .iter()
-        .flat_map(|&x| {
-            (0..BOX_H / 4).map(move |b| (0..4).fold(0u8, |acc, k| acc | textbox_pixel(x, 4 * b + k) << (6 - 2 * k)))
-        })
-        .collect()
-}
-
 /// Draw the text box with `text` as the engine does: up to 3 lines of 31 characters, with
 /// the choice cursor (`>`) in column 0 of option line `cursor + 1`.
 pub fn draw_text_box(px: &mut [[u8; SCREEN_H]], text: &str, cursor: Option<usize>) {
@@ -269,15 +242,14 @@ fn build(main: &str) -> Vec<u8> {
     for f in frames() {
         room_sheet.put(f.at, &f.art);
     }
-    let files: Vec<(&str, Vec<u8>)> = vec![
-        ("font.bin", crate::font::engine_font()),
-        ("textbox.bin", textbox()),
+    let mut files: Vec<(&str, Vec<u8>)> = gc_studio::engine::assets();
+    files.extend([
         ("room.bin", room_sheet.to_bank()),
         ("garden.bin", Sheet::new(&garden()).to_bank()),
         ("room.grid", room_grid()),
         ("garden.grid", garden_grid()),
-    ];
-    let load = |name: &str| match FILES.iter().find(|(n, _)| *n == name) {
+    ]);
+    let load = |name: &str| match FILES.iter().chain(gc_studio::engine::SOURCES).find(|(n, _)| *n == name) {
         Some((_, text)) => Ok(text.as_bytes().to_vec()),
         None => files.iter().find(|(n, _)| *n == name).map(|(_, b)| b.clone()).ok_or_else(|| "not found".to_owned()),
     };
@@ -492,7 +464,7 @@ mod tests {
     #[test]
     fn vm_ops_compute() {
         let Some(mut run) = Run::start_with(&vmtest_rom()) else { return };
-        run.frames(30, 0);
+        run.frames(60, 0);
         assert_eq!(run.var(15), 0xBEEF, "the script ran to the end");
         let v: Vec<u16> = (0..15).map(|n| run.var(n)).collect();
         assert_eq!(v[0], 42, "7 * 6");
@@ -510,6 +482,19 @@ mod tests {
         assert_eq!(v[12], 1, "not 0");
         assert_eq!(v[13], (-5i16) as u16, "neg");
         assert_eq!(v[14], 0x0FF0, "($F0F0 xor $FF00) and $0FF0");
+        let v: Vec<i16> = (16..32).map(|n| run.var(n) as i16).collect();
+        assert_eq!(v[0], 5, "pick");
+        assert_eq!(v[1], 9, "put");
+        assert_eq!((v[2], v[3], v[4]), (-3, -1, -3), "-7 / 2, -7 % 2, 7 / -2");
+        assert_eq!((v[5], v[6], v[7]), (-4, 3, 9), "min, max, abs");
+        assert_eq!((v[8], v[9]), (40, 110), "the player's position");
+        assert_eq!((v[10], v[11]), (150, 150), "placed; a move that doesn't wait");
+        assert_eq!((v[12], v[13], v[14]), (3, 160, 1), "faces left, arrived, visible");
+        assert_eq!(v[15], 1234, "an initial value");
+        assert_eq!(run.pos(1), (160, 20));
+        let man_var0 = u16::from_be_bytes([run.actor(1, 24), run.actor(1, 25)]);
+        assert_eq!(man_var0, 33, "a thread started for the old man");
+        assert_eq!(run.sys.peek(LOCK), 0, "a thread that stops unlocks the player");
     }
 
     #[test]
@@ -517,7 +502,7 @@ mod tests {
         let Some(mut run) = Run::start() else { return };
         walk_up_to_the_old_man(&mut run);
         run.press(button::A);
-        assert_eq!(run.sys.peek(LOCK), 1, "the script locks the player");
+        assert_ne!(run.sys.peek(LOCK), 0, "the script locks the player");
         run.check_text(HELLO, None);
         run.frames(30, button::LEFT);
         assert_eq!(run.pos(0).0, 130, "the pad does nothing while he talks");
@@ -584,7 +569,7 @@ mod tests {
     #[test]
     fn text_is_cut_to_three_lines_of_31_and_mapped_to_the_font() {
         let Some(mut run) = Run::start_with(&vmtest_rom()) else { return };
-        run.frames(30, 0);
+        run.frames(60, 0);
         // The hero stands half under the box (drawn at y 100-115; the box starts at 108):
         // the screen checks cover the box over him, and redrawing him once it closes.
         assert_eq!(run.pos(0), (40, 110));
@@ -595,6 +580,8 @@ mod tests {
         draw_text_box(&mut cut, "LOWER CASE: ABC?\n0123456789012345678901234567890\nLINE 3", None);
         draw_text_box(&mut raw, "Lower case: abc~\n0123456789012345678901234567890123\nLINE 3\nLINE 4", None);
         assert!(cut == raw);
+        run.press(button::A);
+        run.check_text("VALUE -1234 AND 1234\nZERO 0", None);
         run.press(button::A);
         run.check_screen();
     }
@@ -637,5 +624,171 @@ mod tests {
         }
         assert_eq!(run.pos(1), (110, 90), "he waits by the rug now");
         run.check_screen();
+    }
+}
+
+/// The studio example project (examples/demo) is this demo as project files. Its art is
+/// this module's art as PNGs: run the ignored test `write_studio_example_art` to rewrite it.
+#[cfg(test)]
+mod studio_example {
+    use super::*;
+    use gc_studio::image::{Pens, decode_png, encode_png, to_pens};
+
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo");
+
+    fn background(px: &[[u8; SCREEN_H]]) -> Pens {
+        let mut p = Pens::new(SCREEN_W, SCREEN_H);
+        for (x, col) in px.iter().enumerate() {
+            for (y, &v) in col.iter().enumerate() {
+                p.px[y * SCREEN_W + x] = v;
+            }
+        }
+        p
+    }
+
+    /// Frames `range` side by side, 16x16 each.
+    fn strip(range: std::ops::Range<usize>) -> Pens {
+        let frames = frames();
+        let mut p = Pens::new(16 * range.len(), 16);
+        for (i, f) in frames[range].iter().enumerate() {
+            for (y, row) in f.art.iter().enumerate() {
+                for (x, c) in row.bytes().enumerate() {
+                    p.px[y * p.w + 16 * i + x] = if c == b'.' { 0 } else { c - b'0' };
+                }
+            }
+        }
+        p
+    }
+
+    fn files() -> Vec<(&'static str, Pens, bool)> {
+        vec![
+            ("backgrounds/room.png", background(&room()), false),
+            ("backgrounds/garden.png", background(&garden()), false),
+            ("sprites/hero.png", strip(0..9), true),
+            ("sprites/old_man.png", strip(9..11), true),
+        ]
+    }
+
+    fn rows(grid: &[u8]) -> String {
+        grid.chunks(GRID_W).map(|r| r.iter().map(|&c| if c != 0 { '#' } else { '.' }).collect::<String>()).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    #[ignore]
+    fn write_studio_example_art() {
+        for (name, pens, transparent) in files() {
+            let path = format!("{DIR}/{name}");
+            std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).unwrap();
+            std::fs::write(&path, encode_png(&pens, transparent)).unwrap();
+        }
+        println!("room:\n{}\ngarden:\n{}", rows(&room_grid()), rows(&garden_grid()));
+    }
+
+    /// The example project, compiled.
+    fn compiled() -> gc_studio::Build {
+        match gc_studio::build(&gc_studio::DirFiles(DIR.into())) {
+            Ok(b) => b,
+            Err(f) => panic!("{}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("
+")),
+        }
+    }
+
+    fn boot(cart: &[u8]) -> Option<gc_core::System> {
+        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
+        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
+        sys.insert_cart(0, gc_core::Cart::from_bytes(cart).unwrap());
+        Some(sys)
+    }
+
+    /// The address of a variable in the build's map.
+    fn var_addr(map: &gc_studio::json::Value, id: &str) -> u16 {
+        let gc_studio::json::Value::Str(a) = map.get("variables").and_then(|v| v.get(id)).and_then(|v| v.get("address")).unwrap()
+        else {
+            panic!()
+        };
+        u16::from_str_radix(a, 16).unwrap()
+    }
+
+    /// Phase 4's "done when": the example project compiles into a cart that plays exactly
+    /// like the hand-written phase 3 demo, whose screens the tests above check pixel by
+    /// pixel. Same input, same screen: walk, talk (yes, then no), the door and back twice
+    /// (the third visit moves the old man), and a walk around. The screens must match on
+    /// every frame but a few: the CPU draws the text box over
+    /// a frame boundary, and where the boundary falls differs a little between the two carts
+    /// (the compiled one blits trimmed frames, so it runs a little ahead). Such a difference
+    /// must clear within 3 frames; a game logic difference would last much longer.
+    #[test]
+    fn phase4_example_project_plays_like_the_phase3_demo() {
+        use gc_core::button;
+        let b = compiled();
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        gc_pack::verify(&b.rom).unwrap();
+        let (Some(mut studio), Some(mut demo)) = (boot(&b.rom), boot(&rom())) else { return };
+        type Step = (u64, u16, Option<(u32, u32)>); // frames, buttons, tap
+        let mut schedule: Vec<Step> = vec![(700, 0, None), (30, 0, Some((30, 40))), (400, 0, None)];
+        let press = |s: &mut Vec<_>, b: u16| s.extend([(2, b, None), (4, 0, None)]);
+        schedule.extend([(20, button::UP, None), (120, button::RIGHT, None)]);
+        for b in [button::A, button::A, button::A, button::A] {
+            press(&mut schedule, b); // hello, choice: yes, very well
+        }
+        schedule.push((120, 0, None));
+        for b in [button::A, button::A, button::B, button::DOWN, button::A, button::A] {
+            press(&mut schedule, b); // hello, B does nothing, choice: no, as you wish
+        }
+        schedule.extend([(30, 0, None), (20, button::DOWN, None)]);
+        for _ in 0..2 {
+            schedule.extend([(150, button::RIGHT, None), (150, button::LEFT, None)]);
+        }
+        schedule.extend([(40, button::DOWN, None), (60, button::LEFT, None), (60, button::UP, None), (30, 0, None)]);
+        let mut frame = 0;
+        let (mut differing, mut transient) = (0, 0);
+        for (n, buttons, tap) in schedule {
+            for sys in [&mut studio, &mut demo] {
+                sys.input_mut().buttons = buttons;
+                match tap {
+                    Some((x, y)) => sys.input_mut().set_stylus_pixel(x, y),
+                    None => sys.input_mut().stylus = None,
+                }
+            }
+            for _ in 0..n {
+                studio.run_frame();
+                demo.run_frame();
+                frame += 1;
+                if studio.framebuffer() == demo.framebuffer() {
+                    differing = 0;
+                    continue;
+                }
+                differing += 1;
+                transient += 1;
+                if differing > 3 {
+                    let diff: Vec<usize> =
+                        (0..SCREEN_W * SCREEN_H).filter(|&i| studio.framebuffer()[i] != demo.framebuffer()[i]).collect();
+                    let (x0, x1) = (diff.iter().map(|i| i % SCREEN_W).min(), diff.iter().map(|i| i % SCREEN_W).max());
+                    let (y0, y1) = (diff.first().map(|i| i / SCREEN_W), diff.last().map(|i| i / SCREEN_W));
+                    panic!("the screens differ at frame {frame}: {} pixels in x {x0:?}-{x1:?}, y {y0:?}-{y1:?}", diff.len());
+                }
+            }
+        }
+        assert!(studio.framebuffer() == demo.framebuffer(), "the screens differ at the end");
+        assert!(transient < 20, "{transient} frames differed");
+        let map = gc_studio::json::parse(&b.map).unwrap();
+        let word = |sys: &gc_core::System, a: u16| u16::from_be_bytes([sys.peek(a), sys.peek(a + 1)]);
+        assert_eq!(word(&studio, var_addr(&map, "v_talks")), 2);
+        assert_eq!(word(&studio, var_addr(&map, "v_visits")), 3);
+        assert_eq!(word(&studio, var_addr(&map, "v_answer")), 1);
+        assert_eq!(studio.peek(var_addr(&map, "v_met")) & 1, 1);
+        // The old man waits by the rug on the third visit, in both.
+        let man = |sys: &gc_core::System| (sys.peek(0xE100 + 32 + 2), sys.peek(0xE100 + 32 + 4));
+        assert_eq!(man(&studio), (110, 90));
+        assert_eq!(man(&demo), (110, 90));
+    }
+
+    #[test]
+    fn the_example_art_is_the_demo_art() {
+        for (name, pens, _) in files() {
+            let data = std::fs::read(format!("{DIR}/{name}")).unwrap();
+            let got = to_pens(&decode_png(&data).unwrap(), &Default::default()).unwrap();
+            assert!(got == pens, "{name} differs from demo.rs");
+        }
     }
 }

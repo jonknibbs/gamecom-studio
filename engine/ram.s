@@ -77,7 +77,7 @@ pad2:       .ds 1
 pad_new:    .ds 1               ; pressed since the previous tick
 pad2_new:   .ds 1
 scene_grid: .ds 2               ; the scene's collision grid (GRID_W x GRID_H bytes)
-scene_exits: .ds 2              ; the scene's exit list (count, then 8-byte exits)
+scene_trigs: .ds 2              ; the scene's triggers (count, then TRIG_SIZE bytes each)
 next_scene: .ds 2               ; scene to change to after this tick (0: none)
 next_x:     .ds 1               ; where the player arrives in it
 next_y:     .ds 1
@@ -85,13 +85,20 @@ grid_cx0:   .ds 1               ; grid_hit's cell range
 grid_cx1:   .ds 1
 grid_cy1:   .ds 1
 scene_init: .ds 2               ; the scene's init script (0: none)
-lock:       .ds 1               ; non-zero: the D-pad doesn't move the player
+lock:       .ds 1               ; non-zero: the D-pad doesn't move the player (the low
+                                ; byte of the locking thread's record, plus 1)
 rng:        .ds 2               ; random number state
 vm_steps:   .ds 1               ; instructions left for the running thread this tick
 text_open:  .ds 1               ; non-zero: the text box is showing (text.s)
 text_row:   .ds 1               ; line being written
 text_col:   .ds 1               ; characters written on it
 text_ptr:   .ds 2               ; the string being shown
+text_nest:  .ds 1               ; non-zero: drawing text_num inside the string
+text_num:   .ds 7               ; a value from the string, in decimal (format_value)
+speed_acc:  .ds 1               ; fraction of a pixel the player has yet to move
+move_steps: .ds 1               ; pixels the player still moves this tick
+trig_in:    .ds 2               ; bit n: the player is inside trigger n
+next_dir:   .ds 1               ; the player's facing in next_scene ($FF: keep it)
 
         .org $E100
 actors:     .ds ACTOR_SIZE * MAX_ACTORS

@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../schemas/background.schema.json",
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_room",
+  "name": "Room",
+  "source": "backgrounds/room.png"
+}

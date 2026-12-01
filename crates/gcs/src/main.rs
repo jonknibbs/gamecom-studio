@@ -10,7 +10,10 @@ const USAGE: &str = "usage:
                             .sym file of labels beside it
   gcs hello [OUT]           write the phase 0 hello ROM (default: out/hello.tgc)
   gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)
-  gcs demo [OUT]            write the engine demo (default: out/demo.tgc)";
+  gcs demo [OUT]            write the engine demo (default: out/demo.tgc)
+  gcs studio build DIR [-o OUT]
+                            compile a studio project (default: DIR/build/<name>.tgc),
+                            plus .sym, .map (JSON) and the generated .s beside it";
 
 /// Commercial carts, used as default test input. Not shipped, not committed.
 pub fn default_roms_dir() -> PathBuf {
@@ -24,6 +27,7 @@ fn main() -> ExitCode {
         Some("asm") => asm(&args[1..]),
         Some("hello") => rom(args.get(1).map_or("out/hello.tgc", String::as_str), gcs::hello::rom),
         Some("demo") => rom(args.get(1).map_or("out/demo.tgc", String::as_str), gcs::demo::rom),
+        Some("studio") if args.get(1).map(String::as_str) == Some("build") => studio_build(&args[2..]),
         Some("calib") => rom(args.get(1).map_or("out/calib.tgc", String::as_str), gcs::calib::rom),
         _ => {
             eprintln!("{USAGE}");
@@ -45,6 +49,53 @@ fn write(path: &Path, data: &[u8]) -> Result<(), String> {
 fn rom(out: &str, build: fn() -> Vec<u8>) -> ExitCode {
     match write(Path::new(out), &build()) {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn studio_build(args: &[String]) -> ExitCode {
+    let (dir, out) = match args {
+        [dir] => (dir, None),
+        [dir, o, out] if o == "-o" => (dir, Some(out)),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let dir = Path::new(dir);
+    let name = std::fs::canonicalize(dir)
+        .ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "game".into());
+    let out = out.map_or_else(|| dir.join("build").join(&name).with_extension("tgc"), PathBuf::from);
+    let built = gc_studio::build(&gc_studio::DirFiles(dir.to_path_buf()));
+    let b = match built {
+        Ok(b) => b,
+        Err(f) => {
+            for w in &f.warnings {
+                eprintln!("warning: {w}");
+            }
+            for e in &f.errors {
+                eprintln!("error: {e}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    for w in &b.warnings {
+        eprintln!("warning: {w}");
+    }
+    let result = write(&out, &b.rom)
+        .and_then(|()| write(&out.with_extension("sym"), b.sym.as_bytes()))
+        .and_then(|()| write(&out.with_extension("map"), b.map.as_bytes()))
+        .and_then(|()| write(&out.with_extension("s"), b.source.as_bytes()));
+    match result {
+        Ok(()) => {
+            println!("{}", b.summary);
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE

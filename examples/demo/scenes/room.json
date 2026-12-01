@@ -1,0 +1,83 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_room",
+  "name": "Room",
+  "type": "topdown",
+  "world": { "x": 0, "y": 0 },
+  "background": "bg_room",
+  "collision": [
+    "#########################",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#........................",
+    "#........................",
+    "#........................",
+    "#........................",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#########################"
+  ],
+  "actors": {
+    "a_old_man": {
+      "name": "Old man",
+      "sprite": "sp_old_man",
+      "x": 146,
+      "y": 66,
+      "direction": "down",
+      "scripts": {
+        "interact": [
+          { "id": "e_m1", "type": "var.add", "var": "v_talks", "value": 1 },
+          { "id": "e_m2", "type": "text.show", "pages": ["Hello, traveller!\nThe garden is through\nthe door to the east."] },
+          { "id": "e_m3", "type": "text.choice", "var": "v_answer", "prompt": "Shall I step aside?", "options": ["Yes", "No"] },
+          {
+            "id": "e_m4",
+            "type": "control.if",
+            "condition": { "op": "==", "args": [{ "var": "v_answer" }, 0] },
+            "then": [
+              { "id": "e_m5", "type": "text.show", "pages": ["Very well."] },
+              { "id": "e_m6", "type": "actor.move_to", "actor": "$self", "x": 166, "y": 66 },
+              { "id": "e_m7", "type": "control.wait", "ticks": 30 },
+              { "id": "e_m8", "type": "actor.move_to", "actor": "$self", "x": 146, "y": 66 },
+              { "id": "e_m9", "type": "actor.face", "actor": "$self", "direction": "down" }
+            ],
+            "else": [{ "id": "e_m10", "type": "text.show", "pages": ["As you wish."] }]
+          },
+          { "id": "e_m11", "type": "flag.set", "flag": "v_met", "value": true }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "t_door": {
+      "name": "Door to the garden",
+      "rect": { "x": 196, "y": 64, "w": 4, "h": 32 },
+      "scripts": {
+        "enter": [{ "id": "e_r1", "type": "scene.change", "scene": "sc_garden", "x": 15, "y": 83, "transition": "none" }]
+      }
+    }
+  },
+  "scripts": {
+    "init": [
+      { "id": "e_r2", "type": "comment", "text": "From the third visit, the old man waits by the rug." },
+      { "id": "e_r3", "type": "var.add", "var": "v_visits", "value": 1 },
+      {
+        "id": "e_r4",
+        "type": "control.if",
+        "condition": { "op": ">=", "args": [{ "var": "v_visits" }, 3] },
+        "then": [{ "id": "e_r5", "type": "actor.set_position", "actor": "a_old_man", "x": 116, "y": 96 }]
+      }
+    ]
+  }
+}

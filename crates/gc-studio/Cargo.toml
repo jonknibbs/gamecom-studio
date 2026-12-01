@@ -1,0 +1,16 @@
+[package]
+name = "gc-studio"
+description = "Game.com Studio compiler: project files to a cart image"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Builds for WASM (the web editor's Play and Export): png is pure Rust.
+[dependencies]
+gc-pack.workspace = true
+gc-asm.workspace = true
+png = "0.18"
+
+[dev-dependencies]
+gc-core.workspace = true

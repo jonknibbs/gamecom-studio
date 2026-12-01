@@ -1,0 +1,833 @@
+//! Game.com Studio compiler: a project folder (schemas/) to a cart image.
+//!
+//! The project becomes one assembly file for the shared engine (engine/*.s) plus image
+//! banks, which gc-asm assembles and gc-pack packs. Formats: docs/engine.md; what the
+//! compiler supports: docs/studio.md.
+
+pub mod cart;
+pub mod engine;
+pub mod font;
+pub mod image;
+pub mod json;
+pub mod pack;
+pub mod project;
+pub mod script;
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::path::PathBuf;
+
+use image::{Pens, Sheet};
+use project::{Dir, Project, Report, SCREEN_H, SCREEN_W, Sprite};
+use script::{Body, Ctx, End, Gen, Sym};
+
+/// Where the compiler reads a project from (a folder, or memory in the web editor).
+pub trait Files {
+    /// A file, by its project-relative path with forward slashes.
+    fn read(&self, path: &str) -> Result<Vec<u8>, String>;
+    /// The names of the files in a folder (empty if there is none).
+    fn list(&self, dir: &str) -> Vec<String>;
+}
+
+/// A project folder on disk.
+pub struct DirFiles(pub PathBuf);
+
+impl Files for DirFiles {
+    fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+        std::fs::read(self.0.join(path)).map_err(|e| format!("can't read it: {e}"))
+    }
+    fn list(&self, dir: &str) -> Vec<String> {
+        std::fs::read_dir(self.0.join(dir))
+            .map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// A project in memory: path -> contents.
+#[derive(Default, Clone)]
+pub struct MemFiles(pub BTreeMap<String, Vec<u8>>);
+
+impl Files for MemFiles {
+    fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+        self.0.get(path).cloned().ok_or_else(|| "no such file".to_owned())
+    }
+    fn list(&self, dir: &str) -> Vec<String> {
+        let prefix = format!("{dir}/");
+        self.0.keys().filter_map(|k| k.strip_prefix(&prefix)).filter(|k| !k.contains('/')).map(str::to_owned).collect()
+    }
+}
+
+/// An error or warning, about a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diag {
+    pub file: String,
+    pub message: String,
+}
+
+impl fmt::Display for Diag {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.file.is_empty() { write!(f, "{}", self.message) } else { write!(f, "{}: {}", self.file, self.message) }
+    }
+}
+
+/// A finished build.
+pub struct Build {
+    pub rom: Vec<u8>,
+    /// Labels, `BB:AAAA name` (as `gcs asm` writes).
+    pub sym: String,
+    /// Variables, scenes and events with their addresses, as JSON (for live watch and tracing).
+    pub map: String,
+    /// The generated assembly, for reading and debugging.
+    pub source: String,
+    pub warnings: Vec<Diag>,
+    /// A few lines on what was built and how much space it takes.
+    pub summary: String,
+}
+
+/// The failure of a build: its errors and the warnings so far.
+#[derive(Debug)]
+pub struct Failed {
+    pub errors: Vec<Diag>,
+    pub warnings: Vec<Diag>,
+}
+
+/// Bytes the engine's code and the game's data may take in banks $20-$21 (MMU2 and MMU3).
+pub const CODE_LIMIT: usize = 0x4000 - 0x20;
+
+pub fn build(files: &dyn Files) -> Result<Build, Failed> {
+    let mut r = Report { errors: vec![], warnings: vec![] };
+    let built = project::load(files, &mut r).and_then(|p| compile(files, &p, &mut r));
+    match built {
+        Some(mut b) if r.errors.is_empty() => {
+            b.warnings = r.warnings;
+            Ok(b)
+        }
+        _ => Err(Failed { errors: r.errors, warnings: r.warnings }),
+    }
+}
+
+/// An image to put in a bank.
+struct Placed {
+    bank: u8,
+    x: usize,
+    y: usize,
+}
+
+/// Frames, animations and sprite records, deduplicated.
+#[derive(Default)]
+struct Tables {
+    images: Vec<Pens>,
+    image_ids: HashMap<Pens, usize>,
+    /// image, dx, dy
+    frames: Vec<(usize, i32, i32)>,
+    frame_ids: HashMap<(usize, i32, i32), usize>,
+    /// mirrored, steps (frame, ticks)
+    anims: Vec<(bool, Vec<(usize, u8)>)>,
+    anim_ids: HashMap<(bool, Vec<(usize, u8)>), usize>,
+    /// hitbox w, h, its offset x, y; the 8 animation records (idle, walk x 4 facings)
+    sprites: Vec<(i32, i32, i32, i32, [usize; 8])>,
+    sprite_ids: HashMap<(String, String), usize>,
+}
+
+impl Tables {
+    fn image(&mut self, p: Pens) -> usize {
+        if let Some(&i) = self.image_ids.get(&p) {
+            return i;
+        }
+        self.images.push(p.clone());
+        self.image_ids.insert(p, self.images.len() - 1);
+        self.images.len() - 1
+    }
+    fn frame(&mut self, f: (usize, i32, i32)) -> usize {
+        *self.frame_ids.entry(f).or_insert_with(|| {
+            self.frames.push(f);
+            self.frames.len() - 1
+        })
+    }
+    fn anim(&mut self, a: (bool, Vec<(usize, u8)>)) -> usize {
+        if let Some(&i) = self.anim_ids.get(&a) {
+            return i;
+        }
+        self.anims.push(a.clone());
+        self.anim_ids.insert(a, self.anims.len() - 1);
+        self.anims.len() - 1
+    }
+}
+
+/// The sprite record for `sprite` standing with animation `idle` (walking with "walk" if it
+/// has one).
+fn sprite_variant(
+    t: &mut Tables,
+    sheets: &HashMap<String, Pens>,
+    s: &Sprite,
+    idle: &str,
+) -> Result<usize, String> {
+    let key = (s.id.clone(), idle.to_owned());
+    if let Some(&i) = t.sprite_ids.get(&key) {
+        return Ok(i);
+    }
+    let sheet = &sheets[&s.id];
+    let (hx, hy, hw, hh) = s.hitbox;
+    if hw > 255 || hh > 255 || !(-128..128).contains(&hx) || !(-128..128).contains(&hy) {
+        return Err("the hitbox must be at most 255x255, within 128 pixels of the origin".into());
+    }
+    let find = |name: &str| s.anims.iter().find(|a| a.name == name);
+    let idle_anim = find(idle).ok_or_else(|| format!("sprite \"{}\" has no animation \"{idle}\"", s.id))?;
+    let walk_anim = find("walk").unwrap_or(idle_anim);
+    let mut recs = [0; 8];
+    for (ai, anim) in [idle_anim, walk_anim].into_iter().enumerate() {
+        for (di, d) in [Dir::Down, Dir::Up, Dir::Right, Dir::Left].into_iter().enumerate() {
+            let f = &anim.facings;
+            let (set, mirror) = if f.contains_key("all") {
+                ("all", false)
+            } else {
+                match d {
+                    Dir::Right => ("side", false),
+                    Dir::Left if f.contains_key("left") => ("left", false),
+                    Dir::Left => ("side", true),
+                    Dir::Down if f.contains_key("down") => ("down", false),
+                    Dir::Up if f.contains_key("up") => ("up", false),
+                    _ => ("side", false),
+                }
+            };
+            let frames = &f[set];
+            let mut order: Vec<usize> = (0..frames.len()).collect();
+            if anim.mode == project::Loop::PingPong && frames.len() > 2 {
+                order.extend((1..frames.len() - 1).rev());
+            }
+            let mut steps = vec![];
+            for i in order {
+                let fr = &frames[i];
+                let (rx, ry, rw, rh) = fr.rect;
+                if rx < 0 || ry < 0 || (rx + rw) as usize > sheet.w || (ry + rh) as usize > sheet.h {
+                    return Err(format!(
+                        "animation \"{}\" {set} frame {i}: rect is outside the {}x{} image",
+                        anim.name, sheet.w, sheet.h
+                    ));
+                }
+                let cut = sheet.crop(rx as usize, ry as usize, rw as usize, rh as usize);
+                let (tx, ty, tw, th) = cut.bounds().unwrap_or((0, 0, 1, 1));
+                if tw > SCREEN_W as usize || th > SCREEN_H as usize {
+                    return Err(format!("animation \"{}\": a frame is larger than the screen", anim.name));
+                }
+                let img = t.image(cut.crop(tx, ty, tw, th));
+                let (ox, oy) = fr.origin;
+                let (tx, ty, tw) = (tx as i32, ty as i32, tw as i32);
+                // Mirrored frames are drawn reversed, about the origin.
+                let dx = if mirror { ox - tw - tx - hx } else { tx - ox - hx };
+                let dy = ty - oy - hy;
+                if !(-128..128).contains(&dx) || !(-128..128).contains(&dy) {
+                    return Err(format!("animation \"{}\": a frame is more than 128 pixels from the hitbox", anim.name));
+                }
+                steps.push((t.frame((img, dx, dy)), fr.duration));
+            }
+            if steps.len() > 255 {
+                return Err(format!("animation \"{}\" has too many frames", anim.name));
+            }
+            recs[ai * 4 + di] = t.anim((mirror, steps));
+        }
+    }
+    t.sprites.push((hw, hh, hx, hy, recs));
+    t.sprite_ids.insert(key, t.sprites.len() - 1);
+    Ok(t.sprites.len() - 1)
+}
+
+fn load_pens(files: &dyn Files, path: &str, import: &image::Import) -> Result<Pens, String> {
+    let data = files.read(path).map_err(|e| format!("{path}: {e}"))?;
+    let rgba = image::decode_png(&data).map_err(|e| format!("{path}: {e}"))?;
+    image::to_pens(&rgba, import).map_err(|e| format!("{path}: {e}"))
+}
+
+fn hex_word(v: i32) -> String {
+    format!("${:04X}", v as u16)
+}
+
+fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
+    // ---------------------------------------------------------------- names
+    let mut syms: HashMap<String, Sym> = HashMap::new();
+    let mut add = |r: &mut Report, file: &str, id: &str, s: Sym| {
+        if syms.insert(id.to_owned(), s).is_some() {
+            r.error(file, format!("id \"{id}\" is used for two things"));
+        }
+    };
+    let (mut nglobal, mut nflag) = (0usize, 0usize);
+    for v in &p.vars {
+        if v.flag {
+            add(r, "project.json", &v.id, Sym::Flag(nflag as u16));
+            nflag += 1;
+        } else {
+            add(r, "project.json", &v.id, Sym::Global(nglobal as u8));
+            nglobal += 1;
+        }
+    }
+    for (id, &v) in &p.consts {
+        add(r, "project.json", id, Sym::Const(v));
+    }
+    let scene_var_max = p.scenes.iter().map(|s| s.vars.len()).max().unwrap_or(0);
+    if nglobal + scene_var_max > engine::ram::MAX_VARS {
+        r.error("project.json", format!("{nglobal} variables plus {scene_var_max} scene variables is more than 256"));
+        return None;
+    }
+    if nflag > engine::ram::MAX_FLAGS {
+        r.error("project.json", format!("{nflag} flags is more than {}", engine::ram::MAX_FLAGS));
+    }
+    for s in &p.scenes {
+        add(r, &s.file, &s.id, Sym::Scene(format!("g_sc_{}", s.id)));
+        for (i, (id, _)) in s.vars.iter().enumerate() {
+            add(r, &s.file, id, Sym::SceneVar { scene: s.id.clone(), slot: (nglobal + i) as u8 });
+        }
+        if s.actors.len() + s.areas.len() + 1 > engine::ram::MAX_ACTORS {
+            r.error(&s.file, format!("the player, actors and animated areas take more than {} slots", engine::ram::MAX_ACTORS));
+        }
+        for (i, a) in s.actors.iter().enumerate() {
+            add(r, &s.file, &a.id, Sym::Actor { scene: s.id.clone(), index: (i + 1) as u8 });
+            for (n, (id, _)) in a.vars.iter().enumerate() {
+                add(r, &s.file, id, Sym::ActorVar { actor: a.id.clone(), n: n as u8 });
+            }
+        }
+        for t in &s.triggers {
+            add(r, &s.file, &t.id, Sym::Other("trigger"));
+        }
+        for a in &s.areas {
+            add(r, &s.file, &a.id, Sym::Other("animated area"));
+        }
+    }
+    for s in &p.sprites {
+        add(r, &s.file, &s.id, Sym::Other("sprite"));
+    }
+    for b in &p.backgrounds {
+        add(r, &b.file, &b.id, Sym::Other("background"));
+    }
+    for c in &p.customs {
+        add(r, &c.body.file, &c.id, Sym::Script { label: format!("g_scr_{}", c.id), params: c.params.len() });
+        for (i, id) in c.params.iter().enumerate() {
+            add(r, &c.body.file, id, Sym::Param { script: c.id.clone(), i });
+        }
+    }
+    let scene = |id: &str| p.scenes.iter().find(|s| s.id == id);
+    let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
+    if scene(&p.start_scene).is_none() {
+        r.error("project.json", format!("start: there is no scene \"{}\"", p.start_scene));
+    }
+    if sprite(&p.player_sprite).is_none() {
+        r.error("project.json", format!("player: there is no sprite \"{}\"", p.player_sprite));
+    }
+    if p.icon.is_some() {
+        r.warn("project.json", "cart.icon: menu icons come later; the cart has none".into());
+    }
+    if !r.errors.is_empty() {
+        return None;
+    }
+
+    // ---------------------------------------------------------------- images
+    let mut sheets: HashMap<String, Pens> = HashMap::new();
+    for s in &p.sprites {
+        match load_pens(files, &s.source, &s.import) {
+            Ok(px) => {
+                sheets.insert(s.id.clone(), px);
+            }
+            Err(e) => r.error(&s.file, e),
+        }
+    }
+    let mut backgrounds: Vec<(String, Pens)> = vec![];
+    for s in &p.scenes {
+        if backgrounds.iter().any(|(id, _)| *id == s.background) {
+            continue;
+        }
+        let Some(b) = p.backgrounds.iter().find(|b| b.id == s.background) else {
+            r.error(&s.file, format!("background: there is no background \"{}\"", s.background));
+            continue;
+        };
+        match load_pens(files, &b.source, &b.import) {
+            Ok(px) if px.w == SCREEN_W as usize && px.h == SCREEN_H as usize => backgrounds.push((b.id.clone(), px)),
+            Ok(px) => r.error(&b.file, format!("{} is {}x{}; a background is 200x160", b.source, px.w, px.h)),
+            Err(e) => r.error(&b.file, e),
+        }
+    }
+    if !r.errors.is_empty() {
+        return None;
+    }
+
+    // ---------------------------------------------------------------- sprites
+    let mut t = Tables::default();
+    let mut variant = |r: &mut Report, file: &str, id: &str, idle: &str| -> Option<usize> {
+        let Some(s) = sprite(id) else {
+            r.error(file, format!("there is no sprite \"{id}\""));
+            return None;
+        };
+        sprite_variant(&mut t, &sheets, s, idle).map_err(|e| r.error(&s.file, e)).ok()
+    };
+    let player_sprite = variant(r, "project.json", &p.player_sprite, "idle");
+    struct ActorRec {
+        flags: &'static str,
+        sprite: usize,
+        x: i32,
+        y: i32,
+        dir: Dir,
+        talk: Option<String>,
+    }
+    let hitbox_of = |id: &str| sprite(id).map_or((0, 0, 1, 1), |s| s.hitbox);
+    let mut scene_actors: Vec<Vec<ActorRec>> = vec![];
+    for s in &p.scenes {
+        let mut recs = vec![];
+        let (hx, hy, ..) = hitbox_of(&p.player_sprite);
+        // Scene changes place the player; only the start scene's record is used as is.
+        let (x, y) = if s.id == p.start_scene { (p.start.0 + hx, p.start.1 + hy) } else { (0, 0) };
+        recs.push(ActorRec {
+            flags: "F_ACTIVE | F_VISIBLE | F_PLAYER",
+            sprite: player_sprite.unwrap_or(0),
+            x,
+            y,
+            dir: p.start_dir,
+            talk: None,
+        });
+        for a in &s.actors {
+            let idle = a.animation.as_deref().unwrap_or("idle");
+            let Some(v) = variant(r, &s.file, &a.sprite, idle) else { continue };
+            let (hx, hy, ..) = hitbox_of(&a.sprite);
+            let flags = match (a.visible, a.solid) {
+                (true, true) => "F_ACTIVE | F_VISIBLE | F_SOLID",
+                (true, false) => "F_ACTIVE | F_VISIBLE",
+                (false, true) => "F_ACTIVE | F_SOLID",
+                (false, false) => "F_ACTIVE",
+            };
+            let talk = a.interact.as_ref().map(|_| format!("g_talk_{}", a.id));
+            recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir: a.dir, talk });
+        }
+        for a in &s.areas {
+            let Some(v) = variant(r, &s.file, &a.sprite, &a.animation) else { continue };
+            let (hx, hy, ..) = hitbox_of(&a.sprite);
+            recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE", sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None });
+        }
+        for (i, a) in recs.iter().enumerate() {
+            if !(0..=255).contains(&a.x) || !(0..=255).contains(&a.y) {
+                let what = if i == 0 { "the player's start".to_owned() } else { format!("actor {i}") };
+                r.error(&s.file, format!("{what} is off the screen ({}, {} for its hitbox)", a.x, a.y));
+            }
+        }
+        scene_actors.push(recs);
+    }
+    if t.frames.len() > 256 {
+        r.error("", format!("{} distinct sprite frames; the engine has room for 256", t.frames.len()));
+    }
+    if !r.errors.is_empty() {
+        return None;
+    }
+
+    // ---------------------------------------------------------------- image banks
+    // Security check 2 rewrites one of three bytes; keep one of them out of the image banks.
+    let row = gc_pack::ROM_CHECK_TABLE[(gc_pack::checksum_for(p.program_id) & 0xF) as usize];
+    let reserved = row.iter().filter(|&&o| o >= 0x4000).map(|&o| (0x20 + (o as usize >> 13)) as u8 / 2).max();
+    let mut next_bank = 0x11u8;
+    let mut new_bank = || -> Option<u8> {
+        while Some(next_bank) == reserved {
+            next_bank += 1;
+        }
+        let b = next_bank;
+        next_bank = next_bank.checked_add(1)?;
+        (b < 0x80).then_some(b)
+    };
+    let mut banks: Vec<(u8, pack::Space, Sheet)> = vec![];
+    let mut bg_bank: HashMap<String, u8> = HashMap::new();
+    for (id, px) in &backgrounds {
+        let Some(b) = new_bank() else {
+            r.error("", "the images don't fit in a 2 MiB cart".into());
+            return None;
+        };
+        let mut sheet = Sheet::default();
+        sheet.put(0, 0, px);
+        banks.push((b, pack::Space::around(SCREEN_W as usize, SCREEN_H as usize), sheet));
+        bg_bank.insert(id.clone(), b);
+    }
+    let mut order: Vec<usize> = (0..t.images.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(t.images[i].w * t.images[i].h), i));
+    let mut placed: Vec<Option<Placed>> = (0..t.images.len()).map(|_| None).collect();
+    for i in order {
+        let (w, h) = (t.images[i].w, t.images[i].h);
+        let mut spot = banks.iter_mut().find_map(|(b, space, sheet)| space.take(w, h).map(|(x, y)| (*b, x, y, sheet)));
+        if spot.is_none() {
+            let Some(b) = new_bank() else {
+                r.error("", "the images don't fit in a 2 MiB cart".into());
+                return None;
+            };
+            banks.push((b, pack::Space::empty(), Sheet::default()));
+            let (b, space, sheet) = banks.last_mut().unwrap();
+            spot = space.take(w, h).map(|(x, y)| (*b, x, y, sheet));
+        }
+        let (bank, x, y, sheet) = spot.expect("a frame fits an empty bank");
+        sheet.put(x, y, &t.images[i]);
+        placed[i] = Some(Placed { bank, x, y });
+    }
+
+    // ---------------------------------------------------------------- scripts
+    let mut g = Gen::new(&syms);
+    let mut bodies: Vec<(String, Body)> = vec![];
+    let mut customs: HashMap<String, Body> = HashMap::new();
+    let mut entries: Vec<(String, String)> = vec![]; // (file, label) of thread entry bodies
+    let fail = |r: &mut Report, e: Diag| r.errors.push(e);
+    for c in &p.customs {
+        let cx = Ctx { scene: None, actor: None, custom: Some((&c.id, c.params.len())) };
+        match g.compile(&cx, &format!("g_scr_{}", c.id), &[], Some(&c.body), End::Ret) {
+            Ok(b) => {
+                customs.insert(c.id.clone(), b);
+            }
+            Err(e) => fail(r, e),
+        }
+    }
+    let mut scene_init: Vec<Option<String>> = vec![];
+    for s in &p.scenes {
+        let mut threads = 1;
+        let mut pro: Vec<String> = vec![];
+        for (i, (_, v)) in s.vars.iter().enumerate() {
+            pro.push(format!("OP_PUSH, w:{}", hex_word(*v)));
+            pro.push(format!("OP_STORE, {}", nglobal + i));
+        }
+        for (i, a) in s.actors.iter().enumerate() {
+            let index = i + 1;
+            let cx = Ctx { scene: Some(&s.id), actor: Some(&a.id), custom: None };
+            if a.init.is_some() || a.vars.iter().any(|(_, v)| *v != 0) {
+                let label = format!("g_ai_{}", a.id);
+                let resets: Vec<String> = a
+                    .vars
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (_, v))| *v != 0)
+                    .flat_map(|(n, (_, v))| [format!("OP_PUSH, w:{}", hex_word(*v)), format!("OP_STOREL, {n}")])
+                    .collect();
+                let resets: Vec<&str> = resets.iter().map(String::as_str).collect();
+                match g.compile(&cx, &label, &resets, a.init.as_ref(), End::Stop) {
+                    Ok(b) => bodies.push((label.clone(), b)),
+                    Err(e) => fail(r, e),
+                }
+                pro.push(format!("OP_STARTA, {index}, w:{label}"));
+                entries.push((s.file.clone(), label));
+                threads += 1;
+            }
+            if let Some(u) = &a.update {
+                let label = format!("g_au_{}", a.id);
+                match g.compile(&cx, &label, &[], Some(u), End::EveryTick) {
+                    Ok(b) => bodies.push((label.clone(), b)),
+                    Err(e) => fail(r, e),
+                }
+                pro.push(format!("OP_STARTA, {index}, w:{label}"));
+                entries.push((s.file.clone(), label));
+                threads += 1;
+            }
+            if let Some(i) = &a.interact {
+                let label = format!("g_talk_{}", a.id);
+                match g.compile(&cx, &label, &["OP_LOCK"], Some(i), End::Stop) {
+                    Ok(b) => bodies.push((label.clone(), b)),
+                    Err(e) => fail(r, e),
+                }
+                entries.push((s.file.clone(), label));
+            }
+        }
+        let cx = Ctx { scene: Some(&s.id), actor: None, custom: None };
+        if let Some(u) = &s.update {
+            let label = format!("g_su_{}", s.id);
+            match g.compile(&cx, &label, &[], Some(u), End::EveryTick) {
+                Ok(b) => bodies.push((label.clone(), b)),
+                Err(e) => fail(r, e),
+            }
+            pro.push(format!("OP_START, w:{label}"));
+            entries.push((s.file.clone(), label));
+            threads += 1;
+        }
+        for t in &s.triggers {
+            for (slot, tag) in [(&t.enter, "te"), (&t.leave, "tl")] {
+                if let Some(sc) = slot {
+                    let label = format!("g_{tag}_{}", t.id);
+                    match g.compile(&cx, &label, &[], Some(sc), End::Stop) {
+                        Ok(b) => bodies.push((label.clone(), b)),
+                        Err(e) => fail(r, e),
+                    }
+                    entries.push((s.file.clone(), label));
+                }
+            }
+        }
+        if threads > engine::ram::MAX_THREADS {
+            r.error(&s.file, format!("{threads} scripts run at the start of the scene; the engine runs {}", engine::ram::MAX_THREADS));
+        }
+        if s.init.is_some() || !pro.is_empty() {
+            let label = format!("g_si_{}", s.id);
+            let pro: Vec<&str> = pro.iter().map(String::as_str).collect();
+            match g.compile(&cx, &label, &pro, s.init.as_ref(), End::Stop) {
+                Ok(b) => bodies.push((label.clone(), b)),
+                Err(e) => fail(r, e),
+            }
+            entries.push((s.file.clone(), label.clone()));
+            scene_init.push(Some(label));
+        } else {
+            scene_init.push(None);
+        }
+    }
+    // Stack depth, following calls into custom scripts.
+    fn total(id: &str, customs: &HashMap<String, Body>, seen: &mut Vec<String>) -> Result<i32, String> {
+        if seen.iter().any(|s| s == id) {
+            return Err(format!("script \"{id}\" calls itself (through {})", seen.join(" -> ")));
+        }
+        let Some(b) = customs.get(id) else { return Ok(0) };
+        seen.push(id.to_owned());
+        let mut m = b.max + 1;
+        for (d, callee) in &b.calls {
+            m = m.max(d + 1 + total(callee, customs, seen)?);
+        }
+        seen.pop();
+        Ok(m)
+    }
+    let depth_limit = engine::ram::STACK_DEPTH as i32;
+    for (file, label) in &entries {
+        let Some((_, b)) = bodies.iter().find(|(l, _)| l == label) else { continue }; // it failed
+        let mut m = b.max;
+        for (d, callee) in &b.calls {
+            match total(callee, &customs, &mut vec![]) {
+                Ok(t) => m = m.max(d + t),
+                Err(e) => r.error(file, e),
+            }
+        }
+        if m > depth_limit {
+            r.error(file, format!("{label} needs {m} stack entries; a script thread has {depth_limit}"));
+        }
+    }
+    r.warnings.append(&mut g.warnings);
+    if !r.errors.is_empty() {
+        return None;
+    }
+
+    // ---------------------------------------------------------------- assembly
+    let mut s = String::new();
+    let mut line = |l: &str| {
+        s.push_str(l);
+        s.push('\n');
+    };
+    line(&format!("; {} (generated by gc-studio from the project files: don't edit)", p.title));
+    line(&format!("        .title {}", script::db_string(p.title.as_bytes()).trim_start().trim_start_matches(".db ")));
+    line(&format!("        .program_id ${:04X}", p.program_id));
+    if let Some(c) = p.chip {
+        line(&format!("        .chip {c}"));
+    }
+    line("        .include \"ram.s\"");
+    line("        .bank $20");
+    line("        .org $4020");
+    line("        .include \"engine.s\"");
+    line("");
+    line(&format!("PLAYER_SPEED = ${:04X}", p.player_speed));
+    line(&format!("start_scene = g_sc_{}", p.start_scene));
+    // Initial values: the variables (words), then the flags (bits), up to the last non-zero byte.
+    let mut init = vec![0u8; 2 * engine::ram::MAX_VARS + engine::ram::MAX_FLAGS / 8];
+    for v in &p.vars {
+        match syms[&v.id] {
+            Sym::Global(i) => init[2 * i as usize..][..2].copy_from_slice(&(v.initial as i16).to_be_bytes()),
+            Sym::Flag(i) if v.initial != 0 => init[2 * engine::ram::MAX_VARS + i as usize / 8] |= 1 << (i % 8),
+            _ => {}
+        }
+    }
+    let init_len = init.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    line("var_init:");
+    for chunk in init[..init_len].chunks(16) {
+        line(&format!("        .db {}", chunk.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")));
+    }
+    line(&format!("VAR_INIT_LEN = {init_len}"));
+    line("");
+    // Collision grids, shared when equal.
+    let mut grids: Vec<&Vec<u8>> = vec![];
+    for sc in &p.scenes {
+        if !grids.contains(&&sc.grid) {
+            grids.push(&sc.grid);
+        }
+    }
+    for (si, sc) in p.scenes.iter().enumerate() {
+        line(&format!("g_sc_{}:", sc.id));
+        line(&format!("        .db ${:02X}", bg_bank[&sc.background]));
+        line(&format!("        .dw g_grid_{}", grids.iter().position(|g| *g == &sc.grid).unwrap()));
+        line(&format!("        .dw {}", scene_init[si].as_deref().unwrap_or("0")));
+        line(&format!("        .db {}", sc.triggers.len()));
+        for tr in &sc.triggers {
+            let (x, y, w, h) = tr.rect;
+            let (x0, y0, x1, y1) = (x.max(0), y.max(0), (x + w).min(255), (y + h).min(255));
+            if x1 <= x0 || y1 <= y0 {
+                r.error(&sc.file, format!("trigger \"{}\" is off the screen", tr.id));
+                continue;
+            }
+            let enter = tr.enter.as_ref().map_or("0".into(), |_| format!("g_te_{}", tr.id));
+            let leave = tr.leave.as_ref().map_or("0".into(), |_| format!("g_tl_{}", tr.id));
+            line(&format!("        .db {x0}, {y0}, {}, {}", x1 - x0, y1 - y0));
+            line(&format!("        .dw {enter}, {leave}"));
+        }
+        let recs = &scene_actors[si];
+        line(&format!("        .db {}", recs.len()));
+        for a in recs {
+            line(&format!("        .db {}, {}, {}, {}, {}", a.flags, a.sprite, a.x, a.y, a.dir as u8));
+            line(&format!("        .dw {}", a.talk.as_deref().unwrap_or("0")));
+        }
+    }
+    line("");
+    line(&format!(
+        "sprites: .dw {}",
+        (0..t.sprites.len()).map(|i| format!("g_spr_{i}")).collect::<Vec<_>>().join(", ")
+    ));
+    for (i, (w, h, ox, oy, recs)) in t.sprites.iter().enumerate() {
+        line(&format!("g_spr_{i}: .db {w}, {h}, {ox}, {oy}, 2"));
+        line(&format!("        .dw {}", recs.iter().map(|a| format!("g_anim_{a}")).collect::<Vec<_>>().join(", ")));
+    }
+    for (i, (mirror, steps)) in t.anims.iter().enumerate() {
+        let st: Vec<String> = steps.iter().map(|(f, d)| format!("{f}, {d}")).collect();
+        line(&format!("g_anim_{i}: .db {}, {}, {}", *mirror as u8, steps.len(), st.join(", ")));
+    }
+    line("frames:");
+    for &(img, dx, dy) in &t.frames {
+        let pl = placed[img].as_ref().unwrap();
+        let px = &t.images[img];
+        line(&format!("        .db ${:02X}, {}, {}, {}, {}, {dx}, {dy}, 0", pl.bank, pl.x, pl.y, px.w, px.h));
+    }
+    line("");
+    let customs_sorted: BTreeMap<&String, &Body> = customs.iter().collect();
+    for b in bodies.iter().map(|(_, b)| b).chain(customs_sorted.into_values()) {
+        for l in &b.lines {
+            // Prologue words are written "w:label".
+            line(&fix_prologue(l));
+        }
+    }
+    for l in &g.data {
+        line(l);
+    }
+    for (i, grid) in grids.iter().enumerate() {
+        line(&format!("g_grid_{i}:"));
+        for row in grid.chunks(project::GRID_W) {
+            line(&format!("        .db {}", row.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")));
+        }
+    }
+    line("g_end:");
+    for (b, ..) in &banks {
+        line(&format!("        .bank ${:02X}", 2 * *b as usize));
+        line("        .org $6000");
+        line(&format!("g_img_{b:02X}: .incbin \"img_{b:02X}.bin\""));
+    }
+    if !r.errors.is_empty() {
+        return None;
+    }
+
+    let mut bins: HashMap<String, Vec<u8>> =
+        engine::assets().into_iter().map(|(n, b)| (n.to_owned(), b)).collect();
+    for (b, _, sheet) in &banks {
+        bins.insert(format!("img_{b:02X}.bin"), sheet.to_bank());
+    }
+    let load = |name: &str| match engine::SOURCES.iter().find(|(n, _)| *n == name) {
+        Some((_, text)) => Ok(text.as_bytes().to_vec()),
+        None => bins.get(name).cloned().ok_or_else(|| "not found".to_owned()),
+    };
+    let out = match gc_asm::assemble("game.s", &s, &load) {
+        Ok(o) => o,
+        Err(errors) => {
+            for e in errors {
+                r.error("game.s", format!("{e} (a compiler bug: please report it)"));
+            }
+            return None;
+        }
+    };
+    let end = &lookup(&out, "g_end").expect("g_end is defined");
+    let used = (end.bank.unwrap_or(0x22) as usize - 0x20) * 0x2000 + (end.value as usize & 0x1FFF) - 0x20;
+    if end.bank.is_none_or(|b| b > 0x21) || (end.bank == Some(0x21) && end.value > 0x8000) {
+        r.error("", format!("the engine, scripts and scene data take more than {CODE_LIMIT} bytes"));
+        return None;
+    }
+    let rom = match cart::cart(&out) {
+        Ok(rom) => rom,
+        Err(e) => {
+            r.error("", format!("can't pack the cart: {e}. Try another program id"));
+            return None;
+        }
+    };
+    let sym = cart::symbol_file(&out);
+    let map = symbol_map(p, &syms, &out, nglobal);
+    let summary = format!(
+        "{}: {} scenes, {} sprite frames in {} image banks; code and data {used} of {CODE_LIMIT} bytes; {} KiB cart",
+        p.title,
+        p.scenes.len(),
+        t.frames.len(),
+        banks.len(),
+        rom.len() / 1024
+    );
+    Some(Build { rom, sym, map, source: s, warnings: vec![], summary })
+}
+
+/// Turn prologue items "OP_X, w:label" into separate .db and .dw lines.
+fn fix_prologue(l: &str) -> String {
+    let Some(rest) = l.trim_start().strip_prefix(".db ") else { return l.to_owned() };
+    if !rest.contains("w:") {
+        return l.to_owned();
+    }
+    let mut out = vec![];
+    for part in rest.split(", ") {
+        match part.strip_prefix("w:") {
+            Some(w) => out.push(format!("        .dw {w}")),
+            None => out.push(format!("        .db {part}")),
+        }
+    }
+    out.join("\n")
+}
+
+fn lookup<'o>(out: &'o gc_asm::Output, label: &str) -> Option<&'o gc_asm::Symbol> {
+    out.symbols.iter().find(|(n, _)| n == label).map(|(_, s)| s)
+}
+
+fn addr(out: &gc_asm::Output, label: &str) -> String {
+    lookup(out, label).map_or("null".into(), |s| match s.bank {
+        Some(b) => format!("\"{b:02X}:{:04X}\"", s.value),
+        None => format!("\"--:{:04X}\"", s.value),
+    })
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 32 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// Where everything is, as JSON: variables (RAM addresses), scenes and events (ROM).
+fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _nglobal: usize) -> String {
+    let mut vars = vec![];
+    for v in &p.vars {
+        let e = match syms[&v.id] {
+            Sym::Global(i) => format!("\"kind\": \"number\", \"address\": \"{:04X}\"", engine::ram::VARS + 2 * i as u16),
+            Sym::Flag(i) => format!("\"kind\": \"flag\", \"address\": \"{:04X}\", \"bit\": {}", engine::ram::FLAGS + i / 8, i % 8),
+            _ => continue,
+        };
+        vars.push(format!("    {}: {{\"name\": {}, {e}}}", json_str(&v.id), json_str(&v.name)));
+    }
+    for s in &p.scenes {
+        for (id, _) in &s.vars {
+            if let Sym::SceneVar { slot, .. } = syms[id] {
+                vars.push(format!(
+                    "    {}: {{\"kind\": \"scene\", \"scene\": {}, \"address\": \"{:04X}\"}}",
+                    json_str(id),
+                    json_str(&s.id),
+                    engine::ram::VARS + 2 * slot as u16
+                ));
+            }
+        }
+    }
+    let scenes: Vec<String> =
+        p.scenes.iter().map(|s| format!("    {}: {}", json_str(&s.id), addr(out, &format!("g_sc_{}", s.id)))).collect();
+    let mut events: Vec<(&String, String)> = out
+        .symbols
+        .iter()
+        .filter_map(|(name, _)| name.strip_prefix("g_ev_").map(|id| (name, id.to_owned())))
+        .collect();
+    events.sort_by(|a, b| a.1.cmp(&b.1));
+    let events: Vec<String> = events.iter().map(|(name, id)| format!("    {}: {}", json_str(id), addr(out, name))).collect();
+    format!(
+        "{{\n  \"variables\": {{\n{}\n  }},\n  \"scenes\": {{\n{}\n  }},\n  \"events\": {{\n{}\n  }}\n}}\n",
+        vars.join(",\n"),
+        scenes.join(",\n"),
+        events.join(",\n")
+    )
+}

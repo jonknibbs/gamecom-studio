@@ -5,9 +5,9 @@
 ; open the engine stops drawing actors and the player can't move. Closing it restores the
 ; rows from the background; the next frames redraw the actors.
 ;
-; Strings are bytes ending in 0; 10 starts a new line. Up to TEXT_LINES lines of TEXT_COLS
-; characters, more is cut off. Characters 32-95 are drawn from `font`, lowercase as
-; uppercase, anything else as `?`.
+; Strings are bytes ending in 0; 10 starts a new line and 1 prints a value popped from the
+; thread's stack, in decimal. Up to TEXT_LINES lines of TEXT_COLS characters, more is cut
+; off. Characters 32-95 are drawn from `font`, lowercase as uppercase, anything else as `?`.
 
 BOX_Y = 108                     ; first row of the box (a multiple of 4: whole VRAM bytes)
 BOX_H = 52                      ; to the bottom of the screen
@@ -23,12 +23,14 @@ VRAM0 = $A000
 TEXT_ORIGIN = VRAM0 + TEXT_X * 40 + TEXT_Y / 4
 
 ; Draw the box and the string at rr0 on both pages; text_row ends as the last line's index.
+; Called from a script thread (rr14), which values are popped from.
 show_text:
         movw text_ptr, rr0
         call draw_box
         movw rr0, text_ptr
         clr r4
         mov text_row, r4
+        mov text_nest, r4
 .line:  mov r3, text_row        ; rr8 = the line's first character cell
         clr r2
         mult rr2, #LINE_BYTES
@@ -38,7 +40,9 @@ show_text:
         mov text_col, r4
 .ch:    mov r4, (rr0)+
         cmp r4, #0
-        br z, .done
+        br z, .end
+        cmp r4, #1
+        br z, .value
         cmp r4, #10
         br nz, .glyph
         mov r4, text_row
@@ -54,8 +58,50 @@ show_text:
         mov text_col, r2
         call put_char
         br .ch
+.value: movw text_ptr, rr0      ; where to go on afterwards
+        pushw rr8
+        call format_value
+        popw rr8
+        mov r4, #1
+        mov text_nest, r4
+        movw rr0, #text_num
+        br .ch
+.end:   mov r4, text_nest       ; the end of a value: back to the string
+        cmp r4, #0
+        br z, .done
+        clr r4
+        mov text_nest, r4
+        movw rr0, text_ptr
+        br .ch
 .done:  mov r4, #1
         mov text_open, r4
+        ret
+
+; Pop a value off the thread's stack and write it at text_num in decimal, ending in 0.
+; Uses r0-r4, r7-r11.
+format_value:
+        call vm_pop
+        movw rr10, #text_num
+        bbc r0, #7, .pos
+        mov r4, #'-'
+        mov (rr10)+, r4
+        com r0
+        com r1
+        addw rr0, #1
+.pos:   clr r7                  ; digits, last first, onto the CPU stack
+.div:   movw rr2, #10
+        call udiv
+        mov r4, r9
+        add r4, #'0'
+        push r4
+        inc r7
+        cmpw rr0, #0
+        br nz, .div
+.out:   pop r4
+        mov (rr10)+, r4
+        dbnz r7, .out
+        clr r4
+        mov @rr10, r4
         ret
 
 ; Draw character r4 at VRAM cell rr8 (page 0, and the same place on page 1); rr8 moves on
@@ -152,7 +198,8 @@ restore_box:
 ; ---------------------------------------------------------------- choices
 ; A choice is a string whose first line is the prompt and whose next lines (1 or 2) are
 ; the options, indented by two spaces for the cursor. The thread (rr14) keeps the
-; selection in T_ARG and the option count in T_WAIT+1.
+; selection in T_ARG, the cancel index in T_WAIT ($FF: none) and the option count in
+; T_WAIT+1.
 
 show_choice:
         call show_text
@@ -162,12 +209,20 @@ show_choice:
         mov T_ARG(rr14), r0
         jmp cursor_on
 
-; Called each tick while the thread waits on a choice: Up/Down move the cursor, A picks.
-; r4 = 1 when picked (the box is closed and the option's index pushed).
+; Called each tick while the thread waits on a choice: Up/Down move the cursor, A picks,
+; B picks the cancel index if there is one. r4 = 1 when picked (the box is closed and the
+; option's index pushed).
 choice_tick:
         mov r0, pad_new
         bbs r0, #PAD_A, .pick
-        mov r1, T_ARG(rr14)
+        mov r1, pad2_new
+        bbc r1, #PAD2_B, .move
+        mov r1, T_WAIT(rr14)
+        cmp r1, #$FF
+        br z, .move
+        mov T_ARG(rr14), r1
+        br .pick
+.move:  mov r1, T_ARG(rr14)
         bbc r0, #PAD_UP, .down
         cmp r1, #0
         br z, .down

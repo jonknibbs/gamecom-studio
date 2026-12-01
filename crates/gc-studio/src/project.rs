@@ -1,0 +1,674 @@
+//! Loading a project folder (schemas/) into a model, with the checks the compiler relies on.
+//! Scripts stay as JSON and are compiled by `script.rs`.
+
+use std::collections::BTreeMap;
+
+use crate::image::{Dither, Import};
+use crate::json::Value;
+use crate::{Diag, Files};
+
+pub const SCREEN_W: i32 = 200;
+pub const SCREEN_H: i32 = 160;
+pub const GRID_W: usize = 25;
+pub const GRID_H: usize = 20;
+
+/// A JSON value and where it is, for error messages.
+#[derive(Clone)]
+pub struct N<'a> {
+    pub v: &'a Value,
+    pub path: String,
+}
+
+impl<'a> N<'a> {
+    pub fn root(v: &'a Value) -> Self {
+        N { v, path: String::new() }
+    }
+
+    pub fn err(&self, msg: impl std::fmt::Display) -> String {
+        if self.path.is_empty() { msg.to_string() } else { format!("{}: {msg}", self.path) }
+    }
+
+    fn child(&self, key: &str) -> String {
+        if self.path.is_empty() { key.to_owned() } else { format!("{}.{key}", self.path) }
+    }
+
+    pub fn get(&self, key: &str) -> Option<N<'a>> {
+        self.v.get(key).map(|v| N { v, path: self.child(key) })
+    }
+
+    pub fn req(&self, key: &str) -> Result<N<'a>, String> {
+        self.get(key).ok_or_else(|| self.err(format!("\"{key}\" is missing")))
+    }
+
+    pub fn str(&self) -> Result<&'a str, String> {
+        match self.v {
+            Value::Str(s) => Ok(s),
+            v => Err(self.err(format!("expected a string, found {}", v.kind()))),
+        }
+    }
+
+    pub fn int(&self) -> Result<i64, String> {
+        match self.v {
+            Value::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => Ok(*n as i64),
+            v => Err(self.err(format!("expected a whole number, found {}", v.kind()))),
+        }
+    }
+
+    pub fn int_in(&self, lo: i64, hi: i64) -> Result<i64, String> {
+        let n = self.int()?;
+        if (lo..=hi).contains(&n) { Ok(n) } else { Err(self.err(format!("{n} is outside {lo}..{hi}"))) }
+    }
+
+    pub fn num(&self) -> Result<f64, String> {
+        match self.v {
+            Value::Num(n) => Ok(*n),
+            v => Err(self.err(format!("expected a number, found {}", v.kind()))),
+        }
+    }
+
+    pub fn bool(&self) -> Result<bool, String> {
+        match self.v {
+            Value::Bool(b) => Ok(*b),
+            v => Err(self.err(format!("expected true or false, found {}", v.kind()))),
+        }
+    }
+
+    pub fn arr(&self) -> Result<Vec<N<'a>>, String> {
+        match self.v {
+            Value::Arr(items) => {
+                Ok(items.iter().enumerate().map(|(i, v)| N { v, path: format!("{}[{i}]", self.path) }).collect())
+            }
+            v => Err(self.err(format!("expected an array, found {}", v.kind()))),
+        }
+    }
+
+    pub fn obj(&self) -> Result<Vec<(&'a str, N<'a>)>, String> {
+        match self.v {
+            Value::Obj(fields) => Ok(fields.iter().map(|(k, v)| (k.as_str(), N { v, path: self.child(k) })).collect()),
+            v => Err(self.err(format!("expected an object, found {}", v.kind()))),
+        }
+    }
+
+    pub fn opt_str(&self, key: &str) -> Result<Option<&'a str>, String> {
+        self.get(key).map(|n| n.str()).transpose()
+    }
+    pub fn opt_bool(&self, key: &str, default: bool) -> Result<bool, String> {
+        self.get(key).map_or(Ok(default), |n| n.bool())
+    }
+    pub fn opt_int_in(&self, key: &str, lo: i64, hi: i64) -> Result<Option<i64>, String> {
+        self.get(key).map(|n| n.int_in(lo, hi)).transpose()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    Down = 0,
+    Up = 1,
+    Right = 2,
+    Left = 3,
+}
+
+pub fn dir(n: &N) -> Result<Dir, String> {
+    match n.str()? {
+        "down" => Ok(Dir::Down),
+        "up" => Ok(Dir::Up),
+        "right" => Ok(Dir::Right),
+        "left" => Ok(Dir::Left),
+        s => Err(n.err(format!("\"{s}\" is not a direction"))),
+    }
+}
+
+/// A script: a list of events, kept as JSON until compiled.
+#[derive(Clone)]
+pub struct Script {
+    pub file: String,
+    pub path: String,
+    pub events: Value,
+}
+
+impl Script {
+    pub fn node(&self) -> N<'_> {
+        N { v: &self.events, path: self.path.clone() }
+    }
+}
+
+pub struct Var {
+    pub id: String,
+    pub name: String,
+    pub flag: bool,
+    pub initial: i32,
+}
+
+pub struct Project {
+    pub title: String,
+    pub program_id: u16,
+    pub chip: Option<&'static str>,
+    pub icon: Option<String>,
+    pub start_scene: String,
+    pub start: (i32, i32),
+    pub start_dir: Dir,
+    pub player_sprite: String,
+    /// Pixels per tick, 8.8 fixed point.
+    pub player_speed: u16,
+    pub vars: Vec<Var>,
+    pub consts: BTreeMap<String, i32>,
+    pub scenes: Vec<Scene>,
+    pub sprites: Vec<Sprite>,
+    pub backgrounds: Vec<Background>,
+    pub customs: Vec<Custom>,
+}
+
+pub struct Scene {
+    pub file: String,
+    pub id: String,
+    pub background: String,
+    /// GRID_W x GRID_H cells, row by row, 1 = solid.
+    pub grid: Vec<u8>,
+    pub vars: Vec<(String, i32)>,
+    pub actors: Vec<Actor>,
+    pub triggers: Vec<Trigger>,
+    pub areas: Vec<Area>,
+    pub init: Option<Script>,
+    pub update: Option<Script>,
+}
+
+pub struct Actor {
+    pub id: String,
+    pub sprite: String,
+    pub x: i32,
+    pub y: i32,
+    pub dir: Dir,
+    pub animation: Option<String>,
+    pub solid: bool,
+    pub visible: bool,
+    pub vars: Vec<(String, i32)>,
+    pub init: Option<Script>,
+    pub interact: Option<Script>,
+    pub update: Option<Script>,
+}
+
+pub struct Trigger {
+    pub id: String,
+    pub rect: (i32, i32, i32, i32),
+    pub enter: Option<Script>,
+    pub leave: Option<Script>,
+}
+
+pub struct Area {
+    pub id: String,
+    pub x: i32,
+    pub y: i32,
+    pub sprite: String,
+    pub animation: String,
+}
+
+pub struct Sprite {
+    pub file: String,
+    pub id: String,
+    pub source: String,
+    pub import: Import,
+    pub hitbox: (i32, i32, i32, i32),
+    pub anims: Vec<Anim>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loop {
+    Loop,
+    Once,
+    Hold,
+    PingPong,
+}
+
+pub struct Anim {
+    pub name: String,
+    pub mode: Loop,
+    /// Frames per facing set: all, down, up, side, left.
+    pub facings: BTreeMap<String, Vec<Frame>>,
+}
+
+pub struct Frame {
+    pub rect: (i32, i32, i32, i32),
+    pub origin: (i32, i32),
+    pub duration: u8,
+}
+
+pub struct Background {
+    pub file: String,
+    pub id: String,
+    pub source: String,
+    pub import: Import,
+}
+
+pub struct Custom {
+    pub id: String,
+    pub params: Vec<String>,
+    pub body: Script,
+}
+
+/// Collects errors and warnings while loading.
+pub struct Report {
+    pub errors: Vec<Diag>,
+    pub warnings: Vec<Diag>,
+}
+
+impl Report {
+    pub fn error(&mut self, file: &str, msg: String) {
+        self.errors.push(Diag { file: file.to_owned(), message: msg });
+    }
+    pub fn warn(&mut self, file: &str, msg: String) {
+        self.warnings.push(Diag { file: file.to_owned(), message: msg });
+    }
+}
+
+fn read_json(files: &dyn Files, path: &str, r: &mut Report) -> Option<Value> {
+    let bytes = match files.read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            r.error(path, e);
+            return None;
+        }
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        r.error(path, "not UTF-8 text".into());
+        return None;
+    };
+    match crate::json::parse(&text) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            r.error(path, e.to_string());
+            None
+        }
+    }
+}
+
+fn check_header(n: &N, format: &str) -> Result<(), String> {
+    let f = n.req("format")?;
+    if f.str()? != format {
+        return Err(f.err(format!("expected \"{format}\"")));
+    }
+    let v = n.req("version")?;
+    if v.int()? != 1 {
+        return Err(v.err("this compiler reads version 1 files"));
+    }
+    Ok(())
+}
+
+fn import(n: &N) -> Result<Import, String> {
+    let mut out = Import::default();
+    let Some(i) = n.get("import") else { return Ok(out) };
+    if let Some(d) = i.get("dither") {
+        out.dither = match d.str()? {
+            "none" => Dither::None,
+            "ordered" => Dither::Ordered,
+            "diffusion" => Dither::Diffusion,
+            s => return Err(d.err(format!("unknown dither \"{s}\""))),
+        };
+    }
+    out.brightness = i.opt_int_in("brightness", -100, 100)?.unwrap_or(0) as i32;
+    out.contrast = i.opt_int_in("contrast", -100, 100)?.unwrap_or(0) as i32;
+    if let Some(order) = i.get("colourOrder") {
+        for c in order.arr()? {
+            let s = c.str()?;
+            let bad = || c.err(format!("\"{s}\" is not a #rrggbb colour"));
+            if s.len() != 7 || !s.starts_with('#') {
+                return Err(bad());
+            }
+            let v = u32::from_str_radix(&s[1..], 16).map_err(|_| bad())?;
+            out.colour_order.push([(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+        }
+    }
+    Ok(out)
+}
+
+fn rect(n: &N) -> Result<(i32, i32, i32, i32), String> {
+    Ok((
+        n.req("x")?.int_in(-32768, 32767)? as i32,
+        n.req("y")?.int_in(-32768, 32767)? as i32,
+        n.req("w")?.int_in(1, 1024)? as i32,
+        n.req("h")?.int_in(1, 1024)? as i32,
+    ))
+}
+
+fn script(file: &str, n: Option<N>) -> Option<Script> {
+    n.map(|n| Script { file: file.to_owned(), path: n.path.clone(), events: n.v.clone() })
+}
+
+/// Reject keys this version of the engine can't do yet.
+fn unsupported(n: &N, key: &str, what: &str) -> Result<(), String> {
+    match n.get(key) {
+        Some(k) if !matches!(k.v, Value::Obj(f) if f.is_empty()) && !matches!(k.v, Value::Arr(a) if a.is_empty()) => {
+            Err(k.err(format!("{what}: {LATER}")))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub const LATER: &str = "not supported by engine v0 yet (docs/studio.md lists what is)";
+
+/// The json files in a folder, sorted.
+fn json_files(files: &dyn Files, dir: &str) -> Vec<String> {
+    let mut v: Vec<String> =
+        files.list(dir).into_iter().filter(|f| f.ends_with(".json")).map(|f| format!("{dir}/{f}")).collect();
+    v.sort();
+    v
+}
+
+pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
+    let root = read_json(files, "project.json", r)?;
+    let project = match load_project(&N::root(&root)) {
+        Ok(p) => p,
+        Err(e) => {
+            r.error("project.json", e);
+            return None;
+        }
+    };
+    let mut project = project;
+    for path in json_files(files, "scenes") {
+        let Some(v) = read_json(files, &path, r) else { continue };
+        match load_scene(&path, &N::root(&v), r) {
+            Ok(s) => project.scenes.push(s),
+            Err(e) => r.error(&path, e),
+        }
+    }
+    for path in json_files(files, "sprites") {
+        let Some(v) = read_json(files, &path, r) else { continue };
+        match load_sprite(&path, &N::root(&v), r) {
+            Ok(s) => project.sprites.push(s),
+            Err(e) => r.error(&path, e),
+        }
+    }
+    for path in json_files(files, "backgrounds") {
+        let Some(v) = read_json(files, &path, r) else { continue };
+        let n = N::root(&v);
+        let bg = (|| -> Result<Background, String> {
+            check_header(&n, "gcs-background")?;
+            Ok(Background {
+                file: path.clone(),
+                id: n.req("id")?.str()?.to_owned(),
+                source: n.req("source")?.str()?.to_owned(),
+                import: import(&n)?,
+            })
+        })();
+        match bg {
+            Ok(b) => project.backgrounds.push(b),
+            Err(e) => r.error(&path, e),
+        }
+    }
+    for path in json_files(files, "scripts") {
+        let Some(v) = read_json(files, &path, r) else { continue };
+        let n = N::root(&v);
+        let c = (|| -> Result<Custom, String> {
+            check_header(&n, "gcs-script")?;
+            let params = match n.get("params") {
+                Some(p) => p.arr()?.iter().map(|p| Ok(p.req("id")?.str()?.to_owned())).collect::<Result<_, String>>()?,
+                None => vec![],
+            };
+            if params.len() > 4 {
+                return Err(n.err("a script takes at most 4 parameters"));
+            }
+            Ok(Custom {
+                id: n.req("id")?.str()?.to_owned(),
+                params,
+                body: script(&path, Some(n.req("script")?)).unwrap(),
+            })
+        })();
+        match c {
+            Ok(c) => project.customs.push(c),
+            Err(e) => r.error(&path, e),
+        }
+    }
+    Some(project)
+}
+
+fn load_project(n: &N) -> Result<Project, String> {
+    check_header(n, "gcs-project")?;
+    let cart = n.req("cart")?;
+    let name = cart.req("name")?;
+    let title = name.str()?.to_owned();
+    if title.is_empty() || title.len() > 9 || !title.bytes().all(|b| (32..127).contains(&b)) {
+        return Err(name.err("a cart name is 1-9 plain ASCII characters"));
+    }
+    let id = cart.req("programId")?;
+    let program_id = match id.str()? {
+        s if s.len() == 4 => u16::from_str_radix(s, 16).map_err(|_| id.err("expected 4 hex digits"))?,
+        _ => return Err(id.err("expected 4 hex digits")),
+    };
+    let chip = match cart.opt_str("romSize")? {
+        None | Some("auto") => None,
+        Some(s @ ("256K" | "512K" | "1M" | "2M")) => Some(match s {
+            "256K" => "256K",
+            "512K" => "512K",
+            "1M" => "1M",
+            _ => "2M",
+        }),
+        Some(s) => return Err(cart.req("romSize")?.err(format!("unknown size \"{s}\""))),
+    };
+    let icon = cart.get("icon").map(|i| i.req("source").and_then(|s| s.str().map(str::to_owned))).transpose()?;
+    let start = n.req("start")?;
+    let player = n.req("player")?;
+    let speed = player.req("speed")?;
+    let s = speed.num()?;
+    if !(0.0625..=8.0).contains(&s) || (s * 16.0).fract() != 0.0 {
+        return Err(speed.err("a speed is 1/16 to 8 pixels a tick, in sixteenths"));
+    }
+    let mut vars = vec![];
+    if let Some(vs) = n.get("variables") {
+        for (id, v) in vs.obj()? {
+            let kind = v.req("kind")?;
+            let flag = match kind.str()? {
+                "number" => false,
+                "flag" => true,
+                k => return Err(kind.err(format!("unknown kind \"{k}\""))),
+            };
+            let initial = match v.get("initial") {
+                None => 0,
+                Some(i) if flag => i.bool()? as i32,
+                Some(i) => i.int_in(-32768, 32767)? as i32,
+            };
+            if let (Some(lo), Some(hi)) = (v.opt_int_in("min", -32768, 32767)?, v.opt_int_in("max", -32768, 32767)?)
+                && (lo > hi || !(lo..=hi).contains(&(initial as i64)))
+            {
+                return Err(v.err("needs min <= initial <= max"));
+            }
+            vars.push(Var { id: id.to_owned(), name: v.req("name")?.str()?.to_owned(), flag, initial });
+        }
+    }
+    let mut consts = BTreeMap::new();
+    if let Some(cs) = n.get("constants") {
+        for (id, c) in cs.obj()? {
+            consts.insert(id.to_owned(), c.req("value")?.int_in(-32768, 32767)? as i32);
+        }
+    }
+    Ok(Project {
+        title,
+        program_id,
+        chip,
+        icon,
+        start_scene: start.req("scene")?.str()?.to_owned(),
+        start: (start.req("x")?.int_in(-32768, 32767)? as i32, start.req("y")?.int_in(-32768, 32767)? as i32),
+        start_dir: start.get("direction").map(|d| dir(&d)).transpose()?.unwrap_or(Dir::Down),
+        player_sprite: player.req("sprite")?.str()?.to_owned(),
+        player_speed: (s * 256.0) as u16,
+        vars,
+        consts,
+        scenes: vec![],
+        sprites: vec![],
+        backgrounds: vec![],
+        customs: vec![],
+    })
+}
+
+fn local_vars(n: &N, max: usize) -> Result<Vec<(String, i32)>, String> {
+    let Some(vs) = n.get("variables") else { return Ok(vec![]) };
+    let vs = vs.obj()?;
+    if vs.len() > max {
+        return Err(n.err(format!("at most {max} variables")));
+    }
+    vs.iter()
+        .map(|(id, v)| Ok((id.to_string(), v.opt_int_in("initial", -32768, 32767)?.unwrap_or(0) as i32)))
+        .collect()
+}
+
+fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
+    check_header(n, "gcs-scene")?;
+    let t = n.req("type")?;
+    if t.str()? != "topdown" {
+        return Err(t.err(format!("\"{}\" scenes: {LATER}", t.str()?)));
+    }
+    unsupported(n, "touchRegions", "touch regions")?;
+    let mut grid = vec![0u8; GRID_W * GRID_H];
+    if let Some(c) = n.get("collision") {
+        let rows = c.arr()?;
+        if rows.len() != GRID_H {
+            return Err(c.err(format!("a 200x160 scene has {GRID_H} rows of collision, not {}", rows.len())));
+        }
+        for (y, row) in rows.iter().enumerate() {
+            let s = row.str()?;
+            if s.len() != GRID_W {
+                return Err(row.err(format!("a row has {GRID_W} cells, not {}", s.len())));
+            }
+            for (x, ch) in s.bytes().enumerate() {
+                grid[y * GRID_W + x] = match ch {
+                    b'.' => 0,
+                    b'#' => 1,
+                    _ => return Err(row.err(format!("unknown cell '{}'", ch as char))),
+                };
+            }
+        }
+    }
+    let mut actors = vec![];
+    if let Some(a) = n.get("actors") {
+        for (id, a) in a.obj()? {
+            if let Some(m) = a.get("movement") {
+                let t = m.req("type")?;
+                if t.str()? != "static" {
+                    return Err(t.err(format!("\"{}\" movement: {LATER}", t.str()?)));
+                }
+            }
+            unsupported(&a, "palette", "palette effects")?;
+            let scripts = a.get("scripts");
+            if let Some(s) = &scripts {
+                unsupported(s, "hit", "hit scripts")?;
+                unsupported(s, "animationEnd", "animation-end scripts")?;
+            }
+            let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
+            actors.push(Actor {
+                id: id.to_owned(),
+                sprite: a.req("sprite")?.str()?.to_owned(),
+                x: a.req("x")?.int_in(-32768, 32767)? as i32,
+                y: a.req("y")?.int_in(-32768, 32767)? as i32,
+                dir: a.get("direction").map(|d| dir(&d)).transpose()?.unwrap_or(Dir::Down),
+                animation: a.opt_str("animation")?.map(str::to_owned),
+                solid: a.opt_bool("solid", true)?,
+                visible: a.opt_bool("visible", true)?,
+                vars: local_vars(&a, 4)?,
+                init: slot("init"),
+                interact: slot("interact"),
+                update: slot("update"),
+            });
+        }
+    }
+    let mut triggers = vec![];
+    if let Some(t) = n.get("triggers") {
+        for (id, t) in t.obj()? {
+            let scripts = t.get("scripts");
+            let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
+            triggers.push(Trigger { id: id.to_owned(), rect: rect(&t.req("rect")?)?, enter: slot("enter"), leave: slot("leave") });
+        }
+    }
+    if triggers.len() > 16 {
+        return Err(n.err("a scene has at most 16 triggers"));
+    }
+    let mut areas = vec![];
+    if let Some(a) = n.get("animatedAreas") {
+        for (id, a) in a.obj()? {
+            areas.push(Area {
+                id: id.to_owned(),
+                x: a.req("x")?.int_in(-32768, 32767)? as i32,
+                y: a.req("y")?.int_in(-32768, 32767)? as i32,
+                sprite: a.req("sprite")?.str()?.to_owned(),
+                animation: a.req("animation")?.str()?.to_owned(),
+            });
+        }
+    }
+    let scripts = n.get("scripts");
+    if let Some(s) = &scripts {
+        unsupported(s, "touch", "touch scripts")?;
+    }
+    let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
+    let _ = r;
+    Ok(Scene {
+        file: file.to_owned(),
+        id: n.req("id")?.str()?.to_owned(),
+        background: n.req("background")?.str()?.to_owned(),
+        grid,
+        vars: local_vars(n, 32)?,
+        actors,
+        triggers,
+        areas,
+        init: slot("init"),
+        update: slot("update"),
+    })
+}
+
+fn load_sprite(file: &str, n: &N, r: &mut Report) -> Result<Sprite, String> {
+    check_header(n, "gcs-sprite")?;
+    let source = n.req("source")?.str()?.to_owned();
+    let mut anims = vec![];
+    for (name, a) in n.req("animations")?.obj()? {
+        let mode = match a.opt_str("loop")? {
+            None | Some("loop") => Loop::Loop,
+            Some("once") => Loop::Once,
+            Some("hold") => Loop::Hold,
+            Some("pingpong") => Loop::PingPong,
+            Some(s) => return Err(a.req("loop")?.err(format!("unknown loop mode \"{s}\""))),
+        };
+        let mut facings = BTreeMap::new();
+        let f = a.req("facings")?;
+        for (set, frames) in f.obj()? {
+            if !["all", "down", "up", "side", "left"].contains(&set) {
+                return Err(frames.err(format!("unknown facing set \"{set}\"")));
+            }
+            let mut out = vec![];
+            for fr in frames.arr()? {
+                if fr.get("sourceFrame").is_some() {
+                    return Err(fr.err(format!("Aseprite frames: {LATER}; use a PNG sheet and \"rect\"")));
+                }
+                if let Some(ev) = fr.get("events")
+                    && !ev.arr()?.is_empty()
+                {
+                    r.warn(file, ev.err("frame events are ignored by engine v0"));
+                }
+                let o = fr.req("origin")?;
+                out.push(Frame {
+                    rect: rect(&fr.req("rect")?)?,
+                    origin: (o.req("x")?.int_in(-32768, 32767)? as i32, o.req("y")?.int_in(-32768, 32767)? as i32),
+                    duration: fr.req("duration")?.int_in(1, 255)? as u8,
+                });
+            }
+            if out.is_empty() {
+                return Err(frames.err("needs at least one frame"));
+            }
+            facings.insert(set.to_owned(), out);
+        }
+        let has = |k: &str| facings.contains_key(k);
+        if facings.is_empty() || (has("all") && facings.len() > 1) || (!has("all") && !has("side")) {
+            return Err(f.err("use \"all\" alone, or \"side\" with optional \"down\", \"up\" and \"left\""));
+        }
+        if has("down") != has("up") {
+            return Err(f.err("\"down\" and \"up\" go together"));
+        }
+        if mode == Loop::Once && a.get("then").is_some() {
+            r.warn(file, a.err("\"then\" is ignored by engine v0: animations loop"));
+        }
+        anims.push(Anim { name: name.to_owned(), mode, facings });
+    }
+    Ok(Sprite {
+        file: file.to_owned(),
+        id: n.req("id")?.str()?.to_owned(),
+        source,
+        import: import(n)?,
+        hitbox: rect(&n.req("hitbox")?)?,
+        anims,
+    })
+}
