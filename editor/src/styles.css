@@ -128,10 +128,13 @@ aside ul {
 .stage {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
   padding: 16px;
   overflow: auto;
+}
+
+.play {
+  align-self: center;
 }
 
 .play canvas {
@@ -227,4 +230,173 @@ footer {
   margin: 0;
   text-align: left;
   font-size: 12px;
+}
+
+.nav li {
+  padding: 3px 8px;
+  margin: 1px -8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.nav li:hover {
+  background: var(--bg);
+}
+
+.nav li.on {
+  background: var(--accent);
+  color: var(--panel);
+}
+
+details {
+  margin-top: 16px;
+  color: var(--muted);
+}
+
+.tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.tools button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
+}
+
+.check {
+  display: flex !important;
+  gap: 6px;
+  align-items: center;
+}
+
+.scene-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  outline: none;
+}
+
+.scene-canvas {
+  image-rendering: pixelated;
+  border: 1px solid var(--line);
+  touch-action: none;
+  display: block;
+}
+
+.scene-canvas.tool-walls,
+.scene-canvas.tool-trigger {
+  cursor: crosshair;
+}
+
+.canvas-col .hint {
+  max-width: 600px;
+  text-align: left;
+}
+
+.inspector {
+  width: 280px;
+  flex-shrink: 0;
+}
+
+.panel {
+  display: grid;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.panel label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.panel label.inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.panel .row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--muted);
+}
+
+.panel input,
+.panel select,
+.panel textarea,
+.tools select {
+  font: inherit;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.panel input[type="number"] {
+  width: 64px;
+}
+
+.panel .hint {
+  margin: 0;
+  text-align: left;
+  font-size: 12px;
+}
+
+button.danger {
+  color: var(--bad);
+  justify-self: start;
+}
+
+.world {
+  align-self: stretch;
+}
+
+.world-map {
+  position: relative;
+}
+
+.world-scene {
+  position: absolute;
+  cursor: grab;
+  user-select: none;
+}
+
+.world-scene canvas {
+  display: block;
+  image-rendering: pixelated;
+  border: 1px solid var(--line);
+}
+
+.world-scene .label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.arrows {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  color: var(--accent);
+}
+
+.arrows line {
+  stroke: currentColor;
+  stroke-width: 2;
 }

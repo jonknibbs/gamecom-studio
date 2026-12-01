@@ -165,14 +165,25 @@ struct SpriteSheet {
 }
 
 fn load_sprite_sheet(files: &dyn Files, s: &Sprite) -> Result<SpriteSheet, String> {
-    if !(s.source.ends_with(".aseprite") || s.source.ends_with(".ase")) {
-        return Ok(SpriteSheet { px: load_pens(files, &s.source, &s.import)?, frame_size: None });
-    }
     let data = files.read(&s.source).map_err(|e| format!("{}: {e}", s.source))?;
-    let ase = aseprite::decode(&data).map_err(|e| format!("{}: {e}", s.source))?;
+    let (px, frame_size) = source_pens(&s.source, &data, &s.import).map_err(|e| format!("{}: {e}", s.source))?;
+    Ok(SpriteSheet { px, frame_size })
+}
+
+/// An Aseprite file's frame width, height and frame count.
+pub type FrameSize = (usize, usize, usize);
+
+/// An image file as pens, converted exactly as a build converts it: a PNG, or an Aseprite
+/// file's frames side by side (then also its frame width, height and count). The editor
+/// draws scenes from this, so it shows what the cart will.
+pub fn source_pens(path: &str, data: &[u8], import: &image::Import) -> Result<(Pens, Option<FrameSize>), String> {
+    if !(path.ends_with(".aseprite") || path.ends_with(".ase")) {
+        return Ok((image::to_pens(&image::decode_png(data)?, import)?, None));
+    }
+    let ase = aseprite::decode(data)?;
     let n = ase.frames.len();
     if ase.w * n > 16384 {
-        return Err(format!("{}: too many frames", s.source));
+        return Err("too many frames".into());
     }
     // One strip, converted at once, so every frame maps its colours the same way.
     let mut strip = image::Rgba { w: ase.w * n, h: ase.h, px: vec![[0; 4]; ase.w * n * ase.h] };
@@ -181,8 +192,7 @@ fn load_sprite_sheet(files: &dyn Files, s: &Sprite) -> Result<SpriteSheet, Strin
             strip.px[y * strip.w + i * ase.w..][..ase.w].copy_from_slice(&f.px[y * ase.w..][..ase.w]);
         }
     }
-    let px = image::to_pens(&strip, &s.import).map_err(|e| format!("{}: {e}", s.source))?;
-    Ok(SpriteSheet { px, frame_size: Some((ase.w, ase.h, n)) })
+    Ok((image::to_pens(&strip, import)?, Some((ase.w, ase.h, n))))
 }
 
 fn sprite_variant(

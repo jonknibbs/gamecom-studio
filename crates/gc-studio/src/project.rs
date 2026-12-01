@@ -296,7 +296,8 @@ fn check_header(n: &N, format: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn import(n: &N) -> Result<Import, String> {
+/// The `import` settings of a background, sprite or icon object.
+pub fn import(n: &N) -> Result<Import, String> {
     let mut out = Import::default();
     let Some(i) = n.get("import") else { return Ok(out) };
     if let Some(d) = i.get("dither") {

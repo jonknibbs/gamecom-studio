@@ -162,6 +162,41 @@ impl Emu {
     }
 }
 
+/// An image converted to pens as a build converts it (`gc_studio::source_pens`).
+#[wasm_bindgen(getter_with_clone)]
+pub struct ImagePens {
+    pub w: usize,
+    pub h: usize,
+    /// Pens 0-3, row by row.
+    pub px: Vec<u8>,
+    /// For an Aseprite file: each frame's width and height and the frame count (frames sit
+    /// side by side in `px`); 0 for a PNG.
+    pub frame_w: usize,
+    pub frame_h: usize,
+    pub frames: usize,
+}
+
+/// Convert `data` (the file at `path`) with the `import` settings of `owner`, the JSON of
+/// the background or sprite that uses it ("{}" for none).
+#[wasm_bindgen]
+pub fn image_pens(path: String, data: Vec<u8>, owner: String) -> Result<ImagePens, String> {
+    let v = gc_studio::json::parse(&owner).map_err(|e| e.to_string())?;
+    let import = gc_studio::project::import(&gc_studio::project::N::root(&v))?;
+    let (p, fs) = gc_studio::source_pens(&path, &data, &import)?;
+    let (frame_w, frame_h, frames) = fs.unwrap_or((0, 0, 0));
+    Ok(ImagePens { w: p.w, h: p.h, px: p.px, frame_w, frame_h, frames })
+}
+
+/// Why a text box page doesn't fit (the compiler's rule: 31 characters a line, word-wrapped,
+/// 3 lines, `{$id}` counted as 6), or "" if it does.
+#[wasm_bindgen]
+pub fn text_problem(page: String) -> String {
+    match gc_studio::script::layout(&page, gc_studio::engine::TEXT_LINES) {
+        Ok(_) => String::new(),
+        Err(e) => e,
+    }
+}
+
 /// Header facts for Export: the cart's name and whether both security checks pass.
 #[wasm_bindgen]
 pub fn check_cart(rom: Vec<u8>) -> String {
@@ -199,6 +234,30 @@ mod tests {
         broken.add("scenes/room.json".into(), b"{".to_vec());
         let r = broken.build();
         assert!(!r.ok && r.errors[0].file == "scenes/room.json", "{:?}", r.errors[0].message);
+    }
+
+    #[test]
+    fn converts_images_like_the_compiler() {
+        let png = gc_studio::image::encode_png(
+            &gc_studio::image::Pens { w: 3, h: 1, px: vec![0, 1, 3] },
+            true,
+        );
+        let p = image_pens("a.png".into(), png.clone(), "{}".into()).unwrap();
+        assert_eq!((p.w, p.h, p.px, p.frames), (3, 1, vec![0, 1, 3], 0));
+        // colourOrder from the owner: pen i is colourOrder[i].
+        let owner = r##"{"import": {"colourOrder": ["#000000", "#555555", "#aaaaaa", "#ffffff"]}}"##;
+        // The transparent pixel stays 0; grey #aaaaaa is index 2 and black index 0.
+        assert_eq!(image_pens("a.png".into(), png, owner.into()).unwrap().px, vec![0, 2, 0]);
+        assert!(image_pens("a.png".into(), vec![1, 2], "{}".into()).is_err());
+    }
+
+    #[test]
+    fn checks_text_like_the_compiler() {
+        assert_eq!(text_problem("Hello there.".into()), "");
+        assert!(text_problem("a
+b
+c
+d".into()).contains("4 lines"));
     }
 
     #[test]

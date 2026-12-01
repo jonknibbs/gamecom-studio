@@ -28,6 +28,13 @@ const proc = spawn(chrome, [
   "about:blank",
 ]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Never hang: give up after two minutes.
+setTimeout(() => {
+  console.error("smoke: timed out at:", step);
+  proc.kill();
+  process.exit(1);
+}, 120000).unref();
+let step = "start";
 
 let target;
 for (let i = 0; i < 50 && !target; i++) {
@@ -53,7 +60,12 @@ const send = (method, params = {}) =>
     pending.set(n, (msg) => (msg.error ? reject(new Error(`${method}: ${msg.error.message}`)) : resolve(msg.result)));
     ws.send(JSON.stringify({ id: n, method, params }));
   });
-const evaluate = async (expr) => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true })).result.value;
+const evaluate = async (expr) => {
+  step = expr.slice(0, 80);
+  const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error(`${expr.slice(0, 80)}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+  return r.result.value;
+};
 const shot = async (name) => {
   const { data } = await send("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(out, name), Buffer.from(data, "base64"));
@@ -71,8 +83,13 @@ try {
   await send("Page.enable");
   await send("DOM.enable");
   await send("Page.navigate", { url });
-  await waitFor(`document.querySelector('aside li')?.textContent === 'Garden'`);
-  // Edit the cart name, then undo it.
+  await waitFor(`!!document.querySelector('.world-scene')`);
+  await sleep(500);
+  await shot("smoke-0-world.png");
+  const nav = (name) => evaluate(`[...document.querySelectorAll('.nav li')].find(l => l.textContent === ${JSON.stringify(name)}).click()`);
+  // The settings form: edit the cart name, then undo it.
+  await nav("Game settings");
+  await waitFor(`!!document.querySelector('.settings input')`);
   const setName = (v) =>
     evaluate(`(() => { const i = document.querySelector('.settings input');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(v)});
@@ -82,6 +99,20 @@ try {
   await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === '↶').click()`);
   await waitFor(`document.querySelector('.project').textContent.startsWith('DEMO')`);
   await shot("smoke-0-settings.png");
+  // The room: select the old man by clicking him on the canvas.
+  await nav("Room");
+  await waitFor(`!!document.querySelector('.scene-canvas')`);
+  await sleep(500);
+  const r = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('.scene-canvas').getBoundingClientRect())`));
+  const click = async (sx, sy) => {
+    const x = r.left + ((sx + 0.5) / 200) * r.width;
+    const y = r.top + ((sy + 0.5) / 160) * r.height;
+    for (const type of ["mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  };
+  await click(146, 60); // the old man's body (his origin is 146, 66)
+  await waitFor(`document.querySelector('.inspector h2')?.textContent === 'Actor'`);
+  await shot("smoke-0-scene.png");
   const { root } = await send("DOM.getDocument");
   const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "input[multiple]" });
   await send("DOM.setFileInputFiles", { nodeId, files: dumps });
@@ -108,7 +139,7 @@ try {
   evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'New').click()`);
   await dialog;
   await send("Page.handleJavaScriptDialog", { accept: true, promptText: "Smoke test" });
-  await waitFor(`document.querySelector('aside li')?.textContent === 'Start'`);
+  await waitFor(`[...document.querySelectorAll('.nav li')].some(l => l.textContent === 'Start')`);
   await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Play')).click()`);
   await waitFor(`document.querySelector('.hint')?.textContent.includes('D-pad')`);
   await sleep(500);

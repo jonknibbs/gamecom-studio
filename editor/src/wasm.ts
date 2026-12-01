@@ -1,6 +1,6 @@
 // The compiler and the emulator, from crates/gc-web built by `npm run wasm`.
 
-import init, { Emu, Project as WasmProject, check_cart } from "./pkg/gc_web.js";
+import init, { Emu, Project as WasmProject, check_cart, image_pens, text_problem } from "./pkg/gc_web.js";
 import type { Files } from "./project";
 
 export { Emu };
@@ -57,6 +57,18 @@ export async function build(files: Files): Promise<Build> {
     p.free();
   }
 }
+
+/** An image converted to pens as a build converts it; `owner` is its background or sprite JSON. */
+export async function imagePens(path: string, data: Uint8Array, owner: string) {
+  await loadWasm();
+  const r = image_pens(path, data, owner);
+  const out = { w: r.w, h: r.h, px: r.px, frameW: r.frame_w, frameH: r.frame_h };
+  r.free();
+  return out;
+}
+
+/** Why a text box page doesn't fit, or "" (the compiler's own rule). Needs loadWasm first. */
+export const textProblem = (page: string): string => text_problem(page);
 
 /** "ok: NAME, program id XXXX" or "error: ..." for a cart image. */
 export async function checkCart(rom: Uint8Array): Promise<string> {

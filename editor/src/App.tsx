@@ -6,11 +6,16 @@ import { type Bios, classify, loadBios, saveBios } from "./bios";
 import { loadExample } from "./example";
 import { type History, apply, changedPaths, redo, start, undo } from "./history";
 import { Play } from "./Play";
+import { SceneEditor } from "./SceneEditor";
+import { World } from "./World";
 import { type Project, cartName, fromPickedFolder, scenes } from "./project";
 import { Settings } from "./Settings";
 import * as storage from "./storage";
 import { blankProject } from "./template";
-import { type Build, build } from "./wasm";
+import { type Build, build, loadWasm } from "./wasm";
+
+/** What the main area shows. */
+type View = { kind: "settings" } | { kind: "world" } | { kind: "scene"; id: string };
 
 /** Where the project was opened from, and is saved to. */
 type Home = { kind: "folder"; folder: storage.Folder } | { kind: "zip" } | { kind: "none" };
@@ -34,6 +39,7 @@ export function App() {
   const [bios, setBios] = useState<Bios | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<View>({ kind: "world" });
   const folderInput = useRef<HTMLInputElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   const biosInput = useRef<HTMLInputElement>(null);
@@ -53,6 +59,7 @@ export function App() {
       setHome(h);
       setPlaying(null);
       setResult(null);
+      setView({ kind: "world" });
     },
     [dirty, home],
   );
@@ -61,6 +68,7 @@ export function App() {
   const edit = useCallback((next: Project, tag?: string) => setHistory((h) => h && apply(h, next, tag)), []);
 
   useEffect(() => {
+    loadWasm();
     loadBios().then((b) => b && setBios(b), () => {});
     storage
       .restore()
@@ -232,18 +240,43 @@ export function App() {
       </header>
       <main>
         <aside>
+          <ul className="nav">
+            <li className={view.kind === "settings" ? "on" : ""} onClick={() => (setPlaying(null), setView({ kind: "settings" }))}>
+              Game settings
+            </li>
+            <li className={view.kind === "world" ? "on" : ""} onClick={() => (setPlaying(null), setView({ kind: "world" }))}>
+              World
+            </li>
+          </ul>
           <h2>Scenes</h2>
-          <ul>{project && scenes(project).map((s) => <li key={s.path}>{s.name}</li>)}</ul>
-          <h2>Files</h2>
-          <ul className="files">{project && [...project.files.keys()].sort().map((f) => <li key={f}>{f}</li>)}</ul>
+          <ul className="nav">
+            {project &&
+              scenes(project).map((s) => (
+                <li
+                  key={s.path}
+                  className={view.kind === "scene" && view.id === s.id ? "on" : ""}
+                  onClick={() => (setPlaying(null), setView({ kind: "scene", id: s.id }))}
+                >
+                  {s.name}
+                </li>
+              ))}
+          </ul>
+          <details>
+            <summary>Files</summary>
+            <ul className="files">{project && [...project.files.keys()].sort().map((f) => <li key={f}>{f}</li>)}</ul>
+          </details>
         </aside>
         <section className="stage">
           {playing && bios ? (
             <Play rom={playing} bios={bios} />
           ) : (
             <>
-              {project && <Settings project={project} edit={edit} />}
-              {!bios && (
+              {project && view.kind === "settings" && <Settings project={project} edit={edit} />}
+              {project && view.kind === "world" && <World project={project} edit={edit} open={(id) => setView({ kind: "scene", id })} />}
+              {project && view.kind === "scene" && (
+                <SceneEditor key={view.id} project={project} sceneId={view.id} edit={edit} onClose={() => setView({ kind: "world" })} />
+              )}
+              {!bios && view.kind === "settings" && (
                 <p className="welcome">
                   Play needs your console's two BIOS dumps (the 4 KiB internal ROM and the 256 KiB external ROM). Pick both
                   with “BIOS…”. They stay in this browser.
