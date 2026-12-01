@@ -61,6 +61,8 @@ TS_RUN = 1
 TS_TICKS = 2
 TS_MOVE = 3
 TS_BUTTON = 4
+TS_TEXT = 5                     ; a text box is open: A closes it
+TS_CHOICE = 6                   ; a choice is open: Up/Down/A
 MAX_VARS = 256
 MAX_FLAGS = 1024
 
@@ -86,6 +88,10 @@ scene_init: .ds 2               ; the scene's init script (0: none)
 lock:       .ds 1               ; non-zero: the D-pad doesn't move the player
 rng:        .ds 2               ; random number state
 vm_steps:   .ds 1               ; instructions left for the running thread this tick
+text_open:  .ds 1               ; non-zero: the text box is showing (text.s)
+text_row:   .ds 1               ; line being written
+text_col:   .ds 1               ; characters written on it
+text_ptr:   .ds 2               ; the string being shown
 
         .org $E100
 actors:     .ds ACTOR_SIZE * MAX_ACTORS

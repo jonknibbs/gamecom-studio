@@ -116,6 +116,7 @@ scene_start:
         cmpw rr0, #threads_end
         br nz, .clr
         mov lock, r4
+        mov text_open, r4
         mov r0, (rr2)+
         mov bg_bank, r0
         mov r0, (rr2)+
@@ -240,6 +241,7 @@ step_move:
 ; actor's script is already running.
 check_talk:
         mov r0, lock
+        or r0, text_open
         cmp r0, #0
         br nz, .no
         mov r0, pad_new
@@ -286,6 +288,7 @@ check_talk:
 ; (left/right win over up/down), and takes any exit it steps into. Not while locked.
 move_player:
         mov r4, lock
+        or r4, text_open
         cmp r4, #0
         br nz, .idle
         mov r4, pad
@@ -600,7 +603,9 @@ read_input:
 
 ; ---------------------------------------------------------------- drawing
 ; Draw one frame on the back page: restore what every actor covered the last time this
-; page was drawn, then draw every visible actor and remember its rectangle.
+; page was drawn, then draw every visible actor and remember its rectangle. While the text
+; box is open, an actor whose old or new rectangle reaches into it is left as it is (its
+; old rectangle is kept, to be restored once the box has closed).
 render: movw rr10, #actors
         mov r5, #MAX_ACTORS
 .r:     call rect_ptr
@@ -610,6 +615,10 @@ render: movw rr10, #actors
         mov r0, 0(rr12)
         mov r1, 1(rr12)
         mov r3, 3(rr12)
+        mov r4, r3
+        call under_box
+        cmp r4, #0
+        br nz, .rnext
         clr r4
         mov 2(rr12), r4
         call restore_rect
@@ -634,6 +643,13 @@ render: movw rr10, #actors
         mov r4, 5(rr2)
         call place
         call rect_ptr
+        mov r4, 2(rr12)         ; its old rectangle wasn't restored: leave it
+        cmp r4, #0
+        br nz, .dnext
+        mov r4, 4(rr2)
+        call under_box
+        cmp r4, #0
+        br nz, .dnext
         mov 0(rr12), r0
         mov 1(rr12), r1
         mov r4, 3(rr2)
@@ -648,6 +664,16 @@ render: movw rr10, #actors
 .plain: call draw_frame
 .dnext: addw rr10, #ACTOR_SIZE
         dbnz r5, .d
+        ret
+
+; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
+under_box:
+        add r4, r1
+        cmp r4, #BOX_Y + 1
+        br c, .clear
+        mov r4, text_open
+        ret
+.clear: clr r4
         ret
 
 ; rr2 = the record of the frame the actor at rr10 shows: image bank, sheet x, sheet y,
@@ -768,3 +794,4 @@ dma_go: di
         ret
 
         .include "vm.s"
+        .include "text.s"

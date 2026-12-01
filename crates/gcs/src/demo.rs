@@ -12,6 +12,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("vm.s", include_str!("../../../engine/vm.s")),
     ("ram.s", include_str!("../../../engine/ram.s")),
     ("assets.s", include_str!("../../../engine/assets.s")),
+    ("text.s", include_str!("../../../engine/text.s")),
 ];
 
 pub const GRID_W: usize = 25;
@@ -201,6 +202,58 @@ pub fn garden_grid() -> Vec<u8> {
     })
 }
 
+/// The text box (engine/text.s): rows 108-159, all 200 columns.
+pub const BOX_Y: usize = 108;
+pub const BOX_H: usize = 52;
+
+/// Pixel of the empty text box at screen column `x`, row `BOX_Y + r`: a 2-pixel frame
+/// inset 2 pixels from the sides and the top, and 2 from the bottom edge.
+pub fn textbox_pixel(x: usize, r: usize) -> u8 {
+    let frame_rows = (2..BOX_H - 2).contains(&r);
+    match x {
+        0..=1 | 198..=199 => 0,
+        2..=3 | 196..=197 => if frame_rows { 3 } else { 0 },
+        _ => if (2..4).contains(&r) || (BOX_H - 4..BOX_H - 2).contains(&r) { 3 } else { 0 },
+    }
+}
+
+/// The engine's box column patterns: blank, edge and inside (13 VRAM bytes each).
+pub fn textbox() -> Vec<u8> {
+    [0, 2, 10]
+        .iter()
+        .flat_map(|&x| {
+            (0..BOX_H / 4).map(move |b| (0..4).fold(0u8, |acc, k| acc | textbox_pixel(x, 4 * b + k) << (6 - 2 * k)))
+        })
+        .collect()
+}
+
+/// Draw the text box with `text` as the engine does: up to 3 lines of 31 characters, with
+/// the choice cursor (`>`) in column 0 of option line `cursor + 1`.
+pub fn draw_text_box(px: &mut [[u8; SCREEN_H]], text: &str, cursor: Option<usize>) {
+    for (x, col) in px.iter_mut().enumerate() {
+        for r in 0..BOX_H {
+            col[BOX_Y + r] = textbox_pixel(x, r);
+        }
+    }
+    let mut cell = |line: usize, column: usize, c: char| {
+        let g = crate::font::glyph_columns(crate::font::engine_char(c));
+        for gx in 0..6 {
+            for gy in 0..8 {
+                let v = (g[gx * 2 + gy / 4] >> (6 - 2 * (gy % 4))) & 3;
+                px[8 + 6 * column + gx][116 + 12 * line + gy] = v;
+            }
+        }
+    };
+    for (line, s) in text.split('\n').take(3).enumerate() {
+        for (column, c) in s.chars().take(31).enumerate() {
+            cell(line, column, c);
+        }
+    }
+    if let Some(n) = cursor {
+        cell(n + 1, 0, '>');
+    }
+}
+
 /// The demo cart image.
 pub fn rom() -> Vec<u8> {
     build("demo.s")
@@ -217,6 +270,8 @@ fn build(main: &str) -> Vec<u8> {
         room_sheet.put(f.at, &f.art);
     }
     let files: Vec<(&str, Vec<u8>)> = vec![
+        ("font.bin", crate::font::engine_font()),
+        ("textbox.bin", textbox()),
         ("room.bin", room_sheet.to_bank()),
         ("garden.bin", Sheet::new(&garden()).to_bank()),
         ("room.grid", room_grid()),
@@ -243,6 +298,7 @@ mod tests {
     const LOCK: u16 = 0xE015;
     const VARS: u16 = 0xE500;
     const FLAGS: u16 = 0xE700;
+    const TEXT_OPEN: u16 = 0xE019;
     const HERO_HITBOX: (usize, usize) = (10, 6);
 
     struct Run {
@@ -305,10 +361,27 @@ mod tests {
             self.sys.peek(BG_BANK)
         }
 
+        /// Press and release a button.
+        fn press(&mut self, buttons: u16) {
+            self.frames(2, buttons);
+            self.frames(2, 0);
+        }
+
         /// The screen must be the scene's background with every active actor drawn where
-        /// RAM says, in the frame RAM says, mirrored if RAM says so.
+        /// RAM says, in the frame RAM says, mirrored if RAM says so, and no text box.
         fn check_screen(&mut self) {
+            self.check_screen_with(None);
+        }
+
+        /// As `check_screen`, with the text box showing `text` (and the choice cursor on
+        /// option `cursor`) over the bottom of the screen.
+        fn check_text(&mut self, text: &str, cursor: Option<usize>) {
+            self.check_screen_with(Some((text, cursor)));
+        }
+
+        fn check_screen_with(&mut self, text: Option<(&str, Option<usize>)>) {
             self.frames(6, 0); // let both pages catch up
+            assert_eq!(self.sys.peek(TEXT_OPEN) != 0, text.is_some(), "text box open");
             let mut want = if self.scene() == ROOM_BANK { room() } else { garden() };
             let frames = frames();
             for i in 0..16 {
@@ -328,6 +401,9 @@ mod tests {
                         }
                     }
                 }
+            }
+            if let Some((text, cursor)) = text {
+                draw_text_box(&mut want, text, cursor);
             }
             let pal = gc_core::system::lcd_palette(self.sys.peek(gc_core::regs::LCDC));
             let fb = self.sys.framebuffer();
@@ -439,14 +515,30 @@ mod tests {
     #[test]
     fn talking_to_the_old_man_runs_his_script() {
         let Some(mut run) = Run::start() else { return };
-        run.frames(20, button::UP); // level with him (his hitbox is y 60-65)
-        run.frames(120, button::RIGHT); // until he blocks the way, facing him
-        assert_eq!(run.pos(0), (130, 60));
-        run.frames(2, button::A);
+        walk_up_to_the_old_man(&mut run);
+        run.press(button::A);
         assert_eq!(run.sys.peek(LOCK), 1, "the script locks the player");
+        run.check_text(HELLO, None);
         run.frames(30, button::LEFT);
-        assert_eq!(run.pos(0).0, 130, "locked: the pad does nothing");
-        assert!(run.pos(1).0 > 140, "he steps aside: x = {}", run.pos(1).0);
+        assert_eq!(run.pos(0).0, 130, "the pad does nothing while he talks");
+        run.press(button::A);
+        run.check_text(ASK, Some(0));
+        run.press(button::UP);
+        run.check_text(ASK, Some(0)); // already on the first option
+        run.press(button::DOWN);
+        run.check_text(ASK, Some(1));
+        run.press(button::DOWN);
+        run.check_text(ASK, Some(1)); // already on the last option
+        run.press(button::UP);
+        run.check_text(ASK, Some(0));
+        run.press(button::A);
+        assert_eq!(run.var(2), 0, "V_ANSWER: yes");
+        run.check_text("VERY WELL.", None);
+        run.press(button::A);
+        // He walks 20 pixels aside, then waits 30 ticks: check the screen while he waits
+        // (while anything moves, the screen shows the frame before the latest tick).
+        run.frames(25, 0);
+        assert_eq!(run.pos(1), (160, 60), "he steps aside");
         run.check_screen();
         run.frames(80, 0);
         assert_eq!(run.pos(1), (140, 60), "and back");
@@ -455,6 +547,80 @@ mod tests {
         assert_eq!(run.sys.peek(LOCK), 0, "unlocked");
         run.frames(30, button::LEFT);
         assert!(run.pos(0).0 < 130, "the player moves again");
+        run.check_screen();
+    }
+
+    const HELLO: &str = "HELLO, TRAVELLER!\nTHE GARDEN IS THROUGH\nTHE DOOR TO THE EAST.";
+    const ASK: &str = "SHALL I STEP ASIDE?\n  YES\n  NO";
+
+    /// From the start: up level with the old man, then right until he blocks the way.
+    fn walk_up_to_the_old_man(run: &mut Run) {
+        run.frames(20, button::UP); // his hitbox is y 60-65
+        run.frames(120, button::RIGHT);
+        assert_eq!(run.pos(0), (130, 60));
+    }
+
+    #[test]
+    fn saying_no_leaves_the_old_man_where_he_is() {
+        let Some(mut run) = Run::start() else { return };
+        walk_up_to_the_old_man(&mut run);
+        run.press(button::A);
+        run.press(button::A);
+        run.press(button::DOWN);
+        run.press(button::A);
+        assert_eq!(run.var(2), 1, "V_ANSWER: no");
+        run.check_text("AS YOU WISH.", None);
+        run.press(button::A);
+        run.frames(30, 0);
+        assert_eq!(run.pos(1), (140, 60), "he stays");
+        assert_eq!(run.sys.peek(LOCK), 0);
+        run.check_screen();
+        // Talking again starts his script again.
+        run.press(button::A);
+        assert_eq!(run.var(0), 2, "V_TALKS");
+        run.check_text(HELLO, None);
+    }
+
+    #[test]
+    fn text_is_cut_to_three_lines_of_31_and_mapped_to_the_font() {
+        let Some(mut run) = Run::start_with(&vmtest_rom()) else { return };
+        run.frames(30, 0);
+        // The hero stands half under the box (drawn at y 100-115; the box starts at 108):
+        // the screen checks cover the box over him, and redrawing him once it closes.
+        assert_eq!(run.pos(0), (40, 110));
+        // The string in vmtest.s, as the screen check renders it ...
+        run.check_text("Lower case: abc~\n0123456789012345678901234567890123\nLINE 3\nLINE 4", None);
+        // ... which is this text after cutting and mapping, so the engine did both.
+        let (mut cut, mut raw) = (room(), room());
+        draw_text_box(&mut cut, "LOWER CASE: ABC?\n0123456789012345678901234567890\nLINE 3", None);
+        draw_text_box(&mut raw, "Lower case: abc~\n0123456789012345678901234567890123\nLINE 3\nLINE 4", None);
+        assert!(cut == raw);
+        run.press(button::A);
+        run.check_screen();
+    }
+
+    /// Phase 3's "done when": walk, talk to the NPC, change room.
+    #[test]
+    fn phase3_demo_walk_talk_change_room() {
+        let Some(mut run) = Run::start() else { return };
+        run.check_screen();
+        walk_up_to_the_old_man(&mut run);
+        run.press(button::A);
+        run.check_text(HELLO, None);
+        run.press(button::A);
+        run.press(button::A); // yes
+        run.press(button::A); // "VERY WELL."
+        run.frames(120, 0);
+        assert_eq!(run.sys.peek(FLAGS) & 1, 1, "met him");
+        run.frames(20, button::DOWN); // into the doorway's rows (64-95)
+        let y = run.pos(0).1;
+        assert!((64..=89).contains(&y), "in line with the door: y = {y}");
+        run.walk_until_scene(button::RIGHT, GARDEN_BANK);
+        assert_eq!(run.scene(), GARDEN_BANK);
+        run.check_screen();
+        run.walk_until_scene(button::LEFT, ROOM_BANK);
+        assert_eq!(run.scene(), ROOM_BANK);
+        assert_eq!(run.sys.peek(FLAGS) & 1, 1, "flags survive the scene change");
         run.check_screen();
     }
 

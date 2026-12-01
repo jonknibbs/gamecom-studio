@@ -14,6 +14,7 @@
 ; ---------------------------------------------------------------- variables
 V_TALKS = 0                     ; times the old man was talked to
 V_VISITS = 1                    ; times the room was entered
+V_ANSWER = 2                    ; the last answer to the old man (0 yes, 1 no)
 FL_MET = 0                      ; the old man has been talked to
 
 ; ---------------------------------------------------------------- scenes
@@ -55,17 +56,36 @@ room_init:
         .db OP_APOS, 1, 110, 90
 .done:  .db OP_STOP
 
-; Talking to the old man: he steps aside and back, and remembers it.
+; Talking to the old man: he greets you and offers to step aside; if you say yes he walks
+; aside and back. Either way he remembers it.
 man_talk:
         .db OP_LOCK
         .db OP_LOAD, V_TALKS, OP_PUSHB, 1, OP_ALU, ALU_ADD, OP_STORE, V_TALKS
+        .db OP_TEXT
+        .dw msg_hello
+        .db OP_CHOICE
+        .dw msg_ask
+        .db OP_DUP, OP_STORE, V_ANSWER
+        .db OP_JNZ
+        .dw .no
+        .db OP_TEXT
+        .dw msg_yes
         .db OP_AMOVE, SELF, 160, 60
         .db OP_WAIT
         .dw 30
         .db OP_AMOVE, SELF, 140, 60
         .db OP_AFACE, SELF, DIR_DOWN
-        .db OP_PUSHB, 1, OP_SETFLAG
+        .db OP_JMP
+        .dw .end
+.no:    .db OP_TEXT
+        .dw msg_no
+.end:   .db OP_PUSHB, 1, OP_SETFLAG
         .dw FL_MET
         .db OP_UNLOCK, OP_STOP
+
+msg_hello: .db "HELLO, TRAVELLER!\nTHE GARDEN IS THROUGH\nTHE DOOR TO THE EAST.", 0
+msg_ask:   .db "SHALL I STEP ASIDE?\n  YES\n  NO", 0
+msg_yes:   .db "VERY WELL.", 0
+msg_no:    .db "AS YOU WISH.", 0
 
         .include "assets.s"

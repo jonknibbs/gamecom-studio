@@ -12,7 +12,7 @@ check.
 | 1 | Boot, Timer1 tick, input, double-buffered compositor, actors moved by the D-pad | done (`gcs demo`) |
 | 2 | Sprites with animations and facings (mirrored blits), collision grid, flip-screen exits | done |
 | 3 | VM: threads, ~25 opcodes, scene and actor scripts | done |
-| 4 | Font and text box, "talk to NPC", change scene | the phase 3 demo |
+| 4 | Font and text box, "talk to NPC", change scene | done: the phase 3 demo |
 
 ## Boot and the BIOS
 
@@ -163,10 +163,28 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 26 | RND | | pop n, push 0 .. n-1 |
 | 27, 28 | DUP, DROP | | |
 | 29 | START | address | start another thread with the same owner |
+| 30 | TEXT | string | show it in the text box; wait for A; close it |
+| 31 | CHOICE | string | prompt line plus 1-2 option lines; Up/Down/A; push the option's index |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
 checks the results.
+
+## Text (`engine/text.s`)
+
+The text box covers rows 108-159 on both VRAM pages. The CPU draws it from 13-byte column
+patterns, and the characters from the engine font: the studio's 5x7 font, ASCII 32-95, 12
+bytes a glyph. Lowercase is drawn as uppercase and anything else as `?`. A string is bytes
+ending in 0, and byte 10 starts a new line. There are 3 lines of 31 characters, and more is
+cut off; wrapping is the compiler's job.
+
+While the box is open, the player can't move or talk. Actors whose old or new rectangle
+reaches into the box are left as they are, and all others go on being drawn, so the NPC
+above it keeps blinking. Closing the box restores rows 108-159 from the background on both
+pages, and the held-back actors are drawn again on the next frames.
+
+A choice's first line is the prompt. The next one or two lines are options, written with two
+leading spaces; the engine puts the `>` cursor in column 0.
 
 ## Milestone 1 (2026-11-30)
 
@@ -191,3 +209,13 @@ it places the old man by the rug. His talk script locks the player, walks him as
 counts the talk in a variable and sets a flag. The tests check every opcode (`vmtest.s`), the
 lock, the walk, the variable and flag, and the visit count, plus the screen pixel for pixel.
 The engine, the VM and the demo's data take 4.1 KB of bank `$20`.
+
+## Milestone 4 (2026-12-01): the phase 3 demo
+
+The text box and choices above. The old man greets you, asks whether he should step aside
+and answers either way. The tests check, pixel for pixel, each box, each cursor position
+(including Up on the first option and Down on the last), the redraw after closing, an actor
+half under the box (`vmtest.s`), clipping to 3 lines of 31 characters, and the lowercase and
+unknown-character mapping. `phase3_demo_walk_talk_change_room` is phase 3's "done when": walk
+to the NPC, talk to him, answer, walk through the door to the garden and back, with the
+screen checked along the way.

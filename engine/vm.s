@@ -38,7 +38,9 @@ OP_RND = 26                     ; pop n, push a random number 0 .. n-1
 OP_DUP = 27
 OP_DROP = 28
 OP_START = 29                   ; address: start a thread with the same owner
-VM_OP_COUNT = 30
+OP_TEXT = 30                    ; string: show it in the text box, wait for A, close it
+OP_CHOICE = 31                  ; string: prompt and options; push the chosen option (0-1)
+VM_OP_COUNT = 32
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0;
 ; division and remainder are unsigned (x / 0 = 0, x % 0 = x).
@@ -121,10 +123,23 @@ run_threads:
         bbs r0, #4, .next       ; F_MOVING: still walking
         br .go
 .btn:   cmp r0, #TS_BUTTON
-        br nz, .go
+        br nz, .text
         mov r0, pad_new
         and r0, T_ARG(rr14)
         cmp r0, #0
+        br z, .next
+        br .go
+.text:  cmp r0, #TS_TEXT
+        br nz, .choice
+        mov r0, pad_new
+        bbc r0, #PAD_A, .next
+        call close_text
+        br .go
+.choice:
+        cmp r0, #TS_CHOICE
+        br nz, .go
+        call choice_tick
+        cmp r4, #0
         br z, .next
 .go:    mov r0, #TS_RUN
         mov T_STATE(rr14), r0
@@ -156,6 +171,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_flag, op_setflag, op_alu, op_jmp, op_jz, op_jnz, op_call, op_ret
         .dw op_wait, op_waitv, op_waitbtn, op_lock, op_unlock, op_amove, op_apos
         .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
+        .dw op_text, op_choice
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -572,3 +588,16 @@ op_start:
         mov r2, T_OWNER(rr14)
         call thread_start
         jmp vm_next
+
+op_text:
+        call vm_word
+        call show_text
+        mov r0, #TS_TEXT
+        br text_wait
+op_choice:
+        call vm_word
+        call show_choice
+        mov r0, #TS_CHOICE
+text_wait:
+        mov T_STATE(rr14), r0
+        jmp vm_yield

@@ -17,7 +17,7 @@ start_scene:
         .dw t_init
         .db 0                   ; no exits
         .db 1
-        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 80, DIR_DOWN
+        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 110, DIR_DOWN    ; drawn at y 100-115: under the box's top edge
         .dw 0
 
 ; Results: v0..v14 as listed in the test, v15 = $BEEF when the script got to the end.
@@ -81,7 +81,12 @@ t_init:
         .db OP_PUSH
         .dw $BEEF
         .db OP_STORE, 15
+        ; A text box: lowercase drawn as uppercase, ~ as ?, a 34-character line cut to 31,
+        ; and a fourth line dropped.
+        .db OP_TEXT
+        .dw .msg
         .db OP_STOP
+.msg:   .db "Lower case: abc~\n0123456789012345678901234567890123\nLINE 3\nLINE 4", 0
 .sub:   .db OP_PUSHB, 99, OP_STORE, 7, OP_RET
 .other: .db OP_PUSHB, 77, OP_STORE, 8, OP_STOP
 
