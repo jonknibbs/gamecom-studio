@@ -1,7 +1,8 @@
 ; Engine v0: boot, 60 Hz tick, input, double-buffered compositor, animated actors,
 ; collision grid and flip-screen exits. Design and data formats: docs/engine.md.
 ; Assembled into bank $20 (the entry bank, mapped at MMU2) by a game file that provides
-; `start_scene`, `sprites` and `frames` (see demo.s).
+; `start_scene`, `sprites` and `frames` (see demo.s). Data past 5FFF continues in bank
+; $21, which stays mapped at MMU3. The script VM is in vm.s.
 ;
 ; Register use: r0-r4, r7, r8 and r9 are scratch in every routine; r5 and r6 are loop
 ; counters that routines leave alone; rr10 points at the current actor; rr12 is scratch
@@ -37,11 +38,14 @@ start:  di
         mov TM1C, #TICK_SELECT
         mov IE0, #IE0_RUN
         mov IE1, #IE1_RUN
+        mov MMU3, #$21          ; the rest of the game's code and data
         movw rr0, #ram_start    ; clear engine RAM
         clr r2
 .clr:   mov (rr0)+, r2
         cmpw rr0, #ram_end
         br nz, .clr
+        movw rr0, #$ACE1        ; random seed
+        movw rng, rr0
         movw rr2, #start_scene
         call scene_start
         ei
@@ -102,19 +106,24 @@ wait_vblank:
 .done:  ret
 
 ; ---------------------------------------------------------------- scenes
-; rr2 -> scene: background image bank, collision grid (word), exits (count, then
-; EXIT_SIZE bytes each), actors (count, then flags, sprite, x, y, facing each).
+; rr2 -> scene: background image bank, collision grid (word), init script (word, 0:
+; none), exits (count, then EXIT_SIZE bytes each), actors (count, then flags, sprite, x, y,
+; facing, talk script word each). Every script thread ends; the player is unlocked.
 scene_start:
-        movw rr0, #actors       ; forget every actor and what it drew
+        movw rr0, #actors       ; forget every actor, what it drew, and every thread
         clr r4
 .clr:   mov (rr0)+, r4
-        cmpw rr0, #actors_end
+        cmpw rr0, #threads_end
         br nz, .clr
+        mov lock, r4
         mov r0, (rr2)+
         mov bg_bank, r0
         mov r0, (rr2)+
         mov r1, (rr2)+
         movw scene_grid, rr0
+        mov r0, (rr2)+
+        mov r1, (rr2)+
+        movw scene_init, rr0
         movw scene_exits, rr2
         mov r1, (rr2)+          ; skip the exits
         sll r1
@@ -138,12 +147,21 @@ scene_start:
         mov A_Y(rr10), r0
         mov r0, (rr2)+
         mov A_DIR(rr10), r0
+        mov r0, (rr2)+
+        mov A_SCRIPT(rr10), r0
+        mov r0, (rr2)+
+        mov A_SCRIPT+1(rr10), r0
         pushw rr2
         call load_step          ; idle, step 0
         popw rr2
         addw rr10, #ACTOR_SIZE
         dbnz r5, .a
-        ret
+        movw rr0, scene_init
+        cmpw rr0, #0
+        br z, .done
+        mov r2, #SELF
+        call thread_start
+.done:  ret
 
 ; Start the queued scene with the player (actor 0) at the exit's arrival point,
 ; keeping its facing.
@@ -171,20 +189,109 @@ update: call read_input
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
         bbc r0, #0, .next       ; F_ACTIVE
-        bbc r0, #2, .anim       ; F_PLAYER
+        bbc r0, #4, .own        ; F_MOVING: a script walks it
+        call step_move
+        br .anim
+.own:   bbc r0, #2, .anim       ; F_PLAYER
         call move_player
 .anim:  call animate
 .next:  addw rr10, #ACTOR_SIZE
         dbnz r5, .a
-        ret
+        call check_talk
+        jmp run_threads
+
+; Walk the actor at rr10 one pixel toward A_TX, A_TY (x first), animating as it goes.
+step_move:
+        mov r0, A_X(rr10)
+        mov r1, A_Y(rr10)
+        mov r2, A_TX(rr10)
+        mov r3, A_TY(rr10)
+        cmp r0, r2
+        br z, .y
+        br c, .right
+        dec r0
+        mov r4, #DIR_LEFT
+        br .moved
+.right: inc r0
+        mov r4, #DIR_RIGHT
+        br .moved
+.y:     cmp r1, r3
+        br z, .there
+        br c, .down
+        dec r1
+        mov r4, #DIR_UP
+        br .moved
+.down:  inc r1
+        mov r4, #DIR_DOWN
+.moved: mov A_X(rr10), r0
+        mov A_Y(rr10), r1
+        mov r1, r4
+        mov r0, #ANIM_WALK
+        jmp set_anim
+.there: mov r0, A_FLAGS(rr10)
+        and r0, #~F_MOVING & $FF
+        mov A_FLAGS(rr10), r0
+        mov r0, #ANIM_IDLE
+        mov r1, A_DIR(rr10)
+        jmp set_anim
+
+; When A is pressed and the player isn't locked, start the talk script of the actor the
+; player faces (its hitbox overlaps the player's moved 4 pixels that way), unless that
+; actor's script is already running.
+check_talk:
+        mov r0, lock
+        cmp r0, #0
+        br nz, .no
+        mov r0, pad_new
+        bbc r0, #PAD_A, .no
+        movw rr10, #actors
+        call hitbox
+        mov r0, A_X(rr10)
+        mov r1, A_Y(rr10)
+        mov r4, A_DIR(rr10)
+        cmp r4, #DIR_DOWN
+        br nz, .up
+        add r1, #4
+.up:    cmp r4, #DIR_UP
+        br nz, .right
+        sub r1, #4
+.right: cmp r4, #DIR_RIGHT
+        br nz, .left
+        add r0, #4
+.left:  cmp r4, #DIR_LEFT
+        br nz, .probe
+        sub r0, #4
+.probe: movw rr12, #actors + ACTOR_SIZE
+        mov r7, #MAX_ACTORS - 1
+.a:     mov r4, A_FLAGS(rr12)
+        bbc r4, #0, .next
+        movw rr8, A_SCRIPT(rr12)
+        cmpw rr8, #0
+        br z, .next
+        call overlaps
+        cmp r4, #0
+        br nz, .found
+.next:  addw rr12, #ACTOR_SIZE
+        dbnz r7, .a
+.no:    ret
+.found: mov r2, #MAX_ACTORS     ; owner index = MAX_ACTORS - loop counter
+        sub r2, r7
+        call thread_busy
+        cmp r4, #0
+        br nz, .no
+        movw rr0, A_SCRIPT(rr12)
+        jmp thread_start
 
 ; The actor at rr10 walks one pixel per tick with the D-pad, faces the way it is told
-; (left/right win over up/down), and takes any exit it steps into.
+; (left/right win over up/down), and takes any exit it steps into. Not while locked.
 move_player:
+        mov r4, lock
+        cmp r4, #0
+        br nz, .idle
         mov r4, pad
         and r4, #$0F
         br nz, .walk
-        mov r0, #ANIM_IDLE
+.idle:  mov r0, #ANIM_IDLE
         mov r1, A_DIR(rr10)
         jmp set_anim
 .walk:  mov r1, A_DIR(rr10)
@@ -327,30 +434,39 @@ actor_hit:
         and r4, #F_ACTIVE | F_SOLID
         cmp r4, #F_ACTIVE | F_SOLID
         br nz, .next
+        call overlaps
+        cmp r4, #0
+        br nz, .hit
+.next:  addw rr12, #ACTOR_SIZE
+        dbnz r7, .a
+        clr r4
+.hit:   ret
+
+; r4 = 1 if the rectangle r0 (x), r1 (y), r2 (w), r3 (h) overlaps the hitbox of the actor
+; at rr12. Keeps r0-r3.
+overlaps:
         mov r4, A_SPRITE(rr12)
         call sprite_addr
         movw rr8, @rr8          ; r8, r9 = its hitbox size
         mov r4, A_X(rr12)       ; overlap if x < x2 + w2, x2 < x + w, and the same in y
         add r8, r4
         cmp r0, r8
-        br nc, .next
+        br nc, .no
         mov r8, r0
         add r8, r2
         cmp r4, r8
-        br nc, .next
+        br nc, .no
         mov r4, A_Y(rr12)
         add r9, r4
         cmp r1, r9
-        br nc, .next
+        br nc, .no
         mov r9, r1
         add r9, r3
         cmp r4, r9
-        br nc, .next
+        br nc, .no
         mov r4, #1
         ret
-.next:  addw rr12, #ACTOR_SIZE
-        dbnz r7, .a
-        clr r4
+.no:    clr r4
         ret
 
 ; Queue a scene change if the hitbox of the actor at rr10 overlaps one of the exits.
@@ -650,3 +766,5 @@ dma_go: di
         mov IE0, #IE0_RUN
         ei
         ret
+
+        .include "vm.s"

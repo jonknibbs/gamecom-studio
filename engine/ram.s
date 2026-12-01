@@ -16,12 +16,16 @@ A_STEP = 16                     ; step within the animation
 A_TIMER = 17                    ; ticks left on this step
 A_FRAME = 18                    ; frame index (into `frames`) being shown
 A_MIRROR = 19                   ; 1: draw mirrored left-right
-; 20-31 free: script thread, actor variables (milestone 3)
+A_SCRIPT = 20                   ; script run when the player talks to it (word, 0: none)
+A_TX = 22                       ; where a scripted move is going
+A_TY = 23
+A_VARS = 24                     ; 4 actor variables (words)
 
 F_ACTIVE = 1
 F_VISIBLE = 2
 F_PLAYER = 4                    ; moved by the D-pad
 F_SOLID = 8                     ; blocks other actors
+F_MOVING = 16                   ; walking to A_TX, A_TY for a script
 
 ANIM_IDLE = 0
 ANIM_WALK = 1
@@ -41,6 +45,25 @@ PAD2_B = 0
 PAD2_C = 1
 PAD2_D = 3
 
+; Script threads (vm.s)
+MAX_THREADS = 8
+THREAD_SIZE = 40
+STACK_DEPTH = 16
+T_STATE = 0                     ; TS_*
+T_OWNER = 1                     ; actor the script belongs to ($FF: the scene)
+T_PC = 2                        ; word
+T_SP = 4                        ; stack entries in use
+T_ARG = 5                       ; wait argument: actor index (TS_MOVE) or pad mask (TS_BUTTON)
+T_WAIT = 6                      ; ticks left (TS_TICKS), word
+T_STACK = 8                     ; STACK_DEPTH words
+TS_FREE = 0
+TS_RUN = 1
+TS_TICKS = 2
+TS_MOVE = 3
+TS_BUTTON = 4
+MAX_VARS = 256
+MAX_FLAGS = 1024
+
         .org $E000
 ram_start:
 ticks:      .ds 1               ; incremented by the Timer1 handler
@@ -59,8 +82,18 @@ next_y:     .ds 1
 grid_cx0:   .ds 1               ; grid_hit's cell range
 grid_cx1:   .ds 1
 grid_cy1:   .ds 1
+scene_init: .ds 2               ; the scene's init script (0: none)
+lock:       .ds 1               ; non-zero: the D-pad doesn't move the player
+rng:        .ds 2               ; random number state
+vm_steps:   .ds 1               ; instructions left for the running thread this tick
 
         .org $E100
 actors:     .ds ACTOR_SIZE * MAX_ACTORS
 actors_end:
+        .org $E300
+threads:    .ds THREAD_SIZE * MAX_THREADS
+threads_end:
+        .org $E500
+vars:       .ds 2 * MAX_VARS    ; global variables (words)
+flags:      .ds MAX_FLAGS / 8
 ram_end:

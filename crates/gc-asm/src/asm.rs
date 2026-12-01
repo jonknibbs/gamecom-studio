@@ -441,8 +441,23 @@ impl<'a> Pass<'a> {
         }
         match encode::encode(mnemonic, &ops, self.pc as u16) {
             Some(bytes) => self.emit(&bytes),
+            None if self.branch_out_of_range(mnemonic, &ops) => self.error(format!(
+                "branch target out of range (-128..127 bytes): `{mnemonic} {}`; use jmp",
+                args.join(", ")
+            )),
             None => self.error(format!("no encoding for `{mnemonic} {}`", args.join(", "))),
         }
+    }
+
+    /// Whether a relative branch only fails because its target is too far away.
+    fn branch_out_of_range(&self, mnemonic: &str, ops: &[operand::Op]) -> bool {
+        let relative = ["br", "dbnz", "bbc", "bbs"].iter().any(|m| m.eq_ignore_ascii_case(mnemonic));
+        let mut near = ops.to_vec();
+        match near.last_mut() {
+            Some(target) if relative => *target = operand::Op::Abs(self.pc as u16),
+            _ => return false,
+        }
+        encode::encode(mnemonic, &near, self.pc as u16).is_some()
     }
 
     fn directive(&mut self, d: &str, args: &[String]) {
@@ -702,6 +717,13 @@ ret
                 entry: Some((0x20, 0x4100)),
             }
         );
+    }
+
+    #[test]
+    fn far_branches_say_so() {
+        let e = asm("br far\n.org $4200\nfar: ret\n").unwrap_err();
+        assert_eq!(e[0].0, "t.s:1: branch target out of range (-128..127 bytes): `br far`; use jmp");
+        assert!(asm("jmp far\n.org $4200\nfar: ret\n").is_ok());
     }
 
     #[test]

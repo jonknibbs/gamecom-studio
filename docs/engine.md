@@ -11,7 +11,7 @@ check.
 |---|---|---|
 | 1 | Boot, Timer1 tick, input, double-buffered compositor, actors moved by the D-pad | done (`gcs demo`) |
 | 2 | Sprites with animations and facings (mirrored blits), collision grid, flip-screen exits | done |
-| 3 | VM: threads, ~25 opcodes, scene and actor scripts | |
+| 3 | VM: threads, ~25 opcodes, scene and actor scripts | done |
 | 4 | Font and text box, "talk to NPC", change scene | the phase 3 demo |
 
 ## Boot and the BIOS
@@ -67,13 +67,16 @@ buttons pressed since the last tick.
 |---|---|
 | `E000-E0FF` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
-| later | VM threads, variables, flags, scene variables |
+| `E300-E43F` | 8 script threads x 40 bytes |
+| `E500-E6FF` | 256 global variables (words) |
+| `E700-E77F` | 1024 flags |
+| later | scene variables |
 
 Actor layout, offsets in `ram.s`:
 
 | Off | Size | Field |
 |---|---|---|
-| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid |
+| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script |
 | 1 | 1 | sprite id |
 | 2 | 2 | x of the hitbox's top-left, 8.8 fixed point (pixel in the high byte) |
 | 4 | 2 | y, 8.8 |
@@ -85,7 +88,9 @@ Actor layout, offsets in `ram.s`:
 | 17 | 1 | ticks left on the step |
 | 18 | 1 | frame being shown |
 | 19 | 1 | 1: drawn mirrored |
-| 20 | 12 | free: script thread and actor variables (milestone 3) |
+| 20 | 2 | talk script (0: none) |
+| 22 | 2 | target of a scripted walk: x, y |
+| 24 | 8 | 4 actor variables (words) |
 
 ## Data (ROM)
 
@@ -93,9 +98,9 @@ Until the phase 4 compiler exists, the demo's data is hand-written in `engine/de
 images and grids made by `crates/gcs/src/demo.rs`. These are the formats the compiler will
 emit. All words are big-endian.
 
-- **Scene:** background image bank (DMBR); collision grid (word); exits (count, then 8 bytes
-  each: x, y, w, h, destination scene word, arrival x, y); actors (count, then flags, sprite,
-  x, y, facing each). Actor 0 is the player. On an exit, the new scene starts with the player
+- **Scene:** background image bank (DMBR); collision grid (word); init script (word, 0:
+  none); exits (count, then 8 bytes each: x, y, w, h, destination scene word, arrival x, y);
+  actors (count, then flags, sprite, x, y, facing and talk script word each). Actor 0 is the player. On an exit, the new scene starts with the player
   at the arrival point, keeping its facing.
 - **Collision grid:** 25x20 cells of 8x8 pixels, one byte each, row by row (500 bytes). 0 is
   open and anything else is solid; there is room for other cell types (one-way, ladder).
@@ -123,6 +128,46 @@ check walking speed, the animation frames, mirroring, the walls, the old man, bo
 changes and the arrival points. Each check also compares the screen pixel for pixel with the
 composite worked out from RAM.
 
+## Scripts (`engine/vm.s`)
+
+Up to 8 threads run bytecode, each with a PC, a 16-word stack and a wait state. Every tick,
+after the actors have moved, each thread whose wait is over runs until it yields: a wait, a
+scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
+
+- **Starting scripts.** A scene's init script starts when the scene does (owner: none).
+  Pressing A while facing an actor with a talk script starts that script, owned by the actor,
+  unless it is already running. A scene change ends every thread and unlocks the player.
+- **Actor operands** are scene actor indexes (0 = the player) or `SELF` ($FF): the owner,
+  or the player for scene scripts. Scene scripts' actor variables are the player's.
+- **Scripted walks** move one pixel per tick, x first, with the walk animation, ignoring
+  collision.
+
+| Op | Name | Operands | Effect |
+|---|---|---|---|
+| 0 | STOP | | end the thread |
+| 1, 2 | PUSH, PUSHB | word, byte | push a constant |
+| 3, 4 | LOAD, STORE | var | push / pop a global variable |
+| 5, 6 | LOADL, STOREL | n | the owner's actor variable n (0-3) |
+| 7, 8 | FLAG, SETFLAG | flag (word) | push 0/1; pop and set or clear |
+| 9 | ALU | op | pop b, a; push a op b. add sub mul div mod and or xor, eq ne lt le gt ge (signed, 1/0), not neg (unary). div and mod are unsigned; x/0 = 0 |
+| 10-12 | JMP, JZ, JNZ | address | jump; pop and jump if zero / not zero |
+| 13, 14 | CALL, RET | address | the return address goes on the thread's stack |
+| 15, 16 | WAIT, WAITV | ticks (word) / pop | wait that many ticks |
+| 17 | WAITBTN | pad mask | wait for one of those buttons to be pressed |
+| 18, 19 | LOCK, UNLOCK | | stop / restore D-pad control of the player |
+| 20 | AMOVE | actor, x, y | walk there; the thread waits until it arrives |
+| 21 | APOS | actor, x, y | put it there |
+| 22 | AFACE | actor, facing | |
+| 23, 24 | ASHOW, AHIDE | actor | visibility (a hidden actor still blocks) |
+| 25 | SCENE | scene (word), x, y | change scene; the player arrives at x, y |
+| 26 | RND | | pop n, push 0 .. n-1 |
+| 27, 28 | DUP, DROP | | |
+| 29 | START | address | start another thread with the same owner |
+
+Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
+in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
+checks the results.
+
 ## Milestone 1 (2026-11-30)
 
 `gcs demo` builds `engine/demo.s`: one room, a player moved by the D-pad and a standing NPC.
@@ -138,3 +183,11 @@ Open points for hardware:
   frames at vblank, so it can't show this.
 - **Tick rate.** `TICK_LIMIT` (Timer1 selection 1, 81) comes from the emulator's clock model;
   the calibration ROM will correct it.
+
+## Milestone 3 (2026-12-01)
+
+The VM above. In the demo, the room's init script counts visits, and from the third visit
+it places the old man by the rug. His talk script locks the player, walks him aside and back,
+counts the talk in a variable and sets a flag. The tests check every opcode (`vmtest.s`), the
+lock, the walk, the variable and flag, and the visit count, plus the screen pixel for pixel.
+The engine, the VM and the demo's data take 4.1 KB of bank `$20`.

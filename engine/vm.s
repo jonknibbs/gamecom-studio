@@ -1,0 +1,574 @@
+; Script VM (engine v0 milestone 3). docs/engine.md, "Scripts".
+;
+; Up to MAX_THREADS threads, each with a PC, a 16-word stack and a wait state. Every tick,
+; each thread that is not waiting runs until it yields (a wait, or VM_BUDGET instructions).
+; Values are 16-bit. While running: rr12 = the script PC, rr14 = the thread record.
+; Handlers may use r0-r4 and r7-r11; r5 belongs to the scheduler.
+
+VM_BUDGET = 100                 ; instructions per thread per tick at most
+
+; Opcodes. Operands follow the opcode byte; words are big-endian.
+OP_STOP = 0                     ; end the thread
+OP_PUSH = 1                     ; word: push it
+OP_PUSHB = 2                    ; byte: push it
+OP_LOAD = 3                     ; var: push global variable
+OP_STORE = 4                    ; var: pop into global variable
+OP_LOADL = 5                    ; n: push the owner's actor variable n (0-3)
+OP_STOREL = 6                   ; n: pop into the owner's actor variable n
+OP_FLAG = 7                     ; flag (word): push 1 if set, else 0
+OP_SETFLAG = 8                  ; flag (word): pop; set the flag if non-zero, else clear it
+OP_ALU = 9                      ; ALU_* : pop b, pop a, push a op b (unary: pop a)
+OP_JMP = 10                     ; address
+OP_JZ = 11                      ; address: pop; jump if zero
+OP_JNZ = 12                     ; address: pop; jump if not zero
+OP_CALL = 13                    ; address: push the return address, jump
+OP_RET = 14                     ; pop the return address
+OP_WAIT = 15                    ; ticks (word)
+OP_WAITV = 16                   ; pop ticks
+OP_WAITBTN = 17                 ; pad mask: wait until one of those buttons is newly pressed
+OP_LOCK = 18                    ; the D-pad stops moving the player
+OP_UNLOCK = 19
+OP_AMOVE = 20                   ; actor, x, y: walk there (ignores collision), wait until there
+OP_APOS = 21                    ; actor, x, y: put it there
+OP_AFACE = 22                   ; actor, facing
+OP_ASHOW = 23                   ; actor
+OP_AHIDE = 24                   ; actor
+OP_SCENE = 25                   ; scene (word), x, y: change scene (ends every thread)
+OP_RND = 26                     ; pop n, push a random number 0 .. n-1
+OP_DUP = 27
+OP_DROP = 28
+OP_START = 29                   ; address: start a thread with the same owner
+VM_OP_COUNT = 30
+
+; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0;
+; division and remainder are unsigned (x / 0 = 0, x % 0 = x).
+ALU_ADD = 0
+ALU_SUB = 1
+ALU_MUL = 2
+ALU_DIV = 3
+ALU_MOD = 4
+ALU_AND = 5
+ALU_OR = 6
+ALU_XOR = 7
+ALU_EQ = 8
+ALU_NE = 9
+ALU_LT = 10
+ALU_LE = 11
+ALU_GT = 12
+ALU_GE = 13
+ALU_NOT = 14                    ; unary: 1 if zero, else 0
+ALU_NEG = 15                    ; unary
+ALU_UNARY = ALU_NOT
+
+SELF = $FF                      ; actor operand: the thread's owner (the player if none)
+
+; ---------------------------------------------------------------- threads
+; Start a thread at script rr0 owned by actor r2 ($FF: none), if a slot is free.
+thread_start:
+        movw rr8, #threads
+        mov r7, #MAX_THREADS
+.find:  mov r4, T_STATE(rr8)
+        cmp r4, #TS_FREE
+        br z, .take
+        addw rr8, #THREAD_SIZE
+        dbnz r7, .find
+        ret
+.take:  mov r4, #TS_RUN
+        mov T_STATE(rr8), r4
+        mov T_OWNER(rr8), r2
+        movw T_PC(rr8), rr0
+        clr r4
+        mov T_SP(rr8), r4
+        ret
+
+; r4 = 1 if a thread owned by actor r2 is running.
+thread_busy:
+        movw rr8, #threads
+        mov r7, #MAX_THREADS
+.t:     mov r4, T_STATE(rr8)
+        cmp r4, #TS_FREE
+        br z, .next
+        mov r4, T_OWNER(rr8)
+        cmp r4, r2
+        br nz, .next
+        mov r4, #1
+        ret
+.next:  addw rr8, #THREAD_SIZE
+        dbnz r7, .t
+        clr r4
+        ret
+
+; Run every thread whose wait is over.
+run_threads:
+        movw rr14, #threads
+        mov r5, #MAX_THREADS
+.t:     mov r0, T_STATE(rr14)
+        cmp r0, #TS_FREE
+        br z, .next
+        cmp r0, #TS_TICKS
+        br nz, .move
+        movw rr0, T_WAIT(rr14)
+        decw rr0
+        movw T_WAIT(rr14), rr0
+        cmpw rr0, #0
+        br nz, .next
+        br .go
+.move:  cmp r0, #TS_MOVE
+        br nz, .btn
+        mov r4, T_ARG(rr14)
+        call actor_ptr
+        mov r0, A_FLAGS(rr10)
+        bbs r0, #4, .next       ; F_MOVING: still walking
+        br .go
+.btn:   cmp r0, #TS_BUTTON
+        br nz, .go
+        mov r0, pad_new
+        and r0, T_ARG(rr14)
+        cmp r0, #0
+        br z, .next
+.go:    mov r0, #TS_RUN
+        mov T_STATE(rr14), r0
+        call vm_run
+.next:  addw rr14, #THREAD_SIZE
+        dbnz r5, .t
+        ret
+
+; Run the thread at rr14 until it yields.
+vm_run: movw rr12, T_PC(rr14)
+        mov r0, #VM_BUDGET
+        mov vm_steps, r0
+vm_next:
+        mov r0, vm_steps
+        dec r0
+        mov vm_steps, r0
+        cmp r0, #0
+        br z, vm_yield
+        mov r1, (rr12)+
+        cmp r1, #VM_OP_COUNT
+        jmp nc, op_stop         ; not an opcode: end the thread
+        sll r1
+        jmp @vm_ops(r1)
+vm_yield:
+        movw T_PC(rr14), rr12
+        ret
+
+vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
+        .dw op_flag, op_setflag, op_alu, op_jmp, op_jz, op_jnz, op_call, op_ret
+        .dw op_wait, op_waitv, op_waitbtn, op_lock, op_unlock, op_amove, op_apos
+        .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
+
+; ---------------------------------------------------------------- stack
+; Push rr0 on the thread's stack (dropped if it is full).
+vm_push:
+        mov r4, T_SP(rr14)
+        cmp r4, #STACK_DEPTH
+        br nc, .full
+        call stack_slot
+        movw @rr8, rr0
+        inc r4
+        mov T_SP(rr14), r4
+.full:  ret
+
+; Pop into rr0 (0 if the stack is empty).
+vm_pop: mov r4, T_SP(rr14)
+        cmp r4, #0
+        br z, .empty
+        dec r4
+        mov T_SP(rr14), r4
+        call stack_slot
+        movw rr0, @rr8
+        ret
+.empty: movw rr0, #0
+        ret
+
+; rr8 = the address of stack slot r4.
+stack_slot:
+        movw rr8, rr14
+        addw rr8, #T_STACK
+        add r9, r4
+        adc r8, #0
+        add r9, r4
+        adc r8, #0
+        ret
+
+; rr0 = the word operand at the PC.
+vm_word:
+        mov r0, (rr12)+
+        mov r1, (rr12)+
+        ret
+
+; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
+vm_actor:
+        mov r4, (rr12)+
+        cmp r4, #SELF
+        br nz, actor_ptr
+        mov r4, T_OWNER(rr14)
+        cmp r4, #SELF
+        br nz, actor_ptr
+        clr r4
+; rr10 = actor r4.
+actor_ptr:
+        clr r10
+        mov r11, r4
+        swap r11                ; r4 * 16 (r4 < 16)
+        sll r11
+        rlc r10                 ; * 32
+        addw rr10, #actors
+        ret
+
+; rr2 = the address of global variable (byte operand at the PC).
+vm_var: clr r2
+        mov r3, (rr12)+
+        sll r3
+        rlc r2
+        addw rr2, #vars
+        ret
+
+; rr2 = the address of the owner's actor variable (byte operand at the PC).
+vm_local:
+        mov r4, T_OWNER(rr14)
+        cmp r4, #SELF
+        br nz, .own
+        clr r4
+.own:   call actor_ptr
+        movw rr2, rr10
+        addw rr2, #A_VARS
+        mov r4, (rr12)+
+        sll r4
+        add r3, r4
+        adc r2, #0
+        ret
+
+; rr2 = the flag's byte, r4 = its bit mask (word operand at the PC).
+vm_flag:
+        call vm_word
+        mov r4, r1
+        and r4, #7
+        srl r0                  ; rr0 / 8
+        rrc r1
+        srl r0
+        rrc r1
+        srl r0
+        rrc r1
+        movw rr2, #flags
+        addw rr2, rr0
+        movw rr8, #bit_masks
+        add r9, r4
+        adc r8, #0
+        mov r4, @rr8
+        ret
+bit_masks:
+        .db $01, $02, $04, $08, $10, $20, $40, $80
+
+; ---------------------------------------------------------------- opcodes
+op_stop:
+        clr r0
+        mov T_STATE(rr14), r0
+        ret                     ; out of vm_run
+
+op_push:
+        call vm_word
+        br push_next
+op_pushb:
+        clr r0
+        mov r1, (rr12)+
+push_next:
+        call vm_push
+        jmp vm_next
+
+op_load:
+        call vm_var
+        movw rr0, @rr2
+        br push_next
+op_store:
+        call vm_pop
+        call vm_var
+        movw @rr2, rr0
+        jmp vm_next
+
+op_loadl:
+        call vm_local
+        movw rr0, @rr2
+        br push_next
+op_storel:
+        call vm_pop
+        call vm_local
+        movw @rr2, rr0
+        jmp vm_next
+
+op_flag:
+        call vm_flag
+        mov r0, @rr2
+        and r0, r4
+        cmp r0, #0
+        br z, .clear
+        movw rr0, #1
+        br push_next
+.clear: movw rr0, #0
+        br push_next
+op_setflag:
+        call vm_pop
+        movw rr10, rr0          ; keep the value
+        call vm_flag
+        mov r0, @rr2
+        cmpw rr10, #0
+        br z, .clear
+        or r0, r4
+        br .store
+.clear: com r4
+        and r0, r4
+.store: mov @rr2, r0
+        jmp vm_next
+
+op_alu: mov r7, (rr12)+
+        cmp r7, #ALU_UNARY
+        br nc, .unary
+        call vm_pop
+        movw rr2, rr0           ; b
+.unary: call vm_pop             ; a
+        cmp r7, #ALU_NEG + 1
+        br nc, alu_done         ; unknown: leave a
+        sll r7
+        jmp @alu_ops(r7)
+alu_done:
+        jmp push_next
+
+alu_ops:
+        .dw alu_add, alu_sub, alu_mul, alu_div, alu_mod, alu_and, alu_or, alu_xor
+        .dw alu_eq, alu_ne, alu_lt, alu_le, alu_gt, alu_ge, alu_not, alu_neg
+
+alu_add: addw rr0, rr2
+        br alu_done
+alu_sub: subw rr0, rr2
+        br alu_done
+alu_and: andw rr0, rr2
+        br alu_done
+alu_or: orw rr0, rr2
+        br alu_done
+alu_xor: xorw rr0, rr2
+        br alu_done
+alu_neg: movw rr2, rr0
+        movw rr0, #0
+        subw rr0, rr2
+        br alu_done
+alu_not: cmpw rr0, #0
+        br z, alu_true
+        br alu_false
+alu_eq: cmpw rr0, rr2
+        br z, alu_true
+        br alu_false
+alu_ne: cmpw rr0, rr2
+        br nz, alu_true
+        br alu_false
+alu_lt: cmpw rr0, rr2
+        br lt, alu_true
+        br alu_false
+alu_le: cmpw rr0, rr2
+        br le, alu_true
+        br alu_false
+alu_gt: cmpw rr0, rr2
+        br gt, alu_true
+        br alu_false
+alu_ge: cmpw rr0, rr2
+        br ge, alu_true
+alu_false:
+        movw rr0, #0
+        br alu_done
+alu_true:
+        movw rr0, #1
+        br alu_done
+
+; rr0 = a * b, low 16 bits: al*bl + ((ah*bl + al*bh) << 8).
+alu_mul:
+        movw rr8, rr0
+        mult rr8, r3            ; al * bl
+        clr r10
+        mov r11, r0
+        mult rr10, r3           ; ah * bl
+        add r8, r11
+        clr r10
+        mov r11, r1
+        mult rr10, r2           ; al * bh
+        add r8, r11
+        movw rr0, rr8
+        jmp alu_done
+
+alu_div:
+        call udiv
+        jmp alu_done
+alu_mod:
+        call udiv
+        movw rr0, rr8
+        jmp alu_done
+
+; Unsigned rr0 / rr2: quotient in rr0, remainder in rr8 (rr2 = 0: rr0 = 0, rr8 = a).
+udiv:   movw rr8, #0
+        cmpw rr2, #0
+        br nz, .go
+        movw rr8, rr0
+        movw rr0, #0
+        ret
+.go:    mov r4, #16
+.l:     sll r1                  ; shift the dividend's top bit into the remainder
+        rlc r0
+        rlc r9
+        rlc r8
+        cmpw rr8, rr2
+        br c, .n
+        subw rr8, rr2
+        inc r1                  ; quotient bit
+.n:     dbnz r4, .l
+        ret
+
+op_jmp: call vm_word
+        movw rr12, rr0
+        jmp vm_next
+
+op_jz:  call vm_pop
+        movw rr2, rr0
+        call vm_word
+        cmpw rr2, #0
+        br nz, .no
+        movw rr12, rr0
+.no:    jmp vm_next
+
+op_jnz: call vm_pop
+        movw rr2, rr0
+        call vm_word
+        cmpw rr2, #0
+        br z, .no
+        movw rr12, rr0
+.no:    jmp vm_next
+
+op_call:
+        call vm_word
+        movw rr2, rr0
+        movw rr0, rr12          ; return address: after the operand
+        call vm_push
+        movw rr12, rr2
+        jmp vm_next
+
+op_ret: call vm_pop
+        movw rr12, rr0
+        jmp vm_next
+
+op_wait:
+        call vm_word
+wait_rr0:
+        movw T_WAIT(rr14), rr0
+        mov r0, #TS_TICKS
+        mov T_STATE(rr14), r0
+        jmp vm_yield
+op_waitv:
+        call vm_pop
+        br wait_rr0
+
+op_waitbtn:
+        mov r0, (rr12)+
+        mov T_ARG(rr14), r0
+        mov r0, #TS_BUTTON
+        mov T_STATE(rr14), r0
+        jmp vm_yield
+
+op_lock:
+        mov r0, #1
+        mov lock, r0
+        jmp vm_next
+op_unlock:
+        clr r0
+        mov lock, r0
+        jmp vm_next
+
+op_amove:
+        call vm_actor
+        mov r0, (rr12)+
+        mov A_TX(rr10), r0
+        mov r0, (rr12)+
+        mov A_TY(rr10), r0
+        mov r0, A_FLAGS(rr10)
+        or r0, #F_MOVING
+        mov A_FLAGS(rr10), r0
+        movw rr0, rr10          ; T_ARG = actor index = (rr10 - actors) / 32
+        subw rr0, #actors
+        srl r1
+        srl r1
+        srl r1
+        srl r1
+        srl r1
+        swap r0                 ; r0 is 0 or 1: bit 3 of the index
+        srl r0
+        or r1, r0
+        mov T_ARG(rr14), r1
+        mov r0, #TS_MOVE
+        mov T_STATE(rr14), r0
+        jmp vm_yield
+
+op_apos:
+        call vm_actor
+        mov r0, (rr12)+
+        mov A_X(rr10), r0
+        mov r0, (rr12)+
+        mov A_Y(rr10), r0
+        clr r0
+        mov A_X+1(rr10), r0
+        mov A_Y+1(rr10), r0
+        jmp vm_next
+
+op_aface:
+        call vm_actor
+        mov r1, (rr12)+
+        mov r0, A_ANIM(rr10)
+        call set_anim
+        jmp vm_next
+
+op_ashow:
+        call vm_actor
+        mov r0, A_FLAGS(rr10)
+        or r0, #F_VISIBLE
+        br aflags
+op_ahide:
+        call vm_actor
+        mov r0, A_FLAGS(rr10)
+        and r0, #~F_VISIBLE & $FF
+aflags: mov A_FLAGS(rr10), r0
+        jmp vm_next
+
+op_scene:
+        call vm_word
+        movw next_scene, rr0
+        mov r0, (rr12)+
+        mov next_x, r0
+        mov r0, (rr12)+
+        mov next_y, r0
+        jmp vm_yield
+
+op_rnd: call random             ; rr0 = random
+        movw rr10, rr0
+        call vm_pop             ; n
+        movw rr2, rr0
+        movw rr0, rr10
+        call udiv
+        movw rr0, rr8
+        jmp push_next
+
+; rr0 = the next number of a 16-bit Galois LFSR (taps $B400).
+random: movw rr0, rng
+        srl r0
+        rrc r1
+        br nc, .k
+        xor r0, #$B4
+.k:     movw rng, rr0
+        ret
+
+op_dup: call vm_pop
+        call vm_push
+        jmp push_next
+op_drop:
+        call vm_pop
+        jmp vm_next
+
+op_start:
+        call vm_word
+        mov r2, T_OWNER(rr14)
+        call thread_start
+        jmp vm_next

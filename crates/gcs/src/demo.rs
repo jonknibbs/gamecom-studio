@@ -7,8 +7,11 @@ use crate::font::{SCREEN_H, SCREEN_W};
 /// Engine and demo sources, embedded so `gcs` works from anywhere.
 pub const FILES: &[(&str, &str)] = &[
     ("demo.s", include_str!("../../../engine/demo.s")),
+    ("vmtest.s", include_str!("../../../engine/vmtest.s")),
     ("engine.s", include_str!("../../../engine/engine.s")),
+    ("vm.s", include_str!("../../../engine/vm.s")),
     ("ram.s", include_str!("../../../engine/ram.s")),
+    ("assets.s", include_str!("../../../engine/assets.s")),
 ];
 
 pub const GRID_W: usize = 25;
@@ -198,8 +201,17 @@ pub fn garden_grid() -> Vec<u8> {
     })
 }
 
-/// The finished cart image.
+/// The demo cart image.
 pub fn rom() -> Vec<u8> {
+    build("demo.s")
+}
+
+/// The VM test cart (engine/vmtest.s), same engine and assets.
+pub fn vmtest_rom() -> Vec<u8> {
+    build("vmtest.s")
+}
+
+fn build(main: &str) -> Vec<u8> {
     let mut room_sheet = Sheet::new(&room());
     for f in frames() {
         room_sheet.put(f.at, &f.art);
@@ -214,8 +226,9 @@ pub fn rom() -> Vec<u8> {
         Some((_, text)) => Ok(text.as_bytes().to_vec()),
         None => files.iter().find(|(n, _)| *n == name).map(|(_, b)| b.clone()).ok_or_else(|| "not found".to_owned()),
     };
-    let out = gc_asm::assemble("demo.s", FILES[0].1, &load)
-        .unwrap_or_else(|e| panic!("demo.s: {}", e.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")));
+    let source = FILES.iter().find(|(n, _)| *n == main).expect("a game file").1;
+    let out = gc_asm::assemble(main, source, &load)
+        .unwrap_or_else(|e| panic!("{main}: {}", e.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")));
     crate::build::cart(&out).expect("demo ROM packs")
 }
 
@@ -227,6 +240,9 @@ mod tests {
     const ACTORS: u16 = 0xE100;
     const ACTOR_SIZE: u16 = 32;
     const BG_BANK: u16 = 0xE003;
+    const LOCK: u16 = 0xE015;
+    const VARS: u16 = 0xE500;
+    const FLAGS: u16 = 0xE700;
     const HERO_HITBOX: (usize, usize) = (10, 6);
 
     struct Run {
@@ -236,10 +252,14 @@ mod tests {
     impl Run {
         /// Boot the BIOS, launch the demo from the menu and run until it is drawing.
         fn start() -> Option<Run> {
+            Run::start_with(&rom())
+        }
+
+        fn start_with(cart: &[u8]) -> Option<Run> {
             let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
             let bios = gc_core::Bios::find_in_dir(&dir).ok()?;
             let mut sys = gc_core::System::new(bios);
-            sys.insert_cart(0, gc_core::Cart::from_bytes(&rom()).unwrap());
+            sys.insert_cart(0, gc_core::Cart::from_bytes(cart).unwrap());
             let mut run = Run { sys };
             run.frames(700, 0);
             run.sys.input_mut().set_stylus_pixel(30, 40);
@@ -274,6 +294,11 @@ mod tests {
         /// Hitbox position of actor `i`.
         fn pos(&self, i: u16) -> (usize, usize) {
             (self.actor(i, 2) as usize, self.actor(i, 4) as usize)
+        }
+
+        /// Global variable `n`.
+        fn var(&self, n: u16) -> u16 {
+            u16::from_be_bytes([self.sys.peek(VARS + 2 * n), self.sys.peek(VARS + 2 * n + 1)])
         }
 
         fn scene(&self) -> u8 {
@@ -385,6 +410,66 @@ mod tests {
         let (x, _) = run.pos(0);
         assert!((170..=182).contains(&x), "arrived inside the door: x = {x}");
         assert_eq!(run.actor(1, 0) & 1, 1, "the old man is back");
+        run.check_screen();
+    }
+
+    #[test]
+    fn vm_ops_compute() {
+        let Some(mut run) = Run::start_with(&vmtest_rom()) else { return };
+        run.frames(30, 0);
+        assert_eq!(run.var(15), 0xBEEF, "the script ran to the end");
+        let v: Vec<u16> = (0..15).map(|n| run.var(n)).collect();
+        assert_eq!(v[0], 42, "7 * 6");
+        assert_eq!(v[1], 142, "1000 / 7");
+        assert_eq!(v[2], 6, "1000 % 7");
+        assert_eq!(v[3], 1, "-5 < 3, signed");
+        assert_eq!(v[4], (90_000u32 & 0xFFFF) as u16, "300 * 300, low 16 bits");
+        assert_eq!(v[5], 55, "loop with an actor variable");
+        assert_eq!(v[6], 1, "flags");
+        assert_eq!(v[7], 99, "call and return");
+        assert_eq!(v[8], 77, "a started thread");
+        assert_eq!(v[9], 1, "after a wait");
+        assert!(v[10] < 6, "rnd(6) = {}", v[10]);
+        assert_eq!(v[11], 31, "eq, ne, gt, le, ge");
+        assert_eq!(v[12], 1, "not 0");
+        assert_eq!(v[13], (-5i16) as u16, "neg");
+        assert_eq!(v[14], 0x0FF0, "($F0F0 xor $FF00) and $0FF0");
+    }
+
+    #[test]
+    fn talking_to_the_old_man_runs_his_script() {
+        let Some(mut run) = Run::start() else { return };
+        run.frames(20, button::UP); // level with him (his hitbox is y 60-65)
+        run.frames(120, button::RIGHT); // until he blocks the way, facing him
+        assert_eq!(run.pos(0), (130, 60));
+        run.frames(2, button::A);
+        assert_eq!(run.sys.peek(LOCK), 1, "the script locks the player");
+        run.frames(30, button::LEFT);
+        assert_eq!(run.pos(0).0, 130, "locked: the pad does nothing");
+        assert!(run.pos(1).0 > 140, "he steps aside: x = {}", run.pos(1).0);
+        run.check_screen();
+        run.frames(80, 0);
+        assert_eq!(run.pos(1), (140, 60), "and back");
+        assert_eq!(run.var(0), 1, "V_TALKS");
+        assert_eq!(run.sys.peek(FLAGS) & 1, 1, "FL_MET");
+        assert_eq!(run.sys.peek(LOCK), 0, "unlocked");
+        run.frames(30, button::LEFT);
+        assert!(run.pos(0).0 < 130, "the player moves again");
+        run.check_screen();
+    }
+
+    #[test]
+    fn the_room_script_moves_the_old_man_on_the_third_visit() {
+        let Some(mut run) = Run::start() else { return };
+        assert_eq!(run.var(1), 1, "first visit");
+        run.frames(5, button::DOWN);
+        for visit in 2..=3 {
+            run.walk_until_scene(button::RIGHT, GARDEN_BANK);
+            run.walk_until_scene(button::LEFT, ROOM_BANK);
+            run.frames(2, 0);
+            assert_eq!(run.var(1), visit);
+        }
+        assert_eq!(run.pos(1), (110, 90), "he waits by the rug now");
         run.check_screen();
     }
 }
