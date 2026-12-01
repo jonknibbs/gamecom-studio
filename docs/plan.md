@@ -17,7 +17,7 @@ are waiting for a game.flash cart.
 | 2 | Calibration ROM | Built: `gcs calib` (`docs/calibration.md`). Left: the hardware photo, which sets the DMA budget |
 | 3 | Engine v0 | Done in the emulator: `gcs demo` walks, talks (text box, choices) and changes room (`docs/engine.md`) |
 | 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. PNG and Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |
-| 5 | Editor MVP | Next |
+| 5 | Editor MVP | In progress (`docs/editor.md`): milestone 1 done, the shell with Play and Export in the browser |
 | 6 | Sound, touch scenes, save/load | |
 | 7 | Platformer, shmup, scrolling | |
 | 8 | Open BIOS, desktop app, docs | |

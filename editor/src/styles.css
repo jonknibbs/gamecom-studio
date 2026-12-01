@@ -1,0 +1,167 @@
+:root {
+  --bg: #f4f5f1;
+  --panel: #ffffff;
+  --line: #d9dcd3;
+  --ink: #23271f;
+  --muted: #6b7064;
+  --accent: #3f7a4a;
+  --bad: #b3261e;
+  --warn: #8a6200;
+  font: 14px/1.4 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1d19;
+    --panel: #24271f;
+    --line: #3a3e34;
+    --ink: #e6e8e1;
+    --muted: #9ca094;
+    --accent: #7fbf87;
+    --bad: #f2867d;
+    --warn: #e0b85a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+header h1 {
+  font-size: 16px;
+  margin: 0;
+}
+
+.project {
+  color: var(--muted);
+}
+
+.actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+button {
+  font: inherit;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-height: 0;
+}
+
+aside {
+  border-right: 1px solid var(--line);
+  padding: 8px 16px;
+  overflow: auto;
+}
+
+aside h2 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 12px 0 4px;
+}
+
+aside ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.files li {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+}
+
+.play canvas {
+  image-rendering: pixelated;
+  border: 1px solid var(--line);
+  touch-action: none;
+}
+
+.hint,
+.note {
+  color: var(--muted);
+  text-align: center;
+  margin-top: 8px;
+}
+
+.welcome {
+  max-width: 480px;
+  color: var(--muted);
+  text-align: center;
+}
+
+footer {
+  border-top: 1px solid var(--line);
+  padding: 6px 16px;
+  background: var(--panel);
+  color: var(--muted);
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.problems {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+
+.bad,
+.error {
+  color: var(--bad);
+}
+
+.warn {
+  color: var(--warn);
+}

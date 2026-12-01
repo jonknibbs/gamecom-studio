@@ -172,10 +172,10 @@ pub fn decode(data: &[u8]) -> Result<Ase, String> {
                     c.u32()?;
                     let (first, last) = (c.u32()? as usize, c.u32()? as usize);
                     c.bytes(8)?;
-                    for i in first..=last.min(255) {
+                    for entry in palette.iter_mut().take(last.min(255) + 1).skip(first) {
                         let fl = c.u16()?;
                         let b = c.bytes(4)?;
-                        palette[i] = [b[0], b[1], b[2], b[3]];
+                        *entry = [b[0], b[1], b[2], b[3]];
                         if fl & 1 != 0 {
                             c.string()?;
                         }
