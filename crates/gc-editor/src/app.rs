@@ -11,19 +11,24 @@ use crate::images::Images;
 use crate::play::{Console, KEYS, default_bios_dir};
 use crate::project::{Project, changed_paths, read_folder, save_to_folder};
 use crate::scene::SceneUi;
+use crate::script_ui::ScriptUi;
 use crate::world::WorldUi;
-use crate::{model, scene, settings, template, world};
+use crate::{model, scene, settings, template, variables, world};
 
 #[derive(Clone, PartialEq, Eq)]
 enum View {
     Settings,
     World,
+    Variables,
     Scene(String),
+    /// A custom script, by id.
+    Script(String),
 }
 
 enum Dialog {
     NewProject(String),
     NewScene(String),
+    NewScript(String),
     /// Replacing the project would lose unsaved changes: ask first.
     Discard(Project, Option<PathBuf>),
 }
@@ -40,6 +45,7 @@ pub struct App {
     images: Images,
     scene_ui: Option<SceneUi>,
     world_ui: WorldUi,
+    scripts: ScriptUi,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
     console: Option<Console>,
     screen: Option<egui::TextureHandle>,
@@ -59,6 +65,7 @@ impl App {
             images: Images::default(),
             scene_ui: None,
             world_ui: WorldUi::default(),
+            scripts: ScriptUi::default(),
             build: None,
             console: None,
             screen: None,
@@ -79,12 +86,15 @@ impl App {
         &self.history.present
     }
 
-    /// What the main area shows: "settings", "world" or "scene:<id>" (for tests).
+    /// What the main area shows: "settings", "world", "variables", "scene:<id>" or
+    /// "script:<id>" (for tests).
     pub fn view(&self) -> String {
         match &self.view {
             View::Settings => "settings".into(),
             View::World => "world".into(),
+            View::Variables => "variables".into(),
             View::Scene(id) => format!("scene:{id}"),
+            View::Script(id) => format!("script:{id}"),
         }
     }
 
@@ -118,6 +128,7 @@ impl App {
         self.dir = dir;
         self.view = View::World;
         self.scene_ui = None;
+        self.scripts = ScriptUi::default();
         self.console = None;
         self.build = None;
         self.note.clear();
@@ -205,16 +216,27 @@ impl App {
         }
     }
 
+    /// Undo or redo; text being typed is dropped so fields show the restored values.
+    fn step(&mut self, ui: &Ui, redo: bool) {
+        if redo {
+            self.history.redo();
+        } else {
+            self.history.undo();
+        }
+        self.scripts.edits.clear();
+        ui.memory_mut(|m| m.stop_text_input());
+    }
+
     fn shortcuts(&mut self, ui: &mut Ui) {
         let sc = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
         if ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z))) {
-            self.history.redo();
+            self.step(ui, true);
         }
         if ui.input_mut(|i| i.consume_shortcut(&sc(Key::Z))) {
-            self.history.undo();
+            self.step(ui, false);
         }
         if ui.input_mut(|i| i.consume_shortcut(&sc(Key::Y))) {
-            self.history.redo();
+            self.step(ui, true);
         }
         if ui.input_mut(|i| i.consume_shortcut(&sc(Key::S))) {
             self.save();
@@ -243,10 +265,10 @@ impl App {
                 }
                 ui.separator();
                 if ui.add_enabled(!self.history.future.is_empty(), egui::Button::new("Redo")).on_hover_text("Ctrl+Y").clicked() {
-                    self.history.redo();
+                    self.step(ui, true);
                 }
                 if ui.add_enabled(!self.history.past.is_empty(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
-                    self.history.undo();
+                    self.step(ui, false);
                 }
                 ui.separator();
                 if ui.button("Save").on_hover_text("Ctrl+S").clicked() {
@@ -270,10 +292,27 @@ impl App {
         if ui.selectable_label(self.view == View::World, "World").clicked() {
             go = Some(View::World);
         }
+        if ui.selectable_label(self.view == View::Variables, "Variables").clicked() {
+            go = Some(View::Variables);
+        }
         ui.add_space(8.0);
         ui.label(RichText::new("SCENES").small().weak());
         for s in model::scenes(self.project()) {
             let v = View::Scene(s.id().to_owned());
+            if ui.selectable_label(self.view == v, s.name()).clicked() {
+                go = Some(v);
+            }
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("SCRIPTS").small().weak());
+            if ui.small_button("+ Script").on_hover_text("A script any other script can call").clicked() {
+                let n = model::custom_scripts(self.project()).len() + 1;
+                self.dialog = Some(Dialog::NewScript(format!("Script {n}")));
+            }
+        });
+        for s in model::custom_scripts(self.project()) {
+            let v = View::Script(s.id().to_owned());
             if ui.selectable_label(self.view == v, s.name()).clicked() {
                 go = Some(v);
             }
@@ -410,6 +449,25 @@ impl App {
                         }
                     });
                 }
+                Dialog::NewScript(name) => {
+                    ui.heading("New script");
+                    let l = ui.label("Its name:").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    r.request_focus();
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let name = name.clone();
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id) = model::add_custom_script(app.project(), &name);
+                                app.history.apply(p, None);
+                                app.go(View::Script(id));
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
                 Dialog::Discard(..) => {
                     ui.heading("Unsaved changes");
                     ui.label("Your changes since the last save will be lost.");
@@ -458,6 +516,13 @@ impl eframe::App for App {
             }
             match self.view.clone() {
                 View::Settings => settings::show(ui, &mut self.history),
+                View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
+                View::Script(id) => {
+                    if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
+                        self.note = "Script deleted.".into();
+                        self.go(View::World);
+                    }
+                }
                 View::World => match world::show(ui, &mut self.history, &mut self.images, &mut self.world_ui) {
                     Some(world::Action::Open(id)) => self.go(View::Scene(id)),
                     Some(world::Action::NewScene) => {
@@ -468,7 +533,7 @@ impl eframe::App for App {
                 },
                 View::Scene(id) => {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
-                    if let Some(note) = scene::show(ui, &mut self.history, &mut self.images, st) {
+                    if let Some(note) = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
                         self.note = note;
                         self.go(View::World);
                     }
@@ -476,10 +541,13 @@ impl eframe::App for App {
             }
         });
         self.dialogs(ui);
-        // A deleted scene (or one gone after undo) sends the view back to the world.
-        if let View::Scene(id) = &self.view
-            && model::scene_by_id(self.project(), id).is_none()
-        {
+        // A deleted scene or script (or one gone after undo) sends the view back to the world.
+        let gone = match &self.view {
+            View::Scene(id) => model::scene_by_id(self.project(), id).is_none(),
+            View::Script(id) => !model::custom_scripts(self.project()).iter().any(|s| s.id() == id),
+            _ => false,
+        };
+        if gone {
             self.view = View::World;
         }
     }

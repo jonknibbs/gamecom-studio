@@ -6,8 +6,12 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::images::{Images, color_image, frame_rect, standing_frame};
-use crate::model::{self, DIRS, Door, GRID_H, GRID_W, Speech};
+use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, TRIGGER_SLOTS};
+use crate::expr::Place;
+use crate::model::{self, DIRS, Door, GRID_H, GRID_W, Owner, Speech};
 use crate::project::Project;
+use crate::script_ui::{self, ScriptUi};
+use crate::variables;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -97,13 +101,14 @@ fn place(
     (((if mirror { x + ox - w } else { x - ox }), y - oy, w, h), Some(tex))
 }
 
-pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi) -> Option<String> {
+pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi, su: &mut ScriptUi) -> Option<String> {
     let p = h.present.clone();
     let Some(sf) = model::scene_by_id(&p, &st.scene) else {
         ui.label("This scene is missing.");
         return None;
     };
     let scene = sf.scene;
+    let path = sf.path;
     let sid = st.scene.clone();
     let pj = model::project_json(&p);
     let sprites = model::sprites(&p);
@@ -111,9 +116,9 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi)
     let is_start = pj["start"]["scene"] == sid.as_str();
     let mut closed = None;
 
-    egui::Panel::right("inspector").resizable(false).exact_size(300.0).show(ui, |ui| {
+    egui::Panel::right("inspector").resizable(true).default_size(420.0).min_size(300.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            closed = inspector(ui, h, &p, &scene, &sprites, st);
+            closed = inspector(ui, h, &p, &path, &scene, &sprites, st, su);
         });
     });
 
@@ -378,8 +383,10 @@ fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -
 
 /// The inspector for the selection, or the scene. Returns Some(message) if the scene was
 /// deleted (the caller goes back to the world view).
-fn inspector(ui: &mut Ui, h: &mut History, p: &Project, scene: &Value, sprites: &[Value], st: &mut SceneUi) -> Option<String> {
+#[allow(clippy::too_many_arguments)]
+fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Value, sprites: &[Value], st: &mut SceneUi, su: &mut ScriptUi) -> Option<String> {
     let sid = st.scene.clone();
+    let at = |actor: Option<&str>| Place { scene: Some(sid.clone()), actor: actor.map(str::to_owned), custom: None };
     let err = ui.visuals().error_fg_color;
     match st.sel.clone() {
         Some(Sel::Actor(id)) if scene["actors"].get(&id).is_some() => {
@@ -432,18 +439,24 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, scene: &Value, sprites: 
             ui.separator();
             match model::speech_of(a) {
                 Speech::Script(n) => {
-                    ui.weak(format!("Talking to this actor runs a script of {n} events (the event editor comes next)."));
+                    ui.weak(format!("Talking to it runs a script of {n} events: \"When talked to\", below."));
                 }
                 speech => {
                     let ls = ui.label("When the player talks to it (A), it says:").id;
-                    let mut text = match speech {
+                    let text = match speech {
                         Speech::Says(t) => t,
                         _ => String::new(),
                     };
-                    let edit = TextEdit::multiline(&mut text).hint_text("Hello! (A blank line starts a new box.)").desired_rows(4);
-                    if ui.add(edit).labelled_by(ls).changed() {
-                        h.apply(model::set_speech(p, &sid, &id, &text), Some(&format!("actor:{id}:speech")));
+                    // Kept as typed while focused: a blank line is how a new box starts.
+                    let key = format!("speech:{id}");
+                    let (r, changed) = script_ui::buffered(ui, su, &key, &text, |t| {
+                        TextEdit::multiline(t).hint_text("Hello! (A blank line starts a new box.)").desired_rows(4)
+                    });
+                    r.labelled_by(ls);
+                    if let Some(t) = changed {
+                        h.apply(model::set_speech(p, &sid, &id, &t), Some(&format!("actor:{id}:speech")));
                     }
+                    let text = su.edits.get(&key).cloned().unwrap_or(text);
                     for (i, page) in model::pages(&text).iter().enumerate() {
                         if let Err(m) = gc_studio::script::layout(page, gc_studio::engine::TEXT_LINES) {
                             ui.colored_label(err, format!("Box {}: {m}", i + 1));
@@ -451,6 +464,11 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, scene: &Value, sprites: 
                     }
                 }
             }
+            ui.separator();
+            variables::locals(ui, h, su, &Owner::Actor(sid.clone(), id.clone()), &a["variables"], "actor");
+            ui.separator();
+            ui.strong("Scripts");
+            script_ui::slots(ui, h, su, path, &format!("/actors/{id}"), &ACTOR_SLOTS, &at(Some(&id)));
             ui.separator();
             if ui.button("Delete actor").clicked() {
                 remove_selected(h, st);
@@ -485,7 +503,7 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, scene: &Value, sprites: 
             ui.separator();
             match model::door_of(t) {
                 Door::Script(n) => {
-                    ui.weak(format!("Stepping in runs a script of {n} events (the event editor comes next)."));
+                    ui.weak(format!("Stepping in runs a script of {n} events: \"On entering\", below."));
                 }
                 door => {
                     let all = model::scenes(p);
@@ -519,6 +537,9 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, scene: &Value, sprites: 
                     }
                 }
             }
+            ui.separator();
+            ui.strong("Scripts");
+            script_ui::slots(ui, h, su, path, &format!("/triggers/{id}"), &TRIGGER_SLOTS, &at(None));
             ui.separator();
             if ui.button("Delete trigger").clicked() {
                 remove_selected(h, st);
@@ -566,6 +587,11 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, scene: &Value, sprites: 
             }).response.labelled_by(lc6);
             let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
             ui.weak(format!("{} actor(s), {} trigger(s). Select one on the scene to change it.", count("actors"), count("triggers")));
+            ui.separator();
+            variables::locals(ui, h, su, &Owner::Scene(sid.clone()), &scene["variables"], "scene");
+            ui.separator();
+            ui.strong("Scripts");
+            script_ui::slots(ui, h, su, path, "", &SCENE_SLOTS, &at(None));
             ui.separator();
             if ui.button("Delete scene").clicked() {
                 match model::delete_scene(p, &sid) {

@@ -1,0 +1,525 @@
+//! Events: the kinds the editor offers, a new event of each kind, a one-line summary of any
+//! event, and edits on event lists. A list is named by its file and a JSON pointer to the
+//! array (`/actors/a_old_man/scripts/interact`); an event by its id, unique in the project.
+
+use std::collections::HashSet;
+
+use serde_json::{Value, json};
+
+use crate::expr::{self, Scope};
+use crate::model;
+use crate::project::Project;
+
+pub struct Kind {
+    pub ty: &'static str,
+    pub label: &'static str,
+    pub group: &'static str,
+}
+
+const fn k(ty: &'static str, label: &'static str, group: &'static str) -> Kind {
+    Kind { ty, label, group }
+}
+
+/// The events engine v0 runs, in menu order.
+pub const KINDS: &[Kind] = &[
+    k("text.show", "Show text", "Text"),
+    k("text.choice", "Ask a question (2 answers)", "Text"),
+    k("control.if", "If", "Control"),
+    k("control.loop", "Repeat", "Control"),
+    k("control.while", "Repeat while", "Control"),
+    k("control.wait", "Wait", "Control"),
+    k("control.wait_until", "Wait until", "Control"),
+    k("control.call", "Call a script", "Control"),
+    k("control.stop", "Stop this script", "Control"),
+    k("var.set", "Set a variable", "Variables"),
+    k("var.add", "Add to a variable", "Variables"),
+    k("var.random", "Random number", "Variables"),
+    k("flag.set", "Set a flag", "Variables"),
+    k("flag.toggle", "Toggle a flag", "Variables"),
+    k("actor.move_to", "Move to", "Actors"),
+    k("actor.move_by", "Move by", "Actors"),
+    k("actor.set_position", "Put at", "Actors"),
+    k("actor.face", "Face", "Actors"),
+    k("actor.show", "Show", "Actors"),
+    k("actor.hide", "Hide", "Actors"),
+    k("scene.change", "Go to a scene", "Scene"),
+    k("input.wait", "Wait for a button", "Input"),
+    k("comment", "Comment", "Other"),
+    k("raw.bytecode", "VM bytecode", "Other"),
+];
+
+pub const GROUPS: [&str; 7] = ["Text", "Control", "Variables", "Actors", "Scene", "Input", "Other"];
+
+pub fn kind(ty: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.ty == ty)
+}
+
+/// The keys of an event that hold nested event lists, in display order.
+pub fn bodies(ty: &str) -> &'static [&'static str] {
+    match ty {
+        "control.if" | "save.if_saved" | "password.enter" => &["then", "else"],
+        "control.loop" | "control.while" => &["body"],
+        "input.attach" => &["script"],
+        _ => &[],
+    }
+}
+
+/// A new event of kind `ty`, filled in with something sensible for where it goes.
+pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
+    let id = model::new_id(p, "e");
+    let actor = scope.actors.first().map_or("$player", |a| a.1.as_str()).to_owned();
+    let number = scope.numbers().next().map_or(String::new(), |v| v.id.clone());
+    let flag = scope.flags().next().map_or(String::new(), |v| v.id.clone());
+    let mut e = match ty {
+        "comment" => json!({ "text": "" }),
+        "control.if" => json!({ "condition": 1, "then": [] }),
+        "control.loop" => json!({ "count": 3, "body": [] }),
+        "control.while" => json!({ "condition": 0, "body": [] }),
+        "control.wait" => json!({ "ticks": 30 }),
+        "control.wait_until" => json!({ "condition": 1 }),
+        "control.call" => {
+            let s = model::custom_scripts(p).first().map_or(String::new(), |s| s.id().to_owned());
+            json!({ "script": s })
+        }
+        "var.set" | "var.add" => json!({ "var": number, "value": 1 }),
+        "var.random" => json!({ "var": number, "min": 1, "max": 6 }),
+        "flag.set" => json!({ "flag": flag, "value": true }),
+        "flag.toggle" => json!({ "flag": flag }),
+        "actor.move_to" | "actor.set_position" => json!({ "actor": actor, "x": 100, "y": 80 }),
+        "actor.move_by" => json!({ "actor": actor, "dx": 16, "dy": 0 }),
+        "actor.face" => json!({ "actor": actor, "direction": "down" }),
+        "actor.show" | "actor.hide" => json!({ "actor": actor }),
+        "text.show" => json!({ "pages": ["Hello!"] }),
+        "text.choice" => json!({ "var": number, "prompt": "Are you sure?", "options": ["Yes", "No"] }),
+        "scene.change" => {
+            let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
+            json!({ "scene": s, "x": 100, "y": 80, "transition": "none" })
+        }
+        "input.wait" => json!({ "buttons": ["a"] }),
+        "raw.bytecode" => json!({ "hex": "00" }),
+        _ => json!({}),
+    };
+    let o = e.as_object_mut().unwrap();
+    let mut out = serde_json::Map::new();
+    out.insert("id".into(), id.into());
+    out.insert("type".into(), ty.into());
+    out.append(o);
+    Value::Object(out)
+}
+
+fn quote(s: &str, n: usize) -> String {
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() > n { format!("\"{}...\"", flat.chars().take(n).collect::<String>()) } else { format!("\"{flat}\"") }
+}
+
+/// Text with `{$id}` shown as `{name}`.
+fn named(text: &str, scope: &Scope) -> String {
+    scope.vars.iter().fold(text.to_owned(), |t, v| t.replace(&format!("{{${}}}", v.id), &format!("{{{}}}", v.name)))
+}
+
+/// One line saying what an event does, with the scope's names.
+pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
+    let x = |k: &str| expr::print(&e[k], scope);
+    let var = |k: &str| {
+        let id = e[k].as_str().unwrap_or("");
+        scope.var(id).map_or_else(|| if id.is_empty() { "(choose)".into() } else { format!("?{id}") }, |v| v.name.clone())
+    };
+    let actor = || scope.actor_label(e["actor"].as_str().unwrap_or(""));
+    let ty = e["type"].as_str().unwrap_or("?");
+    match ty {
+        "comment" => format!("# {}", e["text"].as_str().unwrap_or("")),
+        "control.if" => format!("If {}", x("condition")),
+        "control.loop" => match e.get("count") {
+            Some(c) => format!("Repeat {} times", expr::print(c, scope)),
+            None => "Repeat forever".into(),
+        },
+        "control.while" => format!("Repeat while {}", x("condition")),
+        "control.wait" => format!("Wait {} ticks", x("ticks")),
+        "control.wait_until" => format!("Wait until {}", x("condition")),
+        "control.call" => {
+            let id = e["script"].as_str().unwrap_or("");
+            let name = model::custom_scripts(p).into_iter().find(|s| s.id() == id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());
+            let args: Vec<String> = e["args"].as_array().into_iter().flatten().map(|a| expr::print(a, scope)).collect();
+            if args.is_empty() { format!("Call {name}") } else { format!("Call {name}({})", args.join(", ")) }
+        }
+        "control.stop" => "Stop this script".into(),
+        "var.set" => format!("{} = {}", var("var"), x("value")),
+        "var.add" => format!("{} += {}", var("var"), x("value")),
+        "var.random" => format!("{} = a random number from {} to {}", var("var"), x("min"), x("max")),
+        "flag.set" => format!("{} = {}", var("flag"), if e["value"] == true { "on" } else { "off" }),
+        "flag.toggle" => format!("Toggle {}", var("flag")),
+        "actor.move_to" => format!("Move {} to {}, {}", actor(), x("x"), x("y")),
+        "actor.move_by" => format!("Move {} by {}, {}", actor(), x("dx"), x("dy")),
+        "actor.set_position" => format!("Put {} at {}, {}", actor(), x("x"), x("y")),
+        "actor.face" => {
+            // At the start of the line: "This actor faces down".
+            let who = actor();
+            let mut c = who.chars();
+            let who: String = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
+            match e["towards"].as_str() {
+                Some(t) => format!("{who} faces {}", scope.actor_label(t)),
+                None => format!("{who} faces {}", e["direction"].as_str().unwrap_or("?")),
+            }
+        }
+        "actor.show" => format!("Show {}", actor()),
+        "actor.hide" => format!("Hide {}", actor()),
+        "text.show" => {
+            let pages: Vec<&str> = e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();
+            let more = if pages.len() > 1 { format!(" (+{} more)", pages.len() - 1) } else { String::new() };
+            format!("Say {}{more}", quote(&named(pages.first().copied().unwrap_or(""), scope), 32))
+        }
+        "text.choice" => {
+            let opts: Vec<&str> = e["options"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();
+            format!("Ask {} [{}] into {}", quote(&named(e["prompt"].as_str().unwrap_or(""), scope), 24), opts.join(" / "), var("var"))
+        }
+        "scene.change" => {
+            let id = e["scene"].as_str().unwrap_or("");
+            let name = model::scene_by_id(p, id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());
+            format!("Go to {name} at {}, {}", e["x"].as_i64().unwrap_or(0), e["y"].as_i64().unwrap_or(0))
+        }
+        "input.wait" => {
+            let b: Vec<&str> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str()).collect();
+            format!("Wait for {}", b.join(" or "))
+        }
+        "raw.bytecode" => format!("Bytecode {}", e["hex"].as_str().unwrap_or("")),
+        other => format!("{other} (the engine can't run this yet)"),
+    }
+}
+
+// ------------------------------------------------------------------ list edits
+
+/// The JSON pointer to the event with this id, searching nested lists.
+pub fn find(v: &Value, id: &str) -> Option<String> {
+    fn walk(v: &Value, id: &str, at: &mut String) -> Option<String> {
+        match v {
+            Value::Object(o) => {
+                if o.get("id").and_then(|x| x.as_str()) == Some(id) && o.contains_key("type") {
+                    return Some(at.clone());
+                }
+                for (k, x) in o {
+                    let n = at.len();
+                    at.push('/');
+                    at.push_str(k);
+                    if let Some(r) = walk(x, id, at) {
+                        return Some(r);
+                    }
+                    at.truncate(n);
+                }
+                None
+            }
+            Value::Array(a) => {
+                for (i, x) in a.iter().enumerate() {
+                    let n = at.len();
+                    at.push_str(&format!("/{i}"));
+                    if let Some(r) = walk(x, id, at) {
+                        return Some(r);
+                    }
+                    at.truncate(n);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+    walk(v, id, &mut String::new())
+}
+
+/// The array at `ptr`, made (with any objects on the way) if it isn't there.
+fn list_mut<'a>(root: &'a mut Value, ptr: &str) -> &'a mut Vec<Value> {
+    let mut v = root;
+    for key in ptr.split('/').skip(1) {
+        if !v.is_object() && !v.is_array() {
+            *v = json!({});
+        }
+        v = match v {
+            Value::Array(a) => {
+                let i: usize = key.parse().unwrap_or(0);
+                &mut a[i]
+            }
+            _ => v.as_object_mut().unwrap().entry(key).or_insert(Value::Null),
+        };
+    }
+    if !v.is_array() {
+        *v = json!([]);
+    }
+    v.as_array_mut().unwrap()
+}
+
+/// Split `/a/b/3` into (`/a/b`, 3).
+fn parent(ptr: &str) -> Option<(&str, usize)> {
+    let (list, i) = ptr.rsplit_once('/')?;
+    Some((list, i.parse().ok()?))
+}
+
+/// After a removal: an empty top-level script slot goes, and so does an empty `scripts`.
+fn tidy(root: &mut Value, list: &str) {
+    // Only slots in a `scripts` object: a custom script's own list, or a then, stays.
+    let Some((owner, slot)) = list.rsplit_once('/').filter(|(o, _)| o.ends_with("/scripts")) else { return };
+    if !root.pointer(list).and_then(|l| l.as_array()).is_some_and(|l| l.is_empty()) {
+        return;
+    }
+    let Some(o) = root.pointer_mut(owner).and_then(|o| o.as_object_mut()) else { return };
+    o.remove(slot);
+    if o.is_empty() {
+        let (holder, key) = owner.rsplit_once('/').unwrap();
+        if let Some(h) = root.pointer_mut(holder).and_then(|h| h.as_object_mut()) {
+            h.remove(key);
+        }
+    }
+}
+
+fn update_file(p: &Project, file: &str, f: impl FnOnce(&mut Value)) -> Project {
+    let Some(mut root) = p.read_json(file) else { return p.clone() };
+    f(&mut root);
+    p.with_json(file, &root)
+}
+
+/// Insert `e` into the list at `list` (made if needed), at `index` or the end.
+pub fn insert(p: &Project, file: &str, list: &str, index: Option<usize>, e: Value) -> Project {
+    update_file(p, file, |root| {
+        let l = list_mut(root, list);
+        let i = index.unwrap_or(l.len()).min(l.len());
+        l.insert(i, e);
+    })
+}
+
+/// Change the event with this id.
+pub fn update(p: &Project, file: &str, id: &str, f: impl FnOnce(&mut Value)) -> Project {
+    update_file(p, file, |root| {
+        if let Some(ptr) = find(root, id)
+            && let Some(e) = root.pointer_mut(&ptr)
+        {
+            f(e);
+        }
+    })
+}
+
+pub fn remove(p: &Project, file: &str, id: &str) -> Project {
+    update_file(p, file, |root| {
+        let Some((list, i)) = find(root, id).as_deref().and_then(parent).map(|(l, i)| (l.to_owned(), i)) else { return };
+        if let Some(l) = root.pointer_mut(&list).and_then(|l| l.as_array_mut()) {
+            l.remove(i);
+        }
+        tidy(root, &list);
+    })
+}
+
+/// Move an event up (-1) or down (+1) within its list.
+pub fn shift(p: &Project, file: &str, id: &str, by: i64) -> Project {
+    update_file(p, file, |root| {
+        let Some((list, i)) = find(root, id).as_deref().and_then(parent).map(|(l, i)| (l.to_owned(), i)) else { return };
+        if let Some(l) = root.pointer_mut(&list).and_then(|l| l.as_array_mut()) {
+            let j = i as i64 + by;
+            if (0..l.len() as i64).contains(&j) {
+                l.swap(i, j as usize);
+            }
+        }
+    })
+}
+
+/// A copy of `e` (and every event inside it) with ids no file uses.
+pub fn fresh(p: &Project, e: &Value) -> Value {
+    let text: String = p.files.iter().filter(|(k, _)| k.ends_with(".json")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).collect();
+    let mut taken = HashSet::new();
+    let mut n = 0;
+    let mut next = || loop {
+        n += 1;
+        let id = format!("e_{n}");
+        if !text.contains(&format!("\"{id}\"")) && taken.insert(id.clone()) {
+            return id;
+        }
+    };
+    fn walk(v: &mut Value, next: &mut dyn FnMut() -> String) {
+        if let Some(o) = v.as_object_mut() {
+            if o.contains_key("type") && o.contains_key("id") {
+                o.insert("id".into(), next().into());
+            }
+            for x in o.values_mut() {
+                walk(x, next);
+            }
+        } else if let Some(a) = v.as_array_mut() {
+            for x in a {
+                walk(x, next);
+            }
+        }
+    }
+    let mut c = e.clone();
+    walk(&mut c, &mut next);
+    c
+}
+
+/// Put a copy of the event right after it.
+pub fn duplicate(p: &Project, file: &str, id: &str) -> Project {
+    let Some(root) = p.read_json(file) else { return p.clone() };
+    let Some(ptr) = find(&root, id) else { return p.clone() };
+    let Some((list, i)) = parent(&ptr) else { return p.clone() };
+    let copy = fresh(p, root.pointer(&ptr).unwrap());
+    insert(p, file, list, Some(i + 1), copy)
+}
+
+/// Every top-level script slot in the project.
+pub struct Slot {
+    pub file: String,
+    pub list: String,
+    /// Who it belongs to and when it runs, for people: "Room: Old man, when talked to".
+    pub place: String,
+    pub at: expr::Place,
+}
+
+pub const ACTOR_SLOTS: [(&str, &str); 3] = [("interact", "when talked to"), ("init", "at the start"), ("update", "every tick")];
+pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
+pub const SCENE_SLOTS: [(&str, &str); 2] = [("init", "on entering the scene"), ("update", "every tick")];
+
+pub fn slots(p: &Project) -> Vec<Slot> {
+    let mut out = vec![];
+    for s in model::scenes(p) {
+        let at = |actor: Option<&str>| expr::Place { scene: Some(s.id().to_owned()), actor: actor.map(str::to_owned), custom: None };
+        for (slot, when) in SCENE_SLOTS {
+            out.push(Slot { file: s.path.clone(), list: format!("/scripts/{slot}"), place: format!("{}, {when}", s.name()), at: at(None) });
+        }
+        for (id, a) in s.scene["actors"].as_object().into_iter().flatten() {
+            for (slot, when) in ACTOR_SLOTS {
+                let place = format!("{}: {}, {when}", s.name(), a["name"].as_str().unwrap_or(id));
+                out.push(Slot { file: s.path.clone(), list: format!("/actors/{id}/scripts/{slot}"), place, at: at(Some(id)) });
+            }
+        }
+        for (id, t) in s.scene["triggers"].as_object().into_iter().flatten() {
+            for (slot, when) in TRIGGER_SLOTS {
+                let place = format!("{}: {}, {when}", s.name(), t["name"].as_str().unwrap_or(id));
+                out.push(Slot { file: s.path.clone(), list: format!("/triggers/{id}/scripts/{slot}"), place, at: at(None) });
+            }
+        }
+    }
+    for c in model::custom_scripts(p) {
+        let at = expr::Place { custom: Some(c.id().to_owned()), ..Default::default() };
+        out.push(Slot { file: c.path.clone(), list: "/script".into(), place: format!("script {}", c.name()), at });
+    }
+    out
+}
+
+/// Whether an event itself (not the events nested in it) mentions `id`: as its variable or
+/// flag, in an expression, as a called script, or as `{$id}` in its text.
+pub fn mentions(e: &Value, id: &str) -> bool {
+    let nested = bodies(e["type"].as_str().unwrap_or(""));
+    fn any(v: &Value, id: &str) -> bool {
+        match v {
+            Value::String(s) => s == id || s.contains(&format!("{{${id}}}")),
+            Value::Array(a) => a.iter().any(|x| any(x, id)),
+            Value::Object(o) => o.values().any(|x| any(x, id)),
+            _ => false,
+        }
+    }
+    e.as_object()
+        .is_some_and(|o| o.iter().any(|(k, v)| k != "id" && k != "type" && !nested.contains(&k.as_str()) && any(v, id)))
+}
+
+/// Where `id` is used: (where, for people; the event's id).
+pub fn uses(p: &Project, id: &str) -> Vec<(String, String)> {
+    fn walk(list: &Value, id: &str, place: &str, out: &mut Vec<(String, String)>) {
+        for e in list.as_array().into_iter().flatten() {
+            if mentions(e, id) {
+                out.push((place.to_owned(), e["id"].as_str().unwrap_or("").to_owned()));
+            }
+            for b in bodies(e["type"].as_str().unwrap_or("")) {
+                walk(&e[*b], id, place, out);
+            }
+        }
+    }
+    let mut out = vec![];
+    for s in slots(p) {
+        if let Some(root) = p.read_json(&s.file)
+            && let Some(list) = root.pointer(&s.list)
+        {
+            walk(list, id, &s.place, &mut out);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expr::Place;
+    use crate::project::tests::example;
+
+    const ROOM: &str = "scenes/room.json";
+    const TALK: &str = "/actors/a_old_man/scripts/interact";
+
+    fn list(p: &Project, file: &str, ptr: &str) -> Vec<String> {
+        p.read_json(file).and_then(|r| r.pointer(ptr).cloned()).and_then(|l| l.as_array().cloned()).unwrap_or_default().iter().map(|e| e["id"].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn finds_inserts_moves_and_removes() {
+        let p = example();
+        let root = p.read_json(ROOM).unwrap();
+        assert_eq!(find(&root, "e_m7").unwrap(), format!("{TALK}/3/then/2"));
+        assert_eq!(list(&p, ROOM, TALK), ["e_m1", "e_m2", "e_m3", "e_m4", "e_m11"]);
+        let q = shift(&p, ROOM, "e_m2", -1);
+        assert_eq!(list(&q, ROOM, TALK)[..2], ["e_m2", "e_m1"]);
+        assert!(shift(&q, ROOM, "e_m2", -1).files[ROOM] == q.files[ROOM], "already first");
+        let q = duplicate(&p, ROOM, "e_m4");
+        let ids = list(&q, ROOM, TALK);
+        assert_eq!(ids.len(), 6);
+        let copy = q.read_json(ROOM).unwrap().pointer(&format!("{TALK}/4")).cloned().unwrap();
+        assert_eq!(copy["type"], "control.if");
+        assert_ne!(copy["then"][0]["id"], "e_m5", "nested events get new ids too");
+        let q = remove(&p, ROOM, "e_m7");
+        assert!(find(&q.read_json(ROOM).unwrap(), "e_m7").is_none());
+        // A new script slot is made, and goes again when emptied.
+        let sc = Scope::new(&p, &Place { scene: Some("sc_room".into()), ..Default::default() });
+        let e = new_event(&p, "control.wait", &sc);
+        let id = e["id"].as_str().unwrap().to_owned();
+        let q = insert(&p, ROOM, "/scripts/update", None, e);
+        assert_eq!(list(&q, ROOM, "/scripts/update"), std::slice::from_ref(&id));
+        let q = remove(&q, ROOM, &id);
+        assert!(q.read_json(ROOM).unwrap()["scripts"].get("update").is_none());
+        // An actor's last script goes with its "scripts".
+        let mut q = p.clone();
+        for e in list(&p, "scenes/garden.json", "/triggers/t_gate/scripts/enter") {
+            q = remove(&q, "scenes/garden.json", &e);
+        }
+        assert!(q.read_json("scenes/garden.json").unwrap()["triggers"]["t_gate"].get("scripts").is_none());
+    }
+
+    #[test]
+    fn every_kind_has_a_summary_and_builds() {
+        let p = example();
+        let at = Place { scene: Some("sc_room".into()), actor: Some("a_old_man".into()), custom: None };
+        let sc = Scope::new(&p, &at);
+        let mut q = p.clone();
+        for k in KINDS {
+            let e = new_event(&q, k.ty, &sc);
+            assert!(!summary(&e, &sc, &q).contains("can't run"), "{}", k.ty);
+            if k.ty != "control.call" && k.ty != "raw.bytecode" {
+                q = insert(&q, ROOM, "/actors/a_old_man/scripts/update", None, e);
+            }
+        }
+        let room = q.read_json(ROOM).unwrap();
+        let e = |id: &str| room.pointer(&find(&room, id).unwrap()).unwrap().clone();
+        assert_eq!(summary(&e("e_m1"), &sc, &q), "talks += 1");
+        assert_eq!(summary(&e("e_m4"), &sc, &q), "If answer == 0");
+        assert_eq!(summary(&e("e_m11"), &sc, &q), "met_old_man = on");
+        assert_eq!(summary(&e("e_m6"), &sc, &q), "Move this actor to 166, 66");
+        assert_eq!(summary(&e("e_m9"), &sc, &q), "This actor faces down");
+        assert_eq!(summary(&e("e_m3"), &sc, &q), "Ask \"Shall I step aside?\" [Yes / No] into answer");
+        // Every default event compiles (the update script loops them).
+        gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
+    #[test]
+    fn finds_uses() {
+        let p = example();
+        let u = uses(&p, "v_answer");
+        assert_eq!(u.iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["e_m3", "e_m4"]);
+        assert_eq!(u[0].0, "Room: Old man, when talked to");
+        assert_eq!(uses(&p, "v_visits").len(), 2);
+        assert_eq!(uses(&p, "sc_garden").iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["e_r1"]);
+        let q = update(&p, ROOM, "e_m2", |e| e["pages"][0] = "You've talked {$v_talks} times.".into());
+        let sc = Scope::new(&q, &Place { scene: Some("sc_room".into()), actor: Some("a_old_man".into()), custom: None });
+        let room = q.read_json(ROOM).unwrap();
+        assert_eq!(summary(room.pointer(&find(&room, "e_m2").unwrap()).unwrap(), &sc, &q), "Say \"You've talked {talks} times.\"");
+        assert_eq!(uses(&q, "v_talks").len(), 2);
+        assert!(uses(&p, "v_nothing").is_empty());
+    }
+}

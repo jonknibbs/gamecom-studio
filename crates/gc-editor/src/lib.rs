@@ -3,12 +3,16 @@
 
 pub mod app;
 pub mod config;
+pub mod events;
+pub mod expr;
 pub mod history;
 pub mod images;
 pub mod model;
 pub mod play;
 pub mod project;
 pub mod scene;
+pub mod script_ui;
 pub mod settings;
 pub mod template;
+pub mod variables;
 pub mod world;

@@ -1,0 +1,589 @@
+//! Expressions as text: `gold - price * 2`, `answer == 0 and not met_old_man`. Projects store
+//! them as trees (schemas/common.schema.json, `expr`) that refer to variables by id, so the
+//! editor parses what is typed against a scope of names, and prints trees back with the
+//! current names: a rename changes the text everywhere and the files not at all.
+
+use serde_json::{Value, json};
+
+use crate::model::{self, project_json};
+use crate::project::Project;
+
+/// Where a script lives, which decides the names it can use.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub scene: Option<String>,
+    /// The actor whose script this is ($self).
+    pub actor: Option<String>,
+    /// The custom script (scripts/*.json) this is, by id.
+    pub custom: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VarKind {
+    Global,
+    Flag,
+    Scene,
+    Actor,
+    Param,
+}
+
+#[derive(Clone, Debug)]
+pub struct Var {
+    pub id: String,
+    pub name: String,
+    pub kind: VarKind,
+}
+
+/// The names a script can use.
+#[derive(Default)]
+pub struct Scope {
+    /// In the order a name is looked up: parameters, actor, scene, then global variables.
+    pub vars: Vec<Var>,
+    /// Constants: id, name, value.
+    pub consts: Vec<(String, String, i64)>,
+    /// Actors by expression name: (name, actorRef, display name).
+    pub actors: Vec<(String, String, String)>,
+}
+
+/// Words that can't be variable names.
+pub const KEYWORDS: [&str; 13] =
+    ["and", "or", "not", "min", "max", "abs", "rnd", "true", "false", "self", "player", "engine", "this"];
+const PROPS: [&str; 4] = ["x", "y", "direction", "visible"];
+const ENGINE: [&str; 5] = ["scene", "tick", "touch_col", "touch_row", "choice"];
+
+/// An actor's name as expressions write it: `Old man` is `old_man`.
+pub fn ident(name: &str) -> String {
+    let mut s = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c);
+        } else if !s.ends_with('_') {
+            s.push('_');
+        }
+    }
+    let s = s.trim_matches('_').to_owned();
+    if s.is_empty() || s.starts_with(|c: char| c.is_ascii_digit()) { format!("_{s}") } else { s }
+}
+
+fn locals(v: &Value, kind: VarKind, out: &mut Vec<Var>) {
+    for (id, x) in v.as_object().into_iter().flatten() {
+        out.push(Var { id: id.clone(), name: x["name"].as_str().unwrap_or(id).to_owned(), kind });
+    }
+}
+
+impl Scope {
+    pub fn new(p: &Project, at: &Place) -> Scope {
+        let mut s = Scope::default();
+        if let Some(c) = &at.custom
+            && let Some(f) = model::custom_scripts(p).into_iter().find(|f| f.id() == c)
+        {
+            for x in f.value["params"].as_array().into_iter().flatten() {
+                let id = x["id"].as_str().unwrap_or("").to_owned();
+                s.vars.push(Var { name: x["name"].as_str().unwrap_or(&id).to_owned(), id, kind: VarKind::Param });
+            }
+        }
+        let scene = at.scene.as_deref().and_then(|id| model::scene_by_id(p, id));
+        if let (Some(sc), Some(a)) = (&scene, &at.actor) {
+            locals(&sc.scene["actors"][a]["variables"], VarKind::Actor, &mut s.vars);
+        }
+        if let Some(sc) = &scene {
+            locals(&sc.scene["variables"], VarKind::Scene, &mut s.vars);
+        }
+        let pj = project_json(p);
+        for (id, x) in pj["variables"].as_object().into_iter().flatten() {
+            let kind = if x["kind"] == "flag" { VarKind::Flag } else { VarKind::Global };
+            s.vars.push(Var { id: id.clone(), name: x["name"].as_str().unwrap_or(id).to_owned(), kind });
+        }
+        for (id, x) in pj["constants"].as_object().into_iter().flatten() {
+            s.consts.push((id.clone(), x["name"].as_str().unwrap_or(id).to_owned(), x["value"].as_i64().unwrap_or(0)));
+        }
+        if at.actor.is_some() {
+            s.actors.push(("self".into(), "$self".into(), "this actor".into()));
+        }
+        s.actors.push(("player".into(), "$player".into(), "the player".into()));
+        if let Some(sc) = &scene {
+            for (id, a) in sc.scene["actors"].as_object().into_iter().flatten() {
+                let name = a["name"].as_str().unwrap_or(id);
+                s.actors.push((ident(name), id.clone(), name.to_owned()));
+            }
+        }
+        s
+    }
+
+    pub fn var(&self, id: &str) -> Option<&Var> {
+        self.vars.iter().find(|v| v.id == id)
+    }
+
+    /// Variables a value can be stored in (not flags).
+    pub fn numbers(&self) -> impl Iterator<Item = &Var> {
+        self.vars.iter().filter(|v| v.kind != VarKind::Flag)
+    }
+
+    pub fn flags(&self) -> impl Iterator<Item = &Var> {
+        self.vars.iter().filter(|v| v.kind == VarKind::Flag)
+    }
+
+    /// How an actorRef reads: "this actor", "the player", or the actor's name.
+    pub fn actor_label(&self, r: &str) -> String {
+        self.actors.iter().find(|a| a.1 == r).map_or_else(|| format!("? {r}"), |a| a.2.clone())
+    }
+
+    fn actor_ident(&self, r: &str) -> String {
+        match r {
+            "$self" => "self".into(),
+            "$player" => "player".into(),
+            _ => self.actors.iter().find(|a| a.1 == r).map_or_else(|| format!("?{r}"), |a| a.0.clone()),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ parsing
+
+#[derive(Clone, Debug, PartialEq)]
+enum Tok {
+    Num(i64),
+    Name(String),
+    Op(&'static str),
+}
+
+fn lex(s: &str) -> Result<Vec<Tok>, String> {
+    const OPS: [&str; 19] =
+        ["==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "<", ">", "(", ")", ",", ".", "!", "="];
+    let b = s.as_bytes();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_whitespace() {
+            i += 1;
+        } else if c.is_ascii_digit() {
+            let start = i;
+            let hex = b[i..].starts_with(b"0x") || b[i..].starts_with(b"0X");
+            if hex {
+                i += 2;
+            }
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                i += 1;
+            }
+            let t = &s[start..i];
+            let v = if hex { i64::from_str_radix(&t[2..], 16) } else { t.parse() };
+            out.push(Tok::Num(v.map_err(|_| format!("\"{t}\" is not a number"))?));
+        } else if c.is_ascii_alphabetic() || c == b'_' {
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                i += 1;
+            }
+            out.push(Tok::Name(s[start..i].to_owned()));
+        } else {
+            let Some(op) = OPS.iter().find(|o| s[i..].starts_with(**o)) else {
+                return Err(format!("\"{}\" can't be used here", s[i..].chars().next().unwrap()));
+            };
+            if *op == "=" {
+                return Err("use == to compare".into());
+            }
+            out.push(Tok::Op(match *op {
+                "&&" => "and",
+                "||" => "or",
+                "!" => "not",
+                o => o,
+            }));
+            i += op.len();
+        }
+    }
+    Ok(out)
+}
+
+struct Parser<'a> {
+    toks: Vec<Tok>,
+    at: usize,
+    scope: &'a Scope,
+}
+
+fn op(o: &str, args: Vec<Value>) -> Value {
+    json!({ "op": o, "args": args })
+}
+
+impl Parser<'_> {
+    fn peek(&self) -> Option<&Tok> {
+        self.toks.get(self.at)
+    }
+
+    fn is(&self, word: &str) -> bool {
+        match self.peek() {
+            Some(Tok::Op(o)) => *o == word,
+            Some(Tok::Name(n)) => n == word && matches!(word, "and" | "or" | "not"),
+            _ => false,
+        }
+    }
+
+    fn eat(&mut self, word: &str) -> bool {
+        let yes = self.is(word);
+        if yes {
+            self.at += 1;
+        }
+        yes
+    }
+
+    fn expect(&mut self, word: &str) -> Result<(), String> {
+        if self.eat(word) { Ok(()) } else { Err(format!("expected \"{word}\"{}", self.here())) }
+    }
+
+    fn here(&self) -> String {
+        match self.peek() {
+            None => " at the end".into(),
+            Some(Tok::Num(n)) => format!(" before {n}"),
+            Some(Tok::Name(n)) => format!(" before \"{n}\""),
+            Some(Tok::Op(o)) => format!(" before \"{o}\""),
+        }
+    }
+
+    fn or(&mut self) -> Result<Value, String> {
+        let mut a = self.and()?;
+        while self.eat("or") {
+            a = op("or", vec![a, self.and()?]);
+        }
+        Ok(a)
+    }
+
+    fn and(&mut self) -> Result<Value, String> {
+        let mut a = self.not()?;
+        while self.eat("and") {
+            a = op("and", vec![a, self.not()?]);
+        }
+        Ok(a)
+    }
+
+    fn not(&mut self) -> Result<Value, String> {
+        if self.eat("not") {
+            return Ok(op("not", vec![self.not()?]));
+        }
+        self.cmp()
+    }
+
+    fn cmp(&mut self) -> Result<Value, String> {
+        let a = self.add()?;
+        for o in ["==", "!=", "<=", ">=", "<", ">"] {
+            if self.eat(o) {
+                let b = self.add()?;
+                if ["==", "!=", "<=", ">=", "<", ">"].iter().any(|o| self.is(o)) {
+                    return Err("use and between comparisons: a < b and b < c".into());
+                }
+                return Ok(op(o, vec![a, b]));
+            }
+        }
+        Ok(a)
+    }
+
+    fn add(&mut self) -> Result<Value, String> {
+        let mut a = self.mul()?;
+        loop {
+            let o = if self.eat("+") { "+" } else if self.eat("-") { "-" } else { return Ok(a) };
+            a = op(o, vec![a, self.mul()?]);
+        }
+    }
+
+    fn mul(&mut self) -> Result<Value, String> {
+        let mut a = self.unary()?;
+        loop {
+            let o = if self.eat("*") {
+                "*"
+            } else if self.eat("/") {
+                "/"
+            } else if self.eat("%") {
+                "%"
+            } else {
+                return Ok(a);
+            };
+            a = op(o, vec![a, self.unary()?]);
+        }
+    }
+
+    fn unary(&mut self) -> Result<Value, String> {
+        if self.eat("-") {
+            if let Some(Tok::Num(n)) = self.peek().cloned() {
+                self.at += 1;
+                return number(-n);
+            }
+            return Ok(op("neg", vec![self.unary()?]));
+        }
+        self.primary()
+    }
+
+    fn primary(&mut self) -> Result<Value, String> {
+        let Some(t) = self.peek().cloned() else { return Err("a value is missing at the end".into()) };
+        self.at += 1;
+        match t {
+            Tok::Num(n) => number(n),
+            Tok::Op("(") => {
+                let v = self.or()?;
+                self.expect(")")?;
+                Ok(v)
+            }
+            Tok::Op(o) => Err(format!("a value is missing before \"{o}\"")),
+            Tok::Name(n) => self.name(&n),
+        }
+    }
+
+    fn name(&mut self, n: &str) -> Result<Value, String> {
+        match n {
+            "true" => return Ok(json!(1)),
+            "false" => return Ok(json!(0)),
+            "min" | "max" | "abs" | "rnd" => {
+                self.expect("(")?;
+                let a = self.or()?;
+                let two = matches!(n, "min" | "max");
+                let args = if two {
+                    self.expect(",")?;
+                    vec![a, self.or()?]
+                } else {
+                    vec![a]
+                };
+                self.expect(")")?;
+                return Ok(op(n, args));
+            }
+            "and" | "or" | "not" => return Err(format!("a value is missing before \"{n}\"")),
+            _ => {}
+        }
+        if self.eat(".") {
+            let Some(Tok::Name(prop)) = self.peek().cloned() else { return Err(format!("expected a property after \"{n}.\"")) };
+            self.at += 1;
+            if n == "engine" {
+                return match ENGINE.contains(&prop.as_str()) {
+                    true => Ok(json!({ "engine": prop })),
+                    false => Err(format!("the engine has no value \"{prop}\" ({})", ENGINE.join(", "))),
+                };
+            }
+            let Some(a) = self.scope.actors.iter().find(|a| a.0 == n) else {
+                return Err(format!("no actor called \"{n}\" here"));
+            };
+            if !PROPS.contains(&prop.as_str()) {
+                return Err(format!("actors have {}, not \"{prop}\"", PROPS.join(", ")));
+            }
+            return Ok(json!({ "actor": a.1, "prop": prop }));
+        }
+        if let Some(v) = self.scope.vars.iter().find(|v| v.name == n) {
+            return Ok(json!({ "var": v.id }));
+        }
+        if let Some(c) = self.scope.consts.iter().find(|c| c.1 == n) {
+            return Ok(json!({ "const": c.0 }));
+        }
+        if self.scope.actors.iter().any(|a| a.0 == n) {
+            return Err(format!("\"{n}\" is an actor: use {n}.x, {n}.y, {n}.direction or {n}.visible"));
+        }
+        Err(format!("there's no variable called \"{n}\""))
+    }
+}
+
+fn number(n: i64) -> Result<Value, String> {
+    if (-32768..=32767).contains(&n) { Ok(json!(n)) } else { Err(format!("{n} is out of range (-32768 to 32767)")) }
+}
+
+/// Parse expression text into the tree the project stores.
+pub fn parse(text: &str, scope: &Scope) -> Result<Value, String> {
+    let toks = lex(text)?;
+    if toks.is_empty() {
+        return Err("type a number or an expression".into());
+    }
+    let mut p = Parser { toks, at: 0, scope };
+    let v = p.or()?;
+    if p.at < p.toks.len() {
+        return Err(format!("unexpected{}", p.here().replacen(" before", "", 1)));
+    }
+    Ok(v)
+}
+
+// ------------------------------------------------------------------ printing
+
+fn prec(o: &str) -> u8 {
+    match o {
+        "or" => 1,
+        "and" => 2,
+        "not" => 3,
+        "==" | "!=" | "<" | "<=" | ">" | ">=" => 4,
+        "+" | "-" => 5,
+        "*" | "/" | "%" => 6,
+        "neg" => 7,
+        _ => 8,
+    }
+}
+
+/// A tree as text, with the scope's names; ids it doesn't know print as `?id`.
+pub fn print(v: &Value, scope: &Scope) -> String {
+    let mut s = String::new();
+    write(v, scope, 0, &mut s);
+    s
+}
+
+fn write(v: &Value, scope: &Scope, min: u8, out: &mut String) {
+    if let Some(n) = v.as_i64() {
+        // A negative number on the right of a tighter operator still reads correctly: `a * -2`.
+        out.push_str(&n.to_string());
+        return;
+    }
+    if let Some(id) = v["var"].as_str() {
+        match scope.var(id) {
+            Some(x) => out.push_str(&x.name),
+            None => out.push_str(&format!("?{id}")),
+        }
+        return;
+    }
+    if let Some(id) = v["const"].as_str() {
+        match scope.consts.iter().find(|c| c.0 == id) {
+            Some(c) => out.push_str(&c.1),
+            None => out.push_str(&format!("?{id}")),
+        }
+        return;
+    }
+    if let Some(e) = v["engine"].as_str() {
+        out.push_str(&format!("engine.{e}"));
+        return;
+    }
+    if let Some(a) = v["actor"].as_str() {
+        out.push_str(&format!("{}.{}", scope.actor_ident(a), v["prop"].as_str().unwrap_or("?")));
+        return;
+    }
+    let Some(o) = v["op"].as_str() else {
+        out.push('?');
+        return;
+    };
+    let args: Vec<&Value> = v["args"].as_array().map_or(vec![], |a| a.iter().collect());
+    let arg = |i: usize| args.get(i).copied().unwrap_or(&Value::Null);
+    match o {
+        "min" | "max" | "abs" | "rnd" => {
+            out.push_str(o);
+            out.push('(');
+            for (i, a) in args.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write(a, scope, 0, out);
+            }
+            out.push(')');
+        }
+        _ => {
+            let p = prec(o);
+            let paren = p < min;
+            if paren {
+                out.push('(');
+            }
+            match o {
+                "not" => {
+                    out.push_str("not ");
+                    write(arg(0), scope, p, out);
+                }
+                "neg" => {
+                    out.push('-');
+                    // `-(-2)`, not `--2`, and `-(a + b)`.
+                    let inner = arg(0);
+                    if inner.as_i64().is_some_and(|n| n < 0) {
+                        out.push('(');
+                        write(inner, scope, 0, out);
+                        out.push(')');
+                    } else {
+                        write(inner, scope, p, out);
+                    }
+                }
+                _ => {
+                    // Left-associative; comparisons don't chain.
+                    let left = if p == 4 { p + 1 } else { p };
+                    write(arg(0), scope, left, out);
+                    out.push_str(&format!(" {o} "));
+                    write(arg(1), scope, p + 1, out);
+                }
+            }
+            if paren {
+                out.push(')');
+            }
+        }
+    }
+}
+
+/// Every variable and constant id an expression reads.
+pub fn ids(v: &Value, out: &mut Vec<String>) {
+    if let Value::Object(o) = v {
+        for k in ["var", "const"] {
+            if let Some(id) = o.get(k).and_then(|x| x.as_str()) {
+                out.push(id.to_owned());
+            }
+        }
+        for a in o.get("args").and_then(|a| a.as_array()).into_iter().flatten() {
+            ids(a, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::tests::example;
+
+    fn room_scope() -> Scope {
+        Scope::new(&example(), &Place { scene: Some("sc_room".into()), actor: Some("a_old_man".into()), custom: None })
+    }
+
+    #[test]
+    fn parses_and_prints() {
+        let s = room_scope();
+        let p = |t: &str| parse(t, &s).unwrap();
+        assert_eq!(p("answer == 0"), json!({ "op": "==", "args": [{ "var": "v_answer" }, 0] }));
+        assert_eq!(p("-5"), json!(-5));
+        assert_eq!(p("-32768"), json!(-32768));
+        assert_eq!(p("0x10 + true"), json!({ "op": "+", "args": [16, 1] }));
+        assert_eq!(p("talks + 1 * 2"), json!({ "op": "+", "args": [{ "var": "v_talks" }, { "op": "*", "args": [1, 2] }] }));
+        assert_eq!(p("player.x"), json!({ "actor": "$player", "prop": "x" }));
+        assert_eq!(p("old_man.y >= self.y"), json!({ "op": ">=", "args": [{ "actor": "a_old_man", "prop": "y" }, { "actor": "$self", "prop": "y" }] }));
+        assert_eq!(p("!met_old_man && visits > 2"), p("not met_old_man and visits > 2"));
+        assert_eq!(p("engine.tick"), json!({ "engine": "tick" }));
+        // Everything prints back to text that parses to the same tree.
+        for t in [
+            "talks + 1",
+            "(talks + 1) * 2",
+            "talks - (visits - 1)",
+            "talks - visits - 1",
+            "-(talks + 1)",
+            "-talks * 2",
+            "talks * -2",
+            "not (answer == 0 or met_old_man)",
+            "not not met_old_man",
+            "answer == 0 and visits >= 3 or talks > 10",
+            "(talks < 1) == (visits < 1)",
+            "min(talks, max(visits, 3)) % abs(answer - 7) / rnd(6)",
+            "player.x - old_man.x",
+            "-(-2)",
+        ] {
+            let tree = p(t);
+            assert_eq!(print(&tree, &s), t, "prints as typed");
+            assert_eq!(parse(&print(&tree, &s), &s).unwrap(), tree, "{t}");
+        }
+        assert_eq!(print(&p("((talks))"), &s), "talks");
+        assert_eq!(print(&json!({ "var": "v_gone" }), &s), "?v_gone");
+    }
+
+    #[test]
+    fn explains_mistakes() {
+        let s = room_scope();
+        let e = |t: &str| parse(t, &s).unwrap_err();
+        assert!(e("gold + 1").contains("no variable called \"gold\""));
+        assert!(e("talks +").contains("missing at the end"));
+        assert!(e("talks = 1").contains("=="));
+        assert!(e("1 < 2 < 3").contains("and between"));
+        assert!(e("40000").contains("out of range"));
+        assert!(e("old_man").contains("is an actor"));
+        assert!(e("old_man.hp").contains("not \"hp\""));
+        assert!(e("min(1)").contains("\",\""));
+        assert!(e("(1").contains("\")\""));
+        assert!(e("1 2").contains("unexpected 2"));
+        assert!(e("").contains("type a number"));
+        assert!(e("#").contains("can't be used"));
+    }
+
+    #[test]
+    fn idents() {
+        assert_eq!(ident("Old man"), "old_man");
+        assert_eq!(ident("  Bob's  dog!"), "bob_s_dog");
+        assert_eq!(ident("3 bears"), "_3_bears");
+        let mut v = vec![];
+        ids(&parse("talks + visits * 2", &room_scope()).unwrap(), &mut v);
+        assert_eq!(v, ["v_talks", "v_visits"]);
+    }
+}

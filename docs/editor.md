@@ -33,11 +33,16 @@ signed installers). Phase 8 handles packaging.
 crates/gc-editor
   project.rs   path -> bytes, values shared between versions; read and save folders
   history.rs   undo and redo over project values; tagged runs (a drag) are one step
-  model.rs     scene, actor, trigger, door, speech and settings edits on the JSON files
+  model.rs     scene, actor, trigger, door, speech, settings, variable and custom script
+               edits on the JSON files
+  expr.rs      expressions: infix text <-> the stored tree, names resolved by a scope
+  events.rs    the event kinds, new events, one-line summaries, list edits, where an id is used
   template.rs  New: a walled room with a doorway, and the example's hero
   images.rs    pictures converted by gc_studio::source_pens (the build's own conversion)
   play.rs      the emulator: boot the BIOS, tap the Cartridge icon, run at 59.73 Hz
   app.rs       the window: menu, navigation, dialogs, Play, Export, build problems
+  script_ui.rs the event list and a form per event
+  variables.rs the Variables view, scene and actor variables, custom scripts
   settings.rs, world.rs, scene.rs   the views
 ```
 
@@ -46,6 +51,16 @@ crates/gc-editor
   `gc_studio::source_pens`; speech is checked with `gc_studio::script::layout`, the build's
   own text rule. Actors are drawn in their standing frame, mirrored about the origin as the
   engine does.
+- **Expressions are text in the editor and trees in the files.** `expr::parse` turns
+  `coins >= 5 and not rich` into `{"op": "and", ...}` with variables by id, against a scope
+  (parameters, actor, scene, then global variables and flags; constants; `player.x`,
+  `self.y`, `old_man.direction`, an actor's name made into a word). `expr::print` writes a
+  tree back with the current names and the fewest brackets, so a rename shows everywhere and
+  changes no script file. A field keeps what you type while it has the focus; the project
+  keeps the last text that parsed, and the problem shows under the field.
+- **Events are found by id**, which is unique in the project, and lists by a JSON pointer
+  (`/actors/a_old_man/scripts/interact`). Pasted and duplicated events get new ids, nested
+  ones too. An emptied script slot is removed, and so is an empty `scripts`.
 - **The BIOS.** Studio games boot through the real BIOS until the open BIOS exists (phase 8).
   The editor looks in the emulator's ROM folder, or a folder you choose (BIOS...), and
   remembers it in `%APPDATA%\gcstudio\config.json` (`~/.config/gcstudio` elsewhere), with the
@@ -58,8 +73,8 @@ crates/gc-editor
 | 1 | Open a project, build it, Play (keyboard and mouse as stylus), Export, build problems | done |
 | 2 | New from a template, open and save folders (only changed files are written), undo and redo, settings | done |
 | 3 | World view, scene editor (background, walls, actors, triggers and doors, the start), inspector | done |
-| 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | next |
-| 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | |
+| 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
+| 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | next |
 | 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | |
 
 ## Using it
@@ -75,22 +90,47 @@ crates/gc-editor
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, and what it says when talked to, in boxes split
   at blank lines, each checked against the text box), a trigger (position, size, the scene
-  it leads to and the arrival point), the start (position, facing). Actors and triggers with
-  scripts of their own say so; milestone 4 edits those.
+  it leads to and the arrival point), the start (position, facing). The plain "it says" box
+  and "leads to" stay for the simple cases; anything more is in the scripts below them.
+- **Scripts**, in the inspector of an actor (when talked to, at the start, every tick), a
+  trigger (on entering, on leaving) and the scene (on entering, every tick): one line per
+  event, indented under If, Else and Repeat. Click a line to open its form; "..." moves,
+  duplicates, copies, pastes after, disables or deletes it; **+ Event** adds one from a menu
+  (Text, Control, Variables, Actors, Scene, Input, Other). Variable dropdowns end with
+  "+ New variable" (or flag), named right there. Text checks each box as the build does;
+  `{$id}` prints a variable.
+- **Expressions**: numbers, names, `+ - * / %`, `== != < <= > >=`, `and or not` (or `&& || !`),
+  `min(a, b) max(a, b) abs(a) rnd(n)`, `true false`, and actors' `x y direction visible`
+  (`player.x`, `self.y`, `old_man.x`).
+- **Variables** (left): the game's numbers, flags and constants, with a name, a starting
+  value, a description and how often each is used (hover for where). Renaming is safe;
+  deleting one that is used asks first and lists where. A scene's variables (reset on
+  entering it) and an actor's (up to 4) are in their inspectors.
+- **Scripts** (left, **+ Script**): scripts any script can call (Control > Call a script),
+  with up to 4 parameters, which are variables inside the script.
 - **Play**: arrows for the D-pad, Z for A, X for B, C for C, V for D, Enter for Pause; the
   mouse on the screen is the stylus.
 
 ## Tests
 
 - `src/*`: project values and saving only what changed, history, the model's edits, cart
-  names, and the blank project building.
+  names, and the blank project building. Expressions: every operator printed back as typed
+  and re-parsed to the same tree, and the messages for mistakes. Events: list edits, uses,
+  summaries, and a cart built with a default event of every kind.
 - `tests/two_rooms.rs`: a two-room game made only with the editor's operations (New, a scene,
   a door in the doorway, an actor that speaks) builds and plays: the player walks through
   the door, arrives where it says and opens the actor's text box with A.
+- `tests/events.rs`: a game scripted only with the editor's operations and parsed
+  expressions (a custom script with a parameter, a variable and a flag, an if with an else,
+  text printing a variable) builds and runs in the emulator; the test reads the variables
+  from RAM at the addresses in the build's map after each talk.
 - `tests/ui.rs` (egui_kittest, rendered with wgpu): the real window, driven by mouse and
   keyboard events. It opens the room, selects the old man by clicking him on the canvas,
   drags him, undoes the drag in one step, paints a wall, makes a scene through the dialog
-  and plays it until the game runs. Each step is saved as `gcstudio-ui-*.png` in the temp
+  and plays it until the game runs. Then it opens an event, types an expression (stored as
+  a tree), types a mistake (explained, project unchanged), undoes the typing in one step,
+  adds an event through the + Event menu, and renames a variable in the Variables view
+  (the script's summary changes, its file doesn't). Each step is saved as `gcstudio-ui-*.png` in the temp
   folder. kittest also checks that every widget has an accessible name.
 
 Things the UI test found: egui's built-in fonts have no ✓ ▶ ■ ↶ ↷ glyphs (the labels are

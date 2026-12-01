@@ -1,0 +1,614 @@
+//! The event list: a script as an indented list of events, each one line (its summary) that
+//! opens into a form. Expressions are typed as text and parsed as you type; the project
+//! keeps the last text that parsed, and leaving the field shows it again. Used for actor,
+//! trigger, scene and custom scripts.
+
+use std::collections::{HashMap, HashSet};
+
+use egui::{ComboBox, DragValue, RichText, TextEdit, Ui};
+use serde_json::{Value, json};
+
+use crate::events::{self, GROUPS, KINDS};
+use crate::expr::{self, Place, Scope};
+use crate::history::History;
+use crate::model::{self, DIRS};
+use crate::project::Project;
+
+/// Editor state shared by every script: open events, text being typed, the clipboard.
+#[derive(Default)]
+pub struct ScriptUi {
+    pub open: HashSet<String>,
+    /// Text being typed in a field, by field key, while it is focused (or doesn't parse).
+    pub edits: HashMap<String, String>,
+    pub clipboard: Option<Value>,
+    /// The slot shown for each owner (file + pointer).
+    slot: HashMap<String, String>,
+    /// A variable just made from an event's dropdown, to name right there.
+    naming: Option<String>,
+    focus_name: bool,
+    /// A variable or script whose Delete was pressed while it is in use.
+    pub confirm: Option<String>,
+}
+
+const BUTTONS: [&str; 9] = ["a", "b", "c", "d", "pause", "up", "down", "left", "right"];
+
+/// A text field that keeps what is typed while it has the focus. Returns the response and
+/// the new text when it changed.
+pub fn buffered(ui: &mut Ui, su: &mut ScriptUi, key: &str, shown: &str, edit: impl FnOnce(&mut String) -> TextEdit<'_>) -> (egui::Response, Option<String>) {
+    let mut text = su.edits.get(key).cloned().unwrap_or_else(|| shown.to_owned());
+    let r = ui.add(edit(&mut text));
+    let changed = r.changed().then(|| text.clone());
+    if r.changed() || r.has_focus() {
+        su.edits.insert(key.to_owned(), text);
+    } else if r.lost_focus() {
+        su.edits.remove(key);
+    }
+    (r, changed)
+}
+
+#[allow(clippy::too_many_arguments)]
+/// A name field for a variable, constant or parameter: applied while valid, the problem shown
+/// while not.
+pub fn name_field(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str, current: &str, label: &str, width: f32, set: impl FnOnce(&Project, &str) -> Project) -> egui::Response {
+    let key = format!("name:{id}");
+    let l = ui.label(label).id;
+    let (r, changed) = buffered(ui, su, &key, current, |t| TextEdit::singleline(t).desired_width(width));
+    let r = r.labelled_by(l);
+    let typed = su.edits.get(&key).cloned();
+    if let Some(t) = changed
+        && model::check_name(&h.present, id, &t).is_ok()
+    {
+        let next = set(&h.present, &t);
+        h.apply(next, Some(&key));
+    }
+    if let Some(t) = typed
+        && let Err(e) = model::check_name(&h.present, id, &t)
+    {
+        ui.colored_label(ui.visuals().error_fg_color, e);
+    }
+    r
+}
+
+/// The script slots of an owner (an actor, a trigger, the scene): a tab per slot, then its
+/// events. `owner` is the pointer to the owner ("" for the scene itself).
+pub fn slots(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, file: &str, owner: &str, slots: &[(&str, &str)], at: &Place) {
+    let root = h.present.read_json(file).unwrap_or(Value::Null);
+    let key = format!("{file}{owner}");
+    let count = |slot: &str| root.pointer(&format!("{owner}/scripts/{slot}")).and_then(|l| l.as_array()).map_or(0, |l| l.len());
+    let chosen = su.slot.get(&key).cloned().unwrap_or_else(|| {
+        // The first slot with events, else the first.
+        slots.iter().find(|(s, _)| count(s) > 0).unwrap_or(&slots[0]).0.to_owned()
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (s, when) in slots {
+            let n = count(s);
+            let text = if n > 0 { format!("{} ({n})", cap(when)) } else { cap(when) };
+            if ui.selectable_label(chosen == *s, text).clicked() {
+                su.slot.insert(key.clone(), s.to_string());
+            }
+        }
+    });
+    ui.add_space(4.0);
+    editor(ui, h, su, file, &format!("{owner}/scripts/{chosen}"), at);
+}
+
+fn cap(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
+}
+
+/// The events of the list at `list` in `file`.
+pub fn editor(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, file: &str, list: &str, at: &Place) {
+    let p = h.present.clone();
+    let root = p.read_json(file).unwrap_or(Value::Null);
+    let events = root.pointer(list).and_then(|l| l.as_array()).cloned().unwrap_or_default();
+    let scope = Scope::new(&p, at);
+    let mut cx = Cx { h, su, p: &p, file, scope: &scope, at };
+    ui.push_id(list, |ui| cx.list(ui, list, &events));
+}
+
+struct Cx<'a> {
+    h: &'a mut History,
+    su: &'a mut ScriptUi,
+    p: &'a Project,
+    file: &'a str,
+    scope: &'a Scope,
+    at: &'a Place,
+}
+
+impl Cx<'_> {
+    fn apply(&mut self, f: impl FnOnce(&Project) -> Project, tag: Option<&str>) {
+        let next = f(&self.h.present);
+        self.h.apply(next, tag);
+    }
+
+    /// Change a field of an event; edits to one field in a row are one undo step.
+    fn set(&mut self, id: &str, field: &str, f: impl FnOnce(&mut Value)) {
+        let file = self.file.to_owned();
+        self.apply(|p| events::update(p, &file, id, f), Some(&format!("ev:{id}:{field}")));
+    }
+
+    fn list(&mut self, ui: &mut Ui, ptr: &str, list: &[Value]) {
+        for (i, e) in list.iter().enumerate() {
+            let id = e["id"].as_str().unwrap_or("").to_owned();
+            ui.push_id(&id, |ui| self.event(ui, &format!("{ptr}/{i}"), e, i, list.len()));
+        }
+        ui.horizontal(|ui| {
+            ui.menu_button("+ Event", |ui| {
+                for g in GROUPS {
+                    ui.menu_button(g, |ui| {
+                        for k in KINDS.iter().filter(|k| k.group == g) {
+                            if ui.button(k.label).clicked() {
+                                let e = events::new_event(&self.h.present, k.ty, self.scope);
+                                let id = e["id"].as_str().unwrap_or("").to_owned();
+                                let file = self.file.to_owned();
+                                self.apply(|p| events::insert(p, &file, ptr, None, e), None);
+                                self.su.open.insert(id);
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            });
+            if let Some(c) = self.su.clipboard.clone()
+                && ui.button("Paste").on_hover_text("The copied event, at the end").clicked()
+            {
+                let file = self.file.to_owned();
+                self.apply(|p| events::insert(p, &file, ptr, None, events::fresh(p, &c)), None);
+            }
+        });
+    }
+
+    fn event(&mut self, ui: &mut Ui, ptr: &str, e: &Value, i: usize, n: usize) {
+        let id = e["id"].as_str().unwrap_or("").to_owned();
+        let ty = e["type"].as_str().unwrap_or("").to_owned();
+        let disabled = e["disabled"] == true;
+        let open = self.su.open.contains(&id);
+        let mut text = RichText::new(events::summary(e, self.scope, self.p));
+        if ty == "comment" {
+            text = text.italics().weak();
+        }
+        if disabled {
+            text = text.strikethrough().weak();
+        }
+        let file = self.file.to_owned();
+        ui.horizontal(|ui| {
+            if ui.selectable_label(open, text).on_hover_text("Click to change it").clicked() {
+                if open {
+                    self.su.open.remove(&id);
+                } else {
+                    self.su.open.insert(id.clone());
+                }
+            }
+            ui.menu_button("...", |ui| {
+                if ui.add_enabled(i > 0, egui::Button::new("Move up")).clicked() {
+                    self.apply(|p| events::shift(p, &file, &id, -1), None);
+                    ui.close();
+                }
+                if ui.add_enabled(i + 1 < n, egui::Button::new("Move down")).clicked() {
+                    self.apply(|p| events::shift(p, &file, &id, 1), None);
+                    ui.close();
+                }
+                if ui.button("Duplicate").clicked() {
+                    self.apply(|p| events::duplicate(p, &file, &id), None);
+                    ui.close();
+                }
+                if ui.button("Copy").clicked() {
+                    self.su.clipboard = Some(e.clone());
+                    ui.close();
+                }
+                if let Some(c) = self.su.clipboard.clone()
+                    && ui.button("Paste after").clicked()
+                {
+                    let (list, _) = ptr.rsplit_once('/').unwrap();
+                    self.apply(|p| events::insert(p, &file, list, Some(i + 1), events::fresh(p, &c)), None);
+                    ui.close();
+                }
+                if ui.button(if disabled { "Enable" } else { "Disable" }).on_hover_text("A disabled event stays in the script but isn't run").clicked() {
+                    self.apply(
+                        |p| {
+                            events::update(p, &file, &id, |e| {
+                                if disabled {
+                                    e.as_object_mut().unwrap().remove("disabled");
+                                } else {
+                                    e["disabled"] = true.into();
+                                }
+                            })
+                        },
+                        None,
+                    );
+                    ui.close();
+                }
+                if ui.button("Delete").clicked() {
+                    self.apply(|p| events::remove(p, &file, &id), None);
+                    ui.close();
+                }
+            });
+        });
+        if open {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.form(ui, e, &id, &ty);
+            });
+        }
+        for body in events::bodies(&ty) {
+            let present = e.get(*body).is_some();
+            if *body == "else" && !present {
+                if ui.small_button("+ Else").on_hover_text("Events run when the condition is false").clicked() {
+                    self.set(&id, "else", |e| e["else"] = json!([]));
+                }
+                continue;
+            }
+            let label = match *body {
+                "then" => "Then",
+                "else" => "Else",
+                _ => "Do",
+            };
+            ui.label(RichText::new(label).weak());
+            let inner = e[*body].as_array().cloned().unwrap_or_default();
+            let r = ui.indent((&id, *body), |ui| self.list(ui, &format!("{ptr}/{body}"), &inner));
+            let x = r.response.rect.left() - 6.0;
+            ui.painter().vline(x, r.response.rect.y_range(), ui.visuals().widgets.noninteractive.bg_stroke);
+        }
+        if events::kind(&ty).is_none() && !ty.is_empty() {
+            ui.colored_label(ui.visuals().warn_fg_color, "The engine can't run this event yet; the build says when.");
+        }
+    }
+
+    // ------------------------------------------------------------ fields
+
+    fn expr(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, optional: bool) {
+        let key = format!("{id}:{field}");
+        let shown = e.get(field).map_or(String::new(), |v| expr::print(v, self.scope));
+        let l = ui.label(label).id;
+        let hint = if optional { "forever" } else { "a number or an expression" };
+        let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).hint_text(hint).desired_width(f32::INFINITY));
+        r.labelled_by(l);
+        if let Some(t) = changed {
+            if optional && t.trim().is_empty() {
+                self.set(id, field, |e| {
+                    e.as_object_mut().unwrap().remove(field);
+                });
+            } else if let Ok(v) = expr::parse(&t, self.scope) {
+                self.set(id, field, |e| e[field] = v);
+            }
+        }
+        if let Some(t) = self.su.edits.get(&key).cloned()
+            && !(optional && t.trim().is_empty())
+            && let Err(m) = expr::parse(&t, self.scope)
+        {
+            ui.colored_label(ui.visuals().error_fg_color, m);
+        }
+    }
+
+    fn var(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, flag: bool) {
+        let cur = e[field].as_str().unwrap_or("").to_owned();
+        let shown = self.scope.var(&cur).map_or_else(|| if cur.is_empty() { "(choose)".to_owned() } else { format!("?{cur}") }, |v| v.name.clone());
+        let options: Vec<(String, String)> = if flag { self.scope.flags().map(|v| (v.id.clone(), v.name.clone())).collect() } else { self.scope.numbers().map(|v| (v.id.clone(), v.name.clone())).collect() };
+        let l = ui.label(label).id;
+        let mut made = None;
+        ComboBox::from_id_salt(field)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (vid, name) in &options {
+                    if ui.selectable_label(*vid == cur, name).clicked() {
+                        let v = vid.clone();
+                        self.set(id, field, |e| e[field] = v.into());
+                    }
+                }
+                ui.separator();
+                if ui.selectable_label(false, if flag { "+ New flag" } else { "+ New variable" }).clicked() {
+                    made = Some(());
+                }
+            })
+            .response
+            .labelled_by(l);
+        if made.is_some() {
+            let (q, v) = model::add_global(&self.h.present, flag);
+            let q = events::update(&q, self.file, id, |e| e[field] = v.clone().into());
+            self.h.apply(q, None);
+            self.su.naming = Some(v);
+            self.su.focus_name = true;
+        }
+        // A variable made here is named here: the field has the focus until you leave it.
+        if let Some(v) = self.su.naming.clone().filter(|v| *v == cur) {
+            let name = self.scope.var(&v).map_or(String::new(), |x| x.name.clone());
+            let r = name_field(ui, self.h, self.su, &v, &name, "Its name", 160.0, |p, t| model::update_var(p, &v, |x| x["name"] = t.into()));
+            if self.su.focus_name {
+                r.request_focus();
+                self.su.focus_name = false;
+            } else if !r.has_focus() {
+                self.su.naming = None;
+            }
+        }
+    }
+
+    fn actor(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str) {
+        let cur = e[field].as_str().unwrap_or("").to_owned();
+        let l = ui.label(label).id;
+        let actors = self.scope.actors.clone();
+        ComboBox::from_id_salt(field)
+            .selected_text(self.scope.actor_label(&cur))
+            .show_ui(ui, |ui| {
+                for (_, r, name) in &actors {
+                    if ui.selectable_label(*r == cur, name).clicked() {
+                        let r = r.clone();
+                        self.set(id, field, |e| e[field] = r.into());
+                    }
+                }
+            })
+            .response
+            .labelled_by(l);
+    }
+
+    fn choose(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, options: &[(&str, &str)]) {
+        let cur = e[field].as_str().unwrap_or("").to_owned();
+        let l = ui.label(label).id;
+        let shown = options.iter().find(|o| o.0 == cur).map_or(cur.clone(), |o| o.1.to_owned());
+        ComboBox::from_id_salt(field)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (v, name) in options {
+                    if ui.selectable_label(*v == cur, *name).clicked() {
+                        let v = v.to_string();
+                        self.set(id, field, |e| e[field] = v.into());
+                    }
+                }
+            })
+            .response
+            .labelled_by(l);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, multiline: bool, f: impl FnOnce(&str) -> Value) {
+        let key = format!("{id}:{field}");
+        let shown = e[field].as_str().unwrap_or("").to_owned();
+        let l = ui.label(label).id;
+        let (r, changed) = buffered(ui, self.su, &key, &shown, |t| {
+            if multiline { TextEdit::multiline(t).desired_rows(2) } else { TextEdit::singleline(t) }.desired_width(f32::INFINITY)
+        });
+        r.labelled_by(l);
+        if let Some(t) = changed {
+            let v = f(&t);
+            self.set(id, field, |e| e[field] = v);
+        }
+    }
+
+    /// A text box's text, checked against the box as the build checks it.
+    fn check_text(ui: &mut Ui, text: &str, lines: usize, what: &str) {
+        if let Err(m) = gc_studio::script::layout(text, lines) {
+            ui.colored_label(ui.visuals().error_fg_color, format!("{what}: {m}"));
+        }
+    }
+
+    fn form(&mut self, ui: &mut Ui, e: &Value, id: &str, ty: &str) {
+        let dirs: Vec<(&str, &str)> = DIRS.iter().map(|d| (*d, *d)).collect();
+        match ty {
+            "comment" => self.text(ui, e, id, "text", "Comment", true, |t| t.into()),
+            "control.if" | "control.while" | "control.wait_until" => {
+                self.expr(ui, e, id, "condition", "Condition (0 is false, anything else true)", false);
+                ui.weak("Like: has_key and visits > 2, player.x < 100, not met_old_man");
+            }
+            "control.loop" => self.expr(ui, e, id, "count", "Times (empty: forever)", true),
+            "control.wait" => self.expr(ui, e, id, "ticks", "Ticks (60 is about a second)", false),
+            "control.call" => {
+                let scripts = model::custom_scripts(self.p);
+                let opts: Vec<(String, String)> = scripts.iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();
+                if opts.is_empty() {
+                    ui.weak("No scripts yet: make one under Scripts, on the left.");
+                }
+                let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                self.choose(ui, e, id, "script", "Script", &o);
+                if let Some(s) = scripts.iter().find(|s| e["script"] == s.id()) {
+                    let params = s.value["params"].as_array().cloned().unwrap_or_default();
+                    for (i, prm) in params.iter().enumerate() {
+                        let key = format!("{id}:arg{i}");
+                        let shown = e["args"].get(i).map_or("0".to_owned(), |v| expr::print(v, self.scope));
+                        let l = ui.label(prm["name"].as_str().unwrap_or("?")).id;
+                        let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).desired_width(f32::INFINITY));
+                        r.labelled_by(l);
+                        if let Some(t) = changed
+                            && let Ok(v) = expr::parse(&t, self.scope)
+                        {
+                            let n = params.len();
+                            self.set(id, &format!("arg{i}"), |e| {
+                                if !e["args"].is_array() {
+                                    e["args"] = json!([]);
+                                }
+                                let a = e["args"].as_array_mut().unwrap();
+                                a.resize(n.max(a.len()), json!(0));
+                                a[i] = v;
+                            });
+                        }
+                        if let Some(t) = self.su.edits.get(&key).cloned()
+                            && let Err(m) = expr::parse(&t, self.scope)
+                        {
+                            ui.colored_label(ui.visuals().error_fg_color, m);
+                        }
+                    }
+                }
+            }
+            "control.stop" => {
+                ui.weak("Ends this script here.");
+            }
+            "var.set" | "var.add" => {
+                self.var(ui, e, id, "var", "Variable", false);
+                self.expr(ui, e, id, "value", if ty == "var.set" { "Becomes" } else { "Add (negative to take away)" }, false);
+            }
+            "var.random" => {
+                self.var(ui, e, id, "var", "Variable", false);
+                self.expr(ui, e, id, "min", "From", false);
+                self.expr(ui, e, id, "max", "To (inclusive)", false);
+            }
+            "flag.set" | "flag.toggle" => {
+                self.var(ui, e, id, "flag", "Flag", true);
+                if ty == "flag.set" {
+                    let mut on = e["value"] == true;
+                    if ui.checkbox(&mut on, "On").changed() {
+                        self.set(id, "value", |e| e["value"] = on.into());
+                    }
+                }
+            }
+            "actor.move_to" | "actor.move_by" | "actor.set_position" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                let (x, y) = if ty == "actor.move_by" { ("dx", "dy") } else { ("x", "y") };
+                self.expr(ui, e, id, x, if ty == "actor.move_by" { "Right by (negative: left)" } else { "x" }, false);
+                self.expr(ui, e, id, y, if ty == "actor.move_by" { "Down by (negative: up)" } else { "y" }, false);
+                if ty != "actor.set_position" {
+                    let mut wait = e["wait"] != false;
+                    if ui.checkbox(&mut wait, "Wait until it arrives").changed() {
+                        self.set(id, "wait", |e| {
+                            if wait {
+                                e.as_object_mut().unwrap().remove("wait");
+                            } else {
+                                e["wait"] = false.into();
+                            }
+                        });
+                    }
+                    ui.weak("Scripted moves go through walls for now.");
+                }
+            }
+            "actor.face" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                let towards = e.get("towards").is_some();
+                ui.horizontal(|ui| {
+                    if ui.radio(!towards, "a direction").clicked() && towards {
+                        self.set(id, "facing", |e| {
+                            e.as_object_mut().unwrap().remove("towards");
+                            e["direction"] = "down".into();
+                        });
+                    }
+                    if ui.radio(towards, "another actor").clicked() && !towards {
+                        self.set(id, "facing", |e| {
+                            e.as_object_mut().unwrap().remove("direction");
+                            e["towards"] = "$player".into();
+                        });
+                    }
+                });
+                if towards {
+                    self.actor(ui, e, id, "towards", "Towards");
+                } else {
+                    self.choose(ui, e, id, "direction", "Direction", &dirs);
+                }
+            }
+            "actor.show" | "actor.hide" => self.actor(ui, e, id, "actor", "Actor"),
+            "text.show" => {
+                let key = format!("{id}:pages");
+                let shown = e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect::<Vec<_>>().join("\n\n");
+                let l = ui.label("Text (a blank line starts a new box)").id;
+                let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::multiline(t).desired_rows(3).desired_width(f32::INFINITY));
+                r.labelled_by(l);
+                if let Some(t) = changed {
+                    let pages = model::pages(&t);
+                    if !pages.is_empty() {
+                        self.set(id, "pages", |e| e["pages"] = json!(pages));
+                    }
+                }
+                let text = self.su.edits.get(&key).cloned().unwrap_or(shown);
+                for (i, page) in model::pages(&text).iter().enumerate() {
+                    Self::check_text(ui, page, gc_studio::engine::TEXT_LINES, &format!("Box {}", i + 1));
+                }
+                ui.weak("{$id} shows a variable's value; Variables lists the ids.");
+            }
+            "text.choice" => {
+                self.text(ui, e, id, "prompt", "Question", true, |t| t.into());
+                Self::check_text(ui, e["prompt"].as_str().unwrap_or(""), gc_studio::engine::TEXT_LINES - 1, "Question");
+                for i in 0..2 {
+                    let key = format!("{id}:opt{i}");
+                    let shown = e["options"][i].as_str().unwrap_or("").to_owned();
+                    let l = ui.label(format!("Answer {}", i + 1)).id;
+                    let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).char_limit(24).desired_width(f32::INFINITY));
+                    r.labelled_by(l);
+                    if let Some(t) = changed.filter(|t| !t.trim().is_empty()) {
+                        self.set(id, &format!("opt{i}"), |e| e["options"][i] = t.into());
+                    }
+                }
+                self.var(ui, e, id, "var", "The answer goes in (0 for the first, 1 for the second)", false);
+                let l = ui.label("B button").id;
+                let cancel = e["cancel"].as_i64();
+                let shown = match cancel {
+                    None => "does nothing".to_owned(),
+                    Some(c) => format!("picks answer {}", c + 1),
+                };
+                ComboBox::from_id_salt("cancel")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cancel.is_none(), "does nothing").clicked() {
+                            self.set(id, "cancel", |e| {
+                                e.as_object_mut().unwrap().remove("cancel");
+                            });
+                        }
+                        for c in 0..2 {
+                            if ui.selectable_label(cancel == Some(c), format!("picks answer {}", c + 1)).clicked() {
+                                self.set(id, "cancel", |e| e["cancel"] = c.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+            }
+            "scene.change" => {
+                let all = model::scenes(self.p);
+                let opts: Vec<(String, String)> = all.iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();
+                let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                self.choose(ui, e, id, "scene", "Scene", &o);
+                ui.horizontal(|ui| {
+                    ui.label("arriving at");
+                    for (k, max) in [("x", 199), ("y", 159)] {
+                        let mut v = e[k].as_i64().unwrap_or(0);
+                        let l = ui.label(k).id;
+                        if ui.add(DragValue::new(&mut v).range(0..=max)).labelled_by(l).changed() {
+                            self.set(id, k, |e| e[k] = v.into());
+                        }
+                    }
+                });
+                let mut facing: Vec<(&str, &str)> = vec![("", "as before")];
+                facing.extend(dirs.iter().copied());
+                let cur = e["direction"].as_str().unwrap_or("").to_owned();
+                let l = ui.label("Facing").id;
+                ComboBox::from_id_salt("facing")
+                    .selected_text(if cur.is_empty() { "as before" } else { &cur })
+                    .show_ui(ui, |ui| {
+                        for (v, name) in &facing {
+                            if ui.selectable_label(*v == cur, *name).clicked() {
+                                let v = v.to_string();
+                                self.set(id, "direction", |e| {
+                                    if v.is_empty() {
+                                        e.as_object_mut().unwrap().remove("direction");
+                                    } else {
+                                        e["direction"] = v.into();
+                                    }
+                                });
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+            }
+            "input.wait" => {
+                ui.label("Wait until one of these is pressed:");
+                let cur: Vec<String> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect();
+                ui.horizontal_wrapped(|ui| {
+                    for b in BUTTONS {
+                        let mut on = cur.iter().any(|c| c == b);
+                        if ui.checkbox(&mut on, b).changed() {
+                            let next: Vec<&str> = BUTTONS.iter().copied().filter(|x| if *x == b { on } else { cur.iter().any(|c| c == x) }).collect();
+                            if !next.is_empty() {
+                                self.set(id, "buttons", |e| e["buttons"] = json!(next));
+                            }
+                        }
+                    }
+                });
+            }
+            "raw.bytecode" => {
+                self.text(ui, e, id, "hex", "Bytes, in hex", false, |t| t.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().into());
+                ui.weak("For engine work: inserted as is (engine/vm.s has the opcodes).");
+            }
+            _ => {
+                ui.weak("This event has no form yet. Its JSON:");
+                ui.monospace(serde_json::to_string_pretty(e).unwrap_or_default());
+            }
+        }
+        let _ = self.at;
+    }
+}

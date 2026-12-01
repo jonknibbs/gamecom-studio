@@ -1,0 +1,275 @@
+//! Variables: the game's numbers, flags and constants (project.json), the variables of a
+//! scene or an actor (in the scene's inspector), and custom scripts with their parameters.
+//! Scripts refer to all of these by id, so renaming changes nothing else; deleting one that
+//! is used asks first and lists where.
+
+use egui::{DragValue, RichText, TextEdit, Ui};
+use serde_json::Value;
+
+use crate::events;
+use crate::expr::Place;
+use crate::history::History;
+use crate::model::{self, Owner, project_json};
+use crate::script_ui::{self, ScriptUi, buffered, name_field};
+
+/// "Used 2 times", with the places on hover.
+fn used(ui: &mut Ui, uses: &[(String, String)]) {
+    let text = match uses.len() {
+        0 => RichText::new("unused").weak(),
+        1 => RichText::new("used once"),
+        n => RichText::new(format!("used {n} times")),
+    };
+    let r = ui.label(text);
+    if !uses.is_empty() {
+        r.on_hover_text(uses.iter().map(|u| u.0.as_str()).collect::<Vec<_>>().join("\n"));
+    }
+}
+
+/// A Delete button that asks first when `id` is used. Returns true to delete.
+pub fn delete_button(ui: &mut Ui, su: &mut ScriptUi, id: &str, uses: &[(String, String)]) -> bool {
+    if su.confirm.as_deref() == Some(id) {
+        let mut go = false;
+        ui.vertical(|ui| {
+            ui.colored_label(ui.visuals().warn_fg_color, format!("Used in {} place(s); those events will need fixing:", uses.len()));
+            for u in uses.iter().take(6) {
+                ui.label(RichText::new(&u.0).small());
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Delete anyway").clicked() {
+                    go = true;
+                    su.confirm = None;
+                }
+                if ui.button("Keep it").clicked() {
+                    su.confirm = None;
+                }
+            });
+        });
+        return go;
+    }
+    if ui.small_button("Delete").clicked() {
+        if uses.is_empty() {
+            return true;
+        }
+        su.confirm = Some(id.to_owned());
+    }
+    false
+}
+
+fn description(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str, v: &Value) {
+    let key = format!("desc:{id}");
+    let shown = v["description"].as_str().unwrap_or("").to_owned();
+    let (r, changed) = buffered(ui, su, &key, &shown, |t| TextEdit::singleline(t).hint_text("what it's for").char_limit(256).desired_width(220.0));
+    r.on_hover_text("Description");
+    if let Some(t) = changed {
+        let q = model::update_var(&h.present, id, |x| {
+            if t.is_empty() {
+                x.as_object_mut().unwrap().remove("description");
+            } else {
+                x["description"] = t.into();
+            }
+        });
+        h.apply(q, Some(&key));
+    }
+}
+
+/// The Variables view: the game's numbers, flags and constants.
+pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
+    let p = h.present.clone();
+    let pj = project_json(&p);
+    ui.heading("Variables");
+    ui.weak("Scripts use these by name in expressions (gold - price * 2) and in text as {$id}. Each scene and actor can have variables of its own: select it in its scene.");
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let all: Vec<(String, Value)> = pj["variables"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
+        for flag in [false, true] {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.strong(if flag { "Flags (on or off)" } else { "Numbers (-32768 to 32767)" });
+                if ui.button(if flag { "+ Flag" } else { "+ Number" }).clicked() {
+                    let (q, _) = model::add_global(&h.present, flag);
+                    h.apply(q, None);
+                }
+            });
+            let rows: Vec<&(String, Value)> = all.iter().filter(|(_, v)| (v["kind"] == "flag") == flag).collect();
+            if rows.is_empty() {
+                ui.weak("None yet.");
+                continue;
+            }
+            egui::Grid::new(if flag { "flags" } else { "numbers" }).num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
+                for (id, v) in rows {
+                    ui.push_id(id, |ui| {
+                        let name = v["name"].as_str().unwrap_or("").to_owned();
+                        ui.vertical(|ui| {
+                            name_field(ui, h, su, id, &name, "Name", 140.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
+                            ui.label(RichText::new(format!("{{${id}}}")).small().weak());
+                        });
+                        if flag {
+                            let mut on = v["initial"] == true;
+                            if ui.checkbox(&mut on, "starts on").changed() {
+                                h.apply(model::update_var(&h.present, id, |x| x["initial"] = on.into()), None);
+                            }
+                        } else {
+                            ui.horizontal(|ui| {
+                                let l = ui.label("starts at").id;
+                                let mut n = v["initial"].as_i64().unwrap_or(0);
+                                if ui.add(DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
+                                    h.apply(model::update_var(&h.present, id, |x| x["initial"] = n.into()), Some(&format!("initial:{id}")));
+                                }
+                            });
+                        }
+                        description(ui, h, su, id, v);
+                        let uses = events::uses(&p, id);
+                        used(ui, &uses);
+                        if delete_button(ui, su, id, &uses) {
+                            h.apply(model::delete_var(&h.present, id), None);
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+        }
+
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.strong("Constants (fixed numbers, no memory)");
+            if ui.button("+ Constant").clicked() {
+                let (q, _) = model::add_constant(&h.present);
+                h.apply(q, None);
+            }
+        });
+        let consts: Vec<(String, Value)> = pj["constants"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
+        if consts.is_empty() {
+            ui.weak("None yet.");
+        }
+        egui::Grid::new("constants").num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
+            for (id, v) in &consts {
+                ui.push_id(id, |ui| {
+                    let name = v["name"].as_str().unwrap_or("").to_owned();
+                    name_field(ui, h, su, id, &name, "Name", 140.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
+                    ui.horizontal(|ui| {
+                        let l = ui.label("is").id;
+                        let mut n = v["value"].as_i64().unwrap_or(0);
+                        if ui.add(DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
+                            h.apply(model::update_var(&h.present, id, |x| x["value"] = n.into()), Some(&format!("value:{id}")));
+                        }
+                    });
+                    description(ui, h, su, id, v);
+                    let uses = events::uses(&p, id);
+                    used(ui, &uses);
+                    if delete_button(ui, su, id, &uses) {
+                        h.apply(model::delete_var(&h.present, id), None);
+                    }
+                });
+                ui.end_row();
+            }
+        });
+    });
+}
+
+/// A scene's or an actor's own variables, for the inspector.
+pub fn locals(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, owner: &Owner, vars: &Value, what: &str) {
+    let p = h.present.clone();
+    ui.horizontal(|ui| {
+        ui.strong(format!("Variables of this {what}"));
+        if ui.small_button("+ Variable").clicked() {
+            match model::add_local(&h.present, owner) {
+                Ok((q, _)) => h.apply(q, None),
+                Err(e) => {
+                    su.edits.insert(format!("locals:{what}"), e);
+                }
+            }
+        }
+    });
+    if let Some(e) = su.edits.get(&format!("locals:{what}")) {
+        ui.colored_label(ui.visuals().error_fg_color, e);
+    }
+    let rows: Vec<(String, Value)> = vars.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
+    if rows.is_empty() {
+        ui.weak(if what == "scene" { "None. They start again each time the scene is entered." } else { "None (up to 4)." });
+    }
+    for (id, v) in &rows {
+        ui.push_id(id, |ui| {
+            ui.horizontal(|ui| {
+                let name = v["name"].as_str().unwrap_or("").to_owned();
+                name_field(ui, h, su, id, &name, "Name", 110.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
+                let l = ui.label("starts at").id;
+                let mut n = v["initial"].as_i64().unwrap_or(0);
+                if ui.add(DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
+                    h.apply(model::update_var(&h.present, id, |x| x["initial"] = n.into()), Some(&format!("initial:{id}")));
+                }
+            });
+            let uses = events::uses(&p, id);
+            ui.horizontal(|ui| {
+                used(ui, &uses);
+                if delete_button(ui, su, id, &uses) {
+                    su.edits.remove(&format!("locals:{what}"));
+                    h.apply(model::delete_var(&h.present, id), None);
+                }
+            });
+        });
+    }
+}
+
+/// A custom script: its name, parameters and events. Returns true if it was deleted.
+pub fn custom(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str) -> bool {
+    let p = h.present.clone();
+    let Some(s) = model::custom_scripts(&p).into_iter().find(|s| s.id() == id) else {
+        ui.label("This script is missing.");
+        return false;
+    };
+    let mut deleted = false;
+    ui.horizontal(|ui| {
+        ui.heading("Script");
+        let key = format!("script-name:{id}");
+        let l = ui.label("Name").id;
+        let (r, changed) = buffered(ui, su, &key, s.name(), |t| TextEdit::singleline(t).char_limit(64).desired_width(200.0));
+        r.labelled_by(l);
+        if let Some(t) = changed.filter(|t| !t.trim().is_empty()) {
+            h.apply(model::update_custom_script(&h.present, id, |v| v["name"] = t.into()), Some(&key));
+        }
+        let uses = events::uses(&p, id);
+        used(ui, &uses);
+        if delete_button(ui, su, id, &uses) {
+            h.apply(model::delete_custom_script(&h.present, id), None);
+            deleted = true;
+        }
+    });
+    if deleted {
+        return true;
+    }
+    ui.weak("Any script can run this one with Control > Call a script, passing up to 4 numbers. Inside, each parameter is a variable.");
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.strong("Parameters");
+        let n = s.value["params"].as_array().map_or(0, |a| a.len());
+        if ui.add_enabled(n < 4, egui::Button::new("+ Parameter").small()).clicked()
+            && let Some((q, _)) = model::add_param(&h.present, id)
+        {
+            h.apply(q, None);
+        }
+    });
+    for (i, prm) in s.value["params"].as_array().cloned().unwrap_or_default().iter().enumerate() {
+        let pid = prm["id"].as_str().unwrap_or("").to_owned();
+        ui.push_id(&pid, |ui| {
+            ui.horizontal(|ui| {
+                let set = |p: &crate::project::Project, t: &str| model::update_custom_script(p, id, |v| v["params"][i]["name"] = t.into());
+                name_field(ui, h, su, &pid, prm["name"].as_str().unwrap_or(""), &format!("{}.", i + 1), 120.0, set);
+                let uses = events::uses(&p, &pid);
+                used(ui, &uses);
+                if delete_button(ui, su, &pid, &uses) {
+                    h.apply(
+                        model::update_custom_script(&h.present, id, |v| {
+                            v["params"].as_array_mut().map(|a| a.remove(i));
+                        }),
+                        None,
+                    );
+                }
+            });
+        });
+    }
+    ui.separator();
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let at = Place { custom: Some(id.to_owned()), ..Default::default() };
+        script_ui::editor(ui, h, su, &s.path, "/script", &at);
+    });
+    false
+}

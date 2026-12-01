@@ -274,10 +274,268 @@ pub fn remove(p: &Project, scene: &str, key: &str, id: &str) -> Project {
     })
 }
 
+// ------------------------------------------------------------------ custom scripts
+
+/// A custom script file (scripts/*.json): callable from any script, with up to 4 parameters.
+pub struct ScriptFile {
+    pub path: String,
+    pub value: Value,
+}
+
+impl ScriptFile {
+    pub fn id(&self) -> &str {
+        self.value["id"].as_str().unwrap_or("?")
+    }
+    pub fn name(&self) -> &str {
+        self.value["name"].as_str().unwrap_or("?")
+    }
+}
+
+pub fn custom_scripts(p: &Project) -> Vec<ScriptFile> {
+    p.files_in("scripts")
+        .into_iter()
+        .filter(|f| f.ends_with(".json"))
+        .filter_map(|path| Some(ScriptFile { value: p.read_json(&path).filter(|s| s["id"].is_string())?, path }))
+        .collect()
+}
+
+fn file_for(p: &Project, dir: &str, name: &str) -> String {
+    let stem: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let stem = stem.trim_matches('_');
+    let stem = if stem.is_empty() { dir.trim_end_matches('s') } else { stem };
+    (1..)
+        .map(|n| if n == 1 { format!("{dir}/{stem}.json") } else { format!("{dir}/{stem}_{n}.json") })
+        .find(|path| !p.files.contains_key(path))
+        .unwrap()
+}
+
+pub fn add_custom_script(p: &Project, name: &str) -> (Project, String) {
+    let id = new_id(p, "scr");
+    let v = json!({ "format": "gcs-script", "version": 1, "id": id, "name": name, "params": [], "script": [] });
+    (p.with_json(&file_for(p, "scripts", name), &v), id)
+}
+
+pub fn update_custom_script(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project {
+    let Some(mut s) = custom_scripts(p).into_iter().find(|s| s.id() == id) else { return p.clone() };
+    f(&mut s.value);
+    p.with_json(&s.path, &s.value)
+}
+
+pub fn delete_custom_script(p: &Project, id: &str) -> Project {
+    match custom_scripts(p).into_iter().find(|s| s.id() == id) {
+        Some(s) => p.with_file(&s.path, None),
+        None => p.clone(),
+    }
+}
+
+/// Add a parameter (at most 4); returns None when full.
+pub fn add_param(p: &Project, script: &str) -> Option<(Project, String)> {
+    let s = custom_scripts(p).into_iter().find(|s| s.id() == script)?;
+    let n = s.value["params"].as_array().map_or(0, |a| a.len());
+    if n >= 4 {
+        return None;
+    }
+    let id = new_id(p, "prm");
+    let name = unique_name(p, "param");
+    let q = update_custom_script(p, script, |v| {
+        if !v["params"].is_array() {
+            v["params"] = json!([]);
+        }
+        v["params"].as_array_mut().unwrap().push(json!({ "id": id, "name": name }));
+    });
+    Some((q, id))
+}
+
+// ------------------------------------------------------------------ variables
+
+/// Who a variable belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Owner {
+    /// project.json: global variables and flags.
+    Game,
+    Scene(String),
+    Actor(String, String),
+}
+
+/// Every name variables, constants and parameters use, with the id that has it.
+fn all_names(p: &Project) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut add = |o: &Value| {
+        for (id, x) in o.as_object().into_iter().flatten() {
+            out.push((x["name"].as_str().unwrap_or("").to_owned(), id.clone()));
+        }
+    };
+    let pj = project_json(p);
+    add(&pj["variables"]);
+    add(&pj["constants"]);
+    for s in scenes(p) {
+        add(&s.scene["variables"]);
+        for a in s.scene["actors"].as_object().into_iter().flatten().map(|(_, a)| a) {
+            add(&a["variables"]);
+        }
+    }
+    for s in custom_scripts(p) {
+        for x in s.value["params"].as_array().into_iter().flatten() {
+            out.push((x["name"].as_str().unwrap_or("").to_owned(), x["id"].as_str().unwrap_or("").to_owned()));
+        }
+    }
+    out
+}
+
+/// `base_1`, `base_2`, ...: the first no variable, constant or parameter has.
+pub fn unique_name(p: &Project, base: &str) -> String {
+    let names = all_names(p);
+    (1..).map(|n| format!("{base}_{n}")).find(|n| !names.iter().any(|x| &x.0 == n)).unwrap()
+}
+
+/// Whether `name` can name the variable `id`: a word expressions can use, not taken.
+pub fn check_name(p: &Project, id: &str, name: &str) -> Result<(), String> {
+    let ok = name.len() <= 32
+        && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !ok {
+        return Err("letters, digits and _, starting with a letter (up to 32)".into());
+    }
+    if crate::expr::KEYWORDS.contains(&name) {
+        return Err(format!("\"{name}\" is a word expressions use"));
+    }
+    if all_names(p).iter().any(|(n, other)| n == name && other != id) {
+        return Err(format!("something else is called \"{name}\""));
+    }
+    Ok(())
+}
+
+/// The file and the JSON pointer of the `variables` (or `constants`) object holding `id`.
+fn var_home(p: &Project, id: &str) -> Option<(String, String)> {
+    let pj = project_json(p);
+    for k in ["variables", "constants"] {
+        if pj[k].get(id).is_some() {
+            return Some(("project.json".into(), format!("/{k}")));
+        }
+    }
+    for s in scenes(p) {
+        if s.scene["variables"].get(id).is_some() {
+            return Some((s.path, "/variables".into()));
+        }
+        for (a, x) in s.scene["actors"].as_object().into_iter().flatten() {
+            if x["variables"].get(id).is_some() {
+                return Some((s.path.clone(), format!("/actors/{a}/variables")));
+            }
+        }
+    }
+    None
+}
+
+/// Change a variable or constant wherever it lives.
+pub fn update_var(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project {
+    let Some((file, ptr)) = var_home(p, id) else { return p.clone() };
+    let Some(mut root) = p.read_json(&file) else { return p.clone() };
+    if let Some(v) = root.pointer_mut(&format!("{ptr}/{id}")) {
+        f(v);
+    }
+    p.with_json(&file, &root)
+}
+
+pub fn delete_var(p: &Project, id: &str) -> Project {
+    let Some((file, ptr)) = var_home(p, id) else { return p.clone() };
+    let Some(mut root) = p.read_json(&file) else { return p.clone() };
+    if let Some(o) = root.pointer_mut(&ptr).and_then(|o| o.as_object_mut()) {
+        o.remove(id);
+        if o.is_empty() && file != "project.json" {
+            let (holder, key) = ptr.rsplit_once('/').unwrap();
+            if let Some(h) = root.pointer_mut(holder).and_then(|h| h.as_object_mut()) {
+                h.remove(key);
+            }
+        }
+    }
+    p.with_json(&file, &root)
+}
+
+/// A new global number or flag.
+pub fn add_global(p: &Project, flag: bool) -> (Project, String) {
+    let id = new_id(p, "v");
+    let name = unique_name(p, if flag { "flag" } else { "number" });
+    let v = if flag { json!({ "name": name, "kind": "flag" }) } else { json!({ "name": name, "kind": "number" }) };
+    (update_project_json(p, |j| insert(j, "variables", &id, v)), id)
+}
+
+pub fn add_constant(p: &Project) -> (Project, String) {
+    let id = new_id(p, "k");
+    let name = unique_name(p, "constant");
+    (update_project_json(p, |j| insert(j, "constants", &id, json!({ "name": name, "value": 0 }))), id)
+}
+
+/// A scene variable (at most 32) or actor variable (at most 4).
+pub fn add_local(p: &Project, owner: &Owner) -> Result<(Project, String), String> {
+    let id = new_id(p, "v");
+    let name = unique_name(p, "local");
+    let (scene, max) = match owner {
+        Owner::Game => return Ok(add_global(p, false)),
+        Owner::Scene(s) => (s, 32),
+        Owner::Actor(s, _) => (s, 4),
+    };
+    let sc = scene_by_id(p, scene).ok_or("no such scene")?;
+    let holder = match owner {
+        Owner::Actor(_, a) => &sc.scene["actors"][a],
+        _ => &sc.scene,
+    };
+    if holder["variables"].as_object().is_some_and(|o| o.len() >= max) {
+        return Err(format!("{max} is the most it can have"));
+    }
+    let q = update_scene(p, scene, |s| {
+        let h = match owner {
+            Owner::Actor(_, a) => &mut s["actors"][a],
+            _ => s,
+        };
+        insert(h, "variables", &id, json!({ "name": name, "initial": 0 }));
+    });
+    Ok((q, id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::project::tests::example;
+
+    #[test]
+    fn variables_and_custom_scripts() {
+        let p = example();
+        let (q, v) = add_global(&p, false);
+        assert_eq!(project_json(&q)["variables"][&v], json!({ "name": "number_1", "kind": "number" }));
+        assert!(check_name(&q, &v, "talks").unwrap_err().contains("something else"));
+        assert!(check_name(&q, &v, "number_1").is_ok(), "its own name");
+        assert!(check_name(&q, &v, "2x").is_err());
+        assert!(check_name(&q, &v, "and").is_err());
+        let q = update_var(&q, &v, |x| x["name"] = "gold".into());
+        assert_eq!(project_json(&q)["variables"][&v]["name"], "gold");
+        let q = delete_var(&q, &v);
+        assert!(project_json(&q)["variables"].get(&v).is_none());
+        let (q, k) = add_constant(&q);
+        assert_eq!(project_json(&q)["constants"][&k]["name"], "constant_1");
+
+        let owner = Owner::Actor("sc_room".into(), "a_old_man".into());
+        let mut q = q;
+        for _ in 0..4 {
+            q = add_local(&q, &owner).unwrap().0;
+        }
+        assert!(add_local(&q, &owner).unwrap_err().contains("4 is the most"));
+        let (q, sv) = add_local(&q, &Owner::Scene("sc_garden".into())).unwrap();
+        assert_eq!(scene_by_id(&q, "sc_garden").unwrap().scene["variables"][&sv]["initial"], 0);
+        let q = delete_var(&q, &sv);
+        assert!(scene_by_id(&q, "sc_garden").unwrap().scene.get("variables").is_none(), "an empty variables goes");
+
+        let (q, s) = add_custom_script(&q, "Give gold");
+        assert!(q.files.contains_key("scripts/give_gold.json"));
+        let (q, prm) = add_param(&q, &s).unwrap();
+        assert_eq!(custom_scripts(&q)[0].value["params"][0]["id"], prm.as_str());
+        let mut r = q.clone();
+        for _ in 0..3 {
+            r = add_param(&r, &s).unwrap().0;
+        }
+        assert!(add_param(&r, &s).is_none());
+        assert!(custom_scripts(&delete_custom_script(&q, &s)).is_empty());
+        gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
 
     #[test]
     fn ids_scenes_and_walls() {
