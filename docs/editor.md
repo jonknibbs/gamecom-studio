@@ -43,6 +43,9 @@ crates/gc-editor
   app.rs       the window: menu, navigation, dialogs, Play, Export, build problems
   script_ui.rs the event list and a form per event
   variables.rs the Variables view, scene and actor variables, custom scripts
+  assets.rs    sprites and backgrounds: import (PNG, Aseprite tags), import settings,
+               animations, facing layouts, frames, uses, the ROM cost, the preview's timing
+  assets_ui.rs the Sprites and Backgrounds views
   settings.rs, world.rs, scene.rs   the views
 ```
 
@@ -74,8 +77,12 @@ crates/gc-editor
 | 2 | New from a template, open and save folders (only changed files are written), undo and redo, settings | done |
 | 3 | World view, scene editor (background, walls, actors, triggers and doors, the start), inspector | done |
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
-| 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | next |
-| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | |
+| 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
+| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | next |
+
+Left from the plan's asset sections for later: re-importing a source file when it is saved
+outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
+frame events (they wait for the engine), and the image bank map in Settings.
 
 ## Using it
 
@@ -108,6 +115,24 @@ crates/gc-editor
   entering it) and an actor's (up to 4) are in their inspectors.
 - **Scripts** (left, **+ Script**): scripts any script can call (Control > Call a script),
   with up to 4 parameters, which are variables inside the script.
+- **Sprites** (left, **+ Sprite**): import a PNG sheet (asked for the frame size; every cell
+  with something drawn becomes a frame of `idle`) or an Aseprite file (tags become animations;
+  `walk_down`, `walk_up` and `walk_side` make one `walk` with three facings; durations are
+  kept, in ticks). A sprite's view: its animations (+ Animation, rename, how it plays, delete),
+  the facing layout (one set, right mirrored for left, or down, up and right, with an optional
+  left set of its own) and a tab per set; the selected frame large, with the origin (red
+  cross, set by clicking) and the hitbox (yellow), and the frame before it as an onion skin;
+  the preview at true speed, actual size and 3x, mirrored to check facing left; the timeline,
+  each frame as wide as it lasts; and the picture, where clicking a cell (or an Aseprite
+  frame) adds it after the selected frame. The inspector has the name, the picture (Replace
+  picture... keeps the frames), the shades, the hitbox, the ROM cost and where the sprite is
+  used, and the selected frame's duration (ticks and ms), origin, place in the picture, move,
+  duplicate and delete. Renaming an animation updates actors that start in it.
+- **Backgrounds** (left, **+ Background**): a 200x160 PNG, shown as the file has it beside how
+  the cart shows it. **Shades**: a picture of up to 4 colours maps each colour to a shade,
+  which can be changed (the colours swap); a picture of more colours has dithering,
+  brightness and contrast. Sprites have the same settings. A sprite or background that's used
+  can't be deleted; the message says where it's used.
 - **Play**: arrows for the D-pad, Z for A, X for B, C for C, V for D, Enter for Pause; the
   mouse on the screen is the stylus.
 
@@ -120,6 +145,14 @@ crates/gc-editor
 - `tests/two_rooms.rs`: a two-room game made only with the editor's operations (New, a scene,
   a door in the doorway, an actor that speaks) builds and plays: the player walks through
   the door, arrives where it says and opens the actor's text box with A.
+- `src/assets.rs`: importing backgrounds (wrong sizes refused, replaced, deleted with their
+  picture when unused) and sprites (a PNG sheet's drawn cells; Aseprite tags grouped into
+  facings, sets that don't go together split, an `idle` made when missing), renaming and
+  deleting animations with the actors that use them, layouts, frame edits, the preview's
+  frame order (ping-pong), colour orders, and each result building.
+- `tests/assets.rs`: a background imported and given reversed shades, and a two-frame sprite
+  cut from a PNG sheet, in a game run in the emulator: the screen matches the editor's
+  conversion pixel for pixel, the actor stands on its origin, and both frames play.
 - `tests/events.rs`: a game scripted only with the editor's operations and parsed
   expressions (a custom script with a parameter, a variable and a flag, an if with an else,
   text printing a variable) builds and runs in the emulator; the test reads the variables
@@ -131,7 +164,10 @@ crates/gc-editor
   a tree), types a mistake (explained, project unchanged), undoes the typing in one step,
   adds an event through the + Event menu, and renames a variable in the Variables view
   (the script's summary changes, its file doesn't). Each step is saved as `gcstudio-ui-*.png` in the temp
-  folder. kittest also checks that every widget has an accessible name.
+  folder. A third test opens the hero's sprite, adds a frame by clicking the picture, sets an
+  origin by clicking the frame, undoes it, renames an animation, imports a background and
+  deletes it, and imports a PNG sheet through the frame-size dialog. kittest also checks that
+  every widget has an accessible name.
 
 Things the UI test found: egui's built-in fonts have no ✓ ▶ ■ ↶ ↷ glyphs (the labels are
 words now); the canvas needed a fixed widget id to keep its click state; and a drag's grab

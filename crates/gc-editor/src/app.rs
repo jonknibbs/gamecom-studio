@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, TextureOptions, Ui};
 
+use crate::assets::Kind;
+use crate::assets_ui::{BackgroundUi, SpriteUi};
 use crate::config::Config;
 use crate::history::History;
 use crate::images::Images;
@@ -13,7 +15,7 @@ use crate::project::{Project, changed_paths, read_folder, save_to_folder};
 use crate::scene::SceneUi;
 use crate::script_ui::ScriptUi;
 use crate::world::WorldUi;
-use crate::{model, scene, settings, template, variables, world};
+use crate::{assets, assets_ui, model, scene, settings, template, variables, world};
 
 #[derive(Clone, PartialEq, Eq)]
 enum View {
@@ -23,6 +25,8 @@ enum View {
     Scene(String),
     /// A custom script, by id.
     Script(String),
+    Sprite(String),
+    Background(String),
 }
 
 enum Dialog {
@@ -31,6 +35,17 @@ enum Dialog {
     NewScript(String),
     /// Replacing the project would lose unsaved changes: ask first.
     Discard(Project, Option<PathBuf>),
+    /// A PNG sheet to import as a sprite: the size of its frames.
+    SpriteSheet(Sheet),
+}
+
+/// A PNG on its way to being a sprite.
+struct Sheet {
+    file: String,
+    data: Vec<u8>,
+    pens: gc_studio::image::Pens,
+    w: usize,
+    h: usize,
 }
 
 /// What a dialog's button does once the dialog is closed.
@@ -44,6 +59,8 @@ pub struct App {
     view: View,
     images: Images,
     scene_ui: Option<SceneUi>,
+    sprite_ui: Option<SpriteUi>,
+    background_ui: Option<BackgroundUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
@@ -64,6 +81,8 @@ impl App {
             view: View::World,
             images: Images::default(),
             scene_ui: None,
+            sprite_ui: None,
+            background_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
             build: None,
@@ -95,6 +114,59 @@ impl App {
             View::Variables => "variables".into(),
             View::Scene(id) => format!("scene:{id}"),
             View::Script(id) => format!("script:{id}"),
+            View::Sprite(id) => format!("sprite:{id}"),
+            View::Background(id) => format!("background:{id}"),
+        }
+    }
+
+    pub fn sprite_ui(&self) -> Option<&SpriteUi> {
+        self.sprite_ui.as_ref()
+    }
+
+    /// Import a picture as a sprite or background, as if picked in the file dialog: a
+    /// background or an Aseprite sprite is added and opened; a PNG sprite first asks for the
+    /// size of its frames.
+    pub fn import(&mut self, kind: Kind, file: &str, data: Vec<u8>) {
+        if kind == Kind::Sprite && !assets::is_aseprite(file) {
+            match gc_studio::source_pens(file, &data, &Default::default()) {
+                Ok((pens, _)) => {
+                    let (w, h) = assets::guess_frame(pens.w, pens.h);
+                    self.dialog = Some(Dialog::SpriteSheet(Sheet { file: file.to_owned(), data, pens, w, h }));
+                }
+                Err(e) => self.note = format!("Couldn't import {file}: {e}"),
+            }
+            return;
+        }
+        let done = match kind {
+            Kind::Sprite => assets::import_sprite(self.project(), file, &data, (0, 0)),
+            Kind::Background => assets::import_background(self.project(), file, &data),
+        };
+        self.imported(kind, file, done);
+    }
+
+    fn imported(&mut self, kind: Kind, file: &str, done: Result<(Project, String), String>) {
+        match done {
+            Ok((p, id)) => {
+                self.history.apply(p, None);
+                self.note = format!("Imported {file}.");
+                self.go(match kind {
+                    Kind::Sprite => View::Sprite(id),
+                    Kind::Background => View::Background(id),
+                });
+            }
+            Err(e) => self.note = format!("Couldn't import {file}: {e}"),
+        }
+    }
+
+    fn pick_import(&mut self, kind: Kind) {
+        let (title, exts): (&str, &[&str]) = match kind {
+            Kind::Sprite => ("Import a sprite (PNG or Aseprite)", &["png", "aseprite", "ase"]),
+            Kind::Background => ("Import a background (a 200x160 PNG)", &["png"]),
+        };
+        match assets_ui::pick_file(title, exts) {
+            Some(Ok((name, data))) => self.import(kind, &name, data),
+            Some(Err(e)) => self.note = e,
+            None => {}
         }
     }
 
@@ -128,6 +200,8 @@ impl App {
         self.dir = dir;
         self.view = View::World;
         self.scene_ui = None;
+        self.sprite_ui = None;
+        self.background_ui = None;
         self.scripts = ScriptUi::default();
         self.console = None;
         self.build = None;
@@ -317,6 +391,27 @@ impl App {
                 go = Some(v);
             }
         }
+        for (kind, title, button, hint) in [
+            (Kind::Sprite, "SPRITES", "+ Sprite", "Import a PNG sheet or an Aseprite file"),
+            (Kind::Background, "BACKGROUNDS", "+ Background", "Import a 200x160 PNG"),
+        ] {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).small().weak());
+                if ui.small_button(button).on_hover_text(hint).clicked() {
+                    self.pick_import(kind);
+                }
+            });
+            for a in assets::all(self.project(), kind) {
+                let v = match kind {
+                    Kind::Sprite => View::Sprite(a.id().to_owned()),
+                    Kind::Background => View::Background(a.id().to_owned()),
+                };
+                if ui.selectable_label(self.view == v, a.name()).clicked() {
+                    go = Some(v);
+                }
+            }
+        }
         ui.add_space(8.0);
         ui.collapsing("Files", |ui| {
             for f in self.project().files.keys() {
@@ -334,6 +429,16 @@ impl App {
             && self.scene_ui.as_ref().is_none_or(|s| &s.scene != id)
         {
             self.scene_ui = Some(SceneUi::new(id));
+        }
+        if let View::Sprite(id) = &v
+            && self.sprite_ui.as_ref().is_none_or(|s| &s.sprite != id)
+        {
+            self.sprite_ui = Some(SpriteUi::new(id));
+        }
+        if let View::Background(id) = &v
+            && self.background_ui.as_ref().is_none_or(|s| &s.id != id)
+        {
+            self.background_ui = Some(BackgroundUi::new(id));
         }
         self.view = v;
     }
@@ -468,6 +573,33 @@ impl App {
                         }
                     });
                 }
+                Dialog::SpriteSheet(sh) => {
+                    ui.heading("Import a sprite");
+                    ui.label(format!("{}: {}x{} pixels. How big is each frame?", sh.file, sh.pens.w, sh.pens.h));
+                    ui.horizontal(|ui| {
+                        let lw = ui.label("Width").id;
+                        ui.add(egui::DragValue::new(&mut sh.w).range(1..=sh.pens.w)).labelled_by(lw);
+                        let lh = ui.label("Height").id;
+                        ui.add(egui::DragValue::new(&mut sh.h).range(1..=sh.pens.h)).labelled_by(lh);
+                    });
+                    let n = assets::drawn_cells(&sh.pens, sh.w, sh.h).len();
+                    ui.weak(format!(
+                        "{n} frame(s) have something drawn in them. They play in order as \"idle\"; make other animations from them in the sprite's view."
+                    ));
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(n > 0, egui::Button::new("Import")).clicked() {
+                            action = Some(Box::new(|app: &mut App| {
+                                if let Some(Dialog::SpriteSheet(sh)) = app.dialog.take() {
+                                    let done = assets::import_sprite(app.project(), &sh.file, &sh.data, (sh.w, sh.h));
+                                    app.imported(Kind::Sprite, &sh.file, done);
+                                }
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
                 Dialog::Discard(..) => {
                     ui.heading("Unsaved changes");
                     ui.label("Your changes since the last save will be lost.");
@@ -487,7 +619,7 @@ impl App {
             }
         });
         if let Some(a) = action {
-            let keep = matches!(self.dialog, Some(Dialog::Discard(..)));
+            let keep = matches!(self.dialog, Some(Dialog::Discard(..) | Dialog::SpriteSheet(..)));
             if !keep {
                 self.dialog = None;
             }
@@ -531,6 +663,20 @@ impl eframe::App for App {
                     }
                     None => {}
                 },
+                View::Sprite(id) => {
+                    let st = self.sprite_ui.get_or_insert_with(|| SpriteUi::new(&id));
+                    if let Some(note) = assets_ui::sprite(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
+                        self.note = note;
+                        self.go(View::World);
+                    }
+                }
+                View::Background(id) => {
+                    let st = self.background_ui.get_or_insert_with(|| BackgroundUi::new(&id));
+                    if let Some(note) = assets_ui::background(ui, &mut self.history, &mut self.images, st) {
+                        self.note = note;
+                        self.go(View::World);
+                    }
+                }
                 View::Scene(id) => {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     if let Some(note) = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
@@ -545,6 +691,8 @@ impl eframe::App for App {
         let gone = match &self.view {
             View::Scene(id) => model::scene_by_id(self.project(), id).is_none(),
             View::Script(id) => !model::custom_scripts(self.project()).iter().any(|s| s.id() == id),
+            View::Sprite(id) => assets::find(self.project(), Kind::Sprite, id).is_none(),
+            View::Background(id) => assets::find(self.project(), Kind::Background, id).is_none(),
             _ => false,
         };
         if gone {

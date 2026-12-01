@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Color32, ColorImage, TextureHandle, TextureOptions};
-use gc_studio::image::Pens;
+use gc_studio::image::{Pens, Rgba};
 use serde_json::Value;
 
 use crate::project::Project;
@@ -34,6 +34,7 @@ pub struct Images {
     /// (path, import settings) -> (the file's pointer, its picture).
     pictures: HashMap<(String, String), (usize, Converted)>,
     textures: HashMap<String, (usize, TextureHandle)>,
+    originals: HashMap<String, (usize, Arc<Result<Rgba, String>>)>,
 }
 
 impl Images {
@@ -50,6 +51,20 @@ impl Images {
         let pic = Arc::new(convert(path, data, owner));
         self.pictures.insert(key, (ptr, pic.clone()));
         pic
+    }
+
+    /// `path` as its file has it, in colour (for "before" previews).
+    pub fn original(&mut self, p: &Project, path: &str) -> Arc<Result<Rgba, String>> {
+        let Some(data) = p.files.get(path) else { return Arc::new(Err(format!("{path} is missing"))) };
+        let ptr = Arc::as_ptr(data) as usize;
+        if let Some((at, img)) = self.originals.get(path)
+            && *at == ptr
+        {
+            return img.clone();
+        }
+        let img = Arc::new(original(path, data));
+        self.originals.insert(path.to_owned(), (ptr, img.clone()));
+        img
     }
 
     /// A texture for pens (a background or a frame), made once per `key` and `version`.
@@ -110,10 +125,28 @@ pub fn standing_frame<'a>(sprite: &'a Value, dir: &str, anim: Option<&str>) -> O
 
 /// A frame's rectangle in its sprite's picture.
 pub fn frame_rect(frame: &Value, pic: &Picture) -> (usize, usize, usize, usize) {
-    let g = |k: &str| frame["rect"][k].as_u64().unwrap_or(0) as usize;
-    match (frame["rect"].is_object(), pic.frame) {
-        (true, _) => (g("x"), g("y"), g("w"), g("h")),
-        (false, Some((w, h))) => (frame["sourceFrame"].as_u64().unwrap_or(0) as usize * w, 0, w, h),
-        _ => (0, 0, 1, 1),
+    crate::assets::frame_rect(frame, pic.frame)
+}
+
+/// A picture as its file has it, in colour: a PNG, or an Aseprite file's frames side by side
+/// (as `gc_studio::source_pens` lays them out).
+fn original(path: &str, data: &[u8]) -> Result<Rgba, String> {
+    if !crate::assets::is_aseprite(path) {
+        return gc_studio::image::decode_png(data);
     }
+    let ase = gc_studio::aseprite::decode(data)?;
+    let n = ase.frames.len();
+    let mut strip = Rgba { w: ase.w * n, h: ase.h, px: vec![[0; 4]; ase.w * n * ase.h] };
+    for (i, f) in ase.frames.iter().enumerate() {
+        for y in 0..ase.h {
+            strip.px[y * strip.w + i * ase.w..][..ase.w].copy_from_slice(&f.px[y * ase.w..][..ase.w]);
+        }
+    }
+    Ok(strip)
+}
+
+/// An RGBA picture as an image.
+pub fn rgba_image(img: &Rgba) -> ColorImage {
+    let px = img.px.iter().map(|c| Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])).collect();
+    ColorImage::new([img.w, img.h], px)
 }

@@ -262,6 +262,7 @@ pub fn decode(data: &[u8]) -> Result<Ase, String> {
 
 /// Writing, for tests: an RGBA file with one layer per entry of `layers` (name, visible)
 /// and, per frame, a compressed cel per layer (x, y, w, h, pixels), or a link to frame n.
+/// Frames last 100 ms; `tags` are (name, first frame, last frame).
 #[doc(hidden)]
 pub mod write {
     pub enum CelSpec {
@@ -276,7 +277,7 @@ pub mod write {
         c
     }
 
-    pub fn file(w: u16, h: u16, layers: &[(&str, bool)], frames: &[Vec<Option<CelSpec>>], tag: Option<(&str, u16, u16)>) -> Vec<u8> {
+    pub fn file(w: u16, h: u16, layers: &[(&str, bool)], frames: &[Vec<Option<CelSpec>>], tags: &[(&str, u16, u16)]) -> Vec<u8> {
         let mut body = vec![];
         for (fi, cels) in frames.iter().enumerate() {
             let mut chunks = vec![];
@@ -291,14 +292,16 @@ pub mod write {
                     l.extend(name.bytes());
                     chunks.push(chunk(0x2004, &l));
                 }
-                if let Some((name, from, to)) = tag {
-                    let mut t = 1u16.to_le_bytes().to_vec();
+                if !tags.is_empty() {
+                    let mut t = (tags.len() as u16).to_le_bytes().to_vec();
                     t.extend([0u8; 8]);
-                    t.extend(from.to_le_bytes());
-                    t.extend(to.to_le_bytes());
-                    t.extend([0u8; 13]);
-                    t.extend((name.len() as u16).to_le_bytes());
-                    t.extend(name.bytes());
+                    for (name, from, to) in tags {
+                        t.extend(from.to_le_bytes());
+                        t.extend(to.to_le_bytes());
+                        t.extend([0u8; 13]);
+                        t.extend((name.len() as u16).to_le_bytes());
+                        t.extend(name.bytes());
+                    }
                     chunks.push(chunk(0x2018, &t));
                 }
             }
@@ -372,7 +375,7 @@ mod tests {
                 ],
                 vec![Some(CelSpec::Link(0)), None, None],
             ],
-            Some(("walk", 0, 1)),
+            &[("walk", 0, 1)],
         );
         let a = decode(&f).unwrap();
         assert_eq!((a.w, a.h, a.frames.len()), (4, 3, 2));

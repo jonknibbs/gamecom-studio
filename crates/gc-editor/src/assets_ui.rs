@@ -1,0 +1,831 @@
+//! The Sprites and Backgrounds views: the picture as its file has it and as the cart will show
+//! it, import settings, and for a sprite its animations, a timeline of frames, a preview at
+//! true speed, and the picture to pick frames from.
+
+use std::sync::Arc;
+
+use egui::{Align2, Color32, ComboBox, DragValue, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, Ui, pos2, vec2};
+use serde_json::{Map, Value};
+
+use crate::assets::{self, Kind, Layout};
+use crate::history::History;
+use crate::images::{Images, Picture, color_image, rgba_image};
+use crate::project::Project;
+use crate::script_ui::{self, ScriptUi};
+
+const SHADES: [&str; 4] = ["Lightest (pen 0)", "Light (pen 1)", "Dark (pen 2)", "Darkest (pen 3)"];
+const DITHERS: [(&str, &str); 3] = [("none", "None"), ("ordered", "Ordered (a regular pattern)"), ("diffusion", "Diffusion (scattered dots)")];
+/// Behind see-through pixels.
+const BACKDROP: Color32 = Color32::from_rgb(0x3a, 0x40, 0x48);
+
+fn uv() -> Rect {
+    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
+}
+
+fn version(p: &Project, path: &str) -> usize {
+    p.files.get(path).map_or(0, |d| Arc::as_ptr(d) as usize)
+}
+
+/// A picture's pens as a texture (pen 0 see-through if `transparent`).
+fn pens_texture(ui: &Ui, images: &mut Images, p: &Project, owner: &Value, pic: &Picture, transparent: bool) -> TextureHandle {
+    let path = owner["source"].as_str().unwrap_or("");
+    let key = format!("pens:{path}:{}:{transparent}", owner["import"]);
+    images.texture(ui.ctx(), &key, version(p, path), || color_image(&pic.pens, (0, 0, pic.pens.w, pic.pens.h), false, transparent))
+}
+
+/// A frame of a sprite as a texture (the same key the scene view uses), and its rectangle.
+fn frame_texture(ui: &Ui, images: &mut Images, p: &Project, s: &Value, pic: &Picture, frame: &Value, mirror: bool) -> (TextureHandle, (usize, usize, usize, usize)) {
+    let path = s["source"].as_str().unwrap_or("");
+    let r = crate::images::frame_rect(frame, pic);
+    let key = format!("frame:{path}:{r:?}:{mirror}:{}", s["import"]);
+    (images.texture(ui.ctx(), &key, version(p, path), || color_image(&pic.pens, r, mirror, true)), r)
+}
+
+fn origin(f: &Value) -> (i64, i64) {
+    (f["origin"]["x"].as_i64().unwrap_or(0), f["origin"]["y"].as_i64().unwrap_or(0))
+}
+
+fn drag_num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -> Option<i64> {
+    let mut x = v;
+    let l = ui.label(label).id;
+    ui.add(DragValue::new(&mut x).range(range)).labelled_by(l).changed().then_some(x)
+}
+
+/// Pick a file, read it: (its name, its bytes).
+pub fn pick_file(title: &str, exts: &[&str]) -> Option<Result<(String, Vec<u8>), String>> {
+    let path = rfd::FileDialog::new().set_title(title).add_filter("Pictures", exts).pick_file()?;
+    let name = path.file_name().map_or("picture".into(), |n| n.to_string_lossy().into_owned());
+    Some(std::fs::read(&path).map(|d| (name, d)).map_err(|e| format!("Couldn't read {}: {e}", path.display())))
+}
+
+fn exts(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Sprite => &["png", "aseprite", "ase"],
+        Kind::Background => &["png"],
+    }
+}
+
+/// The name field, Replace picture... and the import settings of a sprite or a background.
+fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value, problem: &mut Option<String>) {
+    let id = v["id"].as_str().unwrap_or("").to_owned();
+    let ln = ui.label("Name").id;
+    let mut name = v["name"].as_str().unwrap_or("").to_owned();
+    if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+        h.apply(assets::update(p, kind, &id, |v| v["name"] = name.clone().into()), Some(&format!("asset:{id}:name")));
+    }
+    ui.horizontal(|ui| {
+        ui.weak(format!("Picture: {}", v["source"].as_str().unwrap_or("?")));
+        if ui.button("Replace picture...").on_hover_text("Pick a new version of the picture; the frames and settings stay").clicked()
+            && let Some(file) = pick_file("A new picture", exts(kind))
+        {
+            match file.and_then(|(name, data)| assets::replace_source(p, kind, &id, &name, &data)) {
+                Ok(np) => {
+                    h.apply(np, None);
+                    *problem = None;
+                }
+                Err(e) => *problem = Some(e),
+            }
+        }
+    });
+    import_settings(ui, h, p, images, kind, v);
+}
+
+/// How the picture becomes shades: a shade per colour for pictures of up to 4 colours, else
+/// dithering, brightness and contrast.
+fn import_settings(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value) {
+    let id = v["id"].as_str().unwrap_or("").to_owned();
+    let path = v["source"].as_str().unwrap_or("").to_owned();
+    let orig = images.original(p, &path);
+    let Ok(orig) = orig.as_ref() else { return };
+    let pic = images.picture(p, &path, v);
+    let set = |h: &mut History, tag: Option<&str>, f: &dyn Fn(&mut Map<String, Value>)| {
+        h.apply(
+            assets::update(p, kind, &id, |v| {
+                let mut m = v["import"].as_object().cloned().unwrap_or_default();
+                f(&mut m);
+                match v.as_object_mut() {
+                    Some(o) if m.is_empty() => {
+                        o.shift_remove("import");
+                    }
+                    _ => v["import"] = Value::Object(m),
+                }
+            }),
+            tag,
+        )
+    };
+    let colours = assets::colours(orig);
+    ui.add_space(4.0);
+    ui.strong("Shades");
+    if colours.len() <= 4 {
+        let see = if kind == Kind::Sprite { " The lightest is see-through in sprites." } else { "" };
+        ui.weak(format!("The picture has {} colour(s), and each becomes one shade.{see}", colours.len()));
+        // Each colour's pen, read from the converted picture.
+        let pens = pic.as_ref().as_ref().ok().map(|x| &x.pens);
+        let pen_of = |c: [u8; 3]| {
+            let i = orig.px.iter().position(|q| q[3] >= 128 && [q[0], q[1], q[2]] == c);
+            i.and_then(|i| pens.map(|pp| pp.px[i])).unwrap_or(0)
+        };
+        let now: Vec<([u8; 3], u8)> = colours.iter().map(|&c| (c, pen_of(c))).collect();
+        egui::Grid::new(("shades", &id)).num_columns(3).show(ui, |ui| {
+            for (i, &(c, pen)) in now.iter().enumerate() {
+                let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                ui.painter().rect_filled(r, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
+                let l = ui.label(assets::hex(c)).id;
+                let _ = ComboBox::from_id_salt(("pen", &id, i))
+                    .selected_text(SHADES[pen as usize & 3])
+                    .show_ui(ui, |ui| {
+                        for (k, name) in SHADES.iter().enumerate() {
+                            if ui.selectable_label(k == pen as usize, *name).clicked() && k != pen as usize {
+                                // Swap with the colour that had this shade.
+                                let next: Vec<([u8; 3], u8)> = now
+                                    .iter()
+                                    .map(|&(o, op)| if o == c { (o, k as u8) } else if op == k as u8 { (o, pen) } else { (o, op) })
+                                    .collect();
+                                let order = assets::colour_order(&next);
+                                set(h, None, &|m| {
+                                    m.insert("colourOrder".into(), order.clone());
+                                });
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.end_row();
+            }
+        });
+        if v["import"]["colourOrder"].is_array() && ui.button("Shades by brightness").on_hover_text("Lightest colour to the lightest shade").clicked() {
+            set(h, None, &|m| {
+                m.remove("colourOrder");
+            });
+        }
+        return;
+    }
+    ui.weak("The picture has more than 4 colours: it becomes 4 shades by brightness.");
+    let imp = &v["import"];
+    let dither = imp["dither"].as_str().unwrap_or("none").to_owned();
+    let ld = ui.label("Dithering").id;
+    let shown = DITHERS.iter().find(|d| d.0 == dither).map_or("None", |d| d.1);
+    let _ = ComboBox::from_id_salt(("dither", &id))
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (k, name) in DITHERS {
+                if ui.selectable_label(k == dither, name).clicked() {
+                    set(h, None, &|m| {
+                        if k == "none" {
+                            m.remove("dither");
+                        } else {
+                            m.insert("dither".into(), k.into());
+                        }
+                    });
+                }
+            }
+        })
+        .response
+        .labelled_by(ld);
+    for (key, label) in [("brightness", "Brightness"), ("contrast", "Contrast")] {
+        let mut x = imp[key].as_i64().unwrap_or(0);
+        let l = ui.label(label).id;
+        if ui.add(egui::Slider::new(&mut x, -100..=100)).labelled_by(l).changed() {
+            set(h, Some(&format!("import:{id}:{key}")), &|m| {
+                if x == 0 {
+                    m.remove(key);
+                } else {
+                    m.insert(key.into(), x.into());
+                }
+            });
+        }
+    }
+    if imp.is_object() && ui.button("Reset").clicked() {
+        set(h, None, &|m| {
+            m.remove("dither");
+            m.remove("brightness");
+            m.remove("contrast");
+        });
+    }
+}
+
+/// The picture as the file has it beside how the cart shows it, `z` times size.
+fn before_after(ui: &mut Ui, p: &Project, images: &mut Images, v: &Value, pic: &Picture, z: f32, transparent: bool) {
+    let path = v["source"].as_str().unwrap_or("");
+    let orig = images.original(p, path);
+    let size = vec2(pic.pens.w as f32 * z, pic.pens.h as f32 * z);
+    ui.horizontal(|ui| {
+        if let Ok(o) = orig.as_ref() {
+            let t = images.texture(ui.ctx(), &format!("orig:{path}"), version(p, path), || rgba_image(o));
+            ui.vertical(|ui| {
+                ui.weak("The picture");
+                let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+                ui.painter().rect_filled(r, 0.0, BACKDROP);
+                ui.painter().image(t.id(), r, uv(), Color32::WHITE);
+            });
+        }
+        let t = pens_texture(ui, images, p, v, pic, transparent);
+        ui.vertical(|ui| {
+            ui.weak("On the Game.com");
+            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+            ui.painter().rect_filled(r, 0.0, BACKDROP);
+            ui.painter().image(t.id(), r, uv(), Color32::WHITE);
+        });
+    });
+}
+
+// ---------------------------------------------------------------- backgrounds
+
+pub struct BackgroundUi {
+    pub id: String,
+    problem: Option<String>,
+}
+
+impl BackgroundUi {
+    pub fn new(id: &str) -> Self {
+        BackgroundUi { id: id.to_owned(), problem: None }
+    }
+}
+
+/// The Backgrounds view. Returns Some(note) when the background was deleted.
+pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut BackgroundUi) -> Option<String> {
+    let p = h.present.clone();
+    let Some(a) = assets::find(&p, Kind::Background, &st.id) else {
+        ui.label("This background is missing.");
+        return None;
+    };
+    let mut out = None;
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.heading("Background");
+        common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem);
+        ui.add_space(6.0);
+        let pic = images.picture(&p, a.source(), &a.v);
+        match pic.as_ref() {
+            Ok(pic) => before_after(ui, &p, images, &a.v, pic, 2.0, false),
+            Err(e) => {
+                ui.colored_label(ui.visuals().error_fg_color, e);
+            }
+        }
+        ui.weak("8,000 bytes of ROM (a whole screen at 2 bits a pixel).");
+        let uses = assets::background_uses(&p, &st.id);
+        ui.weak(if uses.is_empty() { "No scene uses it yet: pick it in a scene's inspector.".into() } else { format!("Used by: {}", uses.join(", ")) });
+        if ui.button("Delete background").clicked() {
+            match assets::delete(&p, Kind::Background, &st.id) {
+                Ok(np) => {
+                    h.apply(np, None);
+                    out = Some("Background deleted.".into());
+                }
+                Err(e) => st.problem = Some(e),
+            }
+        }
+        if let Some(m) = &st.problem {
+            ui.colored_label(ui.visuals().error_fg_color, m);
+        }
+    });
+    out
+}
+
+// ---------------------------------------------------------------- sprites
+
+pub struct SpriteUi {
+    pub sprite: String,
+    pub anim: String,
+    pub set: String,
+    pub frame: usize,
+    /// The cell size for picking frames from a PNG sheet (None: the selected frame's size).
+    pub grid: Option<(usize, usize)>,
+    pub playing: bool,
+    pub onion: bool,
+    /// Show a right-facing set as the cart shows it facing left.
+    pub mirror: bool,
+    pub problem: Option<String>,
+    /// Where the picture to pick frames from was drawn, and its zoom (for tests).
+    pub sheet: Option<(Rect, f32)>,
+    /// Where the selected frame was drawn in the frame view, and its zoom (for tests).
+    pub frame_view: Option<(Rect, f32)>,
+}
+
+impl SpriteUi {
+    pub fn new(sprite: &str) -> Self {
+        SpriteUi {
+            sprite: sprite.to_owned(),
+            anim: String::new(),
+            set: String::new(),
+            frame: 0,
+            grid: None,
+            playing: true,
+            onion: false,
+            mirror: false,
+            problem: None,
+            sheet: None,
+            frame_view: None,
+        }
+    }
+
+    /// Keep the selection on things that exist.
+    fn fix(&mut self, s: &Value) {
+        let names = assets::anim_names(s);
+        if !names.contains(&self.anim) {
+            self.anim = names.first().cloned().unwrap_or_default();
+            self.frame = 0;
+        }
+        let sets = assets::sets_of(&s["animations"][&self.anim]);
+        if !sets.contains(&self.set) {
+            self.set = sets.first().cloned().unwrap_or_default();
+        }
+        let n = assets::frames(s, &self.anim, &self.set).len();
+        if self.frame >= n {
+            self.frame = n.saturating_sub(1);
+        }
+    }
+}
+
+fn set_label(set: &str, left: bool) -> &'static str {
+    match set {
+        "all" => "Every direction",
+        "down" => "Down",
+        "up" => "Up",
+        "side" if left => "Right",
+        "side" => "Right (mirrored for left)",
+        "left" => "Left",
+        _ => "?",
+    }
+}
+
+/// The Sprites view. Returns Some(note) when the sprite was deleted.
+pub fn sprite(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SpriteUi, su: &mut ScriptUi) -> Option<String> {
+    let p = h.present.clone();
+    let Some(a) = assets::find(&p, Kind::Sprite, &st.sprite) else {
+        ui.label("This sprite is missing.");
+        return None;
+    };
+    let s = a.v;
+    st.fix(&s);
+    let pic = images.picture(&p, s["source"].as_str().unwrap_or(""), &s);
+    let mut closed = None;
+    egui::Panel::right("sprite-inspector").resizable(true).default_size(340.0).min_size(280.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            closed = inspector(ui, h, &p, images, &s, &pic, st);
+        });
+    });
+    egui::CentralPanel::default().show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("sprite-main").show(ui, |ui| match pic.as_ref() {
+            Ok(pic) => main(ui, h, &p, images, &s, pic, st, su),
+            Err(e) => {
+                ui.colored_label(ui.visuals().error_fg_color, e);
+            }
+        });
+    });
+    closed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi, su: &mut ScriptUi) {
+    let sid = st.sprite.clone();
+    let err = ui.visuals().error_fg_color;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("ANIMATIONS").small().weak());
+        for n in assets::anim_names(s) {
+            if ui.selectable_label(st.anim == n, &n).clicked() {
+                st.anim = n;
+                st.frame = 0;
+            }
+        }
+        if ui.button("+ Animation").clicked() {
+            let name = (1..).map(|i| if i == 1 { "new".to_owned() } else { format!("new_{i}") }).find(|n| s["animations"].get(n).is_none()).unwrap();
+            match assets::add_animation(p, &sid, &name) {
+                Ok(np) => {
+                    h.apply(np, None);
+                    st.anim = name;
+                    st.frame = 0;
+                }
+                Err(e) => st.problem = Some(e),
+            }
+        }
+    });
+    let anim = s["animations"][&st.anim].clone();
+    if anim.is_null() {
+        return;
+    }
+    let an = st.anim.clone();
+    let mode = anim["loop"].as_str().unwrap_or("loop").to_owned();
+    let (layout, left) = assets::layout_of(&anim);
+    ui.horizontal_wrapped(|ui| {
+        let key = format!("anim-name:{sid}");
+        let l = ui.label("Animation name").id;
+        let (r, changed) = script_ui::buffered(ui, su, &key, &an, |t| TextEdit::singleline(t).desired_width(110.0));
+        r.labelled_by(l);
+        if let Some(t) = changed {
+            match assets::rename_animation(p, &sid, &an, &t) {
+                Ok(np) => {
+                    h.apply(np, Some(&key));
+                    st.anim = t;
+                    st.problem = None;
+                }
+                Err(e) => st.problem = Some(e),
+            }
+        }
+        let lp = ui.label("Plays").id;
+        let shown = assets::LOOPS.iter().find(|l| l.0 == mode).map_or("Loop", |l| l.1);
+        let _ = ComboBox::from_id_salt("anim-loop")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (k, name) in assets::LOOPS {
+                    if ui.selectable_label(k == mode, name).clicked() {
+                        h.apply(assets::set_loop(p, &sid, &an, k), None);
+                    }
+                }
+            })
+            .response
+            .labelled_by(lp);
+        let lf = ui.label("Facing").id;
+        let shown = assets::LAYOUTS.iter().find(|l| l.0 == layout).map_or("", |l| l.1);
+        let _ = ComboBox::from_id_salt("anim-layout")
+            .selected_text(shown)
+            .width(230.0)
+            .show_ui(ui, |ui| {
+                for (k, name) in assets::LAYOUTS {
+                    if ui.selectable_label(k == layout, name).clicked() {
+                        h.apply(assets::set_layout(p, &sid, &an, k, left), None);
+                    }
+                }
+            })
+            .response
+            .labelled_by(lf);
+        if layout != Layout::All {
+            let mut l2 = left;
+            if ui.checkbox(&mut l2, "Its own left frames").on_hover_text("For art that isn't symmetrical, such as a sword in one hand").changed() {
+                h.apply(assets::set_layout(p, &sid, &an, layout, l2), None);
+            }
+        }
+        if ui.button("Delete animation").clicked() {
+            match assets::delete_animation(p, &sid, &an) {
+                Ok(np) => h.apply(np, None),
+                Err(e) => st.problem = Some(e),
+            }
+        }
+    });
+    if mode == "once" || mode == "hold" {
+        ui.weak("For now the engine plays every animation as a loop.");
+    }
+    if an == "idle" || an == "walk" {
+        ui.weak("Actors use \"idle\" standing still and \"walk\" while moving, by themselves.");
+    }
+    if let Some(m) = &st.problem {
+        ui.colored_label(err, m);
+    }
+
+    let sets = assets::sets_of(&anim);
+    ui.horizontal(|ui| {
+        for set in &sets {
+            if ui.selectable_label(&st.set == set, set_label(set, left)).clicked() {
+                st.set = set.clone();
+                st.frame = 0;
+            }
+        }
+    });
+    let fr = assets::frames(s, &an, &st.set);
+    if fr.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.horizontal_top(|ui| {
+        frame_view(ui, h, p, images, s, pic, st, &fr);
+        ui.add_space(12.0);
+        ui.vertical(|ui| {
+            preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
+        });
+    });
+    ui.add_space(4.0);
+    timeline(ui, p, images, s, pic, st, &fr);
+    ui.add_space(8.0);
+    sheet(ui, h, p, images, s, pic, st, &fr);
+}
+
+/// Each frame's (width, height) in this set, and the largest reach around the origin
+/// (left, up, right, down), so frames of different sizes line up on their origins.
+fn reach(fr: &[Value], pic: &Picture) -> (i64, i64, i64, i64) {
+    let mut r = (0, 0, 1, 1);
+    for f in fr {
+        let (_, _, w, h) = crate::images::frame_rect(f, pic);
+        let (ox, oy) = origin(f);
+        r = (r.0.max(ox), r.1.max(oy), r.2.max(w as i64 - ox), r.3.max(h as i64 - oy));
+    }
+    r
+}
+
+/// The selected frame, large, with its origin and the hitbox; the frame before it faintly
+/// (onion skin). A click puts the origin there.
+#[allow(clippy::too_many_arguments)]
+fn frame_view(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi, fr: &[Value]) {
+    let (l, u, r, d) = reach(fr, pic);
+    let (hx, hy, hw, hh) = {
+        let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0);
+        (g("x"), g("y"), g("w"), g("h"))
+    };
+    let (l, u, r, d) = (l.max(-hx) + 2, u.max(-hy) + 2, r.max(hx + hw) + 2, d.max(hy + hh) + 2);
+    let z = (240.0 / (l + r).max(u + d) as f32).floor().clamp(2.0, 12.0);
+    let (area, _) = ui.allocate_exact_size(vec2((l + r) as f32 * z, (u + d) as f32 * z), Sense::hover());
+    let resp = ui.interact(area, egui::Id::unique(("frame-view", &st.sprite)), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Frame (click to set the origin)"));
+    let painter = ui.painter_at(area);
+    painter.rect_filled(area, 0.0, BACKDROP);
+    // The origin, on screen (its pixel's top-left corner).
+    let o = area.min + vec2(l as f32 * z, u as f32 * z);
+    let place = |f: &Value, w: usize, h: usize| {
+        let (ox, oy) = origin(f);
+        Rect::from_min_size(o - vec2(ox as f32 * z, oy as f32 * z), vec2(w as f32 * z, h as f32 * z))
+    };
+    if st.onion && fr.len() > 1 {
+        let prev = &fr[(st.frame + fr.len() - 1) % fr.len()];
+        let (t, rc) = frame_texture(ui, images, p, s, pic, prev, false);
+        painter.image(t.id(), place(prev, rc.2, rc.3), uv(), Color32::from_white_alpha(70));
+    }
+    let f = &fr[st.frame];
+    let (t, rc) = frame_texture(ui, images, p, s, pic, f, false);
+    let fr_rect = place(f, rc.2, rc.3);
+    painter.image(t.id(), fr_rect, uv(), Color32::WHITE);
+    painter.rect_stroke(fr_rect, 0.0, Stroke::new(1.0, Color32::from_gray(110)), StrokeKind::Outside);
+    st.frame_view = Some((fr_rect, z));
+    let hb = Rect::from_min_size(o + vec2(hx as f32 * z, hy as f32 * z), vec2(hw as f32 * z, hh as f32 * z));
+    painter.rect_stroke(hb, 0.0, Stroke::new(1.5, Color32::from_rgb(240, 200, 40)), StrokeKind::Inside);
+    let c = o + vec2(z / 2.0, z / 2.0);
+    let red = Stroke::new(2.0, Color32::from_rgb(230, 60, 60));
+    painter.line_segment([c - vec2(z * 1.5, 0.0), c + vec2(z * 1.5, 0.0)], red);
+    painter.line_segment([c - vec2(0.0, z * 1.5), c + vec2(0.0, z * 1.5)], red);
+    if (resp.clicked() || resp.dragged())
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let (ox, oy) = origin(f);
+        let nx = ((pos.x - fr_rect.min.x) / z).floor() as i64;
+        let ny = ((pos.y - fr_rect.min.y) / z).floor() as i64;
+        if (nx, ny) != (ox, oy) {
+            let i = st.frame;
+            let np = assets::update_frames(p, &st.sprite, &st.anim, &st.set, |v| v[i]["origin"] = serde_json::json!({ "x": nx, "y": ny }));
+            h.apply(np, Some(&format!("origin:{}:{}:{}:{i}", st.sprite, st.anim, st.set)));
+        }
+    }
+}
+
+/// The animation at true speed, actual size and three times it.
+#[allow(clippy::too_many_arguments)]
+fn preview(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi, fr: &[Value], mode: &str, layout: Layout, left: bool) {
+    let durations: Vec<u8> = fr.iter().map(|f| f["duration"].as_u64().unwrap_or(1).clamp(1, 255) as u8).collect();
+    let i = if st.playing {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+        assets::frame_at(&durations, mode, (ui.input(|i| i.time) * 60.0) as u64)
+    } else {
+        st.frame
+    };
+    let mirror = st.mirror && st.set == "side" && layout != Layout::All && !left;
+    let (l, u, r, d) = reach(fr, pic);
+    let (l, r) = if mirror { (r, l) } else { (l, r) };
+    let f = &fr[i];
+    let (t, rc) = frame_texture(ui, images, p, s, pic, f, mirror);
+    let (ox, oy) = origin(f);
+    ui.horizontal_top(|ui| {
+        for z in [1.0f32, 3.0] {
+            let (area, _) = ui.allocate_exact_size(vec2((l + r + 4) as f32 * z, (u + d + 4) as f32 * z), Sense::hover());
+            ui.painter().rect_filled(area, 0.0, crate::images::LCD[0]);
+            let o = area.min + vec2((l + 2) as f32 * z, (u + 2) as f32 * z);
+            // A mirrored frame is reflected about the origin, as the cart draws it.
+            let x0 = if mirror { ox - rc.2 as i64 } else { -ox };
+            let at = Rect::from_min_size(o + vec2(x0 as f32 * z, -oy as f32 * z), vec2(rc.2 as f32 * z, rc.3 as f32 * z));
+            ui.painter().image(t.id(), at, uv(), Color32::WHITE);
+        }
+    });
+    let d = durations[i] as i64;
+    ui.weak(format!("Frame {} of {}: {d} ticks ({} ms)", i + 1, fr.len(), assets::ms_from_ticks(d)));
+    ui.checkbox(&mut st.playing, "Play");
+    ui.checkbox(&mut st.onion, "Onion skin (the frame before, faintly)");
+    if st.set == "side" && layout != Layout::All && !left {
+        ui.checkbox(&mut st.mirror, "Show it facing left (mirrored)");
+    }
+}
+
+/// The set's frames in a row, each as wide as it lasts.
+fn timeline(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi, fr: &[Value]) {
+    ui.label(RichText::new("FRAMES").small().weak());
+    egui::ScrollArea::horizontal().id_salt("timeline").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            for (i, f) in fr.iter().enumerate() {
+                let d = f["duration"].as_i64().unwrap_or(1);
+                let w = (d as f32 * 4.0).clamp(48.0, 200.0);
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 76.0), Sense::click());
+                let label = format!("Frame {}", i + 1);
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+                let selected = i == st.frame;
+                let painter = ui.painter_at(rect);
+                painter.rect_filled(rect, 4.0, if selected { Color32::from_rgb(0x2c, 0x4a, 0x6e) } else { Color32::from_gray(45) });
+                let (t, rc) = frame_texture(ui, images, p, s, pic, f, false);
+                let room = vec2(rect.width() - 8.0, 50.0);
+                let k = (room.x / rc.2.max(1) as f32).min(room.y / rc.3.max(1) as f32).clamp(0.25, 4.0);
+                let size = vec2(rc.2 as f32 * k, rc.3 as f32 * k);
+                let at = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 6.0 + 25.0), size);
+                painter.rect_filled(at, 0.0, crate::images::LCD[0]);
+                painter.image(t.id(), at, uv(), Color32::WHITE);
+                painter.text(rect.left_bottom() + vec2(4.0, -3.0), Align2::LEFT_BOTTOM, format!("{}", i + 1), FontId::proportional(11.0), Color32::WHITE);
+                painter.text(rect.right_bottom() + vec2(-4.0, -3.0), Align2::RIGHT_BOTTOM, format!("{d}t"), FontId::proportional(11.0), Color32::LIGHT_GRAY);
+                if selected {
+                    painter.rect_stroke(rect, 4.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                }
+                if resp.on_hover_text(format!("{d} ticks ({} ms)", assets::ms_from_ticks(d))).clicked() {
+                    st.frame = i;
+                }
+            }
+        });
+    });
+}
+
+/// The whole picture, with the set's frames outlined: a click adds the cell under the pointer
+/// (or the Aseprite frame) after the selected frame.
+#[allow(clippy::too_many_arguments)]
+fn sheet(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi, fr: &[Value]) {
+    let ase = pic.frame;
+    let sel = &fr[st.frame];
+    let (_, _, sw, sh) = crate::images::frame_rect(sel, pic);
+    let (gw, gh) = ase.unwrap_or(st.grid.unwrap_or((sw, sh)));
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("THE PICTURE").small().weak());
+        ui.weak(if ase.is_some() { "Click a frame to add it after the selected one." } else { "Click a cell to add it as a frame after the selected one." });
+        if ase.is_none() {
+            let (mut w, mut hh) = (gw as i64, gh as i64);
+            let a = drag_num(ui, "Cell width", w, 1..=pic.pens.w as i64);
+            let b = drag_num(ui, "height", hh, 1..=pic.pens.h as i64);
+            if let Some(v) = a {
+                w = v;
+            }
+            if let Some(v) = b {
+                hh = v;
+            }
+            if a.is_some() || b.is_some() {
+                st.grid = Some((w as usize, hh as usize));
+            }
+        }
+    });
+    let (gw, gh) = (gw.max(1), gh.max(1));
+    let (pw, ph) = (pic.pens.w as f32, pic.pens.h as f32);
+    let z = ((ui.available_width() - 8.0) / pw).floor().clamp(1.0, 6.0).min((480.0 / ph).floor().max(1.0));
+    let (area, _) = ui.allocate_exact_size(vec2(pw * z, ph * z), Sense::hover());
+    let resp = ui.interact(area, egui::Id::unique(("sheet", &st.sprite)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The picture (click to add a frame)"));
+    st.sheet = Some((area, z));
+    let painter = ui.painter_at(area);
+    painter.rect_filled(area, 0.0, BACKDROP);
+    let t = pens_texture(ui, images, p, s, pic, true);
+    painter.image(t.id(), area, uv(), Color32::WHITE);
+    let grid = Stroke::new(1.0, Color32::from_white_alpha(40));
+    for cx in 1..(pic.pens.w / gw + 1) {
+        let x = area.min.x + (cx * gw) as f32 * z;
+        painter.line_segment([pos2(x, area.min.y), pos2(x, area.max.y)], grid);
+    }
+    for cy in 1..(pic.pens.h / gh + 1) {
+        let y = area.min.y + (cy * gh) as f32 * z;
+        painter.line_segment([pos2(area.min.x, y), pos2(area.max.x, y)], grid);
+    }
+    let to_rect = |r: (usize, usize, usize, usize)| Rect::from_min_size(area.min + vec2(r.0 as f32 * z, r.1 as f32 * z), vec2(r.2 as f32 * z, r.3 as f32 * z));
+    for (i, f) in fr.iter().enumerate() {
+        let rr = to_rect(crate::images::frame_rect(f, pic));
+        let stroke = if i == st.frame { Stroke::new(2.0, Color32::WHITE) } else { Stroke::new(1.0, Color32::from_rgb(240, 200, 40)) };
+        painter.rect_stroke(rr, 0.0, stroke, StrokeKind::Inside);
+        painter.text(rr.min + vec2(2.0, 1.0), Align2::LEFT_TOP, format!("{}", i + 1), FontId::proportional(11.0), stroke.color);
+    }
+    let cell = |pos: Pos2| {
+        let x = ((pos.x - area.min.x) / z).floor().max(0.0) as usize / gw;
+        let y = ((pos.y - area.min.y) / z).floor().max(0.0) as usize / gh;
+        (x, y)
+    };
+    if let Some(pos) = resp.hover_pos() {
+        let (cx, cy) = cell(pos);
+        painter.rect_filled(to_rect((cx * gw, cy * gh, gw, gh)), 0.0, Color32::from_white_alpha(30));
+    }
+    if resp.clicked()
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let (cx, cy) = cell(pos);
+        let mut nf = sel.clone();
+        match ase {
+            Some((w, _)) => {
+                if cx < pic.pens.w / w {
+                    nf["sourceFrame"] = cx.into();
+                }
+            }
+            None => {
+                if (cx + 1) * gw <= pic.pens.w && (cy + 1) * gh <= pic.pens.h {
+                    nf["rect"] = serde_json::json!({ "x": cx * gw, "y": cy * gh, "w": gw, "h": gh });
+                    if (gw, gh) != (sw, sh) {
+                        nf["origin"] = serde_json::json!({ "x": gw / 2, "y": gh });
+                    }
+                }
+            }
+        }
+        let at = st.frame + 1;
+        let np = assets::update_frames(p, &st.sprite, &st.anim, &st.set, |v| v.insert(at, nf));
+        if np.same(p) {
+            st.problem = Some(format!("A set has at most {} frames.", assets::MAX_FRAMES));
+        } else {
+            h.apply(np, None);
+            st.frame = at;
+        }
+    }
+}
+
+/// The sprite's settings, and the selected frame's.
+fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Arc<Result<Picture, String>>, st: &mut SpriteUi) -> Option<String> {
+    let sid = st.sprite.clone();
+    ui.heading("Sprite");
+    common(ui, h, p, images, Kind::Sprite, s, &mut st.problem);
+    ui.separator();
+    ui.strong("Hitbox");
+    ui.weak("Where it bumps into things, measured from its origin (the red cross, usually the feet). The same for every frame.");
+    let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0);
+    for row in [[("x", -128, 127), ("y", -128, 127)], [("w", 1, 255), ("h", 1, 255)]] {
+        ui.horizontal(|ui| {
+            for (k, lo, hi) in row {
+                if let Some(v) = drag_num(ui, k, g(k), lo..=hi) {
+                    h.apply(assets::update(p, Kind::Sprite, &sid, |s| s["hitbox"][k] = v.into()), Some(&format!("hitbox:{sid}:{k}")));
+                }
+            }
+        });
+    }
+    ui.separator();
+    if let Ok(pic) = pic.as_ref() {
+        ui.weak(format!("About {} bytes of ROM.", assets::sprite_cost(s, &pic.pens, pic.frame)));
+    }
+    let uses = assets::sprite_uses(p, &sid);
+    ui.weak(if uses.is_empty() { "Not used yet: give it to an actor in a scene.".into() } else { format!("Used by: {}", uses.join(", ")) });
+    let mut out = None;
+    if ui.button("Delete sprite").clicked() {
+        match assets::delete(p, Kind::Sprite, &sid) {
+            Ok(np) => {
+                h.apply(np, None);
+                out = Some("Sprite deleted.".into());
+            }
+            Err(e) => st.problem = Some(e),
+        }
+    }
+    ui.separator();
+    let fr = assets::frames(s, &st.anim, &st.set);
+    let Some(f) = fr.get(st.frame) else { return out };
+    let i = st.frame;
+    let (an, set) = (st.anim.clone(), st.set.clone());
+    let edit = |h: &mut History, tag: Option<String>, g: &dyn Fn(&mut Vec<Value>)| {
+        h.apply(assets::update_frames(p, &sid, &an, &set, |v| g(v)), tag.as_deref());
+    };
+    ui.strong(format!("Frame {} of {}", i + 1, fr.len()));
+    let tag = |k: &str| Some(format!("frame:{sid}:{an}:{set}:{i}:{k}"));
+    let d = f["duration"].as_i64().unwrap_or(1);
+    ui.horizontal(|ui| {
+        if let Some(v) = drag_num(ui, "Lasts (ticks)", d, 1..=255) {
+            edit(h, tag("duration"), &|fr| fr[i]["duration"] = v.into());
+        }
+        ui.weak(format!("{} ms", assets::ms_from_ticks(d)));
+    });
+    let (ox, oy) = origin(f);
+    ui.horizontal(|ui| {
+        ui.label("Origin");
+        if let Some(v) = drag_num(ui, "x", ox, -64..=255) {
+            edit(h, tag("ox"), &|fr| fr[i]["origin"]["x"] = v.into());
+        }
+        if let Some(v) = drag_num(ui, "y", oy, -64..=255) {
+            edit(h, tag("oy"), &|fr| fr[i]["origin"]["y"] = v.into());
+        }
+    });
+    if ui.button("Same origin for every frame").on_hover_text("Give this origin to every frame of the sprite").clicked() {
+        h.apply(assets::set_all_origins(p, &sid, ox, oy), None);
+    }
+    if f["rect"].is_object() {
+        let r = |k: &str| f["rect"][k].as_i64().unwrap_or(0);
+        ui.label("Where it is in the picture");
+        for row in [["x", "y"], ["w", "h"]] {
+            ui.horizontal(|ui| {
+                for k in row {
+                    let lo = if k == "w" || k == "h" { 1 } else { 0 };
+                    if let Some(v) = drag_num(ui, k, r(k), lo..=1024) {
+                        edit(h, tag(&format!("rect{k}")), &|fr| fr[i]["rect"][k] = v.into());
+                    }
+                }
+            });
+        }
+    } else if let Ok(pic) = pic.as_ref() {
+        let count = pic.frame.map_or(1, |(w, _)| pic.pens.w / w.max(1)) as i64;
+        if let Some(v) = drag_num(ui, "Aseprite frame", f["sourceFrame"].as_i64().unwrap_or(0), 0..=count - 1) {
+            edit(h, tag("source"), &|fr| fr[i]["sourceFrame"] = v.into());
+        }
+    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.add_enabled(i > 0, egui::Button::new("Move earlier")).clicked() {
+            edit(h, None, &|fr| fr.swap(i, i - 1));
+            st.frame = i - 1;
+        }
+        if ui.add_enabled(i + 1 < fr.len(), egui::Button::new("Move later")).clicked() {
+            edit(h, None, &|fr| fr.swap(i, i + 1));
+            st.frame = i + 1;
+        }
+        if ui.add_enabled(fr.len() < assets::MAX_FRAMES, egui::Button::new("Duplicate")).clicked() {
+            edit(h, None, &|fr| fr.insert(i + 1, fr[i].clone()));
+            st.frame = i + 1;
+        }
+        if ui.add_enabled(fr.len() > 1, egui::Button::new("Delete frame")).clicked() {
+            edit(h, None, &|fr| {
+                fr.remove(i);
+            });
+        }
+    });
+    out
+}

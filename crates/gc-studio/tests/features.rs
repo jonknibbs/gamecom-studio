@@ -335,7 +335,7 @@ fn aseprite_sprites_compile_like_png_sheets() {
         json = json.replace(&format!(r#""rect": {{ "x": {}, "y": 0, "w": 8, "h": 8 }}"#, 8 * f), &format!(r#""sourceFrame": {i}"#));
     }
     ase.0.insert("sprites/torch.json".into(), json.into_bytes());
-    ase.0.insert("sprites/torch.aseprite".into(), file(8, 8, &[("art", true)], &frames, Some(("burn", 0, 2))));
+    ase.0.insert("sprites/torch.aseprite".into(), file(8, 8, &[("art", true)], &frames, &[("burn", 0, 2)]));
     let (a, b) = (compiled(&png), compiled(&ase));
     assert!(a.rom == b.rom, "same cart");
     let bad = with("sprites/torch.json", r#""source": "sprites/sheet.png""#, r#""source": "sprites/torch.aseprite""#);

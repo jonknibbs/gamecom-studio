@@ -61,7 +61,7 @@ fn edits_a_scene_with_the_mouse_and_undoes() {
     assert_eq!(h.state().view(), "world");
     shot(&mut h, "1-world");
 
-    h.get_by_label("Room").click();
+    h.get_all_by_label("Room").next().unwrap().click(); // the scene, listed before the background
     h.run();
     assert_eq!(h.state().view(), "scene:sc_room");
     shot(&mut h, "2-room");
@@ -139,7 +139,7 @@ fn retype(h: &mut Harness<App>, label: &str, text: &str) {
 fn edits_events_and_variables() {
     let mut h = harness();
     h.run();
-    h.get_by_label("Room").click();
+    h.get_all_by_label("Room").next().unwrap().click(); // the scene, listed before the background
     h.run();
     click(&mut h, 146.0, 60.0);
     // The old man's talk script is listed, one line per event.
@@ -193,8 +193,83 @@ fn edits_events_and_variables() {
     shot(&mut h, "11-variables");
     assert_eq!(gc_editor::model::project_json(h.state().project())["variables"]["v_talks"]["name"], "chats");
     assert_eq!(h.state().project().files["scenes/room.json"], before);
-    h.get_by_label("Room").click();
+    h.get_all_by_label("Room").next().unwrap().click(); // the scene, listed before the background
     h.run();
     click(&mut h, 146.0, 60.0);
     assert!(h.query_by_label("chats += 1").is_some(), "the summary uses the new name");
+}
+
+fn hero(h: &Harness<App>) -> Value {
+    gc_editor::assets::find(h.state().project(), gc_editor::assets::Kind::Sprite, "sp_hero").unwrap().v
+}
+
+/// Click at a point on the screen.
+fn click_at(h: &mut Harness<App>, pos: Pos2) {
+    h.event(Event::PointerMoved(pos));
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+}
+
+#[test]
+fn edits_a_sprite_and_imports_pictures() {
+    use gc_editor::assets::Kind;
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Hero").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().view(), "sprite:sp_hero");
+    let st = h.state().sprite_ui().unwrap();
+    assert_eq!((st.anim.as_str(), st.set.as_str(), st.frame), ("idle", "down", 0));
+    shot(&mut h, "12-sprite");
+
+    // Click the third 16x16 cell of the picture: it's added after the selected frame.
+    let (r, z) = h.state().sprite_ui().unwrap().sheet.unwrap();
+    click_at(&mut h, r.min + egui::vec2(40.0 * z, 8.0 * z));
+    let f = &hero(&h)["animations"]["idle"]["facings"]["down"];
+    assert_eq!(f.as_array().unwrap().len(), 2);
+    assert_eq!(f[1]["rect"], json!({ "x": 32, "y": 0, "w": 16, "h": 16 }));
+    assert_eq!(h.state().sprite_ui().unwrap().frame, 1, "the new frame is selected");
+
+    // A click on the frame puts its origin there; undo takes it back.
+    let (r, z) = h.state().sprite_ui().unwrap().frame_view.unwrap();
+    click_at(&mut h, r.min + egui::vec2(3.5 * z, 5.5 * z));
+    assert_eq!(hero(&h)["animations"]["idle"]["facings"]["down"][1]["origin"], json!({ "x": 3, "y": 5 }));
+    shot(&mut h, "13-origin");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(hero(&h)["animations"]["idle"]["facings"]["down"][1]["origin"], json!({ "x": 8, "y": 16 }));
+    h.get_by_label("Frame 1").click();
+    h.run();
+    assert_eq!(h.state().sprite_ui().unwrap().frame, 0);
+
+    // Rename an animation: the field applies it while typing.
+    h.get_by_label("walk").click();
+    h.run();
+    retype(&mut h, "Animation name", "stroll");
+    assert_eq!(gc_editor::assets::anim_names(&hero(&h)), ["idle", "stroll"]);
+
+    // A background: imported, opened, deleted (no scene uses it).
+    let mut stripes = gc_studio::image::Pens::new(200, 160);
+    stripes.px.iter_mut().enumerate().for_each(|(i, v)| *v = (i / 3 % 4) as u8);
+    h.state_mut().import(Kind::Background, "stripes.png", gc_studio::image::encode_png(&stripes, false));
+    h.run();
+    assert_eq!(h.state().view(), "background:bg_1");
+    shot(&mut h, "14-background");
+    h.get_by_label("Delete background").click();
+    h.run();
+    assert_eq!(h.state().view(), "world");
+    assert!(!h.state().project().files.contains_key("backgrounds/stripes.png"));
+
+    // A PNG sprite asks for its frame size first.
+    let mut blocks = gc_studio::image::Pens::new(32, 16);
+    blocks.px.iter_mut().enumerate().for_each(|(i, v)| *v = if i % 32 % 16 > 2 { 3 } else { 0 });
+    h.state_mut().import(Kind::Sprite, "blocks.png", gc_studio::image::encode_png(&blocks, true));
+    h.run();
+    assert!(h.query_by_label_contains("2 frame(s)").is_some());
+    shot(&mut h, "15-import-sheet");
+    h.get_by_label("Import").click();
+    h.run();
+    assert_eq!(h.state().view(), "sprite:sp_1");
+    shot(&mut h, "16-imported-sprite");
 }
