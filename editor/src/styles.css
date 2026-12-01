@@ -51,16 +51,26 @@ header {
 header h1 {
   font-size: 16px;
   margin: 0;
+  white-space: nowrap;
 }
 
 .project {
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+header button {
+  white-space: nowrap;
 }
 
 .actions {
   margin-left: auto;
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 button {
@@ -164,4 +174,57 @@ footer {
 
 .warn {
   color: var(--warn);
+}
+
+.sep {
+  width: 1px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+.settings {
+  display: grid;
+  gap: 12px;
+  width: min(420px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.settings h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.settings label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.settings input,
+.settings select {
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.settings .pair {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.settings .pair input {
+  width: 80px;
+}
+
+.settings .hint {
+  margin: 0;
+  text-align: left;
+  font-size: 12px;
 }

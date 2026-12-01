@@ -1,28 +1,11 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { INTERNAL_SIZE, KERNEL_SIZE, classify } from "./bios";
-import { type Project, cartName, filesIn, fromPickedFolder, readJson, scenes, withJson } from "./project";
+import { cartName, filesIn, fromPickedFolder, readJson, scenes, withJson } from "./project";
+import { ROOT, example } from "./testutil";
 import { Emu, build, checkCart, loadWasm } from "./wasm";
 
-const ROOT = join(__dirname, "..", "..");
-
-/** A project folder read from disk, as the editor holds it. */
-function readFolder(dir: string): Project {
-  const files = new Map<string, Uint8Array>();
-  const walk = (rel: string) => {
-    for (const name of readdirSync(join(dir, rel))) {
-      const r = rel ? `${rel}/${name}` : name;
-      if (statSync(join(dir, r)).isDirectory()) {
-        if (name !== "build") walk(r);
-      } else files.set(r, new Uint8Array(readFileSync(join(dir, r))));
-    }
-  };
-  walk("");
-  return { name: "demo", files };
-}
-
-const example = () => readFolder(join(ROOT, "examples", "demo"));
 
 describe("project model", () => {
   it("reads and replaces files without changing the original", () => {

@@ -72,6 +72,16 @@ try {
   await send("DOM.enable");
   await send("Page.navigate", { url });
   await waitFor(`document.querySelector('aside li')?.textContent === 'Garden'`);
+  // Edit the cart name, then undo it.
+  const setName = (v) =>
+    evaluate(`(() => { const i = document.querySelector('.settings input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(v)});
+      i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await setName("EDITED");
+  await waitFor(`document.querySelector('.project').textContent.startsWith('EDITED')`);
+  await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === '↶').click()`);
+  await waitFor(`document.querySelector('.project').textContent.startsWith('DEMO')`);
+  await shot("smoke-0-settings.png");
   const { root } = await send("DOM.getDocument");
   const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "input[multiple]" });
   await send("DOM.setFileInputFiles", { nodeId, files: dumps });
@@ -86,6 +96,23 @@ try {
   await key("keyUp");
   await sleep(300);
   await shot("smoke-2-walked.png");
+  // A new project, named in the prompt, plays too.
+  await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Stop')).click()`);
+  const dialog = new Promise((resolve) => {
+    const prev = ws.onmessage;
+    ws.onmessage = (m) => {
+      prev(m);
+      if (JSON.parse(m.data).method === "Page.javascriptDialogOpening") resolve();
+    };
+  });
+  evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'New').click()`);
+  await dialog;
+  await send("Page.handleJavaScriptDialog", { accept: true, promptText: "Smoke test" });
+  await waitFor(`document.querySelector('aside li')?.textContent === 'Start'`);
+  await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Play')).click()`);
+  await waitFor(`document.querySelector('.hint')?.textContent.includes('D-pad')`);
+  await sleep(500);
+  await shot("smoke-3-new-project.png");
   console.log("smoke: ok");
 } finally {
   ws.close();
