@@ -17,7 +17,7 @@ are waiting for a game.flash cart.
 | 2 | Calibration ROM | Built: `gcs calib` (`docs/calibration.md`). Left: the hardware photo, which sets the DMA budget |
 | 3 | Engine v0 | Done in the emulator: `gcs demo` walks, talks (text box, choices) and changes room (`docs/engine.md`) |
 | 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. PNG and Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |
-| 5 | Editor MVP | In progress (`docs/editor.md`): milestone 1 done, the shell with Play and Export in the browser |
+| 5 | Editor MVP | In progress (`docs/editor.md`): the native editor `gcstudio` (egui) with Play, Export, the world view and the scene editor; events and variables next |
 | 6 | Sound, touch scenes, save/load | |
 | 7 | Platformer, shmup, scrolling | |
 | 8 | Open BIOS, desktop app, docs | |
@@ -84,7 +84,7 @@ design:
      ▲                                                          │  events → VM bytecode
      │ Play                                                     │  images → 2bpp image banks
      │                                                          │  music  → driver data
- gc-core emulator (WASM) ◄──── .tgc ◄── gc-pack (header, checks, banks) ◄── engine.bin (gc-asm)
+ gc-core emulator ◄─────────── .tgc ◄── gc-pack (header, checks, banks) ◄── engine.bin (gc-asm)
 ```
 
 ### 3.1 `gc-asm`: an open SM8521 assembler and linker (Rust)
@@ -157,20 +157,18 @@ differ between games.
   ("scene 'Cave' uses 7.1 KiB of variables; limit 6 KiB").
 - The output is engine.bin + data banks → `gc-pack` → `.tgc`, plus a symbol
   map so the debugger can show VM state.
-- Same crate behind `gc-cli studio build <project>` and the editor (compiled
-  to WASM).
+- Same crate behind `gcs studio build <project>` and the editor.
 
 ### 3.5 Editor
 
 The detailed plan for the GUI, variables, graphics and animation is in `editor-plan.md`.
 
-Recommendation: a **web app** (TypeScript + React, canvas scene editor), with
-the compiler and `gc-core` compiled to WASM. Anyone can open it with nothing
-to install. Wrap it in **Tauri** later for a desktop build with file-system
-projects. `gc-core` has no dependencies, and file access is limited to a few
-loader functions (`bios.rs`, `cart.rs`, `savestate.rs`). Gating those
-functions behind a feature should be enough for a WASM build. This needs a
-spike to confirm.
+Decided 2026-12-01: a **native Rust app** with egui (`crates/gc-editor`, the
+`gcstudio` binary), calling the compiler and `gc-core` directly. A web app
+(React, with both compiled to WASM) was built first and replaced: one
+language, projects as plain folders, and a native emulator outweighed "nothing
+to install" (`docs/editor.md`). egui also builds for the web, and `gc-core` and
+`gc-studio` build for wasm32 unchanged, so a browser version stays possible.
 
 The UI follows GB Studio closely, because it works: a world map of scenes, a
 scene canvas with actors and triggers, an event list (dropdown events, not
@@ -199,10 +197,10 @@ before the editor exists.
 | 2 | Hardware calibration ROMs (DMA throughput by size and source, timer clock, vblank rate) | Measured on hardware and fed back into the emulator. This settles the DMA budget the engine is designed around, and makes the emulator more accurate |
 | 3 | Engine v0: boot, double-buffered compositor, actors, input, VM with about 25 opcodes, font and text box, one flip-screen top-down scene type | A hand-written bytecode demo (walk, talk to an NPC, change room) passes a `tests/scenarios` check |
 | 4 | `gc-studio` compiler + `gc-cli studio build`, an example project, image and sample converters | The example project builds into a `.tgc` that matches a blessed scenario |
-| 5 | Editor MVP (web): scenes, actors, events, Play in WASM, Export | Someone new makes a two-room game without reading any docs |
+| 5 | Editor MVP (native, egui): scenes, actors, events, Play in the built-in emulator, Export | Someone new makes a two-room game without reading any docs |
 | 6 | Sound driver + tracker editor; touch / point-and-click scene type; save/load | |
 | 7 | Platformer and shmup scene types; scrolling if phase 2 shows it fits | |
-| 8 | Open BIOS subset; Tauri desktop build; docs site and tutorials | Play works with no BIOS files present |
+| 8 | Open BIOS subset; editor installers (signed); docs site and tutorials | Play works with no BIOS files present |
 
 Phases 1-2 are worth releasing separately: an open assembler plus calibration
 data are the two things the Game.com scene lacks most.

@@ -12,6 +12,8 @@ Early days. What works today:
   and requiring identical bytes.
 - **`gc-studio`**: the compiler. It turns a project (scenes, sprites, backgrounds and
   event scripts as JSON, art as PNG) into a cartridge image for the engine in `engine/`.
+- **`gcstudio`** (`crates/gc-editor`): the editor, early. Scenes, actors, doors and speech,
+  Play in the built-in emulator (with your own BIOS dumps), Export.
 - **`gcs`**: the command line.
 
 ```

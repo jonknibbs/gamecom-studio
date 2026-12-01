@@ -1,0 +1,98 @@
+//! Game settings (project.json): the cart's name and id, where the game starts, the player's
+//! speed.
+
+use egui::{ComboBox, DragValue, RichText, TextEdit, Ui};
+
+use crate::history::History;
+use crate::model::{DIRS, project_json, scenes, update_project_json};
+
+const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
+
+pub fn show(ui: &mut Ui, h: &mut History) {
+    let p = h.present.clone();
+    let j = project_json(&p);
+    if !j["cart"].is_object() || !j["start"].is_object() || !j["player"].is_object() {
+        ui.colored_label(ui.visuals().error_fg_color, "project.json is missing or damaged.");
+        return;
+    }
+    ui.heading("Game settings");
+    ui.add_space(8.0);
+    egui::Grid::new("settings").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+        let ln = ui.label("Name on the cart").id;
+        let mut name = j["cart"]["name"].as_str().unwrap_or("").to_owned();
+        ui.vertical(|ui| {
+            if ui.add(TextEdit::singleline(&mut name).char_limit(9).desired_width(160.0)).labelled_by(ln).changed() {
+                let v = name.to_uppercase();
+                h.apply(update_project_json(&p, |j| j["cart"]["name"] = v.into()), Some("settings:name"));
+            }
+            if !(1..=9).contains(&name.len()) || !name.bytes().all(|b| (32..127).contains(&b)) {
+                ui.colored_label(ui.visuals().error_fg_color, "1 to 9 plain letters, digits or symbols");
+            }
+        });
+        ui.end_row();
+
+        let li = ui.label("Program id").id;
+        let mut id = j["cart"]["programId"].as_str().unwrap_or("").to_owned();
+        ui.vertical(|ui| {
+            if ui.add(TextEdit::singleline(&mut id).char_limit(4).desired_width(60.0)).labelled_by(li).changed() {
+                let v = id.to_uppercase();
+                h.apply(update_project_json(&p, |j| j["cart"]["programId"] = v.into()), Some("settings:id"));
+            }
+            let ok = id.len() == 4 && id.bytes().all(|b| b.is_ascii_hexdigit());
+            if ok {
+                ui.label(RichText::new("4 hex digits; 0000 means the game doesn't save").small().weak());
+            } else {
+                ui.colored_label(ui.visuals().error_fg_color, "4 hex digits, like 7A01");
+            }
+        });
+        ui.end_row();
+
+        let lc1 = ui.label("Start in").id;
+        let start = j["start"]["scene"].as_str().unwrap_or("").to_owned();
+        let all = scenes(&p);
+        let shown = all.iter().find(|s| s.id() == start).map_or(start.clone(), |s| s.name().to_owned());
+        let _ = ComboBox::from_id_salt("start-scene").selected_text(shown).show_ui(ui, |ui| {
+            for s in &all {
+                if ui.selectable_label(s.id() == start, s.name()).clicked() {
+                    let id = s.id().to_owned();
+                    h.apply(update_project_json(&p, |j| j["start"]["scene"] = id.into()), None);
+                }
+            }
+        }).response.labelled_by(lc1);
+        ui.end_row();
+
+        ui.label("Starting point");
+        ui.horizontal(|ui| {
+            for (k, max) in [("x", 199), ("y", 159)] {
+                let mut v = j["start"][k].as_i64().unwrap_or(0);
+                let l = ui.label(k).id;
+                if ui.add(DragValue::new(&mut v).range(0..=max)).labelled_by(l).changed() {
+                    h.apply(update_project_json(&p, |j| j["start"][k] = v.into()), Some(&format!("settings:{k}")));
+                }
+            }
+        });
+        ui.end_row();
+
+        let lc2 = ui.label("Facing at the start").id;
+        let dir = j["start"]["direction"].as_str().unwrap_or("down").to_owned();
+        let _ = ComboBox::from_id_salt("start-dir").selected_text(&dir).show_ui(ui, |ui| {
+            for d in DIRS {
+                if ui.selectable_label(d == dir, d).clicked() {
+                    h.apply(update_project_json(&p, |j| j["start"]["direction"] = d.into()), None);
+                }
+            }
+        }).response.labelled_by(lc2);
+        ui.end_row();
+
+        let lc3 = ui.label("Player speed (pixels a tick)").id;
+        let speed = j["player"]["speed"].as_f64().unwrap_or(1.0);
+        let _ = ComboBox::from_id_salt("speed").selected_text(speed.to_string()).show_ui(ui, |ui| {
+            for s in SPEEDS {
+                if ui.selectable_label(s == speed, s.to_string()).clicked() {
+                    h.apply(update_project_json(&p, |j| j["player"]["speed"] = s.into()), None);
+                }
+            }
+        }).response.labelled_by(lc3);
+        ui.end_row();
+    });
+}

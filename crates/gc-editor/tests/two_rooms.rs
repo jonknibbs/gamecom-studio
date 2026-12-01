@@ -1,0 +1,54 @@
+//! A two-room game made only with the editor's operations, as a new user would make it (New,
+//! add a scene, a door in the doorway, someone who speaks), must build and play.
+
+use gc_editor::model::{add_actor, add_scene, add_trigger, project_json, set_door, set_speech};
+use gc_editor::play::{Console, default_bios_dir};
+use gc_editor::template::blank_project;
+
+#[test]
+fn a_two_room_game_made_in_the_editor_builds_and_plays() {
+    let p = blank_project("Two rooms");
+    let (p, garden) = add_scene(&p, "Garden");
+    let (p, door) = add_trigger(&p, "sc_start", 196, 72, 4, 16); // the right wall's gap
+    let p = set_door(&p, "sc_start", &door, Some((&garden, 30, 84)));
+    let (p, npc) = add_actor(&p, &garden, "sp_hero", 70, 84);
+    let p = set_speech(&p, &garden, &npc, "Welcome to the garden!");
+    assert_eq!(project_json(&p)["start"]["scene"], "sc_start");
+    let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.summary.contains("2 scenes"), "{}", b.summary);
+
+    let Some(bios) = default_bios_dir() else { return };
+    let mut c = Console::new(&bios, &b.rom).unwrap();
+    while !c.launched() {
+        c.launch_step();
+    }
+    let x = |c: &Console| c.sys.peek(0xE102); // the player's hitbox x
+    let hold = |c: &mut Console, buttons: u16, frames: u32| {
+        c.sys.input_mut().buttons = buttons;
+        for _ in 0..frames {
+            c.frame();
+        }
+        c.sys.input_mut().buttons = 0;
+        for _ in 0..4 {
+            c.frame();
+        }
+    };
+    // The player's feet start a row below the doorway (y 72-87): up a little, then right.
+    hold(&mut c, gc_core::button::UP, 6);
+    c.sys.input_mut().buttons = gc_core::button::RIGHT;
+    let mut through = false;
+    for _ in 0..300 {
+        let before = x(&c);
+        c.frame();
+        if x(&c) + 50 < before {
+            through = true; // back at the arrival point
+            break;
+        }
+    }
+    assert!(through, "through the door");
+    assert_eq!(x(&c), 25, "arrived at 30 (origin), hitbox 5 to the left");
+    hold(&mut c, gc_core::button::RIGHT, 120); // on, into the NPC
+    assert_eq!(c.sys.peek(0xE019), 0, "no text yet");
+    hold(&mut c, gc_core::button::A, 2);
+    assert_ne!(c.sys.peek(0xE019), 0, "the text box is open");
+}

@@ -1,0 +1,23 @@
+[package]
+name = "gc-editor"
+description = "Game.com Studio: the editor (egui)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "gcstudio"
+path = "src/main.rs"
+
+[dependencies]
+gc-studio.workspace = true
+gc-core.workspace = true
+gc-pack.workspace = true
+eframe = "0.37.0"
+rfd = "0.18.0"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+egui = "0.37"
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }

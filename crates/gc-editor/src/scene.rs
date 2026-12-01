@@ -1,0 +1,582 @@
+//! The scene editor: the scene drawn as the cart will draw it, with tools to place actors,
+//! paint walls (the collision grid) and draw triggers, and an inspector for the selection.
+
+use egui::{Align2, Color32, ComboBox, DragValue, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
+use serde_json::Value;
+
+use crate::history::History;
+use crate::images::{Images, color_image, frame_rect, standing_frame};
+use crate::model::{self, DIRS, Door, GRID_H, GRID_W, Speech};
+use crate::project::Project;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Select,
+    Walls,
+    Trigger,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Sel {
+    Actor(String),
+    Trigger(String),
+    Start,
+}
+
+enum Drag {
+    Move { sel: Sel, dx: i64, dy: i64 },
+    Resize(String),
+    Walls(bool),
+    Trigger(i64, i64),
+}
+
+pub struct SceneUi {
+    pub scene: String,
+    tool: Tool,
+    pub sel: Option<Sel>,
+    zoom: f32,
+    show_walls: bool,
+    drag: Option<Drag>,
+    strokes: u32,
+    preview: Option<(i64, i64, i64, i64)>,
+    problem: Option<String>,
+    /// Where the canvas was last drawn, on screen, and its zoom.
+    pub canvas: Option<(egui::Rect, f32)>,
+}
+
+impl SceneUi {
+    pub fn new(scene: &str) -> Self {
+        SceneUi {
+            scene: scene.to_owned(),
+            tool: Tool::Select,
+            sel: None,
+            zoom: 3.0,
+            show_walls: true,
+            drag: None,
+            strokes: 0,
+            preview: None,
+            problem: None,
+            canvas: None,
+        }
+    }
+}
+
+/// A box in scene pixels: x, y, w, h.
+type Box4 = (i64, i64, i64, i64);
+
+fn inside(b: Box4, x: i64, y: i64) -> bool {
+    x >= b.0 && x < b.0 + b.2 && y >= b.1 && y < b.1 + b.3
+}
+
+/// Where a sprite's standing frame is drawn for an actor at x, y, and a texture of it.
+#[allow(clippy::too_many_arguments)]
+fn place(
+    ui: &Ui,
+    p: &Project,
+    images: &mut Images,
+    sprites: &[Value],
+    sprite: &str,
+    x: i64,
+    y: i64,
+    dir: &str,
+    anim: Option<&str>,
+) -> (Box4, Option<egui::TextureHandle>) {
+    let fallback = ((x - 4, y - 8, 8, 8), None);
+    let Some(s) = sprites.iter().find(|s| s["id"] == sprite) else { return fallback };
+    let Some(path) = s["source"].as_str() else { return fallback };
+    let pic = images.picture(p, path, s);
+    let Ok(pic) = pic.as_ref() else { return fallback };
+    let Some((frame, mirror)) = standing_frame(s, dir, anim) else { return fallback };
+    let r = frame_rect(frame, pic);
+    let (ox, oy) = (frame["origin"]["x"].as_i64().unwrap_or(0), frame["origin"]["y"].as_i64().unwrap_or(0));
+    let key = format!("frame:{path}:{r:?}:{mirror}:{}", s["import"]);
+    let version = std::sync::Arc::as_ptr(&p.files[path]) as usize;
+    let tex = images.texture(ui.ctx(), &key, version, || color_image(&pic.pens, r, mirror, true));
+    let (w, h) = (r.2 as i64, r.3 as i64);
+    // Mirrored frames are reflected about the origin, as the compiler does.
+    (((if mirror { x + ox - w } else { x - ox }), y - oy, w, h), Some(tex))
+}
+
+pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi) -> Option<String> {
+    let p = h.present.clone();
+    let Some(sf) = model::scene_by_id(&p, &st.scene) else {
+        ui.label("This scene is missing.");
+        return None;
+    };
+    let scene = sf.scene;
+    let sid = st.scene.clone();
+    let pj = model::project_json(&p);
+    let sprites = model::sprites(&p);
+    let player = pj["player"]["sprite"].as_str().unwrap_or("").to_owned();
+    let is_start = pj["start"]["scene"] == sid.as_str();
+    let mut closed = None;
+
+    egui::Panel::right("inspector").resizable(false).exact_size(300.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            closed = inspector(ui, h, &p, &scene, &sprites, st);
+        });
+    });
+
+    let mut closing = None;
+    egui::CentralPanel::default().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Trigger")] {
+                if ui.selectable_label(st.tool == t, name).on_hover_text(help(t)).clicked() {
+                    st.tool = t;
+                }
+            }
+            if ui.button("+ Actor").clicked() {
+                let sprite = sprites.iter().map(|s| s["id"].as_str().unwrap_or("")).find(|s| *s != player).or(Some(player.as_str()));
+                match sprite.filter(|s| !s.is_empty()) {
+                    Some(sprite) => {
+                        let (np, id) = model::add_actor(&p, &sid, sprite, 100, 80);
+                        h.apply(np, None);
+                        st.sel = Some(Sel::Actor(id));
+                        st.tool = Tool::Select;
+                    }
+                    None => st.problem = Some("Add a sprite first.".into()),
+                }
+            }
+            ui.checkbox(&mut st.show_walls, "walls");
+            let lc1 = ui.label("Zoom").id;
+            let _ = ComboBox::from_id_salt("zoom").width(50.0).selected_text(format!("{}x", st.zoom)).show_ui(ui, |ui| {
+                for z in [2.0, 3.0, 4.0, 5.0] {
+                    ui.selectable_value(&mut st.zoom, z, format!("{z}x"));
+                }
+            }).response.labelled_by(lc1);
+        });
+        egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st));
+        ui.weak(help(st.tool));
+        if let Some(m) = &st.problem {
+            ui.colored_label(ui.visuals().error_fg_color, m);
+        }
+        let _ = &mut closing;
+    });
+    // Delete removes the selection, unless a text field has the keyboard.
+    if !ui.ctx().egui_wants_keyboard_input()
+        && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+    {
+        remove_selected(h, st);
+    }
+    closed.or(closing)
+}
+
+fn help(t: Tool) -> &'static str {
+    match t {
+        Tool::Select => "Click to select, drag to move. Delete removes the selection. Drag a trigger's corner to resize it.",
+        Tool::Walls => "Click or drag to paint walls (red) the player can't walk through; on a wall, it rubs them out.",
+        Tool::Trigger => "Drag a rectangle for a trigger: something happens when the player steps in, such as going to another scene.",
+    }
+}
+
+fn remove_selected(h: &mut History, st: &mut SceneUi) {
+    let p = h.present.clone();
+    match st.sel.take() {
+        Some(Sel::Actor(id)) => h.apply(model::remove(&p, &st.scene, "actors", &id), None),
+        Some(Sel::Trigger(id)) => h.apply(model::remove(&p, &st.scene, "triggers", &id), None),
+        other => st.sel = other,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn canvas(
+    ui: &mut Ui,
+    h: &mut History,
+    p: &Project,
+    scene: &Value,
+    sprites: &[Value],
+    pj: &Value,
+    is_start: bool,
+    images: &mut Images,
+    st: &mut SceneUi,
+) {
+    let z = st.zoom;
+    // A fixed id, so the canvas keeps its click and drag state from frame to frame.
+    let (area, _) = ui.allocate_exact_size(vec2(200.0 * z, 160.0 * z), Sense::hover());
+    let resp = ui.interact(area, egui::Id::unique(("scene-canvas", &st.scene)), Sense::click_and_drag());
+    let painter = ui.painter_at(area);
+    let o = resp.rect.min;
+    st.canvas = Some((resp.rect, z));
+    let to_screen = |x: i64, y: i64| o + vec2(x as f32 * z, y as f32 * z);
+    let rect = |b: Box4| Rect::from_min_size(to_screen(b.0, b.1), vec2(b.2 as f32 * z, b.3 as f32 * z));
+    let white = Stroke::new(1.0, Color32::WHITE);
+
+    // The background.
+    let bg = model::backgrounds(p).into_iter().find(|b| b["id"] == scene["background"]);
+    let bg_tex = bg.as_ref().and_then(|b| {
+        let path = b["source"].as_str()?;
+        let pic = images.picture(p, path, b);
+        let pic = pic.as_ref().as_ref().ok()?;
+        let version = std::sync::Arc::as_ptr(p.files.get(path)?) as usize;
+        Some(images.texture(ui.ctx(), &format!("bg:{path}"), version, || color_image(&pic.pens, (0, 0, pic.pens.w, pic.pens.h), false, false)))
+    });
+    match bg_tex {
+        Some(t) => {
+            painter.image(t.id(), resp.rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        None => {
+            painter.rect_filled(resp.rect, 0.0, Color32::DARK_GRAY);
+            painter.text(resp.rect.center(), Align2::CENTER_CENTER, format!("no background \"{}\"", scene["background"]), FontId::proportional(14.0), Color32::WHITE);
+        }
+    }
+    if st.show_walls {
+        for cy in 0..GRID_H {
+            for cx in 0..GRID_W {
+                if model::is_solid(scene, cx, cy) {
+                    painter.rect_filled(rect((cx as i64 * 8, cy as i64 * 8, 8, 8)), 0.0, Color32::from_rgba_unmultiplied(220, 40, 40, 90));
+                }
+            }
+        }
+    }
+
+    // Triggers, actors and the start, remembered for hit testing (topmost last).
+    let triggers: Vec<(String, Value)> = scene["triggers"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+    let actors: Vec<(String, Value)> = scene["actors"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+    let mut hits: Vec<(Sel, Box4)> = vec![];
+    for (id, t) in &triggers {
+        let g = |k: &str| t["rect"][k].as_i64().unwrap_or(0);
+        let b = (g("x"), g("y"), g("w"), g("h"));
+        let colour = match model::door_of(t) {
+            Door::To { .. } => Color32::from_rgba_unmultiplied(40, 110, 230, 90),
+            _ => Color32::from_rgba_unmultiplied(200, 130, 20, 90),
+        };
+        painter.rect_filled(rect(b), 0.0, colour);
+        let selected = st.sel == Some(Sel::Trigger(id.clone()));
+        painter.rect_stroke(rect(b), 0.0, if selected { white } else { Stroke::new(1.0, Color32::from_rgb(40, 110, 230)) }, StrokeKind::Inside);
+        if selected {
+            painter.rect_filled(rect((b.0 + b.2 - 3, b.1 + b.3 - 3, 3, 3)), 0.0, Color32::WHITE);
+        }
+        hits.push((Sel::Trigger(id.clone()), b));
+    }
+    let mut draw = |sel: Sel, b: Box4, tex: Option<egui::TextureHandle>| {
+        match tex {
+            Some(t) => painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE),
+            None => painter.rect_filled(rect(b), 0.0, Color32::from_rgb(200, 50, 50)),
+        };
+        if st.sel.as_ref() == Some(&sel) {
+            painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, white, StrokeKind::Inside);
+        }
+        hits.push((sel, b));
+    };
+    for (id, a) in &actors {
+        let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+        draw(Sel::Actor(id.clone()), b, tex);
+    }
+    if is_start {
+        let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
+        draw(Sel::Start, b, tex);
+        painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, "start", FontId::proportional(12.0), Color32::WHITE);
+    }
+    if let Some(b) = st.preview {
+        painter.rect_stroke(rect(b), 0.0, white, StrokeKind::Inside);
+    }
+
+    // The pointer, in scene pixels.
+    let at = |pos: Pos2| (((pos.x - o.x) / z).floor().clamp(0.0, 199.0) as i64, ((pos.y - o.y) / z).floor().clamp(0.0, 159.0) as i64);
+    let sid = st.scene.clone();
+    let pressed = resp.drag_started() || (resp.clicked() && st.drag.is_none());
+    // A drag is reported once the pointer has moved a little: hit-test and measure the grab
+    // from where the button went down.
+    let down_at = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+    if pressed && let Some(pos) = down_at {
+        let (x, y) = at(pos);
+        st.strokes += 1;
+        st.problem = None;
+        match st.tool {
+            Tool::Walls => {
+                let solid = !model::is_solid(scene, x as usize / 8, y as usize / 8);
+                h.apply(model::update_scene(p, &sid, |s| model::set_cell(s, x as usize / 8, y as usize / 8, solid)), Some(&format!("walls:{}", st.strokes)));
+                st.drag = Some(Drag::Walls(solid));
+            }
+            Tool::Trigger => {
+                st.drag = Some(Drag::Trigger(x, y));
+                st.preview = Some((x, y, 1, 1));
+            }
+            Tool::Select => {
+                let corner = match &st.sel {
+                    Some(Sel::Trigger(id)) => hits.iter().find(|(s, _)| s == &Sel::Trigger(id.clone())).map(|(_, b)| *b).filter(|b| {
+                        x >= b.0 + b.2 - 3 && x <= b.0 + b.2 && y >= b.1 + b.3 - 3 && y <= b.1 + b.3
+                    }),
+                    _ => None,
+                };
+                if let (Some(_), Some(Sel::Trigger(id))) = (corner, &st.sel) {
+                    st.drag = Some(Drag::Resize(id.clone()));
+                } else {
+                    let hit = hits.iter().rev().find(|(_, b)| inside(*b, x, y)).map(|(s, _)| s.clone());
+                    st.sel = hit.clone();
+                    st.drag = hit.map(|sel| {
+                        let (ox, oy) = match &sel {
+                            Sel::Start => (pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0)),
+                            Sel::Actor(id) => (scene["actors"][id]["x"].as_i64().unwrap_or(0), scene["actors"][id]["y"].as_i64().unwrap_or(0)),
+                            Sel::Trigger(id) => (scene["triggers"][id]["rect"]["x"].as_i64().unwrap_or(0), scene["triggers"][id]["rect"]["y"].as_i64().unwrap_or(0)),
+                        };
+                        Drag::Move { sel, dx: x - ox, dy: y - oy }
+                    });
+                }
+            }
+        }
+    }
+    if resp.dragged()
+        && let (Some(pos), Some(d)) = (resp.interact_pointer_pos(), &st.drag)
+    {
+        let (x, y) = at(pos);
+        let tag = format!("drag:{}", st.strokes);
+        match d {
+            Drag::Walls(solid) => {
+                let (cx, cy) = (x as usize / 8, y as usize / 8);
+                if model::is_solid(scene, cx, cy) != *solid {
+                    h.apply(model::update_scene(p, &sid, |s| model::set_cell(s, cx, cy, *solid)), Some(&format!("walls:{}", st.strokes)));
+                }
+            }
+            Drag::Trigger(x0, y0) => st.preview = Some(((*x0).min(x), (*y0).min(y), (x - x0).abs() + 1, (y - y0).abs() + 1)),
+            Drag::Resize(id) => h.apply(
+                model::update_scene(p, &sid, |s| {
+                    let r = &mut s["triggers"][id]["rect"];
+                    r["w"] = (x - r["x"].as_i64().unwrap_or(0) + 1).max(1).into();
+                    r["h"] = (y - r["y"].as_i64().unwrap_or(0) + 1).max(1).into();
+                }),
+                Some(&tag),
+            ),
+            Drag::Move { sel, dx, dy } => {
+                let (nx, ny) = (x - dx, y - dy);
+                let next = match sel {
+                    Sel::Start => model::update_project_json(p, |j| {
+                        j["start"]["x"] = nx.into();
+                        j["start"]["y"] = ny.into();
+                    }),
+                    Sel::Actor(id) => model::update_scene(p, &sid, |s| {
+                        s["actors"][id]["x"] = nx.into();
+                        s["actors"][id]["y"] = ny.into();
+                    }),
+                    Sel::Trigger(id) => model::update_scene(p, &sid, |s| {
+                        s["triggers"][id]["rect"]["x"] = nx.max(0).into();
+                        s["triggers"][id]["rect"]["y"] = ny.max(0).into();
+                    }),
+                };
+                h.apply(next, Some(&tag));
+            }
+        }
+    }
+    if resp.drag_stopped() || (resp.clicked() && st.drag.is_some()) {
+        if let (Some(Drag::Trigger(..)), Some(b)) = (&st.drag, st.preview) {
+            let b = if b.2 < 3 && b.3 < 3 { (b.0, b.1, 16, 16) } else { b };
+            let (np, id) = model::add_trigger(&h.present, &sid, b.0, b.1, b.2, b.3);
+            h.apply(np, None);
+            st.sel = Some(Sel::Trigger(id));
+            st.tool = Tool::Select;
+        }
+        st.drag = None;
+        st.preview = None;
+    }
+}
+
+fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -> Option<i64> {
+    let mut x = v;
+    let l = ui.label(label).id;
+    ui.add(DragValue::new(&mut x).range(range)).labelled_by(l).changed().then_some(x)
+}
+
+/// The inspector for the selection, or the scene. Returns Some(message) if the scene was
+/// deleted (the caller goes back to the world view).
+fn inspector(ui: &mut Ui, h: &mut History, p: &Project, scene: &Value, sprites: &[Value], st: &mut SceneUi) -> Option<String> {
+    let sid = st.scene.clone();
+    let err = ui.visuals().error_fg_color;
+    match st.sel.clone() {
+        Some(Sel::Actor(id)) if scene["actors"].get(&id).is_some() => {
+            let a = &scene["actors"][&id];
+            let set = |h: &mut History, field: &str, f: &dyn Fn(&mut Value)| {
+                h.apply(model::update_scene(p, &sid, |s| f(&mut s["actors"][&id])), Some(&format!("actor:{id}:{field}")));
+            };
+            ui.heading("Actor");
+            let mut name = a["name"].as_str().unwrap_or("").to_owned();
+            let ln = ui.label("Name").id;
+            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+                set(h, "name", &|a| a["name"] = name.clone().into());
+            }
+            let lc2 = ui.label("Sprite").id;
+            let cur = a["sprite"].as_str().unwrap_or("").to_owned();
+            let shown = sprites.iter().find(|s| s["id"] == cur.as_str()).and_then(|s| s["name"].as_str()).unwrap_or(&cur).to_owned();
+            let _ = ComboBox::from_id_salt("actor-sprite").selected_text(shown).show_ui(ui, |ui| {
+                for s in sprites {
+                    let sid2 = s["id"].as_str().unwrap_or("").to_owned();
+                    if ui.selectable_label(sid2 == cur, s["name"].as_str().unwrap_or(&sid2)).clicked() {
+                        set(h, "sprite", &|a| a["sprite"] = sid2.clone().into());
+                    }
+                }
+            }).response.labelled_by(lc2);
+            ui.horizontal(|ui| {
+                if let Some(v) = num(ui, "x", a["x"].as_i64().unwrap_or(0), -64..=263) {
+                    set(h, "x", &|a| a["x"] = v.into());
+                }
+                if let Some(v) = num(ui, "y", a["y"].as_i64().unwrap_or(0), -64..=223) {
+                    set(h, "y", &|a| a["y"] = v.into());
+                }
+            });
+            let lc3 = ui.label("Facing").id;
+            let dir = a["direction"].as_str().unwrap_or("down").to_owned();
+            let _ = ComboBox::from_id_salt("actor-dir").selected_text(&dir).show_ui(ui, |ui| {
+                for d in DIRS {
+                    if ui.selectable_label(d == dir, d).clicked() {
+                        set(h, "dir", &|a| a["direction"] = d.into());
+                    }
+                }
+            }).response.labelled_by(lc3);
+            let mut solid = a["solid"].as_bool().unwrap_or(true);
+            if ui.checkbox(&mut solid, "Solid: the player can't walk through it").changed() {
+                set(h, "solid", &|a| a["solid"] = solid.into());
+            }
+            let mut visible = a["visible"].as_bool().unwrap_or(true);
+            if ui.checkbox(&mut visible, "Visible").changed() {
+                set(h, "visible", &|a| a["visible"] = visible.into());
+            }
+            ui.separator();
+            match model::speech_of(a) {
+                Speech::Script(n) => {
+                    ui.weak(format!("Talking to this actor runs a script of {n} events (the event editor comes next)."));
+                }
+                speech => {
+                    let ls = ui.label("When the player talks to it (A), it says:").id;
+                    let mut text = match speech {
+                        Speech::Says(t) => t,
+                        _ => String::new(),
+                    };
+                    let edit = TextEdit::multiline(&mut text).hint_text("Hello! (A blank line starts a new box.)").desired_rows(4);
+                    if ui.add(edit).labelled_by(ls).changed() {
+                        h.apply(model::set_speech(p, &sid, &id, &text), Some(&format!("actor:{id}:speech")));
+                    }
+                    for (i, page) in model::pages(&text).iter().enumerate() {
+                        if let Err(m) = gc_studio::script::layout(page, gc_studio::engine::TEXT_LINES) {
+                            ui.colored_label(err, format!("Box {}: {m}", i + 1));
+                        }
+                    }
+                }
+            }
+            ui.separator();
+            if ui.button("Delete actor").clicked() {
+                remove_selected(h, st);
+            }
+        }
+        Some(Sel::Trigger(id)) if scene["triggers"].get(&id).is_some() => {
+            let t = &scene["triggers"][&id];
+            let set = |h: &mut History, field: &str, f: &dyn Fn(&mut Value)| {
+                h.apply(model::update_scene(p, &sid, |s| f(&mut s["triggers"][&id])), Some(&format!("trigger:{id}:{field}")));
+            };
+            ui.heading("Trigger");
+            let mut name = t["name"].as_str().unwrap_or("").to_owned();
+            let ln = ui.label("Name").id;
+            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+                set(h, "name", &|t| t["name"] = name.clone().into());
+            }
+            let g = |k: &str| t["rect"][k].as_i64().unwrap_or(0);
+            ui.horizontal(|ui| {
+                for (k, r) in [("x", 0..=199), ("y", 0..=159)] {
+                    if let Some(v) = num(ui, k, g(k), r) {
+                        set(h, k, &|t| t["rect"][k] = v.into());
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                for (k, r) in [("w", 1..=200), ("h", 1..=160)] {
+                    if let Some(v) = num(ui, k, g(k), r) {
+                        set(h, k, &|t| t["rect"][k] = v.into());
+                    }
+                }
+            });
+            ui.separator();
+            match model::door_of(t) {
+                Door::Script(n) => {
+                    ui.weak(format!("Stepping in runs a script of {n} events (the event editor comes next)."));
+                }
+                door => {
+                    let all = model::scenes(p);
+                    let (to, ax, ay) = match &door {
+                        Door::To { scene, x, y } => (Some(scene.clone()), *x, *y),
+                        _ => (None, 100, 80),
+                    };
+                    let lc4 = ui.label("Leads to").id;
+                    let shown = to.as_ref().map_or("nowhere (not a door)".to_owned(), |t| all.iter().find(|s| s.id() == t).map_or(t.clone(), |s| s.name().to_owned()));
+                    let _ = ComboBox::from_id_salt("door").selected_text(shown).show_ui(ui, |ui| {
+                        if ui.selectable_label(to.is_none(), "nowhere (not a door)").clicked() {
+                            h.apply(model::set_door(p, &sid, &id, None), None);
+                        }
+                        for s in &all {
+                            let label = if s.id() == sid { format!("{} (this scene)", s.name()) } else { s.name().to_owned() };
+                            if ui.selectable_label(to.as_deref() == Some(s.id()), label).clicked() {
+                                h.apply(model::set_door(p, &sid, &id, Some((s.id(), ax, ay))), None);
+                            }
+                        }
+                    }).response.labelled_by(lc4);
+                    if let Some(to) = &to {
+                        ui.horizontal(|ui| {
+                            ui.label("arriving at");
+                            if let Some(v) = num(ui, "x", ax, 0..=199) {
+                                h.apply(model::set_door(p, &sid, &id, Some((to, v, ay))), Some(&format!("door:{id}:x")));
+                            }
+                            if let Some(v) = num(ui, "y", ay, 0..=159) {
+                                h.apply(model::set_door(p, &sid, &id, Some((to, ax, v))), Some(&format!("door:{id}:y")));
+                            }
+                        });
+                    }
+                }
+            }
+            ui.separator();
+            if ui.button("Delete trigger").clicked() {
+                remove_selected(h, st);
+            }
+        }
+        Some(Sel::Start) => {
+            ui.heading("Start");
+            ui.weak("The player starts the game here. Drag it to move it.");
+            let j = model::project_json(p);
+            ui.horizontal(|ui| {
+                for (k, r) in [("x", 0..=199), ("y", 0..=159)] {
+                    if let Some(v) = num(ui, k, j["start"][k].as_i64().unwrap_or(0), r) {
+                        h.apply(model::update_project_json(p, |j| j["start"][k] = v.into()), Some(&format!("start:{k}")));
+                    }
+                }
+            });
+            let lc5 = ui.label("Facing").id;
+            let dir = j["start"]["direction"].as_str().unwrap_or("down").to_owned();
+            let _ = ComboBox::from_id_salt("start-facing").selected_text(&dir).show_ui(ui, |ui| {
+                for d in DIRS {
+                    if ui.selectable_label(d == dir, d).clicked() {
+                        h.apply(model::update_project_json(p, |j| j["start"]["direction"] = d.into()), None);
+                    }
+                }
+            }).response.labelled_by(lc5);
+        }
+        _ => {
+            ui.heading("Scene");
+            let mut name = scene["name"].as_str().unwrap_or("").to_owned();
+            let ln = ui.label("Name").id;
+            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+                h.apply(model::update_scene(p, &sid, |s| s["name"] = name.clone().into()), Some(&format!("scene:{sid}:name")));
+            }
+            let lc6 = ui.label("Background").id;
+            let bgs = model::backgrounds(p);
+            let cur = scene["background"].as_str().unwrap_or("").to_owned();
+            let shown = bgs.iter().find(|b| b["id"] == cur.as_str()).and_then(|b| b["name"].as_str()).unwrap_or(&cur).to_owned();
+            let _ = ComboBox::from_id_salt("bg").selected_text(shown).show_ui(ui, |ui| {
+                for b in &bgs {
+                    let id = b["id"].as_str().unwrap_or("").to_owned();
+                    if ui.selectable_label(id == cur, b["name"].as_str().unwrap_or(&id)).clicked() {
+                        h.apply(model::update_scene(p, &sid, |s| s["background"] = id.clone().into()), None);
+                    }
+                }
+            }).response.labelled_by(lc6);
+            let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
+            ui.weak(format!("{} actor(s), {} trigger(s). Select one on the scene to change it.", count("actors"), count("triggers")));
+            ui.separator();
+            if ui.button("Delete scene").clicked() {
+                match model::delete_scene(p, &sid) {
+                    Ok(np) => {
+                        h.apply(np, None);
+                        return Some("Scene deleted.".into());
+                    }
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+        }
+    }
+    None
+}
