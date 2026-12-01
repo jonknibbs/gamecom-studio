@@ -10,7 +10,7 @@ check.
 | # | What | State |
 |---|---|---|
 | 1 | Boot, Timer1 tick, input, double-buffered compositor, actors moved by the D-pad | done (`gcs demo`) |
-| 2 | Sprites with animations and facings (mirrored blits), collision grid, flip-screen exits | |
+| 2 | Sprites with animations and facings (mirrored blits), collision grid, flip-screen exits | done |
 | 3 | VM: threads, ~25 opcodes, scene and actor scripts | |
 | 4 | Font and text box, "talk to NPC", change scene | the phase 3 demo |
 
@@ -69,23 +69,59 @@ buttons pressed since the last tick.
 | `E100-E2FF` | 16 actors x 32 bytes |
 | later | VM threads, variables, flags, scene variables |
 
-Actor layout, offsets in `ram.s` (milestone 1 uses the first fields):
+Actor layout, offsets in `ram.s`:
 
 | Off | Size | Field |
 |---|---|---|
-| 0 | 1 | flags: bit 0 active, bit 1 visible, bit 2 player-controlled |
-| 1 | 1 | sprite frame index (milestone 1); animation state later |
-| 2 | 2 | x, 8.8 fixed point (pixel in the high byte) |
+| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid |
+| 1 | 1 | sprite id |
+| 2 | 2 | x of the hitbox's top-left, 8.8 fixed point (pixel in the high byte) |
 | 4 | 2 | y, 8.8 |
 | 6 | 4 | rectangle last drawn on page 0: x, y, w, h (w=0: none) |
 | 10 | 4 | rectangle last drawn on page 1 |
-| 14 | 18 | animation, facing, script thread, 4 actor variables (later) |
+| 14 | 1 | animation id (0 idle, 1 walk) |
+| 15 | 1 | facing: 0 down, 1 up, 2 right, 3 left |
+| 16 | 1 | animation step |
+| 17 | 1 | ticks left on the step |
+| 18 | 1 | frame being shown |
+| 19 | 1 | 1: drawn mirrored |
+| 20 | 12 | free: script thread and actor variables (milestone 3) |
 
 ## Data (ROM)
 
 Until the phase 4 compiler exists, the demo's data is hand-written in `engine/demo.s`, with
-images drawn by `crates/gcs/src/demo.rs`. A frame record is 5 bytes: image bank, sheet x,
-sheet y, width and height, all in screen terms.
+images and grids made by `crates/gcs/src/demo.rs`. These are the formats the compiler will
+emit. All words are big-endian.
+
+- **Scene:** background image bank (DMBR); collision grid (word); exits (count, then 8 bytes
+  each: x, y, w, h, destination scene word, arrival x, y); actors (count, then flags, sprite,
+  x, y, facing each). Actor 0 is the player. On an exit, the new scene starts with the player
+  at the arrival point, keeping its facing.
+- **Collision grid:** 25x20 cells of 8x8 pixels, one byte each, row by row (500 bytes). 0 is
+  open and anything else is solid; there is room for other cell types (one-way, ladder).
+- **Sprite:** hitbox width and height, animation count, then for each animation four
+  animation pointers: down, up, right, left.
+- **Animation:** flags (bit 0: mirrored), step count, then frame index and duration in ticks
+  per step. Animations loop. A left-facing animation is the right-facing one with the mirror
+  flag, drawn with DMC bit 4 (source lines read backwards).
+- **Frame (8 bytes):** image bank, sheet x, sheet y, w, h, dx, dy (signed offset from the
+  hitbox's top-left to the frame's top-left), padding. A frame's drawn position is kept on
+  screen.
+
+**Packing constraint:** the security check 2 byte has to stay unused. For program id *p*, row
+`checksum(p) & 15` of the table names three file offsets (all below `0x8C00`). At least one
+of them must hold no code or data. For id 0 those offsets are `08A7`, `5673` and `6B41`, so the
+demo keeps banks `$22`-`$23` empty. The phase 4 compiler has to reserve that byte when it
+places data.
+
+## Milestone 2 (2026-12-01)
+
+The player walks with an idle and a two-frame walk animation in four facings; left is the
+right side mirrored by the DMA. Solid grid cells and solid actors (the old man, who blinks)
+block it. A door on the right of the room leads to a garden, and its gate leads back. The tests
+check walking speed, the animation frames, mirroring, the walls, the old man, both scene
+changes and the arrival points. Each check also compares the screen pixel for pixel with the
+composite worked out from RAM.
 
 ## Milestone 1 (2026-11-30)
 

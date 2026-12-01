@@ -1,5 +1,6 @@
-//! Engine v0 demo (`gcs demo`): the engine in `engine/`, one room, a player and an NPC.
-//! The art is drawn here (clean-room) until the phase 4 compiler imports PNGs.
+//! Engine v0 demo (`gcs demo`): the engine in `engine/` with a room and a garden joined by
+//! a door, a walking hero and an old man. The art and collision grids are made here
+//! (clean-room) until the phase 4 compiler imports PNGs.
 
 use crate::font::{SCREEN_H, SCREEN_W};
 
@@ -10,32 +11,56 @@ pub const FILES: &[(&str, &str)] = &[
     ("ram.s", include_str!("../../../engine/ram.s")),
 ];
 
-/// Sprite frames in the room's image bank, at these sheet positions (screen terms).
-pub const HERO_AT: (usize, usize) = (0, 160);
-pub const OLD_MAN_AT: (usize, usize) = (16, 160);
+pub const GRID_W: usize = 25;
+pub const GRID_H: usize = 20;
+/// DMBR of the two scenes' image banks (memory banks $24 and $26 in demo.s).
+pub const ROOM_BANK: u8 = 0x12;
+pub const GARDEN_BANK: u8 = 0x13;
 
 #[rustfmt::skip]
-pub const HERO: [&str; 16] = [
+const HEAD_DOWN: [&str; 6] = [
     ".....333333.....",
     "....32222223....",
     "....32322323....",
     "....32222223....",
     ".....322223.....",
     "......3333......",
+];
+#[rustfmt::skip]
+const HEAD_UP: [&str; 6] = [
+    ".....333333.....",
+    "....33333333....",
+    "....33333333....",
+    "....32222223....",
+    ".....322223.....",
+    "......3333......",
+];
+#[rustfmt::skip]
+const HEAD_RIGHT: [&str; 6] = [
+    ".....333333.....",
+    "....32222223....",
+    "....32222323....",
+    "....322222222...",
+    ".....322223.....",
+    "......3333......",
+];
+#[rustfmt::skip]
+const BODY: [&str; 6] = [
     "....33111133....",
     "...3111111113...",
     "...3131111313...",
     "...3131111313...",
     "....31111113....",
     ".....311113.....",
-    ".....33..33.....",
-    ".....32..23.....",
-    ".....32..23.....",
-    "....333..333....",
 ];
-
 #[rustfmt::skip]
-pub const OLD_MAN: [&str; 16] = [
+const LEGS: [[&str; 4]; 3] = [
+    [".....33..33.....", ".....32..23.....", ".....32..23.....", "....333..333...."],
+    [".....33..33.....", ".....32...23....", "....332...23....", "..........333..."],
+    [".....33..33.....", "....32...23.....", "....32...233....", "...333.........."],
+];
+#[rustfmt::skip]
+const OLD_MAN: [&str; 16] = [
     "......3333......",
     ".....322223.....",
     "....32222223....",
@@ -54,15 +79,46 @@ pub const OLD_MAN: [&str; 16] = [
     "....33333333....",
 ];
 
+/// A sprite frame, as `frames` in demo.s lists them (same order, same numbers).
+pub struct Frame {
+    /// Position in the room's image bank (screen terms).
+    pub at: (usize, usize),
+    pub art: Vec<String>,
+    /// Offset from the hitbox's top-left to the frame's top-left.
+    pub dx: i32,
+    pub dy: i32,
+}
+
+pub fn frames() -> Vec<Frame> {
+    let mut out = Vec::new();
+    for head in [&HEAD_DOWN, &HEAD_UP, &HEAD_RIGHT] {
+        for legs in &LEGS {
+            let art = head.iter().chain(&BODY).chain(legs).map(|s| s.to_string()).collect();
+            out.push(Frame { at: (16 * out.len(), 160), art, dx: -3, dy: -10 });
+        }
+    }
+    let man: Vec<String> = OLD_MAN.iter().map(|s| s.to_string()).collect();
+    let mut blink = man.clone();
+    blink[3] = "....32222223....".into();
+    for art in [man, blink] {
+        out.push(Frame { at: (16 * out.len(), 160), art, dx: -2, dy: -10 });
+    }
+    out
+}
+
 /// A 256x256 image bank in screen terms: `px[x][y]`, x = DMA line.
 pub struct Sheet(Box<[[u8; 256]; 256]>);
 
 impl Sheet {
-    fn new() -> Self {
-        Sheet(Box::new([[0; 256]; 256]))
+    fn new(background: &[[u8; SCREEN_H]]) -> Self {
+        let mut s = Sheet(Box::new([[0; 256]; 256]));
+        for (x, col) in background.iter().enumerate() {
+            s.0[x][..SCREEN_H].copy_from_slice(col);
+        }
+        s
     }
 
-    fn put(&mut self, x: usize, y: usize, art: &[&str]) {
+    fn put(&mut self, (x, y): (usize, usize), art: &[String]) {
         for (dy, row) in art.iter().enumerate() {
             for (dx, c) in row.bytes().enumerate() {
                 self.0[x + dx][y + dy] = if c == b'.' { 0 } else { c - b'0' };
@@ -82,48 +138,83 @@ impl Sheet {
     }
 }
 
-/// The room background, as pixel values `[x][y]`.
-pub fn room() -> Vec<[u8; SCREEN_H]> {
-    let mut px = vec![[0u8; SCREEN_H]; SCREEN_W];
-    for (x, col) in px.iter_mut().enumerate() {
-        for (y, p) in col.iter_mut().enumerate() {
-            let wall = !(8..SCREEN_W - 8).contains(&x) || !(8..SCREEN_H - 8).contains(&y);
-            let door = x >= SCREEN_W - 8 && (64..96).contains(&y);
-            *p = if wall && !door {
-                // bricks: mortar lines every 4 rows, joints every 8 columns, offset by row
-                if y % 4 == 0 || (x + 4 * (y / 4 % 2)) % 8 == 0 { 3 } else { 2 }
-            } else if (60..100).contains(&x) && (100..130).contains(&y) {
-                if (x + y) % 2 == 0 { 1 } else { 0 } // a rug
-            } else if x % 16 == 0 && y % 16 == 0 {
-                1 // floor studs
-            } else {
-                0
-            };
-        }
-    }
-    px
+/// Pixel values `[x][y]` from a function of the pixel.
+fn image(f: impl Fn(usize, usize) -> u8) -> Vec<[u8; SCREEN_H]> {
+    (0..SCREEN_W).map(|x| std::array::from_fn(|y| f(x, y))).collect()
 }
 
-/// The room's image bank: background, then the sprite frames.
-pub fn room_bank() -> Sheet {
-    let mut s = Sheet::new();
-    for (x, col) in room().iter().enumerate() {
-        s.0[x][..SCREEN_H].copy_from_slice(col);
-    }
-    s.put(HERO_AT.0, HERO_AT.1, &HERO);
-    s.put(OLD_MAN_AT.0, OLD_MAN_AT.1, &OLD_MAN);
-    s
+/// Solid cells (`[cy][cx]`) from a function of the cell.
+fn grid(f: impl Fn(usize, usize) -> bool) -> Vec<u8> {
+    (0..GRID_H).flat_map(|cy| (0..GRID_W).map(move |cx| (cx, cy))).map(|(cx, cy)| f(cx, cy) as u8).collect()
+}
+
+/// The doorway: rows 64-95, cells 8-11.
+fn doorway(c: usize) -> bool {
+    (8..12).contains(&c)
+}
+
+fn border(cx: usize, cy: usize) -> bool {
+    cx == 0 || cx == GRID_W - 1 || cy == 0 || cy == GRID_H - 1
+}
+
+/// The room: brick walls with a door on the right, a rug, a studded floor.
+pub fn room() -> Vec<[u8; SCREEN_H]> {
+    image(|x, y| {
+        if room_grid()[y / 8 * GRID_W + x / 8] != 0 {
+            if y % 4 == 0 || (x + 4 * (y / 4 % 2)) % 8 == 0 { 3 } else { 2 }
+        } else if (60..100).contains(&x) && (100..130).contains(&y) {
+            ((x + y) % 2 == 0) as u8 // a rug
+        } else {
+            (x % 16 == 0 && y % 16 == 0) as u8
+        }
+    })
+}
+
+pub fn room_grid() -> Vec<u8> {
+    grid(|cx, cy| border(cx, cy) && !(cx == GRID_W - 1 && doorway(cy)))
+}
+
+const BUSHES: [(usize, usize); 3] = [(60, 40), (148, 44), (140, 116)];
+
+/// The garden: a fence with a gate on the left, grass, three bushes.
+pub fn garden() -> Vec<[u8; SCREEN_H]> {
+    image(|x, y| {
+        let bush = BUSHES.iter().map(|&(bx, by)| (x.abs_diff(bx).pow(2) + y.abs_diff(by).pow(2)) as f64).fold(f64::MAX, f64::min).sqrt();
+        if garden_grid()[y / 8 * GRID_W + x / 8] != 0 && bush > 12.0 {
+            if x % 8 == 3 || y % 8 == 3 { 3 } else if (x + y) % 4 == 0 { 2 } else { 0 } // fence
+        } else if bush <= 11.0 {
+            if bush > 10.0 || (x * 3 + y) % 5 == 0 { 3 } else { 2 } // outline, leaves
+        } else {
+            ((x * 7 + y * 3) % 11 == 0) as u8 // grass
+        }
+    })
+}
+
+pub fn garden_grid() -> Vec<u8> {
+    grid(|cx, cy| {
+        let (x, y) = (cx * 8 + 4, cy * 8 + 4);
+        let bush = BUSHES.iter().any(|&(bx, by)| x.abs_diff(bx).pow(2) + y.abs_diff(by).pow(2) <= 100);
+        (border(cx, cy) && !(cx == 0 && doorway(cy))) || bush
+    })
 }
 
 /// The finished cart image.
 pub fn rom() -> Vec<u8> {
-    let bank = room_bank().to_bank();
-    let files = |name: &str| match FILES.iter().find(|(n, _)| *n == name) {
+    let mut room_sheet = Sheet::new(&room());
+    for f in frames() {
+        room_sheet.put(f.at, &f.art);
+    }
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        ("room.bin", room_sheet.to_bank()),
+        ("garden.bin", Sheet::new(&garden()).to_bank()),
+        ("room.grid", room_grid()),
+        ("garden.grid", garden_grid()),
+    ];
+    let load = |name: &str| match FILES.iter().find(|(n, _)| *n == name) {
         Some((_, text)) => Ok(text.as_bytes().to_vec()),
-        None if name == "room.bin" => Ok(bank.clone()),
-        None => Err("not found".to_owned()),
+        None => files.iter().find(|(n, _)| *n == name).map(|(_, b)| b.clone()).ok_or_else(|| "not found".to_owned()),
     };
-    let out = gc_asm::assemble("demo.s", FILES[0].1, &files)
+    let out = gc_asm::assemble("demo.s", FILES[0].1, &load)
         .unwrap_or_else(|e| panic!("demo.s: {}", e.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")));
     crate::build::cart(&out).expect("demo ROM packs")
 }
@@ -135,6 +226,8 @@ mod tests {
 
     const ACTORS: u16 = 0xE100;
     const ACTOR_SIZE: u16 = 32;
+    const BG_BANK: u16 = 0xE003;
+    const HERO_HITBOX: (usize, usize) = (10, 6);
 
     struct Run {
         sys: gc_core::System,
@@ -164,22 +257,49 @@ mod tests {
             self.sys.input_mut().buttons = 0;
         }
 
-        /// Pixel position of actor `i`.
-        fn pos(&self, i: u16) -> (usize, usize) {
-            let a = ACTORS + i * ACTOR_SIZE;
-            (self.sys.peek(a + 2) as usize, self.sys.peek(a + 4) as usize)
+        /// Hold `buttons` until the scene with image bank `bank` is showing (at most 300 frames).
+        fn walk_until_scene(&mut self, buttons: u16, bank: u8) {
+            for _ in 0..300 {
+                if self.scene() == bank {
+                    return;
+                }
+                self.frames(1, buttons);
+            }
         }
 
-        /// The screen must be the room with both actors drawn where RAM says they are.
+        fn actor(&self, i: u16, field: u16) -> u8 {
+            self.sys.peek(ACTORS + i * ACTOR_SIZE + field)
+        }
+
+        /// Hitbox position of actor `i`.
+        fn pos(&self, i: u16) -> (usize, usize) {
+            (self.actor(i, 2) as usize, self.actor(i, 4) as usize)
+        }
+
+        fn scene(&self) -> u8 {
+            self.sys.peek(BG_BANK)
+        }
+
+        /// The screen must be the scene's background with every active actor drawn where
+        /// RAM says, in the frame RAM says, mirrored if RAM says so.
         fn check_screen(&mut self) {
             self.frames(6, 0); // let both pages catch up
-            let mut want = room();
-            for (i, art) in [(0, &HERO), (1, &OLD_MAN)] {
+            let mut want = if self.scene() == ROOM_BANK { room() } else { garden() };
+            let frames = frames();
+            for i in 0..16 {
+                if self.actor(i, 0) & 3 != 3 {
+                    continue;
+                }
+                let f = &frames[self.actor(i, 18) as usize];
+                let mirror = self.actor(i, 19) != 0;
                 let (x, y) = self.pos(i);
-                for (dy, row) in art.iter().enumerate() {
+                let place = |p: usize, d: i32, limit: usize| (p as i32 + d).clamp(0, limit as i32 - 16) as usize;
+                let (sx, sy) = (place(x, f.dx, SCREEN_W), place(y, f.dy, SCREEN_H));
+                for (dy, row) in f.art.iter().enumerate() {
                     for (dx, c) in row.bytes().enumerate() {
+                        let dx = if mirror { 15 - dx } else { dx };
                         if c != b'.' {
-                            want[x + dx][y + dy] = c - b'0';
+                            want[sx + dx][sy + dy] = c - b'0';
                         }
                     }
                 }
@@ -203,28 +323,68 @@ mod tests {
     #[test]
     fn draws_the_room_and_actors() {
         let Some(mut run) = Run::start() else { return };
-        assert_eq!(run.pos(0), (40, 72));
-        assert_eq!(run.pos(1), (140, 56));
+        assert_eq!(run.scene(), ROOM_BANK);
+        assert_eq!(run.pos(0), (40, 80));
+        assert_eq!(run.pos(1), (140, 60));
         run.check_screen();
     }
 
     #[test]
-    fn the_pad_moves_the_player_at_60_pixels_a_second() {
+    fn the_hero_walks_animates_and_faces_the_way_it_goes() {
         let Some(mut run) = Run::start() else { return };
-        // 120 frames at 59.73 Hz is 2.01 s: 121 ticks of the 60.3 Hz Timer1 tick.
-        run.frames(120, button::RIGHT);
+        // 60 frames at 59.73 Hz is about 61 ticks of the 60.3 Hz tick.
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..60 {
+            run.frames(1, button::RIGHT);
+            seen.insert(run.actor(0, 18));
+        }
         let (x, y) = run.pos(0);
-        assert!((158..=164).contains(&x), "x = {x}");
-        assert_eq!(y, 72);
+        assert!((99..=102).contains(&x), "x = {x}");
+        assert_eq!(y, 80);
+        assert_eq!(seen, [7, 8].into(), "walk right uses both side frames");
+        assert_eq!(run.actor(0, 19), 0, "facing right is not mirrored");
         run.check_screen();
-        run.frames(60, button::UP | button::LEFT);
-        let (x2, y2) = run.pos(0);
-        assert!((58..=62).contains(&(x - x2)) && (10..=14).contains(&y2), "({x2}, {y2})");
+        assert_eq!(run.actor(0, 18), 6, "standing still: idle side frame");
+        run.frames(20, button::LEFT);
+        assert_eq!(run.actor(0, 19), 1, "facing left is the side frame mirrored");
         run.check_screen();
-        // Held against the edges, the player stays on screen.
-        run.frames(400, button::RIGHT | button::DOWN);
-        assert_eq!(run.pos(0), (SCREEN_W - 16, SCREEN_H - 16));
+        run.frames(10, button::UP);
+        assert_eq!((run.actor(0, 15), run.actor(0, 19)), (1, 0), "faces up");
         run.check_screen();
-        assert_eq!(run.pos(1), (140, 56), "the NPC never moves");
+    }
+
+    #[test]
+    fn walls_and_the_old_man_block_the_hero() {
+        let Some(mut run) = Run::start() else { return };
+        run.frames(120, button::UP);
+        assert_eq!(run.pos(0).1, 8, "stopped by the top wall (row 0 of cells)");
+        run.frames(120, button::LEFT);
+        assert_eq!(run.pos(0).0, 8, "stopped by the left wall");
+        run.check_screen();
+        // Walk into the old man from the left: his hitbox starts at x = 140.
+        run.frames(50, button::DOWN);
+        let y = run.pos(0).1;
+        assert!(y > 60 - HERO_HITBOX.1 && y < 66, "level with him: y = {y}");
+        run.frames(200, button::RIGHT);
+        assert_eq!(run.pos(0).0, 140 - HERO_HITBOX.0, "stopped by the old man");
+        run.check_screen();
+    }
+
+    #[test]
+    fn the_door_leads_to_the_garden_and_back() {
+        let Some(mut run) = Run::start() else { return };
+        run.frames(5, button::DOWN); // from y = 80 to the doorway's rows (y 77-82 is inside 64-95)
+        run.walk_until_scene(button::RIGHT, GARDEN_BANK);
+        assert_eq!(run.scene(), GARDEN_BANK, "through the door");
+        assert_eq!(run.actor(1, 0), 0, "the old man stays in the room");
+        let (x, _) = run.pos(0);
+        assert!((10..20).contains(&x), "arrived at the gate: x = {x}");
+        run.check_screen();
+        run.walk_until_scene(button::LEFT, ROOM_BANK);
+        assert_eq!(run.scene(), ROOM_BANK, "back through the gate");
+        let (x, _) = run.pos(0);
+        assert!((170..=182).contains(&x), "arrived inside the door: x = {x}");
+        assert_eq!(run.actor(1, 0) & 1, 1, "the old man is back");
+        run.check_screen();
     }
 }

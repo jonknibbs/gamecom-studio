@@ -1,10 +1,11 @@
-; Engine v0, milestone 1: boot, 60 Hz tick, input, double-buffered compositor, actors.
-; Design: docs/engine.md. Assembled into bank $20 (the entry bank, mapped at MMU2) by a
-; game file that also provides `start_scene` and `frames` (see demo.s).
+; Engine v0: boot, 60 Hz tick, input, double-buffered compositor, animated actors,
+; collision grid and flip-screen exits. Design and data formats: docs/engine.md.
+; Assembled into bank $20 (the entry bank, mapped at MMU2) by a game file that provides
+; `start_scene`, `sprites` and `frames` (see demo.s).
 ;
-; Register use: r0-r4 and r7 are scratch in every routine; r5 and r6 are loop counters
-; that the routines called from loops leave alone; rr10 points at the current actor and
-; rr12 at its rectangle for the back page.
+; Register use: r0-r4, r7, r8 and r9 are scratch in every routine; r5 and r6 are loop
+; counters that routines leave alone; rr10 points at the current actor; rr12 is scratch
+; while updating and the back-page rectangle while drawing.
 
 IE0_RUN = $00                   ; interrupt masks while running: LCDC and DMA polled
 IE1_RUN = $50                   ; Timer1 (our tick) and the clock timer (BIOS RTC)
@@ -13,9 +14,13 @@ TICK_LIMIT = 81                 ; 60.3 Hz in the emulator's model (docs/calibrat
 MAX_CATCH_UP = 4                ; logic ticks run per frame at most
 DMC_OPAQUE = $83                ; ROM image bank to VRAM, overwrite
 DMC_TRANSPARENT = $82           ; ROM image bank to VRAM, pen 0 transparent
+DMC_MIRROR = $10                ; read source lines backwards: mirror left-right on screen
 PALETTE = $E4                   ; DMA pen map 1:1
 SCREEN_W = 200
 SCREEN_H = 160
+GRID_W = 25                     ; collision grid: 8x8-pixel cells, one byte each (0 = open)
+GRID_H = 20
+EXIT_SIZE = 8                   ; x, y, w, h, destination scene (word), arrival x, y
 
 ; ---------------------------------------------------------------- entry
 ; The BIOS calls 4020 with a message in r2: 3 (init) at boot and at launch, 0 (run) once
@@ -56,8 +61,16 @@ main:   mov r0, ticks           ; ticks due = ticks - done_ticks
         mov done_ticks, r1
         mov r6, r2
 .tick:  call update
+        movw rr0, next_scene
+        cmpw rr0, #0
+        br nz, .change
         dbnz r6, .tick
-        call render
+        br .draw
+.change:
+        call change_scene
+        mov r0, ticks           ; the new scene starts now
+        mov done_ticks, r0
+.draw:  call render
         call wait_vblank
         mov r0, back_page       ; show the page just drawn, draw on the other
         cmp r0, #0
@@ -89,11 +102,26 @@ wait_vblank:
 .done:  ret
 
 ; ---------------------------------------------------------------- scenes
-; rr2 -> scene record: background image bank, actor count, then per actor
-; flags, frame, x, y.
+; rr2 -> scene: background image bank, collision grid (word), exits (count, then
+; EXIT_SIZE bytes each), actors (count, then flags, sprite, x, y, facing each).
 scene_start:
+        movw rr0, #actors       ; forget every actor and what it drew
+        clr r4
+.clr:   mov (rr0)+, r4
+        cmpw rr0, #actors_end
+        br nz, .clr
         mov r0, (rr2)+
         mov bg_bank, r0
+        mov r0, (rr2)+
+        mov r1, (rr2)+
+        movw scene_grid, rr0
+        movw scene_exits, rr2
+        mov r1, (rr2)+          ; skip the exits
+        sll r1
+        sll r1
+        sll r1
+        clr r0
+        addw rr2, rr0
         clr r0
         call draw_background
         mov r0, #1
@@ -103,16 +131,38 @@ scene_start:
 .a:     mov r0, (rr2)+
         mov A_FLAGS(rr10), r0
         mov r0, (rr2)+
-        mov A_FRAME(rr10), r0
-        clr r1
+        mov A_SPRITE(rr10), r0
         mov r0, (rr2)+
         mov A_X(rr10), r0
-        mov A_X+1(rr10), r1
         mov r0, (rr2)+
         mov A_Y(rr10), r0
-        mov A_Y+1(rr10), r1
+        mov r0, (rr2)+
+        mov A_DIR(rr10), r0
+        pushw rr2
+        call load_step          ; idle, step 0
+        popw rr2
         addw rr10, #ACTOR_SIZE
         dbnz r5, .a
+        ret
+
+; Start the queued scene with the player (actor 0) at the exit's arrival point,
+; keeping its facing.
+change_scene:
+        movw rr10, #actors
+        mov r0, A_DIR(rr10)
+        push r0
+        movw rr2, next_scene
+        call scene_start
+        movw rr10, #actors
+        pop r1
+        mov r0, next_x
+        mov A_X(rr10), r0
+        mov r0, next_y
+        mov A_Y(rr10), r0
+        clr r0
+        call set_anim
+        movw rr0, #0
+        movw next_scene, rr0
         ret
 
 ; ---------------------------------------------------------------- logic (one tick)
@@ -120,53 +170,288 @@ update: call read_input
         movw rr10, #actors
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
-        bbc r0, #2, .next       ; F_PLAYER
+        bbc r0, #0, .next       ; F_ACTIVE
+        bbc r0, #2, .anim       ; F_PLAYER
         call move_player
+.anim:  call animate
 .next:  addw rr10, #ACTOR_SIZE
         dbnz r5, .a
         ret
 
-; Move the actor at rr10 one pixel per tick with the D-pad, keeping it on screen.
+; The actor at rr10 walks one pixel per tick with the D-pad, faces the way it is told
+; (left/right win over up/down), and takes any exit it steps into.
 move_player:
-        call frame_ptr          ; r2 = SCREEN_W - w, r3 = SCREEN_H - h
-        mov r0, 3(rr2)
-        mov r1, 4(rr2)
-        mov r2, #SCREEN_W
-        sub r2, r0
-        mov r3, #SCREEN_H
-        sub r3, r1
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
         mov r4, pad
-        bbc r4, #PAD_RIGHT, .nr
-        cmp r0, r2
-        br nc, .nr
-        inc r0
-.nr:    bbc r4, #PAD_LEFT, .nl
-        cmp r0, #0
-        br z, .nl
-        dec r0
-.nl:    bbc r4, #PAD_DOWN, .nd
-        cmp r1, r3
-        br nc, .nd
-        inc r1
-.nd:    bbc r4, #PAD_UP, .nu
-        cmp r1, #0
-        br z, .nu
-        dec r1
-.nu:    mov A_X(rr10), r0
+        and r4, #$0F
+        br nz, .walk
+        mov r0, #ANIM_IDLE
+        mov r1, A_DIR(rr10)
+        jmp set_anim
+.walk:  mov r1, A_DIR(rr10)
+        bbc r4, #PAD_UP, .f1
+        mov r1, #DIR_UP
+.f1:    bbc r4, #PAD_DOWN, .f2
+        mov r1, #DIR_DOWN
+.f2:    bbc r4, #PAD_LEFT, .f3
+        mov r1, #DIR_LEFT
+.f3:    bbc r4, #PAD_RIGHT, .f4
+        mov r1, #DIR_RIGHT
+.f4:    mov r0, #ANIM_WALK
+        call set_anim
+        mov r4, pad
+        bbc r4, #PAD_RIGHT, .m1
+        mov r0, #1
+        clr r1
+        call try_move
+.m1:    mov r4, pad
+        bbc r4, #PAD_LEFT, .m2
+        mov r0, #$FF
+        clr r1
+        call try_move
+.m2:    mov r4, pad
+        bbc r4, #PAD_DOWN, .m3
+        clr r0
+        mov r1, #1
+        call try_move
+.m3:    mov r4, pad
+        bbc r4, #PAD_UP, .m4
+        clr r0
+        mov r1, #$FF
+        call try_move
+.m4:    jmp check_exits
+
+; Move the actor at rr10 by (r0, r1), each -1 ($FF), 0 or 1, if its hitbox there stays
+; on screen and clear of solid cells and other solid actors.
+try_move:
+        add r0, A_X(rr10)
+        add r1, A_Y(rr10)
+        call hitbox             ; r2, r3 = hitbox size
+        mov r4, #SCREEN_W       ; on screen? (unsigned: -1 wraps to 255)
+        sub r4, r2
+        cmp r0, r4
+        br ugt, .no
+        mov r4, #SCREEN_H
+        sub r4, r3
+        cmp r1, r4
+        br ugt, .no
+        call grid_hit
+        cmp r4, #0
+        br nz, .no
+        call actor_hit
+        cmp r4, #0
+        br nz, .no
+        mov A_X(rr10), r0
         mov A_Y(rr10), r1
+.no:    ret
+
+; r2, r3 = the hitbox size of the actor at rr10.
+hitbox: mov r4, A_SPRITE(rr10)
+        call sprite_addr
+        movw rr8, @rr8          ; a sprite starts with its hitbox width and height
+        mov r2, r8
+        mov r3, r9
         ret
 
-; rr2 = the frame record of the actor at rr10 (frames + 5 * frame).
-frame_ptr:
-        mov r3, A_FRAME(rr10)
-        mov r4, r3
-        sll r3
-        sll r3
-        add r3, r4
-        clr r2
-        addw rr2, #frames
+; rr8 = the sprite record for sprite id r4.
+sprite_addr:
+        clr r8
+        mov r9, r4
+        sll r9
+        addw rr8, #sprites
+        movw rr8, @rr8
+        ret
+
+; r4 = 1 if the rectangle r0 (x), r1 (y), r2 (w), r3 (h) touches a solid grid cell.
+; Keeps r0-r3.
+grid_hit:
+        push r0
+        push r1
+        push r2
+        push r3
+        add r2, r0              ; last cell column = (x + w - 1) / 8
+        dec r2
+        srl r2
+        srl r2
+        srl r2
+        mov grid_cx1, r2
+        add r3, r1              ; last cell row
+        dec r3
+        srl r3
+        srl r3
+        srl r3
+        mov grid_cy1, r3
+        srl r0
+        srl r0
+        srl r0
+        mov grid_cx0, r0
+        srl r1                  ; r1 = cell row
+        srl r1
+        srl r1
+.row:   clr r8                  ; rr8 = grid + row * GRID_W + first column
+        mov r9, r1
+        mult rr8, #GRID_W
+        movw rr12, scene_grid
+        addw rr8, rr12
+        mov r0, grid_cx0
+        add r9, r0
+        adc r8, #0
+        mov r2, grid_cx1        ; cells in the row
+        sub r2, r0
+        inc r2
+.col:   mov r3, (rr8)+
+        cmp r3, #0
+        br nz, .hit
+        dbnz r2, .col
+        mov r3, grid_cy1
+        cmp r1, r3
+        br z, .clear
+        inc r1
+        br .row
+.hit:   mov r4, #1
+        br .out
+.clear: clr r4
+.out:   pop r3
+        pop r2
+        pop r1
+        pop r0
+        ret
+
+; r4 = 1 if the rectangle r0-r3 overlaps the hitbox of another active, solid actor.
+; Keeps r0-r3.
+actor_hit:
+        movw rr12, #actors
+        mov r7, #MAX_ACTORS
+.a:     cmpw rr12, rr10
+        br z, .next
+        mov r4, A_FLAGS(rr12)
+        and r4, #F_ACTIVE | F_SOLID
+        cmp r4, #F_ACTIVE | F_SOLID
+        br nz, .next
+        mov r4, A_SPRITE(rr12)
+        call sprite_addr
+        movw rr8, @rr8          ; r8, r9 = its hitbox size
+        mov r4, A_X(rr12)       ; overlap if x < x2 + w2, x2 < x + w, and the same in y
+        add r8, r4
+        cmp r0, r8
+        br nc, .next
+        mov r8, r0
+        add r8, r2
+        cmp r4, r8
+        br nc, .next
+        mov r4, A_Y(rr12)
+        add r9, r4
+        cmp r1, r9
+        br nc, .next
+        mov r9, r1
+        add r9, r3
+        cmp r4, r9
+        br nc, .next
+        mov r4, #1
+        ret
+.next:  addw rr12, #ACTOR_SIZE
+        dbnz r7, .a
+        clr r4
+        ret
+
+; Queue a scene change if the hitbox of the actor at rr10 overlaps one of the exits.
+check_exits:
+        call hitbox
+        mov r0, A_X(rr10)
+        mov r1, A_Y(rr10)
+        add r2, r0              ; r2, r3 = right and bottom edges (exclusive)
+        add r3, r1
+        movw rr12, scene_exits
+        mov r7, (rr12)+
+        cmp r7, #0
+        br z, .none
+.e:     mov r4, @rr12           ; x, y, w, h
+        cmp r4, r2
+        br nc, .next
+        add r4, 2(rr12)
+        cmp r0, r4
+        br nc, .next
+        mov r4, 1(rr12)
+        cmp r4, r3
+        br nc, .next
+        add r4, 3(rr12)
+        cmp r1, r4
+        br nc, .next
+        movw rr8, 4(rr12)
+        movw next_scene, rr8
+        mov r4, 6(rr12)
+        mov next_x, r4
+        mov r4, 7(rr12)
+        mov next_y, r4
+        ret
+.next:  addw rr12, #EXIT_SIZE
+        dbnz r7, .e
+.none:  ret
+
+; ---------------------------------------------------------------- animation
+; A sprite is: hitbox w, h, animation count, then one animation pointer per animation
+; and facing (down, up, right, left). An animation is: flags (bit 0: mirrored), step
+; count, then frame index and duration in ticks for each step. Animations loop.
+
+; Set the actor at rr10 to animation r0 facing r1, from its first step if that changes.
+set_anim:
+        cmp r0, A_ANIM(rr10)
+        br nz, .set
+        cmp r1, A_DIR(rr10)
+        br z, .same
+.set:   mov A_ANIM(rr10), r0
+        mov A_DIR(rr10), r1
+        clr r4
+        mov A_STEP(rr10), r4
+        jmp load_step
+.same:  ret
+
+; Count down the actor's step timer and move to the next step when it runs out.
+animate:
+        mov r4, A_TIMER(rr10)
+        dec r4
+        mov A_TIMER(rr10), r4
+        cmp r4, #0
+        br nz, .done
+        call anim_ptr
+        mov r4, A_STEP(rr10)
+        inc r4
+        cmp r4, 1(rr8)
+        br c, .ok
+        clr r4
+.ok:    mov A_STEP(rr10), r4
+        jmp load_step
+.done:  ret
+
+; Load the frame, duration and mirroring for the actor's current step.
+load_step:
+        call anim_ptr
+        mov r4, @rr8
+        and r4, #1
+        mov A_MIRROR(rr10), r4
+        mov r4, A_STEP(rr10)
+        sll r4
+        add r4, #2
+        add r9, r4
+        adc r8, #0
+        mov r4, (rr8)+
+        mov A_FRAME(rr10), r4
+        mov r4, @rr8
+        mov A_TIMER(rr10), r4
+        ret
+
+; rr8 = the animation record for the actor's animation and facing.
+anim_ptr:
+        mov r4, A_SPRITE(rr10)
+        call sprite_addr
+        mov r4, A_ANIM(rr10)
+        sll r4
+        sll r4
+        add r4, A_DIR(rr10)
+        sll r4
+        add r4, #3              ; past hitbox w, h and the animation count
+        add r9, r4
+        adc r8, #0
+        movw rr8, @rr8
         ret
 
 ; Read the pad into pad/pad2 and the newly pressed buttons into pad_new/pad2_new.
@@ -220,19 +505,61 @@ render: movw rr10, #actors
 .d:     mov r0, A_FLAGS(rr10)
         bbc r0, #0, .dnext      ; F_ACTIVE
         bbc r0, #1, .dnext      ; F_VISIBLE
-        call frame_ptr
-        call rect_ptr
+        call frame_ptr          ; rr2
+        mov r7, #SCREEN_H       ; screen y = actor y + frame dy, kept on screen
+        sub r7, 4(rr2)
+        mov r0, A_Y(rr10)
+        mov r4, 6(rr2)
+        call place
+        mov r1, r0
+        mov r7, #SCREEN_W       ; screen x
+        sub r7, 3(rr2)
         mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
+        mov r4, 5(rr2)
+        call place
+        call rect_ptr
         mov 0(rr12), r0
         mov 1(rr12), r1
         mov r4, 3(rr2)
         mov 2(rr12), r4
         mov r4, 4(rr2)
         mov 3(rr12), r4
-        call draw_frame
+        mov r7, #DMC_TRANSPARENT
+        mov r4, A_MIRROR(rr10)
+        cmp r4, #0
+        br z, .plain
+        or r7, #DMC_MIRROR
+.plain: call draw_frame
 .dnext: addw rr10, #ACTOR_SIZE
         dbnz r5, .d
+        ret
+
+; rr2 = the record of the frame the actor at rr10 shows: image bank, sheet x, sheet y,
+; w, h, dx, dy (signed offsets from the hitbox to the frame's top-left), padding.
+frame_ptr:
+        clr r2
+        mov r3, A_FRAME(rr10)
+        sll r3
+        sll r3
+        sll r3
+        addw rr2, #frames
+        ret
+
+; r0 = clamp(r0 + signed r4, 0, r7).
+place:  bbc r4, #7, .plus
+        neg r4
+        cmp r0, r4
+        br nc, .minus
+        clr r0
+        ret
+.minus: sub r0, r4
+        br .upper
+.plus:  add r0, r4
+        br c, .max
+.upper: cmp r0, r7
+        br ugt, .max
+        ret
+.max:   mov r0, r7
         ret
 
 ; rr12 = the rectangle of the actor at rr10 for the back page.
@@ -288,13 +615,16 @@ restore_rect:
         mov r7, #DMC_OPAQUE
         jmp dma_go
 
-; Draw frame record rr2 (bank, sheet x, sheet y, w, h) at screen r0, r1 on the back page,
-; pen 0 transparent.
+; Draw frame rr2 at screen r0, r1 on the back page with DMC r7 (transparent, and
+; DMC_MIRROR to mirror it: the source lines are then read from the last one back).
 draw_frame:
         mov r4, 0(rr2)
         mov DMBR, r4
         mov r4, 1(rr2)
-        mov DMY1, r4
+        bbc r7, #4, .fwd
+        add r4, 3(rr2)
+        dec r4
+.fwd:   mov DMY1, r4
         mov r4, 2(rr2)
         mov DMX1, r4
         mov r4, 3(rr2)
@@ -308,7 +638,6 @@ draw_frame:
         mov DMPL, #PALETTE
         call dest_page
         mov DMVP, r4
-        mov r7, #DMC_TRANSPARENT
 ; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the
 ; DMA request may wake the halt.
 dma_go: di
