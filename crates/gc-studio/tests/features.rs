@@ -308,6 +308,40 @@ fn feature_project_runs() {
     assert_eq!((run.actor(0, 19), run.actor(0, 18)), (0, 1));
 }
 
+/// A sprite drawn in Aseprite compiles to the same cart as the same frames in a PNG sheet.
+#[test]
+fn aseprite_sprites_compile_like_png_sheets() {
+    use gc_studio::aseprite::write::{CelSpec, file};
+    let png = project();
+    let sheet = sheet(6);
+    let frames: Vec<Vec<Option<CelSpec>>> = (3..6)
+        .map(|f| {
+            let cut = sheet.crop(8 * f, 0, 8, 8);
+            let px = cut.px.iter().map(|&p| {
+                let g = gc_studio::image::GREYS[p as usize];
+                [g, g, g, if p == 0 { 0 } else { 255 }]
+            });
+            vec![Some(CelSpec::Image(0, 0, 8, 8, px.collect()))]
+        })
+        .collect();
+    let mut ase = with(
+        "sprites/torch.json",
+        r#""source": "sprites/sheet.png""#,
+        r#""source": "sprites/torch.aseprite""#,
+    );
+    let json = String::from_utf8(ase.0["sprites/torch.json"].clone()).unwrap();
+    let mut json = json;
+    for (i, f) in [3, 4, 5].iter().enumerate() {
+        json = json.replace(&format!(r#""rect": {{ "x": {}, "y": 0, "w": 8, "h": 8 }}"#, 8 * f), &format!(r#""sourceFrame": {i}"#));
+    }
+    ase.0.insert("sprites/torch.json".into(), json.into_bytes());
+    ase.0.insert("sprites/torch.aseprite".into(), file(8, 8, &[("art", true)], &frames, Some(("burn", 0, 2))));
+    let (a, b) = (compiled(&png), compiled(&ase));
+    assert!(a.rom == b.rom, "same cart");
+    let bad = with("sprites/torch.json", r#""source": "sprites/sheet.png""#, r#""source": "sprites/torch.aseprite""#);
+    assert!(errors_of(&bad).contains("\"sourceFrame\" with an Aseprite source"), "{}", errors_of(&bad));
+}
+
 fn errors_of(files: &MemFiles) -> String {
     match build(files) {
         Ok(_) => String::new(),

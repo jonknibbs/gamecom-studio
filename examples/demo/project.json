@@ -2,7 +2,7 @@
   "$schema": "../../schemas/project.schema.json",
   "format": "gcs-project",
   "version": 1,
-  "cart": { "name": "DEMO", "programId": "0000" },
+  "cart": { "name": "DEMO", "programId": "0000", "icon": { "source": "icon.png" } },
   "start": { "scene": "sc_room", "x": 45, "y": 86, "direction": "down" },
   "player": { "sprite": "sp_hero", "speed": 1 },
   "variables": {

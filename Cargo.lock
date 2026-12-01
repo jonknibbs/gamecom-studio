@@ -72,6 +72,7 @@ dependencies = [
  "gc-asm",
  "gc-core",
  "gc-pack",
+ "miniz_oxide 0.9.1",
  "png",
 ]
 

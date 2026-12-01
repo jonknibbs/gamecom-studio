@@ -660,8 +660,21 @@ mod studio_example {
         p
     }
 
+    /// The menu icon: the hero facing right, 4 times the size, on pen 0.
+    fn icon() -> Pens {
+        let hero = strip(6..7);
+        let mut p = Pens::new(64, 64);
+        for y in 0..64 {
+            for x in 0..64 {
+                p.px[y * 64 + x] = hero.at(x / 4, y / 4);
+            }
+        }
+        p
+    }
+
     fn files() -> Vec<(&'static str, Pens, bool)> {
         vec![
+            ("icon.png", icon(), false),
             ("backgrounds/room.png", background(&room()), false),
             ("backgrounds/garden.png", background(&garden()), false),
             ("sprites/hero.png", strip(0..9), true),
@@ -781,6 +794,36 @@ mod studio_example {
         let man = |sys: &gc_core::System| (sys.peek(0xE100 + 32 + 2), sys.peek(0xE100 + 32 + 4));
         assert_eq!(man(&studio), (110, 90));
         assert_eq!(man(&demo), (110, 90));
+    }
+
+    /// With a second cart in, the BIOS shows a chooser with each cart's header icon: the
+    /// example's icon must be there, pixel for pixel. This settles how the header's icon x
+    /// and y are read: as sheet coordinates (x is the DMA line), like everything else.
+    #[test]
+    fn the_cart_icon_shows_in_the_two_cart_chooser() {
+        let b = compiled();
+        let Some(mut sys) = boot(&b.rom) else { return };
+        let dir = gc_core::bios::default_rom_dir().unwrap();
+        let Ok(other) = std::fs::read(dir.join("Lights Out (1997) (71-735).tgc")) else { return };
+        sys.insert_cart(1, gc_core::Cart::from_bytes(&other).unwrap());
+        for f in 0..900 {
+            if f == 700 {
+                sys.input_mut().set_stylus_pixel(30, 40);
+            }
+            if f == 730 {
+                sys.input_mut().stylus = None;
+            }
+            sys.run_frame();
+        }
+        let pal = gc_core::system::lcd_palette(sys.peek(gc_core::regs::LCDC));
+        let fb = sys.framebuffer();
+        let want = icon();
+        let found = (0..=SCREEN_H - 64).any(|y0| {
+            (0..=SCREEN_W - 64).any(|x0| {
+                (0..64).all(|y| (0..64).all(|x| fb[(y0 + y) * SCREEN_W + x0 + x] == pal[want.at(x, y) as usize]))
+            })
+        });
+        assert!(found, "the icon is on the chooser screen");
     }
 
     #[test]

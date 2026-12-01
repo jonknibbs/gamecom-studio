@@ -28,7 +28,14 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 3. **Images.** PNGs are converted to the four pens (`image.rs`): up to 4 opaque colours map
    exactly (by `colourOrder`, or by brightness), anything else is quantised by luminance with
    brightness, contrast and optional ordered or error-diffusion dithering. Transparent pixels
-   are pen 0, which sprites don't draw. Backgrounds must be 200x160.
+   are pen 0, which sprites don't draw. Backgrounds must be 200x160. Aseprite files
+   (`aseprite.rs`, from the published format) are flattened frame by frame: visible normal
+   layers composited bottom to top, hidden layers, hidden groups and reference layers left
+   out; RGBA, greyscale and indexed files; linked cels. Their frames are converted as one
+   strip so every frame maps colours the same way, and `sourceFrame` picks one.
+   The cart icon (`cart.icon`, 64x64) goes into an image bank like a frame; the header's
+   icon x and y are sheet coordinates, as `the_cart_icon_shows_in_the_two_cart_chooser`
+   shows (the BIOS draws it only in the two-cart chooser).
 4. **Sprites.** Each frame is cut from its sheet and trimmed to its visible pixels; identical
    frames, animations and sprite records are stored once. Facings: `all` serves every
    direction; `side` faces right and is mirrored by the DMA for left, unless the sprite has a
@@ -70,7 +77,8 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 Scenes: `topdown`, a background, collision, scene variables, actors, triggers, animated
 areas, and `init` and `update` scripts. Actors: `static` movement, `solid`, `visible`,
 `direction`, a starting `animation`, up to 4 variables, and `init`, `interact` and `update`
-scripts. Sprites: PNG sheets with `rect` frames, all facing sets, loop and ping-pong.
+scripts. Sprites: PNG sheets with `rect` frames or Aseprite files with `sourceFrame`, all
+facing sets, loop and ping-pong. The cart icon.
 
 Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.while`,
 `control.wait`, `control.wait_until`, `control.call`, `control.stop`, `var.set`, `var.add`,
@@ -90,8 +98,6 @@ compile time with the engine's 16-bit rules.
 | `pointclick` scenes, touch regions, scene `touch` scripts, `input.wait` with `touch` | phase 6 (touch) |
 | sound and music events, frame sound events, the WAV converter | phase 6 (the sound driver comes first) |
 | save and password events | phase 6 |
-| Aseprite sources (`sourceFrame`) | next: the decoder needs only zlib, which the png crate brings |
-| the cart icon (a warning; the cart builds without one) | next: needs a check of how the BIOS reads its coordinates |
 | `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
 | 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
 
@@ -123,8 +129,10 @@ likely the 16 KB: far data banks come later.
 - `crates/gc-studio/tests/features.rs`: a feature project built in memory and run under the
   BIOS (calls with parameters, loops, expressions, initial values, flags, actor and scene
   variables and threads, text, choice cancel, waiting for a button, moves, facing, visibility,
-  trigger enter and leave, speed 1.5, ping-pong, left facings), every kind of error, and
-  the security check bank.
+  trigger enter and leave, speed 1.5, ping-pong, left facings), every kind of error, the
+  security check bank, and an Aseprite sprite compiling to the same cart as its PNG sheet.
+- `the_cart_icon_shows_in_the_two_cart_chooser` (`demo.rs`): the example's icon, pixel for
+  pixel, in the BIOS chooser with Lights Out in the second slot.
 - `crates/gcs/src/demo.rs`, `phase4_example_project_plays_like_the_phase3_demo`: phase 4's
   "done when". `examples/demo` is the phase 3 demo as a project (its art is `demo.rs`'s, as
   PNGs; `the_example_art_is_the_demo_art` keeps them equal). Compiled, it plays like the

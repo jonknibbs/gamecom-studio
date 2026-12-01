@@ -4,6 +4,7 @@
 //! banks, which gc-asm assembles and gc-pack packs. Formats: docs/engine.md; what the
 //! compiler supports: docs/studio.md.
 
+pub mod aseprite;
 pub mod cart;
 pub mod engine;
 pub mod font;
@@ -156,9 +157,37 @@ impl Tables {
 
 /// The sprite record for `sprite` standing with animation `idle` (walking with "walk" if it
 /// has one).
+/// A sprite's pixels: a PNG sheet, or an Aseprite file's frames side by side (with their
+/// width and height).
+struct SpriteSheet {
+    px: Pens,
+    frame_size: Option<(usize, usize, usize)>,
+}
+
+fn load_sprite_sheet(files: &dyn Files, s: &Sprite) -> Result<SpriteSheet, String> {
+    if !(s.source.ends_with(".aseprite") || s.source.ends_with(".ase")) {
+        return Ok(SpriteSheet { px: load_pens(files, &s.source, &s.import)?, frame_size: None });
+    }
+    let data = files.read(&s.source).map_err(|e| format!("{}: {e}", s.source))?;
+    let ase = aseprite::decode(&data).map_err(|e| format!("{}: {e}", s.source))?;
+    let n = ase.frames.len();
+    if ase.w * n > 16384 {
+        return Err(format!("{}: too many frames", s.source));
+    }
+    // One strip, converted at once, so every frame maps its colours the same way.
+    let mut strip = image::Rgba { w: ase.w * n, h: ase.h, px: vec![[0; 4]; ase.w * n * ase.h] };
+    for (i, f) in ase.frames.iter().enumerate() {
+        for y in 0..ase.h {
+            strip.px[y * strip.w + i * ase.w..][..ase.w].copy_from_slice(&f.px[y * ase.w..][..ase.w]);
+        }
+    }
+    let px = image::to_pens(&strip, &s.import).map_err(|e| format!("{}: {e}", s.source))?;
+    Ok(SpriteSheet { px, frame_size: Some((ase.w, ase.h, n)) })
+}
+
 fn sprite_variant(
     t: &mut Tables,
-    sheets: &HashMap<String, Pens>,
+    sheets: &HashMap<String, SpriteSheet>,
     s: &Sprite,
     idle: &str,
 ) -> Result<usize, String> {
@@ -166,7 +195,7 @@ fn sprite_variant(
     if let Some(&i) = t.sprite_ids.get(&key) {
         return Ok(i);
     }
-    let sheet = &sheets[&s.id];
+    let SpriteSheet { px: sheet, frame_size } = &sheets[&s.id];
     let (hx, hy, hw, hh) = s.hitbox;
     if hw > 255 || hh > 255 || !(-128..128).contains(&hx) || !(-128..128).contains(&hy) {
         return Err("the hitbox must be at most 255x255, within 128 pixels of the origin".into());
@@ -198,7 +227,14 @@ fn sprite_variant(
             let mut steps = vec![];
             for i in order {
                 let fr = &frames[i];
-                let (rx, ry, rw, rh) = fr.rect;
+                let (rx, ry, rw, rh) = match (fr.rect, fr.source_frame, frame_size) {
+                    (Some(r), ..) => r,
+                    (None, Some(n), Some((w, h, count))) if n < *count => ((n * w) as i32, 0, *w as i32, *h as i32),
+                    (None, Some(n), _) => {
+                        return Err(format!("animation \"{}\" {set} frame {i}: {} has no frame {n}", anim.name, s.source));
+                    }
+                    _ => unreachable!("checked when loading"),
+                };
                 if rx < 0 || ry < 0 || (rx + rw) as usize > sheet.w || (ry + rh) as usize > sheet.h {
                     return Err(format!(
                         "animation \"{}\" {set} frame {i}: rect is outside the {}x{} image",
@@ -312,17 +348,14 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     if sprite(&p.player_sprite).is_none() {
         r.error("project.json", format!("player: there is no sprite \"{}\"", p.player_sprite));
     }
-    if p.icon.is_some() {
-        r.warn("project.json", "cart.icon: menu icons come later; the cart has none".into());
-    }
     if !r.errors.is_empty() {
         return None;
     }
 
     // ---------------------------------------------------------------- images
-    let mut sheets: HashMap<String, Pens> = HashMap::new();
+    let mut sheets: HashMap<String, SpriteSheet> = HashMap::new();
     for s in &p.sprites {
-        match load_pens(files, &s.source, &s.import) {
+        match load_sprite_sheet(files, s) {
             Ok(px) => {
                 sheets.insert(s.id.clone(), px);
             }
@@ -344,6 +377,21 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             Err(e) => r.error(&b.file, e),
         }
     }
+    // The menu icon: 64x64, all four pens opaque. The BIOS shows it in the two-cart chooser.
+    let icon = match &p.icon {
+        Some((source, import)) => match load_pens(files, source, import) {
+            Ok(px) if px.w == 64 && px.h == 64 => Some(px),
+            Ok(px) => {
+                r.error("project.json", format!("cart.icon: {source} is {}x{}; an icon is 64x64", px.w, px.h));
+                None
+            }
+            Err(e) => {
+                r.error("project.json", format!("cart.icon: {e}"));
+                None
+            }
+        },
+        None => None,
+    };
     if !r.errors.is_empty() {
         return None;
     }
@@ -415,6 +463,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     }
 
     // ---------------------------------------------------------------- image banks
+    let icon_image = icon.map(|px| t.image(px));
     // Security check 2 rewrites one of three bytes; keep one of them out of the image banks.
     let row = gc_pack::ROM_CHECK_TABLE[(gc_pack::checksum_for(p.program_id) & 0xF) as usize];
     let reserved = row.iter().filter(|&&o| o >= 0x4000).map(|&o| (0x20 + (o as usize >> 13)) as u8 / 2).max();
@@ -731,7 +780,12 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         r.error("", format!("the engine, scripts and scene data take more than {CODE_LIMIT} bytes"));
         return None;
     }
-    let rom = match cart::cart(&out) {
+    let icon = icon_image.and_then(|i| placed[i].as_ref()).map_or(gc_pack::Icon::None, |pl| gc_pack::Icon::Image {
+        image_bank: pl.bank,
+        x: pl.x as u8,
+        y: pl.y as u8,
+    });
+    let rom = match cart::cart_with_icon(&out, icon) {
         Ok(rom) => rom,
         Err(e) => {
             r.error("", format!("can't pack the cart: {e}. Try another program id"));

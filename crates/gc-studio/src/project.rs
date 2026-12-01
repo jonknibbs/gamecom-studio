@@ -143,7 +143,8 @@ pub struct Project {
     pub title: String,
     pub program_id: u16,
     pub chip: Option<&'static str>,
-    pub icon: Option<String>,
+    /// The 64x64 menu icon: source and import settings.
+    pub icon: Option<(String, Import)>,
     pub start_scene: String,
     pub start: (i32, i32),
     pub start_dir: Dir,
@@ -227,7 +228,9 @@ pub struct Anim {
 }
 
 pub struct Frame {
-    pub rect: (i32, i32, i32, i32),
+    /// A frame's rectangle in a PNG sheet, or the number of a frame in an Aseprite file.
+    pub rect: Option<(i32, i32, i32, i32)>,
+    pub source_frame: Option<usize>,
     pub origin: (i32, i32),
     pub duration: u8,
 }
@@ -443,7 +446,10 @@ fn load_project(n: &N) -> Result<Project, String> {
         }),
         Some(s) => return Err(cart.req("romSize")?.err(format!("unknown size \"{s}\""))),
     };
-    let icon = cart.get("icon").map(|i| i.req("source").and_then(|s| s.str().map(str::to_owned))).transpose()?;
+    let icon = match cart.get("icon") {
+        Some(i) => Some((i.req("source")?.str()?.to_owned(), import(&i)?)),
+        None => None,
+    };
     let start = n.req("start")?;
     let player = n.req("player")?;
     let speed = player.req("speed")?;
@@ -614,6 +620,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
 fn load_sprite(file: &str, n: &N, r: &mut Report) -> Result<Sprite, String> {
     check_header(n, "gcs-sprite")?;
     let source = n.req("source")?.str()?.to_owned();
+    let aseprite = source.ends_with(".aseprite") || source.ends_with(".ase");
     let mut anims = vec![];
     for (name, a) in n.req("animations")?.obj()? {
         let mode = match a.opt_str("loop")? {
@@ -631,8 +638,13 @@ fn load_sprite(file: &str, n: &N, r: &mut Report) -> Result<Sprite, String> {
             }
             let mut out = vec![];
             for fr in frames.arr()? {
-                if fr.get("sourceFrame").is_some() {
-                    return Err(fr.err(format!("Aseprite frames: {LATER}; use a PNG sheet and \"rect\"")));
+                let source_frame = fr.opt_int_in("sourceFrame", 0, 65535)?.map(|n| n as usize);
+                let frame_rect = fr.get("rect").map(|r| rect(&r)).transpose()?;
+                if source_frame.is_some() == frame_rect.is_some() {
+                    return Err(fr.err("a frame has either \"rect\" (a PNG sheet) or \"sourceFrame\" (Aseprite)"));
+                }
+                if source_frame.is_some() != aseprite {
+                    return Err(fr.err("use \"sourceFrame\" with an Aseprite source and \"rect\" with a PNG"));
                 }
                 if let Some(ev) = fr.get("events")
                     && !ev.arr()?.is_empty()
@@ -641,7 +653,8 @@ fn load_sprite(file: &str, n: &N, r: &mut Report) -> Result<Sprite, String> {
                 }
                 let o = fr.req("origin")?;
                 out.push(Frame {
-                    rect: rect(&fr.req("rect")?)?,
+                    rect: frame_rect,
+                    source_frame,
                     origin: (o.req("x")?.int_in(-32768, 32767)? as i32, o.req("y")?.int_in(-32768, 32767)? as i32),
                     duration: fr.req("duration")?.int_in(1, 255)? as u8,
                 });
