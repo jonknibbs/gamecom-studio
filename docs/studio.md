@@ -99,7 +99,10 @@ Sound: music (`music/*.json`, format `gcs-music`) and sound effects (`sounds/*.j
 `gcs-sound`), with instruments (a 32-step waveform and a volume envelope) and rows of text:
 `C4 lead` (a note and its instrument), `C4`, `off`, `-` (hold). Music has up to three
 channels (two tone, then noise) and loops; an effect has one, with the channel it takes
-over. Events `sound.music`, `sound.stop_music` and `sound.effect`. Notes out of the chip's
+over. A sound effect can instead be a recording, `"sample": "sounds/boom.wav"` (PCM, 8 or
+16 bits, any rate): it is mixed to mono, resampled to 4.88 kHz, cut to 4 bits and put in
+image banks of its own; the music is silent while it plays. Events `sound.music`,
+`sound.stop_music` and `sound.effect`. Notes out of the chip's
 range, unknown instruments and a first note without one are errors
 (`schemas/music.schema.json`).
 
@@ -116,7 +119,7 @@ compile time with the engine's 16-bit rules.
 | What | When |
 |---|---|
 | engine values `scene` and `choice`; touch picking a `text.choice` option | with the engine features they need |
-| samples (the DAC) and the WAV converter; frame sound events | phase 6, after the music driver |
+| frame sound events | with frame events |
 | password events | phase 6 |
 | `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
 | 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
@@ -133,6 +136,7 @@ ignored with a warning.
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
 | saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
+| a sample | 65,535 bytes: about 26 seconds at 4.88 kHz, 4 bits a sample (and the image banks it fills) |
 | actors per scene (player, actors, animated areas) | 16 |
 | triggers per scene | 16 |
 | touch regions per scene | 32 |

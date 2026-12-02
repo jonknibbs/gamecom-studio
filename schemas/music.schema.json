@@ -24,12 +24,19 @@
     },
     "loop": { "description": "Music: play round and round.", "type": "boolean", "default": true },
     "channel": { "description": "A sound effect: the channel it takes over from the music (0, 1 tone; 2 noise).", "type": "integer", "minimum": 0, "maximum": 2, "default": 0 },
-    "rows": { "description": "A sound effect's rows; it ends after the last.", "$ref": "#/$defs/rows" }
+    "rows": { "description": "A sound effect's rows; it ends after the last.", "$ref": "#/$defs/rows" },
+    "sample": {
+      "description": "A sound effect that is a recording: a WAV file (PCM, 8 or 16 bits), played through the DAC at about 4.9 kHz, 4 bits a sample. The music goes silent while it plays.",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/path" }, { "pattern": "\\.wav$" }]
+    }
   },
-  "required": ["format", "version", "id", "name", "instruments"],
+  "required": ["format", "version", "id", "name"],
   "if": { "properties": { "format": { "const": "gcs-music" } } },
-  "then": { "required": ["channels"], "not": { "anyOf": [{ "required": ["rows"] }, { "required": ["channel"] }] } },
-  "else": { "required": ["rows"], "not": { "anyOf": [{ "required": ["channels"] }, { "required": ["loop"] }] } },
+  "then": { "required": ["channels", "instruments"], "not": { "anyOf": [{ "required": ["rows"] }, { "required": ["channel"] }, { "required": ["sample"] }] } },
+  "else": {
+    "oneOf": [{ "required": ["rows", "instruments"] }, { "required": ["sample"] }],
+    "not": { "anyOf": [{ "required": ["channels"] }, { "required": ["loop"] }] }
+  },
   "additionalProperties": false,
 
   "$defs": {

@@ -48,6 +48,11 @@ sound_tick:
         pop r7
         addw rr10, #PL_SIZE
         dbnz r7, .p
+        mov r0, smp_state       ; a sample has the chip: the music only keeps time
+        cmp r0, #SMP_IDLE
+        br z, .chans
+        ret
+.chans:
         ; The channels.
         movw rr8, #channels
         clr r7                  ; the channel
@@ -269,11 +274,13 @@ op_music:
         br nz, .ch
         jmp vm_next
 
-; SFX effect: play it on its channel, over the music.
+; SFX effect: play it on its channel, over the music (a sample: through the DAC).
 op_sfx:
         call vm_word
         movw rr8, rr0
-        mov r4, @rr8            ; ticks per row
+        mov r4, @rr8            ; ticks per row (0: a sample)
+        cmp r4, #0
+        jmp z, smp_start
         mov r7, 1(rr8)          ; the channel
         movw rr10, #players + 3 * PL_SIZE
         call player_at
@@ -281,3 +288,129 @@ op_sfx:
         addw rr0, #2
         call player_start
         jmp vm_next
+
+; ---------------------------------------------------------------- samples
+; A sample plays through the DAC (SGDA), which works only with SGC = $88: every channel off.
+; Timer0 interrupts once a sample (selection 1, count 1: 5 MHz / 1024, about 4.9 kHz in the
+; emulator's model); the music keeps time underneath and comes back when the sample ends.
+; The data is 4 bits a sample, two a byte, high nibble first, in consecutive memory banks
+; read from $8000 through MMU4. The BIOS's interrupt code maps its own banks into MMU4 (the
+; Timer0 path sets it to 3, the clock handler to others) and doesn't put it back, so the
+; handler maps the sample's bank for each read and restores MMU4 after. The output ramps up to the middle ($80) first and back to 0
+; after, as a pop would otherwise mark both ends; a sample started over one still playing
+; ramps from the level it left. A DMA blit masks the timer, so samples wait
+; out each blit.
+; A sample effect: byte 0, its first memory bank, then words: its address ($8000) and length.
+
+SMP_SELECT = $81                ; Timer0 on, prescaler selection 1
+SMP_LIMIT = 1
+SMP_IDLE = 0
+SMP_UP = 1
+SMP_PLAY = 2
+SMP_DOWN = 3
+SMP_RAMP = 4                    ; DAC steps a sample while ramping
+
+; Play the sample whose header is at rr8.
+smp_start:
+        mov TM0C, #0
+        clr r0
+        mov smp_state, r0
+        mov r0, 1(rr8)
+        mov smp_bank, r0
+        movw rr0, 2(rr8)
+        movw smp_ptr, rr0
+        movw rr0, 4(rr8)
+        movw smp_count, rr0
+        clr r0
+        mov smp_half, r0        ; (smp_level stays: a sample cut short ramps on from it)
+        mov SGC, #$88           ; the DAC on, the channels off
+        mov r0, #SMP_UP
+        mov smp_state, r0
+        mov TM0D, #SMP_LIMIT    ; the limit first: writing TM0C restarts the count
+        mov TM0C, #SMP_SELECT
+        jmp vm_next
+
+; Timer0, through the BIOS stub: one step of the sample. The stub calls it on the running
+; register bank (unlike Timer1's, which switches bank and keeps MMU2 in that bank's r14 for
+; the `jmp $2142` tail), then restores MMU2 and returns itself: so this keeps every register
+; it uses and ends with `ret`.
+smp_irq:
+        push r0
+        push r1
+        pushw rr2
+        mov r0, smp_state
+        cmp r0, #SMP_UP
+        br nz, .play
+        mov r1, smp_level       ; up to the middle, or straight on if a cut-short sample left it higher
+        cmp r1, #$80
+        br nc, .top
+        add r1, #SMP_RAMP
+        mov smp_level, r1
+        mov SGDA, r1
+        jmp .out
+.top:   mov r0, #SMP_PLAY
+        mov smp_state, r0
+        jmp .out
+.play:  cmp r0, #SMP_PLAY
+        br nz, .down
+        movw rr2, smp_ptr
+        mov r1, MMU4
+        push r1
+        mov r1, smp_bank
+        mov MMU4, r1
+        mov r0, @rr2
+        pop r1
+        mov MMU4, r1
+        mov r1, smp_half
+        cmp r1, #0
+        br nz, .low
+        mov r1, r0              ; the high nibble: hhhh hhhh
+        and r1, #$F0
+        swap r0
+        and r0, #$0F
+        or r0, r1
+        mov r1, #1
+        mov smp_half, r1
+        br .write
+.low:   and r0, #$0F            ; the low nibble, then on to the next byte
+        mov r1, r0
+        swap r1
+        or r0, r1
+        clr r1
+        mov smp_half, r1
+        addw rr2, #1
+        cmpw rr2, #$A000
+        br nz, .same
+        movw rr2, #$8000        ; the next memory bank
+        mov r1, smp_bank
+        inc r1
+        mov smp_bank, r1
+.same:  movw smp_ptr, rr2
+        movw rr2, smp_count
+        subw rr2, #1
+        movw smp_count, rr2
+        cmpw rr2, #0
+        br nz, .write
+        mov r1, #SMP_DOWN
+        mov smp_state, r1
+.write: mov SGDA, r0
+        mov smp_level, r0
+        br .out
+.down:  cmp r0, #SMP_DOWN
+        br nz, .out
+        mov r1, smp_level
+        sub r1, #SMP_RAMP
+        br nc, .level
+        clr r1
+.level: mov smp_level, r1
+        mov SGDA, r1
+        cmp r1, #0
+        br nz, .out
+        mov TM0C, #0            ; done: the channels are the music's again
+        clr r0
+        mov smp_state, r0
+        mov SGC, r0
+.out:   popw rr2
+        pop r1
+        pop r0
+        ret                     ; to the stub, which restores MMU2 and returns from the interrupt

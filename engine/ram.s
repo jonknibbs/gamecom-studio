@@ -112,6 +112,12 @@ touch_row:  .ds 1
 tick_count: .ds 2               ; ticks since power-on
 chan_inst:  .ds 6               ; the instrument whose waveform is in each channel (sound.s)
 chan_period: .ds 6              ; the time constant last written to each channel
+smp_state:  .ds 1               ; SMP_*: the sample playing, if any
+smp_half:   .ds 1               ; 1: the low nibble is next
+smp_level:  .ds 1               ; the DAC's level
+smp_bank:   .ds 1               ; the memory bank in MMU4
+smp_ptr:    .ds 2               ; the next byte, $8000-$9FFF
+smp_count:  .ds 2               ; bytes left
 players:    .ds 16 * 6          ; music on channels 0-2, then an effect per channel
 
         .org $E100

@@ -9,7 +9,8 @@
 ; counters that routines leave alone; rr10 points at the current actor; rr12 is scratch
 ; while updating and the back-page rectangle while drawing.
 
-IE0_RUN = $00                   ; interrupt masks while running: LCDC and DMA polled
+IE0_RUN = $40                   ; interrupt masks while running: Timer0 (samples; it runs
+                                ; only while one plays), LCDC and DMA polled
 IE1_RUN = $50                   ; Timer1 (our tick) and the clock timer (BIOS RTC)
 TICK_SELECT = $81               ; Timer1 on, prescaler selection 1
 TICK_LIMIT = 81                 ; 60.3 Hz in the emulator's model (docs/calibration.md)
@@ -35,6 +36,10 @@ start:  di
         movw rr0, #tick_irq     ; Timer1 vector and the bank the BIOS stub maps for it
         movw $0102, rr0
         mov $A6, #bank(tick_irq)
+        mov TM0C, #0            ; Timer0 (the BIOS's link-port clock) stops until a sample
+        movw rr0, #smp_irq      ; Timer0 vector and its bank
+        movw $0106, rr0
+        mov $A9, #bank(smp_irq)
         mov TM1D, #TICK_LIMIT   ; the limit first: writing TM1C restarts the count
         mov TM1C, #TICK_SELECT
         mov IE0, #IE0_RUN

@@ -192,3 +192,55 @@ fn sound_mistakes_are_errors() {
     let e = build(&project(&theme(), r#"[{ "id": "e1", "type": "sound.music", "music": "sf_blip" }]"#)).err().unwrap();
     assert!(e.errors.iter().any(|d| d.to_string().contains("is not music")), "{:?}", e.errors);
 }
+
+/// The pitch of a stretch of the emulator's output, by its rising crossings of the mean.
+fn pitch(s: &[i16]) -> f64 {
+    let mean = s.iter().map(|&x| x as f64).sum::<f64>() / s.len() as f64;
+    let rising = s.windows(2).filter(|w| (w[0] as f64) < mean && (w[1] as f64) >= mean).count();
+    rising as f64 * 48_000.0 / s.len() as f64
+}
+
+#[test]
+fn a_sample_plays_through_the_dac_and_the_music_comes_back() {
+    // Nine seconds of a 300 Hz square wave: 22 KiB of samples (8 KiB is 3.4 s, 16 KiB 6.7 s), so
+    // it crosses memory banks and an image bank.
+    let wave: Vec<i16> = (0..72_000).map(|i| if (i * 600 / 8000) % 2 == 0 { 20_000 } else { -20_000 }).collect();
+    let mut f = project(
+        &theme(),
+        r#"[
+      { "id": "e1", "type": "sound.music", "music": "mu_theme" },
+      { "id": "e2", "type": "control.wait", "ticks": 30 },
+      { "id": "e3", "type": "sound.effect", "sound": "sf_boom" }
+    ]"#,
+    );
+    f.0.insert(
+        "sounds/boom.json".into(),
+        br#"{ "format": "gcs-sound", "version": 1, "id": "sf_boom", "name": "Boom", "sample": "sounds/boom.wav" }"#.to_vec(),
+    );
+    f.0.insert("sounds/boom.wav".into(), gc_studio::sound::wav_16(8000, &wave));
+    let b = compiled(&f);
+    assert!(b.usage.image_banks >= 3, "the sample has banks of its own: {:?}", b.usage);
+    let Some(mut sys) = launch(&b) else { return };
+    sys.audio_mut().set_capture(true);
+    let mut sgc = vec![];
+    let mut audio: Vec<Vec<i16>> = vec![];
+    for _ in 0..1100 {
+        sys.run_frame();
+        sgc.push(sys.peek(0x40));
+        audio.push(sys.audio_mut().drain_samples().collect());
+    }
+    // (The BIOS's launch sound uses the DAC too, so look after the music has started.)
+    let music = sgc.iter().position(|&s| s & 0x81 == 0x81).expect("the music plays first");
+    let start = sgc[music..].iter().position(|&s| s == 0x88).expect("the DAC takes the chip") + music;
+    let len = sgc[start..].iter().position(|&s| s != 0x88).expect("the sample ends");
+    let seconds = len as f64 / 59.73;
+    assert!((seconds - 9.0).abs() < 0.3, "nine seconds of sample: {seconds:.2} s");
+    for (what, from) in [("first bank", start + 30), ("second memory bank", start + 260), ("second image bank", start + len - 60)] {
+        let s: Vec<i16> = audio[from..from + 30].concat();
+        let hz = pitch(&s);
+        assert!((hz - 300.0).abs() < 12.0, "{what}: {hz:.1} Hz");
+    }
+    let after = start + len + 20;
+    assert!(sgc[after..].iter().any(|&s| s & 0x81 == 0x81), "the music comes back");
+    assert_eq!(sys.peek(0x50) & 0x80, 0, "Timer0 stopped");
+}

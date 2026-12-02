@@ -272,10 +272,43 @@ one command per row: `S_HOLD`, `S_OFF`, `S_NOTE` + time constant, `S_INST` + ins
 another command in the same row), `S_LOOP` (back to the start) or `S_STOP`. An instrument is
 its 16 wave bytes, then the envelope's length and levels, a tick each, the last held.
 
+**Samples.** A sample effect plays through the DAC (SGDA), which works only with SGC = `$88`,
+every channel off: the music goes silent, keeps time, and comes back after. Timer0 (the
+BIOS's link-port clock, stopped at boot) interrupts once a sample: selection 1, count 1, so
+5 MHz / 1024, 4.88 kHz in the emulator's model. The data is 4 bits a sample, two a byte,
+high nibble first, in whole image banks of their own, consecutive, read from `$8000`
+through MMU4. The output ramps up to `$80` first and back to 0 after (a pop would mark both
+ends otherwise). Two things found in the emulator under the real BIOS:
+
+- Timer0's stub calls the RAM vector on the running register bank and returns itself, so
+  the handler pushes what it uses and ends with `ret`. (Timer1's stub switches to bank `$38`
+  and keeps MMU2 in that bank's r14 for the `jmp $2142` tail: that tail is wrong here.)
+- The BIOS's interrupt code maps its own banks into MMU4 (the Timer0 path sets 3, the clock
+  handler others) and doesn't put it back, so the handler maps the sample's bank for each
+  read and restores MMU4 after.
+
+An interrupt costs about 225-350 cycles of the 1,130 between them: a playing sample takes a
+fifth to a third of the CPU. A DMA blit masks the timer, so samples wait out each blit.
+A sample started over one still playing ramps on from the level the first left.
+
+The sample rate comes from Timer0, not vblank or Timer1: the one exception to the timing
+rule, as a hardware timer is still not an instruction count. To check on a game.flash cart:
+
+- Timer0 at a count of 1. If the timers count TMxD+1, the rate halves and samples play an
+  octave low and twice as long (Timer1's count of 81 would be only 1% out, so the tick
+  calibration doesn't settle it). `SAMPLE_HZ` (`crates/gc-studio/src/sound.rs`) and
+  `SMP_SELECT`/`SMP_LIMIT` (`engine/sound.s`) change together.
+- DMA stalls: only one Timer0 request waits out a blit, so a scene change (two full-screen
+  blits) or a text box stretches a playing sample. Cut big blits into strips if it shows.
+- The CPU cost above, measured by the emulator's cycle model only.
+- `tick_irq` and `smp_irq` must stay below `$6000`: the BIOS stubs map only MMU2.
+
 `crates/gc-studio/tests/sound.rs` records the chip every frame while a game plays music, an
 effect over it and then stops: the notes, the envelope a level a tick, the wave RAM changing
 to the effect's instrument and back, the music going on underneath, and silence. It also
-measures the emulator's output: A4 plays at 440 Hz.
+measures the emulator's output: A4 plays at 440 Hz. A nine-second 300 Hz sample (22 KiB,
+so it crosses memory banks and an image bank) takes the chip from the music, plays for nine
+seconds at 300 Hz in every bank, and gives the chip back; Timer0 stops.
 
 ## Text (`engine/text.s`)
 

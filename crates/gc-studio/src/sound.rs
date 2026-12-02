@@ -10,6 +10,11 @@ pub const CLOCK: f64 = 5_000_000.0;
 pub const STEPS: f64 = 32.0;
 /// Channels: two wavetable channels, then noise.
 pub const CHANNELS: usize = 3;
+/// Samples play through the DAC at Timer0's rate: selection 1 (5 MHz / 1024), a count of 1
+/// (engine/sound.s, SMP_*). Two 4-bit samples a byte.
+pub const SAMPLE_HZ: f64 = CLOCK / 1024.0;
+/// The longest sample, in bytes (a word in the engine): about 26 seconds.
+pub const SAMPLE_MAX: usize = 65535;
 
 pub struct Sound {
     pub file: String,
@@ -21,6 +26,8 @@ pub struct Sound {
     pub instruments: Vec<Instrument>,
     /// A row list per channel (music), or the effect's one; None: the channel is unused.
     pub streams: Vec<Option<Vec<Row>>>,
+    /// A sample effect: its WAV file, played through the DAC instead of the channels.
+    pub sample: Option<String>,
 }
 
 pub struct Instrument {
@@ -162,12 +169,25 @@ pub fn load_music(file: &str, n: &N) -> Result<Sound, String> {
         looping: n.opt_bool("loop", true)?,
         instruments,
         streams,
+        sample: None,
     })
 }
 
 /// A sound effect file.
 pub fn load_effect(file: &str, n: &N) -> Result<Sound, String> {
     check_header(n, "gcs-sound")?;
+    if let Some(s) = n.get("sample") {
+        return Ok(Sound {
+            file: file.to_owned(),
+            id: n.req("id")?.str()?.to_owned(),
+            effect: Some(0),
+            ticks_per_row: 1,
+            looping: false,
+            instruments: vec![],
+            streams: vec![],
+            sample: Some(s.str()?.to_owned()),
+        });
+    }
     let instruments = instruments(n)?;
     let channel = n.opt_int_in("channel", 0, CHANNELS as i64 - 1)?.unwrap_or(0) as u8;
     Ok(Sound {
@@ -178,6 +198,7 @@ pub fn load_effect(file: &str, n: &N) -> Result<Sound, String> {
         looping: false,
         streams: vec![Some(rows(&n.req("rows")?, &instruments)?)],
         instruments,
+        sample: None,
     })
 }
 
@@ -194,10 +215,16 @@ impl Sound {
         format!("{}_i_{id}", self.label())
     }
 
-    /// Its data, as assembly lines.
-    pub fn asm(&self) -> Vec<String> {
+    /// Its data, as assembly lines. A sample's header says where its data went (the first
+    /// memory bank, read from $8000 through MMU4) and its length in bytes.
+    pub fn asm(&self, sample_at: Option<(u8, usize)>) -> Vec<String> {
         let me = self.label();
         let mut out = vec![format!("{me}:")];
+        if let Some((bank, len)) = sample_at {
+            out.push(format!("        .db 0, ${bank:02X}"));
+            out.push(format!("        .dw $8000, {len}"));
+            return out;
+        }
         let stream = |c: usize| format!("{me}_s{c}");
         match self.effect {
             None => {
@@ -240,9 +267,122 @@ impl Sound {
     }
 }
 
+/// A WAV file (PCM, 8 or 16 bits, any rate and channel count) as the engine's sample data:
+/// mono, at SAMPLE_HZ, 4 bits a sample (0-15, 8 the middle), two a byte, high nibble first.
+pub fn wav_to_samples(data: &[u8]) -> Result<Vec<u8>, String> {
+    let le16 = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+    let le32 = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    if data.len() < 12 || &data[..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+        return Err("not a WAV file".into());
+    }
+    let (mut fmt, mut pcm) = (None, None);
+    let mut at = 12;
+    while at + 8 <= data.len() {
+        let id = &data[at..at + 4];
+        let len = le32(&data[at + 4..]) as usize;
+        let body = &data[at + 8..(at + 8 + len).min(data.len())];
+        match id {
+            b"fmt " if body.len() >= 16 => {
+                // WAVE_FORMAT_EXTENSIBLE: the real format is the sub-format GUID's first word.
+                let kind = match le16(body) {
+                    0xFFFE if body.len() >= 26 => le16(&body[24..]),
+                    k => k,
+                };
+                fmt = Some((kind, le16(&body[2..]), le32(&body[4..]), le16(&body[14..])))
+            }
+            b"data" => pcm = Some(body),
+            _ => {}
+        }
+        at += 8 + len + (len & 1);
+    }
+    let (Some((kind, channels, rate, bits)), Some(pcm)) = (fmt, pcm) else {
+        return Err("a WAV file needs fmt and data chunks".into());
+    };
+    if kind != 1 || !(bits == 8 || bits == 16) || channels == 0 || rate == 0 {
+        return Err(format!("only plain PCM WAV files of 8 or 16 bits (this is format {kind}, {bits} bits)"));
+    }
+    let width = bits as usize / 8 * channels as usize;
+    let mono: Vec<f64> = pcm
+        .chunks_exact(width)
+        .map(|frame| {
+            let sum: f64 = (0..channels as usize)
+                .map(|c| match bits {
+                    8 => (frame[c] as f64 - 128.0) / 128.0,
+                    _ => i16::from_le_bytes([frame[2 * c], frame[2 * c + 1]]) as f64 / 32768.0,
+                })
+                .sum();
+            sum / channels as f64
+        })
+        .collect();
+    if mono.is_empty() {
+        return Err("the WAV file has no sound in it".into());
+    }
+    // Resample (linear), then 4 bits.
+    let n = ((mono.len() as f64) * SAMPLE_HZ / rate as f64).round().max(1.0) as usize;
+    let step = rate as f64 / SAMPLE_HZ;
+    let nibbles: Vec<u8> = (0..n)
+        .map(|i| {
+            let t = i as f64 * step;
+            let k = (t as usize).min(mono.len() - 1);
+            let f = t - k as f64;
+            let x = mono[k] * (1.0 - f) + mono.get(k + 1).copied().unwrap_or(mono[k]) * f;
+            ((x * 0.5 + 0.5) * 15.0).round().clamp(0.0, 15.0) as u8
+        })
+        .collect();
+    let packed: Vec<u8> = nibbles.chunks(2).map(|p| p[0] << 4 | p.get(1).copied().unwrap_or(8)).collect();
+    if packed.len() > SAMPLE_MAX {
+        let most = SAMPLE_MAX as f64 * 2.0 / SAMPLE_HZ;
+        return Err(format!("{:.1} seconds is too long: a sample lasts {most:.0} seconds at most", n as f64 / SAMPLE_HZ));
+    }
+    Ok(packed)
+}
+
+/// A WAV file of 16-bit mono samples (for tests and examples).
+pub fn wav_16(rate: u32, samples: &[i16]) -> Vec<u8> {
+    let data_len = 2 * samples.len() as u32;
+    let mut w = Vec::with_capacity(44 + data_len as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data_len).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&rate.to_le_bytes());
+    w.extend_from_slice(&(2 * rate).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data_len.to_le_bytes());
+    for s in samples {
+        w.extend_from_slice(&s.to_le_bytes());
+    }
+    w
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wav_files_become_4_bit_samples() {
+        // A second of full-scale square wave at 8 kHz: about SAMPLE_HZ nibbles, each 0 or 15.
+        let sq: Vec<i16> = (0..8000).map(|i| if i / 20 % 2 == 0 { 32767 } else { -32768 }).collect();
+        let s = wav_to_samples(&wav_16(8000, &sq)).unwrap();
+        assert!((s.len() as f64 * 2.0 - SAMPLE_HZ).abs() < 2.0, "{}", s.len());
+        let ends = s.iter().flat_map(|b| [b >> 4, b & 15]).filter(|&n| n == 0 || n == 15).count();
+        assert!(ends as f64 > 0.8 * 2.0 * s.len() as f64, "mostly at the ends: {ends}");
+        // Silence is the middle.
+        assert!(wav_to_samples(&wav_16(22050, &[0; 2205])).unwrap().iter().all(|&b| b == 0x88));
+        assert!(wav_to_samples(b"RIFF....WAVX").is_err());
+        // The extensible header some tools write for plain PCM.
+        let mut ext = wav_16(8000, &[0; 800]);
+        ext[16..20].copy_from_slice(&40u32.to_le_bytes());
+        ext[20..22].copy_from_slice(&0xFFFEu16.to_le_bytes());
+        let mut tail = vec![22, 0, 16, 0, 4, 0, 0, 0, 1, 0];
+        tail.extend_from_slice(&[0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+        ext.splice(36..36, tail);
+        assert_eq!(wav_to_samples(&ext).unwrap().len(), 244);
+    }
 
     #[test]
     fn notes_and_their_periods() {

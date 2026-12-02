@@ -576,6 +576,39 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         sheet.put(x, y, &t.images[i]);
         placed[i] = Some(Placed { bank, x, y });
     }
+    // Samples: image banks of their own, consecutive, so their 8 KiB memory banks can be read
+    // one after another through MMU4 (engine/sound.s).
+    let mut sample_banks: Vec<(u8, Vec<u8>)> = vec![];
+    let mut sample_at: HashMap<String, (u8, usize)> = HashMap::new();
+    let mut skipped_banks = 0; // given up at the gap: used, as far as the budget goes
+    for s in &p.sounds {
+        let Some(src) = &s.sample else { continue };
+        let data = match files.read(src).and_then(|d| sound::wav_to_samples(&d)) {
+            Ok(d) => d,
+            Err(e) => {
+                r.error(&s.file, format!("{src}: {e}"));
+                continue;
+            }
+        };
+        let mut run: Vec<u8> = vec![];
+        while run.len() < data.len().div_ceil(0x4000) {
+            let Some(b) = new_bank() else {
+                r.error(&s.file, "the samples don't fit in a 2 MiB cart".into());
+                return None;
+            };
+            if run.last().is_some_and(|&l| b != l + 1) {
+                skipped_banks += run.len(); // a gap (the security check's bank): start again after it
+                run.clear();
+            }
+            run.push(b);
+        }
+        for (k, &b) in run.iter().enumerate() {
+            let mut chunk = data[k * 0x4000..((k + 1) * 0x4000).min(data.len())].to_vec();
+            chunk.resize(0x4000, 0x88);
+            sample_banks.push((b, chunk));
+        }
+        sample_at.insert(s.id.clone(), (2 * run[0], data.len()));
+    }
 
     // ---------------------------------------------------------------- scripts
     let mut g = Gen::new(&syms);
@@ -818,7 +851,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         line(&format!("g_anim_{i}: .db {}, {}, {}", *mirror as u8, steps.len(), st.join(", ")));
     }
     for s in &p.sounds {
-        for l in s.asm() {
+        for l in s.asm(sample_at.get(&s.id).copied()) {
             line(&l);
         }
     }
@@ -851,6 +884,11 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         line("        .org $6000");
         line(&format!("g_img_{b:02X}: .incbin \"img_{b:02X}.bin\""));
     }
+    for (b, _) in &sample_banks {
+        line(&format!("        .bank ${:02X}", 2 * *b as usize));
+        line("        .org $6000");
+        line(&format!("g_smp_{b:02X}: .incbin \"smp_{b:02X}.bin\""));
+    }
     if !r.errors.is_empty() {
         return None;
     }
@@ -859,6 +897,9 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         engine::assets().into_iter().map(|(n, b)| (n.to_owned(), b)).collect();
     for (b, _, sheet) in &banks {
         bins.insert(format!("img_{b:02X}.bin"), sheet.to_bank());
+    }
+    for (b, data) in &sample_banks {
+        bins.insert(format!("smp_{b:02X}.bin"), data.clone());
     }
     let load = |name: &str| match engine::SOURCES.iter().find(|(n, _)| *n == name) {
         Some((_, text)) => Ok(text.as_bytes().to_vec()),
@@ -904,7 +945,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let usage = Usage {
         code: used,
         code_limit: CODE_LIMIT,
-        image_banks: banks.len(),
+        image_banks: banks.len() + sample_banks.len() + skipped_banks,
         image_bank_limit: (0x11u8..0x80).filter(|&b| Some(b) != reserved).count(),
         variables: nglobal + scene_var_max,
         variable_limit: engine::ram::MAX_VARS,

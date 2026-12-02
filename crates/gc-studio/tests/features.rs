@@ -362,7 +362,7 @@ fn with(path: &str, from: &str, to: &str) -> MemFiles {
 fn reports_errors() {
     let cases = [
         ("scenes/main.json", r#""var": "g_w", "value": 1 }"#, r#""var": "g_nope", "value": 1 }"#, "\"g_nope\" doesn't exist"),
-        ("scenes/main.json", r#""type": "comment""#, r#""type": "sound.music""#, "not supported by engine v0"),
+        ("scenes/main.json", r#""type": "comment""#, r#""type": "password.show""#, "not supported by engine v0"),
         ("scenes/main.json", "Sum {$g_sum}, count {$sv_count}.", r"1\n2\n3\n4", "4 lines"),
         ("scenes/main.json", r#""args": [3, 4]"#, r#""args": [3, 4, 5]"#, "takes 2 arguments"),
         ("scenes/main.json", r#""type": "topdown""#, r#""type": "platformer""#, "not supported"),
