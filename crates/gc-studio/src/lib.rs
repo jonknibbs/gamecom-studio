@@ -11,6 +11,7 @@ pub mod font;
 pub mod image;
 pub mod json;
 pub mod pack;
+pub mod password;
 pub mod project;
 pub mod script;
 pub mod sound;
@@ -389,17 +390,35 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     }
     // ---------------------------------------------------------------- the save layout
     // (width, bit 7 for a flag; variable index or flag number; minimum) per saved variable.
-    let mut save: Vec<(u8, u16, i32)> = vec![];
-    for v in p.vars.iter().filter(|v| v.saved) {
-        save.push(match syms[&v.id] {
-            Sym::Flag(i) => (0x81, i, 0),
-            Sym::Global(i) => match v.range {
-                Some((lo, hi)) => (save_width(lo, hi), i as u16, lo),
-                None => (16, i as u16, 0),
-            },
-            _ => continue,
-        });
+    let entry = |v: &project::Var| match syms.get(&v.id) {
+        Some(Sym::Flag(i)) => Some((0x81, *i, 0)),
+        Some(Sym::Global(i)) => Some(match v.range {
+            Some((lo, hi)) => (save_width(lo, hi), *i as u16, lo),
+            None => (16, *i as u16, 0),
+        }),
+        _ => None,
+    };
+    let save: Vec<(u8, u16, i32)> = p.vars.iter().filter(|v| v.saved).filter_map(entry).collect();
+    // The password's variables, in the same packing (password.rs).
+    let mut pass: Vec<(u8, u16, i32)> = vec![];
+    for id in &p.password {
+        match p.vars.iter().find(|v| &v.id == id).and_then(entry) {
+            Some(e) => pass.push(e),
+            None => r.error("project.json", format!("save.password: there is no variable or flag \"{id}\"")),
+        }
     }
+    let pass_bits: usize = pass.iter().map(|e| (e.0 & 0x1F) as usize).sum();
+    if pass_bits > password::MAX_BITS {
+        r.error(
+            "project.json",
+            format!(
+                "the password's variables take {pass_bits} bits; a password ({} characters) holds {}. Give numbers a smaller range (min and max), or put fewer in it",
+                password::MAX_CHARS,
+                password::MAX_BITS
+            ),
+        );
+    }
+    let pass_bytes = password::bytes_for(pass_bits);
     let save_bits: usize = save.iter().map(|e| (e.0 & 0x1F) as usize).sum();
     if save_bits > SAVE_BITS {
         r.error("project.json", format!("the saved variables take {save_bits} bits; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), or save fewer"));
@@ -613,6 +632,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     // ---------------------------------------------------------------- scripts
     let mut g = Gen::new(&syms);
     g.saves = !save.is_empty();
+    g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
     let mut bodies: Vec<(String, Body)> = vec![];
     let mut customs: HashMap<String, Body> = HashMap::new();
     let mut entries: Vec<(String, String)> = vec![]; // (file, label) of thread entry bodies
@@ -793,6 +813,14 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     line(&format!("        .dw ${:04X}", p.program_id));
     line(&format!("        .db {}, {}", p.save_version, save.len()));
     for (w, i, min) in &save {
+        line(&format!("        .db ${w:02X}"));
+        line(&format!("        .dw {i}, ${:04X}", *min as u16));
+    }
+    // The password table: the same format (engine/save.s, PWSHOW and PWENTER).
+    line("g_pass:");
+    line(&format!("        .dw ${:04X}", p.program_id));
+    line(&format!("        .db {}, {}", p.save_version, pass.len()));
+    for (w, i, min) in &pass {
         line(&format!("        .db ${w:02X}"));
         line(&format!("        .dw {i}, ${:04X}", *min as u16));
     }

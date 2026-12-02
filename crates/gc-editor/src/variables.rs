@@ -89,12 +89,21 @@ pub fn save_bits(pj: &Value) -> usize {
     pj["variables"].as_object().into_iter().flatten().filter(|(_, v)| v["saved"] == true).map(|(_, v)| var_bits(v)).sum()
 }
 
-/// "saved", and a number's range.
+/// Bits the password's variables take.
+pub fn password_bits(p: &crate::project::Project, pj: &Value) -> usize {
+    model::password_vars(p).iter().filter_map(|id| pj["variables"].get(id)).map(var_bits).sum()
+}
+
+/// "saved", "password", and a number's range.
 fn saving(ui: &mut Ui, h: &mut History, id: &str, v: &Value, flag: bool) {
     ui.vertical(|ui| {
         let mut saved = v["saved"] == true;
         if ui.checkbox(&mut saved, "saved").on_hover_text("Kept by the Save events, in the console's battery memory").changed() {
             h.apply(model::set_saved(&h.present, id, saved), None);
+        }
+        let mut pw = model::password_vars(&h.present).iter().any(|x| x == id);
+        if ui.checkbox(&mut pw, "password").on_hover_text("Kept in the password the Password events show and read").changed() {
+            h.apply(model::set_in_password(&h.present, id, pw), None);
         }
         if flag {
             return;
@@ -136,6 +145,19 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
     if bits > 0 {
         let text = format!("Saved: {bits} of {} bits. A save keeps the ticked ones; a number with a range takes fewer bits.", gc_studio::SAVE_BITS);
         if bits > gc_studio::SAVE_BITS {
+            ui.colored_label(ui.visuals().error_fg_color, text);
+        } else {
+            ui.weak(text);
+        }
+    }
+    let pw_bits = password_bits(&p, &pj);
+    if !model::password_vars(&p).is_empty() {
+        use gc_studio::password::{MAX_BITS, chars_for, bytes_for};
+        let text = format!(
+            "Password: {} characters ({pw_bits} of {MAX_BITS} bits) for the ones ticked \"password\".",
+            chars_for(bytes_for(pw_bits))
+        );
+        if pw_bits > MAX_BITS {
             ui.colored_label(ui.visuals().error_fg_color, text);
         } else {
             ui.weak(text);

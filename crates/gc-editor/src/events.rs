@@ -51,6 +51,8 @@ pub const KINDS: &[Kind] = &[
     k("save.load", "Load the save", "Save"),
     k("save.if_saved", "If there's a save", "Save"),
     k("save.erase", "Erase the save", "Save"),
+    k("password.show", "Show the password", "Save"),
+    k("password.enter", "Enter a password", "Save"),
     k("comment", "Comment", "Other"),
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
@@ -80,7 +82,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
     let mut e = match ty {
         "comment" => json!({ "text": "" }),
         "control.if" => json!({ "condition": 1, "then": [] }),
-        "save.if_saved" => json!({ "then": [] }),
+        "save.if_saved" | "password.enter" => json!({ "then": [] }),
         "sound.music" => json!({ "music": model::music(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
         "sound.effect" => json!({ "sound": model::sound_effects(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
         "control.loop" => json!({ "count": 3, "body": [] }),
@@ -203,6 +205,8 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "save.load" => "Load the save".into(),
         "save.if_saved" => "If there's a save".into(),
         "save.erase" => "Erase the save".into(),
+        "password.show" => "Show the password".into(),
+        "password.enter" => "If a password is entered".into(),
         other => format!("{other} (the engine can't run this yet)"),
     }
 }
@@ -517,6 +521,7 @@ mod tests {
         let at = Place { scene: Some("sc_room".into()), actor: Some("a_old_man".into()), custom: None };
         let sc = Scope::new(&p, &at);
         let q = model::set_saved(&p, "v_talks", true); // the save events need something saved
+        let q = model::set_in_password(&q, "v_talks", true); // ...and the password events
         // ...and the sound events, music and an effect.
         let inst = json!({ "beep": { "volume": [20] } });
         let q = q

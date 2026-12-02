@@ -110,6 +110,11 @@ Saves: variables with `"saved": true` go in the BIOS save record, packed (a flag
 number with `min` and `max` the bits that range needs, else 16), with `save.layoutVersion`.
 A game that saves needs a program id other than 0000; the save events need a saved variable.
 
+Passwords: the variables listed in `save.password`, packed the same way, with a checksum,
+as up to 20 characters (`docs/engine.md`, Passwords). `password.show` shows it;
+`password.enter` is an entry screen with then (the password was right: its variables are
+loaded) and else branches. Both need a variable in the list.
+
 Expressions: numbers, variables, flags, script parameters, constants, actor `x`, `y`,
 `direction` and `visible`, and every operator in the schema. Constant parts are folded at
 compile time with the engine's 16-bit rules.
@@ -120,7 +125,6 @@ compile time with the engine's 16-bit rules.
 |---|---|
 | engine values `scene` and `choice`; touch picking a `text.choice` option | with the engine features they need |
 | frame sound events | with frame events |
-| password events | phase 6 |
 | `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
 | 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
 
@@ -136,6 +140,7 @@ ignored with a warning.
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
 | saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
+| a password's variables | 88 bits (20 characters) |
 | a sample | 65,535 bytes: about 26 seconds at 4.88 kHz, 4 bits a sample (and the image banks it fills) |
 | actors per scene (player, actors, animated areas) | 16 |
 | triggers per scene | 16 |

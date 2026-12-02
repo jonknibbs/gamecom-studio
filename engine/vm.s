@@ -62,7 +62,10 @@ OP_ERASE = 43                   ; table: the record no longer counts as a save
 OP_ENGINE = 44                  ; value: push an engine value (ENGINE_*)
 OP_MUSIC = 45                   ; song (word): play it from the start (0: stop the music)
 OP_SFX = 46                     ; effect (word): play it on its channel, over the music
-VM_OP_COUNT = 47
+OP_PWSHOW = 47                  ; table (word), bytes, chars: show the password; wait for A
+OP_PWENTER = 48                 ; table, bytes, chars: the entry screen; push 1 if a password
+                                ; was entered (its variables loaded), else 0
+VM_OP_COUNT = 49
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -168,9 +171,7 @@ run_threads:
         call close_text
         br .go
 .choice:
-        cmp r0, #TS_CHOICE
-        br nz, .go
-        call choice_tick
+        call ui_tick
         cmp r4, #0
         br z, .next
 .go:    mov r0, #TS_RUN
@@ -178,6 +179,16 @@ run_threads:
         call vm_run
 .next:  addw rr14, #THREAD_SIZE
         dbnz r5, .t
+        ret
+
+; A thread (rr14) in state r0 waiting on a screen of the text box: a choice or the password
+; entry. r4 = 1 when it goes on; any other state goes on at once.
+ui_tick:
+        cmp r0, #TS_CHOICE
+        jmp z, choice_tick
+        cmp r0, #TS_PASSWORD
+        jmp z, pw_tick
+        mov r4, #1
         ret
 
 ; Run the thread at rr14 until it yields.
@@ -205,7 +216,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
         .dw op_text, op_choice, op_pick, op_put, op_aget, op_amovev, op_aposv, op_afacea
         .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
-        .dw op_music, op_sfx
+        .dw op_music, op_sfx, op_pwshow, op_pwenter
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).

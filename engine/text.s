@@ -124,18 +124,23 @@ put_char:
         mult rr2, #GLYPH_BYTES
         addw rr2, #font
         movw rr10, rr8
+        push r5
+        mov r5, text_inv        ; $FF: inverted (the password keyboard's selected key)
         mov r7, #6
 .col:   mov r4, (rr2)+
+        xor r4, r5
         mov @rr10, r4
         addw rr10, #PAGE_BYTES
         mov @rr10, r4
         subw rr10, #PAGE_BYTES - 1
         mov r4, (rr2)+
+        xor r4, r5
         mov @rr10, r4
         addw rr10, #PAGE_BYTES
         mov @rr10, r4
         subw rr10, #PAGE_BYTES + 1 - 40
         dbnz r7, .col
+        pop r5
         addw rr8, #6 * 40
         ret
 

@@ -591,6 +591,33 @@ pub fn set_saved(p: &Project, id: &str, saved: bool) -> Project {
     })
 }
 
+/// The variables in the password (project.json's save.password), in order.
+pub fn password_vars(p: &Project) -> Vec<String> {
+    project_json(p)["save"]["password"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_owned)).collect()
+}
+
+/// Put a global variable in the password (at the end) or take it out. Unlike "saved", this
+/// leaves the layout version alone, so the game's saves still load.
+pub fn set_in_password(p: &Project, id: &str, on: bool) -> Project {
+    let mut list = password_vars(p);
+    list.retain(|x| x != id);
+    if on {
+        list.push(id.to_owned());
+    }
+    update_project_json(p, |j| {
+        if list.is_empty() {
+            if let Some(s) = j["save"].as_object_mut() {
+                s.remove("password");
+            }
+        } else {
+            if !j["save"]["layoutVersion"].is_u64() {
+                j["save"]["layoutVersion"] = 1.into();
+            }
+            j["save"]["password"] = json!(list);
+        }
+    })
+}
+
 /// Set or clear a number's range (min, max); its starting value is kept inside it. A saved
 /// number's range is part of the save layout.
 pub fn set_range(p: &Project, id: &str, range: Option<(i64, i64)>) -> Project {
@@ -631,7 +658,8 @@ pub fn delete_var(p: &Project, id: &str) -> Project {
     if saved {
         bump_layout(&mut root); // saved variables are globals, in project.json
     }
-    p.with_json(&file, &root)
+    let q = p.with_json(&file, &root);
+    if password_vars(&q).iter().any(|x| x == id) { set_in_password(&q, id, false) } else { q }
 }
 
 /// A new global number or flag.
@@ -679,6 +707,25 @@ pub fn add_local(p: &Project, owner: &Owner) -> Result<(Project, String), String
 mod tests {
     use super::*;
     use crate::project::tests::example;
+
+    #[test]
+    fn password_variables() {
+        let p = crate::template::blank_project("Pw");
+        let (p, gold) = add_global(&p, false);
+        let (p, key) = add_global(&p, true);
+        let p = set_in_password(&p, &gold, true);
+        let p = set_in_password(&p, &key, true);
+        assert_eq!(password_vars(&p), [gold.clone(), key.clone()]);
+        assert_eq!(project_json(&p)["save"]["layoutVersion"], 1, "a save section needs one");
+        let saved = set_saved(&p, &gold, true);
+        let v = project_json(&saved)["save"]["layoutVersion"].clone();
+        assert_eq!(project_json(&set_in_password(&saved, &gold, false))["save"]["layoutVersion"], v, "saves still load");
+        assert!(gc_studio::build(&p.mem_files()).is_ok());
+        let q = delete_var(&p, &gold);
+        assert_eq!(password_vars(&q), std::slice::from_ref(&key), "a deleted variable leaves the password");
+        let q = set_in_password(&q, &key, false);
+        assert!(project_json(&q)["save"].get("password").is_none());
+    }
 
     #[test]
     fn saving_variables() {

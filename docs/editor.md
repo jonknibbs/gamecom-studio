@@ -128,7 +128,8 @@ frame events (they wait for the engine), and the image bank map in Settings.
   duplicates, copies, pastes after, disables or deletes it; **+ Event** adds one from a menu
   (Text, Control, Variables, Actors, Scene, Input, Sound, Save, Other). Sound: play music,
   stop the music, play a sound effect (from `music/` and `sounds/`). Save: save the game, load
-  the save, if there's a save (then and else), erase the save. Variable dropdowns end with
+  the save, if there's a save (then and else), erase the save, show the password, enter a
+  password (then if it's right, else). Variable dropdowns end with
   "+ New variable" (or flag), named right there. Text checks each box as the build does;
   `{$id}` prints a variable.
 - **Expressions**: numbers, names, `+ - * / %`, `== != < <= > >=`, `and or not` (or `&& || !`),
@@ -136,7 +137,8 @@ frame events (they wait for the engine), and the image bank map in Settings.
   (`player.x`, `self.y`, `old_man.x`).
 - **Variables** (left): the game's numbers, flags and constants, with a name, a starting
   value, a description and how often each is used (hover for where). **saved** puts one in
-  the save (the Save events); **+ Range** keeps a number between two values, so a saved one
+  the save (the Save events); **password** puts one in the password (shown above the list as
+  its length in characters, without changing the save layout); **+ Range** keeps a number between two values, so a saved one
   takes fewer bits ("Saved: 16 of 472 bits" above the list). Changing what's saved raises the
   layout version, so older saves read as no save, and ticking "saved" in a game with program
   id 0000 gives it an id of its own. Renaming is safe;

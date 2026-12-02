@@ -209,6 +209,19 @@ op_save:
         clr r0
 .clr:   mov (rr2)+, r0
         dbnz r7, .clr
+        call pack_vars
+        movw rr8, save_tab
+        mov r0, 2(rr8)
+        movw rr2, save_rec
+        mov SAVE_VERSION(rr2), r0
+        call save_sum
+        movw rr2, save_rec
+        mov SAVE_SUM(rr2), r0
+        jmp vm_next
+
+; Pack the variables of the table (save_tab) into the bytes at save_rec + SAVE_PACKED, which
+; the caller has cleared.
+pack_vars:
         call save_entries
 .entry: call save_entry
         br nc, .done
@@ -232,14 +245,7 @@ op_save:
         call save_put
         popw rr8
         br .entry
-.done:  movw rr8, save_tab
-        mov r0, 2(rr8)
-        movw rr2, save_rec
-        mov SAVE_VERSION(rr2), r0
-        call save_sum
-        movw rr2, save_rec
-        mov SAVE_SUM(rr2), r0
-        jmp vm_next
+.done:  ret
 
 ; LOADSAVE table: if the record holds a save, read the variables from it and push 1;
 ; otherwise change nothing and push 0.
@@ -249,9 +255,17 @@ op_loadsave:
         call save_valid
         cmp r0, #0
         br z, .no
+        call unpack_vars
+        movw rr0, #1
+        jmp push_next
+.no:    movw rr0, #0
+        jmp push_next
+
+; Read the variables of the table (save_tab) back from the bytes at save_rec + SAVE_PACKED.
+unpack_vars:
         call save_entries
 .entry: call save_entry
-        br nc, .yes
+        br nc, .done
         movw save_idx, rr0
         pushw rr8
         bbc r7, #7, .num
@@ -280,10 +294,7 @@ op_loadsave:
         movw @rr2, rr10
         popw rr8
         br .entry
-.yes:   movw rr0, #1
-        jmp push_next
-.no:    movw rr0, #0
-        jmp push_next
+.done:  ret
 
 ; HASSAVE table: push 1 if the record holds a save with this layout version, else 0.
 op_hassave:
@@ -305,3 +316,334 @@ op_erase:
         mov SAVE_VERSION(rr2), r0
         mov SAVE_SUM(rr2), r0
         jmp vm_next
+
+; ---------------------------------------------------------------- passwords
+; docs/engine.md, "Passwords"; crates/gc-studio/src/password.rs does the same in Rust.
+; PWSHOW and PWENTER take a table in the save table's format (the variables listed in
+; project.json's save.password), the password's length in bytes and in characters. pw_buf
+; holds a checksum, the variables packed as a save packs them, and a spare byte for the
+; last character's extra bits. The checksum is the program id's bytes, the layout version
+; and the packed bytes added up, XOR $5A; the packed bytes are then XORed with a stream
+; that starts from it (k = 5k + $3B). Every 5 bits, low bit first, is a character.
+
+PW_ROW = 16                     ; keys on a line of the keyboard
+
+; The operands: pw_tab = save_tab = the table, pw_bytes, pw_chars.
+pw_operands:
+        call vm_word
+        movw pw_tab, rr0
+        movw save_tab, rr0
+        mov r2, (rr12)+
+        mov pw_bytes, r2
+        mov r2, (rr12)+
+        mov pw_chars, r2
+        ret
+
+pw_clear:
+        movw rr2, #pw_buf
+        mov r7, #PW_BYTES + 1
+        clr r0
+.c:     mov (rr2)+, r0
+        dbnz r7, .c
+        ret
+
+; r0 = the checksum of pw_buf's packed bytes, for the table at save_tab.
+pw_sum:
+        movw rr2, save_tab
+        mov r0, @rr2
+        mov r1, 1(rr2)
+        add r0, r1
+        mov r1, 2(rr2)
+        add r0, r1
+        movw rr2, #pw_buf + 1
+        mov r7, pw_bytes
+        dec r7                  ; at least 1: the compiler gives every password a packed byte
+.add:   mov r1, (rr2)+
+        add r0, r1
+        dbnz r7, .add
+        xor r0, #$5A
+        ret
+
+; XOR the packed bytes with the stream from the checksum (twice is no change).
+pw_whiten:
+        mov r0, pw_buf
+        movw rr2, #pw_buf + 1
+        mov r7, pw_bytes
+        dec r7
+.x:     mov r1, r0              ; k = 5k + $3B
+        sll r1
+        sll r1
+        add r0, r1
+        add r0, #$3B
+        mov r1, @rr2
+        xor r1, r0
+        mov (rr2)+, r1
+        dbnz r7, .x
+        ret
+
+; Pack the table's variables into pw_buf, with the checksum, whitened.
+pw_pack:
+        call pw_clear
+        movw rr0, #pw_buf + 1 - SAVE_PACKED
+        movw save_rec, rr0
+        call pack_vars
+        call pw_sum
+        mov pw_buf, r0
+        jmp pw_whiten
+
+; Write the password's characters at rr8, a space after every four; rr8 moves on.
+pw_code:
+        movw rr0, #pw_buf - SAVE_PACKED
+        movw save_rec, rr0
+        movw rr0, #0
+        movw save_bit, rr0
+        clr r11
+.c:     mov r0, pw_chars
+        cmp r11, r0
+        br nc, .out
+        call pw_space
+        mov r7, #5
+        call save_get           ; rr0 = the next character's 5 bits
+        movw rr2, #pw_alphabet
+        add r3, r1
+        adc r2, #0
+        mov r4, @rr2
+        mov @rr8, r4
+        addw rr8, #1
+        inc r11
+        br .c
+.out:   ret
+
+; Before character r11 (not the first) of every four: a space at rr8.
+pw_space:
+        cmp r11, #0
+        br z, .out
+        mov r0, r11
+        and r0, #3
+        br nz, .out
+        mov r4, #' '
+        mov @rr8, r4
+        addw rr8, #1
+.out:   ret
+
+; Copy the string at rr0, without its 0, to rr8; rr8 moves on.
+pw_copy:
+        mov r4, (rr0)+
+        cmp r4, #0
+        br z, .out
+        mov @rr8, r4
+        addw rr8, #1
+        br pw_copy
+.out:   ret
+
+; rr8 = the text cell at line r0, column r1. Uses rr2.
+pw_cell:
+        clr r2
+        mov r3, r1
+        mult rr2, #6 * 40       ; 6 pixel columns a character, 40 VRAM bytes a column
+        movw rr8, #TEXT_ORIGIN
+        addw rr8, rr2
+        clr r2
+        mov r3, r0
+        mult rr2, #LINE_BYTES
+        addw rr8, rr2
+        ret
+
+; rr8 = the cell of typed character r1 on the first line (a space after every four).
+pw_slot:
+        mov r0, r1
+        srl r0
+        srl r0
+        add r1, r0
+        clr r0
+        jmp pw_cell
+
+; Draw key r1 (0-31) of the keyboard, inverted if r0 = $FF: 16 keys a line on lines 1-2,
+; a space between keys. Uses r0-r4, r7, rr8, rr10.
+pw_key:
+        mov text_inv, r0
+        mov r0, r1
+        swap r0
+        and r0, #$0F
+        inc r0
+        push r1
+        and r1, #PW_ROW - 1
+        sll r1
+        call pw_cell
+        pop r1
+        movw rr2, #pw_alphabet
+        add r3, r1
+        adc r2, #0
+        mov r4, @rr2
+        call put_char
+        clr r0
+        mov text_inv, r0
+        ret
+
+; PWSHOW table, bytes, chars: show the password in the text box; A closes it.
+op_pwshow:
+        call pw_operands
+        call pw_pack
+        movw rr0, #pw_title
+        movw rr8, #pw_text
+        call pw_copy
+        call pw_code
+        clr r4
+        mov @rr8, r4
+        movw rr0, #pw_text
+        call show_text
+        mov r0, #TS_TEXT
+        jmp text_wait
+
+; PWENTER table, bytes, chars: the entry screen in the text box, the characters typed so far
+; on the first line and the keyboard on the next two. The thread waits in TS_PASSWORD;
+; pw_tick pushes 1 (a password for this table: its variables are loaded) or 0.
+op_pwenter:
+        call pw_operands
+        movw rr8, #pw_text
+        clr r11
+.u:     mov r0, pw_chars        ; a _ for each character to type
+        cmp r11, r0
+        br nc, .keys
+        call pw_space
+        mov r4, #'_'
+        mov @rr8, r4
+        addw rr8, #1
+        inc r11
+        br .u
+.keys:  movw rr0, #pw_keys
+        call pw_copy
+        clr r4
+        mov @rr8, r4
+        movw rr0, #pw_text
+        call show_text
+        clr r0
+        mov pw_len, r0
+        mov pw_cur, r0
+        mov r0, #$FF            ; the selected key, inverted
+        clr r1
+        call pw_key
+        mov r0, #TS_PASSWORD
+        jmp text_wait
+
+; Each tick while a thread (rr14) waits in TS_PASSWORD: the D-pad moves the selected key,
+; A types it (or, once every character is in, checks the password), B rubs out the last
+; character (or, with none, gives up). r4 = 1 when the thread goes on (the box closed, 1 or
+; 0 pushed). Keeps r5, the scheduler's.
+pw_tick:
+        mov r0, pad_new
+        bbs r0, #PAD_A, .a
+        mov r1, pad2_new
+        bbc r1, #PAD2_B, .keys
+        jmp .b
+.keys:  mov r1, pw_cur
+        mov r2, r1
+        mov r3, r1
+        and r3, #PW_ROW - 1     ; the key's column
+        bbc r0, #PAD_LEFT, .r
+        cmp r3, #0
+        br z, .r
+        dec r2
+.r:     bbc r0, #PAD_RIGHT, .up
+        cmp r3, #PW_ROW - 1
+        br z, .up
+        inc r2
+.up:    bbc r0, #PAD_UP, .dn
+        cmp r2, #PW_ROW
+        br c, .dn
+        sub r2, #PW_ROW
+.dn:    bbc r0, #PAD_DOWN, .mv
+        cmp r2, #PW_ROW
+        br nc, .mv
+        add r2, #PW_ROW
+.mv:    cmp r1, r2
+        br z, .none
+        mov pw_cur, r2
+        clr r0
+        call pw_key             ; the old key back to normal
+        mov r1, pw_cur
+        mov r0, #$FF
+        call pw_key
+.none:  clr r4
+        ret
+.a:     mov r1, pw_len
+        mov r2, pw_chars
+        cmp r1, r2
+        br nc, .check
+        movw rr2, #pw_syms      ; pw_syms[pw_len] = the selected key
+        add r3, r1
+        adc r2, #0
+        mov r0, pw_cur
+        mov @rr2, r0
+        inc r1
+        mov pw_len, r1
+        dec r1
+        call pw_slot
+        mov r1, pw_cur
+        movw rr2, #pw_alphabet
+        add r3, r1
+        adc r2, #0
+        mov r4, @rr2
+        call put_char
+        clr r4
+        ret
+.b:     mov r1, pw_len
+        cmp r1, #0
+        br z, .cancel
+        dec r1
+        mov pw_len, r1
+        call pw_slot
+        mov r4, #'_'
+        call put_char
+        clr r4
+        ret
+.cancel:
+        movw rr0, #0
+        br .end
+.check: call pw_decode
+.end:   pushw rr0
+        call close_text
+        popw rr0
+        call vm_push
+        mov r4, #1
+        ret
+
+; The typed characters back into pw_buf. If they're a password for the table: load its
+; variables, rr0 = 1. Otherwise change nothing, rr0 = 0.
+pw_decode:
+        call pw_clear
+        movw rr0, #pw_buf - SAVE_PACKED
+        movw save_rec, rr0
+        movw rr0, #0
+        movw save_bit, rr0
+        clr r11
+.s:     mov r0, pw_chars
+        cmp r11, r0
+        br nc, .sum
+        movw rr2, #pw_syms
+        add r3, r11
+        adc r2, #0
+        mov r1, @rr2
+        clr r0
+        mov r7, #5
+        call save_put
+        inc r11
+        br .s
+.sum:   call pw_whiten
+        movw rr0, pw_tab
+        movw save_tab, rr0
+        call pw_sum
+        mov r1, pw_buf
+        cmp r0, r1
+        br nz, .no
+        movw rr0, #pw_buf + 1 - SAVE_PACKED
+        movw save_rec, rr0
+        call unpack_vars
+        movw rr0, #1
+        ret
+.no:    movw rr0, #0
+        ret
+
+pw_alphabet: .db "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+pw_title:    .db "YOUR PASSWORD:\n", 0
+pw_keys:     .db "\nA B C D E F G H J K L M N P Q R\nS T U V W X Y Z 2 3 4 5 6 7 8 9", 0

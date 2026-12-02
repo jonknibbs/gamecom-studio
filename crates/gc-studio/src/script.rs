@@ -53,6 +53,8 @@ pub struct Gen<'a> {
     event_ids: HashSet<String>,
     /// Some variable is saved, so the save events have a table (`g_save`).
     pub saves: bool,
+    /// Some variable is in the password: its length in bytes and characters (`g_pass`).
+    pub password: Option<(usize, usize)>,
 }
 
 enum Item {
@@ -72,7 +74,7 @@ pub enum End {
 
 impl<'a> Gen<'a> {
     pub fn new(syms: &'a HashMap<String, Sym>) -> Self {
-        Gen { syms, labels: 0, data: vec![], warnings: vec![], event_ids: HashSet::new(), saves: false }
+        Gen { syms, labels: 0, data: vec![], warnings: vec![], event_ids: HashSet::new(), saves: false, password: None }
     }
 
     fn label(&mut self) -> String {
@@ -551,6 +553,26 @@ impl Sc<'_, '_, '_> {
                 self.op("WAITBTN", 0);
                 self.b(format!("${pad:02X}"));
                 self.b(format!("${pad2:02X}"));
+            }
+            "password.show" | "password.enter" => {
+                let Some((bytes, chars)) = self.g.password else {
+                    return Err(e.err("the password holds no variables: list them in project.json's save.password (in the editor, tick \"password\")"));
+                };
+                self.op(if t == "password.show" { "PWSHOW" } else { "PWENTER" }, (t == "password.enter") as i32);
+                self.w("g_pass");
+                self.b(bytes.to_string());
+                self.b(chars.to_string());
+                if t == "password.enter" {
+                    let (els, end) = (self.g.label(), self.g.label());
+                    self.op("JZ", -1);
+                    self.w(&els);
+                    self.opt_events(e, "then")?;
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&els);
+                    self.opt_events(e, "else")?;
+                    self.place(&end);
+                }
             }
             "save.save" | "save.load" | "save.erase" | "save.if_saved" => {
                 if !self.g.saves {

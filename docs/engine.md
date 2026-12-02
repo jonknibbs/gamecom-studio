@@ -212,6 +212,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on |
 | 45 | MUSIC | song (word) | play it from the start on channels 0-2 (0: stop the music) |
 | 46 | SFX | effect (word) | play it on its channel, over the music |
+| 47 | PWSHOW | table (word), bytes, chars | show the password in the text box; wait for A (Passwords, below) |
+| 48 | PWENTER | table, bytes, chars | the entry screen; push 1 if a password was entered (its variables loaded), else 0 |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
@@ -247,6 +249,31 @@ to the same) starts with no save on the first game's battery, and the first keep
 checking, loading and erasing make no record; and the stack the BIOS call uses is measured:
 about 18 bytes below the main loop's (from `03FB` to `03E9`), with 40 to spare. The save
 opcodes need the BIOS, so `engine/vmtest.s` doesn't run them; this test does.
+
+**Passwords** (`engine/save.s`, after the save opcodes). The variables listed in
+project.json's `save.password`, as a string to write down. The compiler writes their table
+(`g_pass`) in the save table's format and passes the length: bytes (a checksum, then the
+variables packed as a save packs them, at least one byte) and characters (5 bits each). The
+checksum is the program id's two bytes, the layout version and the packed bytes added up,
+XOR `$5A`; the packed bytes are then XORed with a stream from it (k = 5k + `$3B`), so one
+changed value changes the whole password. Every 5 bits, low bit first, is a character of
+`ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no I, O, 0 or 1). At most 20 characters: 88 bits of
+variables. `crates/gc-studio/src/password.rs` is the same scheme in Rust.
+
+- PWSHOW packs the variables into `pw_buf` and shows `YOUR PASSWORD:` with the code in fours
+  below it; A closes the box, as TEXT.
+- PWENTER shows a `_` for each character on the first line and a keyboard on the next two
+  (16 keys a line, the selected key drawn inverted: `text_inv` makes `put_char` XOR the glyph).
+  The thread waits in `TS_PASSWORD`; each tick `pw_tick` moves the selected key with the
+  D-pad, A types it, B rubs out the last character. Once every character is typed, A turns
+  them back into bytes, undoes the stream and checks the checksum: right, the variables are
+  loaded and 1 is pushed; wrong, nothing changes and 0 is pushed. B with nothing typed gives
+  up (0).
+
+Touch doesn't type: the text box's lines (12 pixels apart) don't line up with the touch
+grid's 16-pixel rows. `crates/gc-studio/tests/password.rs` checks, under the BIOS, that the
+shown password is the Rust encoder's, that typing it (with a mistake rubbed out) loads the
+variables and takes the then branch, and that a wrong one or giving up takes the else branch.
 
 ## Sound (`engine/sound.s`)
 

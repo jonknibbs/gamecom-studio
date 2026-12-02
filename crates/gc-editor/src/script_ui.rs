@@ -644,6 +644,18 @@ impl Cx<'_> {
                     ui.colored_label(ui.visuals().warn_fg_color, "No variable is saved yet: tick \"saved\" on the ones to keep, in Variables.");
                 }
             }
+            "password.show" | "password.enter" => {
+                ui.weak(if ty == "password.show" {
+                    "Shows the password for the variables ticked \"password\" (in Variables), for the player to write down. A closes it."
+                } else {
+                    "The player types a password on a keyboard in the text box: the D-pad picks a letter, A types it, B rubs one out. \
+                     Once it's all typed, A checks it. Then runs if it's right (its variables are loaded); Else if it's wrong, or if B \
+                     is pressed with nothing typed."
+                });
+                if model::password_vars(self.p).is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "No variable is in the password yet: tick \"password\" on the ones it keeps, in Variables.");
+                }
+            }
             "raw.bytecode" => {
                 self.text(ui, e, id, "hex", "Bytes, in hex", false, |t| t.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().into());
                 ui.weak("For engine work: inserted as is (engine/vm.s has the opcodes).");

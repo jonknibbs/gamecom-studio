@@ -158,6 +158,8 @@ pub struct Project {
     pub vars: Vec<Var>,
     /// Written into the save record; old saves with another version read as no save.
     pub save_version: u8,
+    /// The variables a password holds (save.password), in order.
+    pub password: Vec<String>,
     pub consts: BTreeMap<String, i32>,
     pub scenes: Vec<Scene>,
     pub sprites: Vec<Sprite>,
@@ -537,6 +539,10 @@ fn load_project(n: &N) -> Result<Project, String> {
         save_version: match n.get("save") {
             Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
             None => 1,
+        },
+        password: match n.get("save").and_then(|s| s.get("password")) {
+            Some(list) => list.arr()?.iter().map(|x| x.str().map(str::to_owned)).collect::<Result<_, _>>()?,
+            None => vec![],
         },
         consts,
         scenes: vec![],

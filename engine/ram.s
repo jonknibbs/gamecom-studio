@@ -64,8 +64,12 @@ TS_MOVE = 3
 TS_BUTTON = 4
 TS_TEXT = 5                     ; a text box is open: A closes it
 TS_CHOICE = 6                   ; a choice is open: Up/Down/A
+TS_PASSWORD = 7                 ; the password entry screen is open (save.s, pw_tick)
 MAX_VARS = 256
 MAX_FLAGS = 1024
+PW_CHARS = 20                   ; the longest password (password.rs, MAX_CHARS)
+PW_BYTES = 12                   ; its bytes, the checksum included (MAX_BYTES)
+PW_TEXT = 3 * 32                ; the entry screen's text: 3 lines of up to 31, and the 0
 
         .org $E000
 ram_start:
@@ -96,6 +100,7 @@ text_col:   .ds 1               ; characters written on it
 text_ptr:   .ds 2               ; the string being shown
 text_nest:  .ds 1               ; non-zero: drawing text_num inside the string
 text_num:   .ds 7               ; a value from the string, in decimal (format_value)
+text_inv:   .ds 1               ; $FF: put_char draws characters inverted
 speed_acc:  .ds 1               ; fraction of a pixel the player has yet to move
 move_steps: .ds 1               ; pixels the player still moves this tick
 trig_in:    .ds 2               ; bit n: the player is inside trigger n
@@ -129,4 +134,12 @@ threads_end:
         .org $E500
 vars:       .ds 2 * MAX_VARS    ; global variables (words)
 flags:      .ds MAX_FLAGS / 8
+pw_tab:     .ds 2               ; the password table (save.s)
+pw_bytes:   .ds 1               ; the password's length in bytes, the checksum included
+pw_chars:   .ds 1               ; and in characters
+pw_len:     .ds 1               ; characters typed on the entry screen
+pw_cur:     .ds 1               ; the selected key (0-31)
+pw_buf:     .ds PW_BYTES + 1    ; the checksum, the packed variables, a spare byte
+pw_syms:    .ds PW_CHARS        ; the typed characters (0-31)
+pw_text:    .ds PW_TEXT         ; the text box's string
 ram_end:

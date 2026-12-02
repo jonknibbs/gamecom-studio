@@ -92,7 +92,7 @@
           "maximum": 255
         },
         "password": {
-          "description": "Variables a password encodes. Uses the same bit packing as saves.",
+          "description": "Variables a password encodes, in order: the same bit packing as saves, at most 88 bits (a password of 20 characters). docs/engine.md, Passwords.",
           "type": "array",
           "items": { "$ref": "common.schema.json#/$defs/id" },
           "uniqueItems": true
