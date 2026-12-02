@@ -465,7 +465,7 @@ fn canvas(
             st.tool = Tool::Select;
         }
         if let (Some(Drag::Trigger(..)), Some(b)) = (&st.drag, st.preview) {
-            let b = if b.2 < 3 && b.3 < 3 { (b.0, b.1, 16, 16) } else { b };
+            let b = reach_in(if b.2 < 3 && b.3 < 3 { (b.0, b.1, 16, 16) } else { b });
             let (np, id) = model::add_trigger(&h.present, &sid, b.0, b.1, b.2, b.3);
             h.apply(np, None);
             st.sel = Some(Sel::Trigger(id));
@@ -474,6 +474,27 @@ fn canvas(
         st.drag = None;
         st.preview = None;
     }
+}
+
+/// A trigger drawn over the outer cells of the screen (a doorway in an edge wall) reaches one
+/// cell further in. The player stops at the face of the wall beside a doorway when its hitbox
+/// is a pixel or two out of line with the gap, so a trigger only over the gap could be out of
+/// reach, and a door that looks right would do nothing.
+pub fn reach_in((x, y, w, h): (i64, i64, i64, i64)) -> (i64, i64, i64, i64) {
+    let (mut x0, mut y0, mut x1, mut y1) = (x, y, x + w, y + h);
+    if x0 < 8 {
+        x1 = x1.max(16);
+    }
+    if x1 > 192 {
+        x0 = x0.min(184);
+    }
+    if y0 < 8 {
+        y1 = y1.max(16);
+    }
+    if y1 > 152 {
+        y0 = y0.min(144);
+    }
+    (x0, y0, x1 - x0, y1 - y0)
 }
 
 fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -> Option<i64> {

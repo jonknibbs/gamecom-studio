@@ -333,14 +333,23 @@ impl App {
         }
     }
 
-    fn export(&mut self) {
+    /// Export writes the cart to `build/<cart name>.tgc` in the project folder, as `gcs studio
+    /// build` does. A project that hasn't been saved yet asks where to put it.
+    pub fn export(&mut self) {
         let Some(rom) = self.compile(&self.project().clone()) else { return };
         let stem: String = self.project().cart_name().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-        let Some(path) = rfd::FileDialog::new().set_file_name(format!("{}.tgc", stem.trim_matches('-'))).add_filter("Game.com cart", &["tgc"]).save_file()
-        else {
-            return;
+        let file = format!("{}.tgc", stem.trim_matches('-'));
+        let path = match &self.dir {
+            Some(dir) => dir.join("build").join(&file),
+            None => {
+                let Some(path) = rfd::FileDialog::new().set_file_name(&file).add_filter("Game.com cart", &["tgc"]).save_file() else {
+                    return;
+                };
+                path
+            }
         };
-        self.note = match std::fs::write(&path, rom) {
+        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, rom));
+        self.note = match written {
             Ok(()) => format!("Exported {}.", path.display()),
             Err(e) => format!("Couldn't export: {e}"),
         };
@@ -395,7 +404,8 @@ impl App {
                 if ui.button(if bios { "BIOS: found" } else { "BIOS..." }).clicked() {
                     self.choose_bios();
                 }
-                if ui.button("Export").clicked() {
+                let tip = if self.dir.is_some() { "Make the cart: build/ in the project folder" } else { "Make the cart (asks where to put it)" };
+                if ui.button("Export").on_hover_text(tip).clicked() {
                     self.export();
                 }
                 if self.console.is_some() {
@@ -602,7 +612,7 @@ impl App {
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
                             action = Some(Box::new(move |app: &mut App| {
                                 app.replace(template::blank_project(&name), None);
@@ -620,7 +630,7 @@ impl App {
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
                             action = Some(Box::new(move |app: &mut App| {
                                 let (p, id) = model::add_scene(app.project(), &name);
@@ -639,7 +649,7 @@ impl App {
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
                             action = Some(Box::new(move |app: &mut App| {
                                 let (p, id) = model::add_custom_script(app.project(), &name);

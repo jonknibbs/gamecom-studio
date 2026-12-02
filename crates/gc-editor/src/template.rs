@@ -50,7 +50,9 @@ pub fn blank_project(name: &str) -> Project {
                 "format": "gcs-project",
                 "version": 1,
                 "cart": { "name": cart_name_for(name), "programId": "0000" },
-                "start": { "scene": "sc_start", "x": 100, "y": 90, "direction": "down" },
+                // The player's hitbox (6 high, above the feet) in line with the doorway's
+                // rows (y 72-87), so walking right goes into the gap.
+                "start": { "scene": "sc_start", "x": 100, "y": 86, "direction": "down" },
                 "player": { "sprite": "sp_hero", "speed": 1 },
                 "variables": {},
             }),

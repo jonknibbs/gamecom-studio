@@ -95,7 +95,9 @@ frame events (they wait for the engine), and the image bank map in Settings.
   to arrange (snapped to 8 pixels), click to open, **+ Scene**.
 - **A scene**: **Select** moves actors, triggers and the start, and resizes a trigger by its
   corner; **Walls** paints collision cells (red) and rubs them out; **Trigger** draws a
-  rectangle; **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
+  rectangle (one drawn over the outer cells, such as a doorway in an edge wall, reaches a
+  cell further in, so the player touches it at the face of the wall even when a pixel or two
+  out of line with the gap); **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
   canvas fits the space (Zoom: Fit) unless a zoom is picked. Where a door brings the player in
   is shown in the scene it leads to, a faint player labelled "from <scene>": click it to see
   which door, drag it to move it. **+ Actor** puts the new actor on the floor near the middle,
@@ -155,6 +157,9 @@ frame events (they wait for the engine), and the image bank map in Settings.
   which can be changed (the colours swap); a picture of more colours has dithering,
   brightness and contrast. Sprites have the same settings. A sprite or background that's used
   can't be deleted; the message says where it's used.
+- **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
+  `gcs studio build` does; a project not saved yet asks where to put it. Enter in a New
+  dialog's name field is Create.
 - **Play**: arrows for the D-pad, Z for A, X for B, C for C, V for D, Enter for Pause; the
   mouse on the screen is the stylus.
 - **Play here** (a scene's tools): the player follows the pointer, faintly; a click plays

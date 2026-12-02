@@ -77,7 +77,7 @@ fn imported_pictures_show_on_the_console_as_in_the_editor() {
     }
     let pal = gc_core::system::lcd_palette(c.sys.peek(gc_core::regs::LCDC));
     let fb = c.sys.framebuffer();
-    // The background, away from the player (at 100, 90) and the actor.
+    // The background, away from the player (at 100, 86) and the actor.
     for y in 100..160 {
         for x in 0..W {
             assert_eq!(fb[y * W + x], pal[shown.at(x, y) as usize], "background pixel ({x},{y})");

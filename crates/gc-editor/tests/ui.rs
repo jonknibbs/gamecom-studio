@@ -98,6 +98,59 @@ fn edits_a_scene_with_the_mouse_and_undoes() {
 }
 
 #[test]
+fn enter_creates_the_new_scene() {
+    let mut h = harness();
+    h.run();
+    h.get_by_label("+ Scene").click();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().view(), "scene:sc_1", "Enter in the name field is Create");
+    assert!(scene_by_id(h.state().project(), "sc_1").is_some());
+}
+
+/// Copy a folder, for a project the test may write into.
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &to.join(e.file_name()));
+        } else {
+            std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn export_writes_the_cart_into_the_project_folder() {
+    // Opening a project records it in the user's config as the last project; put that back.
+    let config = std::env::var_os("APPDATA").map(|a| Path::new(&a).join("gcstudio").join("config.json"));
+    let saved_config = config.as_ref().and_then(|c| std::fs::read(c).ok());
+    let dir = std::env::temp_dir().join(format!("gcstudio-export-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(&example(), &dir);
+    let _ = std::fs::remove_dir_all(dir.join("build"));
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).wgpu().build_eframe({
+        let dir = dir.clone();
+        move |_| App::new(Some(dir))
+    });
+    h.run();
+    h.state_mut().export();
+    let carts: Vec<_> = std::fs::read_dir(dir.join("build")).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(carts.len(), 1, "{carts:?}");
+    assert_eq!(carts[0].extension().unwrap(), "tgc");
+    let rom = std::fs::read(&carts[0]).unwrap();
+    assert!(gc_pack::verify(&rom).is_ok(), "a cart whose header checks pass");
+    let note = h.state().note().to_owned();
+    if let (Some(c), Some(b)) = (&config, &saved_config) {
+        let _ = std::fs::write(c, b);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(note.starts_with("Exported"), "{note}");
+}
+
+#[test]
 fn makes_a_scene_and_plays() {
     let mut h = harness();
     h.run();

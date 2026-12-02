@@ -33,7 +33,7 @@ fn a_two_room_game_made_in_the_editor_builds_and_plays() {
             c.frame();
         }
     };
-    // The player's feet start a row below the doorway (y 72-87): up a little, then right.
+    // The player starts in line with the doorway (y 72-87); up a little first anyway.
     hold(&mut c, gc_core::button::UP, 6);
     c.sys.input_mut().buttons = gc_core::button::RIGHT;
     let mut through = false;
@@ -83,4 +83,40 @@ fn play_from_here_starts_in_the_scene_being_edited() {
         c.frame();
     }
     assert_ne!(c.sys.peek(0xE019), 0, "the garden's text box is open");
+}
+
+/// Walk right until the player is back at the far side (through a door), or give up.
+fn walks_through(c: &mut Console) -> bool {
+    c.sys.input_mut().buttons = gc_core::button::RIGHT;
+    for _ in 0..300 {
+        let before = c.sys.peek(0xE102);
+        c.frame();
+        if c.sys.peek(0xE102) + 50 < before {
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn a_door_drawn_over_the_doorway_is_reached_walking_straight_in() {
+    // What a new user draws: just the gap in the right wall. The scene editor reaches it one
+    // cell into the room, so the player touches it at the face of the wall.
+    let rect = gc_editor::scene::reach_in((193, 73, 7, 15));
+    assert_eq!(rect, (184, 73, 16, 15));
+    let p = blank_project("Door");
+    let (p, shop) = add_scene(&p, "Shop");
+    let (p, door) = add_trigger(&p, "sc_start", rect.0, rect.1, rect.2, rect.3);
+    let p = set_door(&p, "sc_start", &door, Some((&shop, 30, 84)));
+    let Some(bios) = default_bios_dir() else { return };
+    // From the new game's start, and from a start whose feet (y 84-89) overlap the wall below
+    // the gap, where the player stops at the wall's face.
+    for p in [p.clone(), play_from(&p, "sc_start", 100, 90)] {
+        let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let mut c = Console::new(&bios, &b.rom).unwrap();
+        while !c.launched() {
+            c.launch_step();
+        }
+        assert!(walks_through(&mut c), "through the door");
+    }
 }
