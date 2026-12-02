@@ -1,5 +1,6 @@
 //! New projects: one walled room with a doorway and the player in it, the smallest project
-//! that builds and plays. The player's sprite is the example's hero.
+//! that builds and plays. The sprites are the example's hero (the player) and old man, so a
+//! new actor doesn't look like the player.
 
 use gc_studio::image::{Pens, encode_png};
 use serde_json::json;
@@ -9,6 +10,8 @@ use crate::project::Project;
 
 const HERO_PNG: &[u8] = include_bytes!("../../../examples/demo/sprites/hero.png");
 const HERO_JSON: &[u8] = include_bytes!("../../../examples/demo/sprites/hero.json");
+const OLD_MAN_PNG: &[u8] = include_bytes!("../../../examples/demo/sprites/old_man.png");
+const OLD_MAN_JSON: &[u8] = include_bytes!("../../../examples/demo/sprites/old_man.json");
 
 /// A cart name from a game's name: up to 9 plain characters, upper case, whole words if it can.
 pub fn cart_name_for(name: &str) -> String {
@@ -72,6 +75,8 @@ pub fn blank_project(name: &str) -> Project {
         )
         .with_file("sprites/hero.png", Some(HERO_PNG.to_vec()))
         .with_file("sprites/hero.json", Some(HERO_JSON.to_vec()))
+        .with_file("sprites/old_man.png", Some(OLD_MAN_PNG.to_vec()))
+        .with_file("sprites/old_man.json", Some(OLD_MAN_JSON.to_vec()))
 }
 
 #[cfg(test)]

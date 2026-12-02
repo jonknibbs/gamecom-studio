@@ -436,9 +436,14 @@ impl App {
         }
         ui.add_space(8.0);
         ui.label(RichText::new("SCENES").small().weak());
-        for s in model::scenes(self.project()) {
+        let start = model::project_json(self.project())["start"]["scene"].as_str().unwrap_or("").to_owned();
+        let mut scenes = model::scenes(self.project());
+        scenes.sort_by_key(|s| s.id() != start); // the start first, the rest as they are
+        for s in scenes {
             let v = View::Scene(s.id().to_owned());
-            if ui.selectable_label(self.view == v, s.name()).clicked() {
+            let r = ui.selectable_label(self.view == v, s.name());
+            let r = if s.id() == start { r.on_hover_text("The game starts in this scene") } else { r };
+            if r.clicked() {
                 go = Some(v);
             }
         }

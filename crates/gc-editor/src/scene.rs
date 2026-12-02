@@ -26,6 +26,8 @@ pub enum Sel {
     Actor(String),
     Trigger(String),
     Start,
+    /// Where a door (a trigger in scene `from`) brings the player into this scene.
+    Arrival { from: String, trigger: String },
 }
 
 enum Drag {
@@ -39,7 +41,8 @@ pub struct SceneUi {
     pub scene: String,
     tool: Tool,
     pub sel: Option<Sel>,
-    zoom: f32,
+    /// None: the largest whole zoom that fits the space.
+    zoom: Option<f32>,
     show_walls: bool,
     drag: Option<Drag>,
     strokes: u32,
@@ -57,7 +60,7 @@ impl SceneUi {
             scene: scene.to_owned(),
             tool: Tool::Select,
             sel: None,
-            zoom: 3.0,
+            zoom: None,
             show_walls: true,
             drag: None,
             strokes: 0,
@@ -138,7 +141,8 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 let sprite = sprites.iter().map(|s| s["id"].as_str().unwrap_or("")).find(|s| *s != player).or(Some(player.as_str()));
                 match sprite.filter(|s| !s.is_empty()) {
                     Some(sprite) => {
-                        let (np, id) = model::add_actor(&p, &sid, sprite, 100, 80);
+                        let (x, y) = model::free_spot(&p, &sid);
+                        let (np, id) = model::add_actor(&p, &sid, sprite, x, y);
                         h.apply(np, None);
                         st.sel = Some(Sel::Actor(id));
                         st.tool = Tool::Select;
@@ -148,13 +152,19 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
             }
             ui.checkbox(&mut st.show_walls, "walls");
             let lc1 = ui.label("Zoom").id;
-            let _ = ComboBox::from_id_salt("zoom").width(50.0).selected_text(format!("{}x", st.zoom)).show_ui(ui, |ui| {
-                for z in [2.0, 3.0, 4.0, 5.0] {
-                    ui.selectable_value(&mut st.zoom, z, format!("{z}x"));
+            let shown = st.zoom.map_or("Fit".to_owned(), |z| format!("{z}x"));
+            let _ = ComboBox::from_id_salt("zoom").width(50.0).selected_text(shown).show_ui(ui, |ui| {
+                ui.selectable_value(&mut st.zoom, None, "Fit");
+                for z in [1.0, 2.0, 3.0, 4.0, 5.0] {
+                    ui.selectable_value(&mut st.zoom, Some(z), format!("{z}x"));
                 }
             }).response.labelled_by(lc1);
         });
-        egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st));
+        // Fit leaves room for the help line and a problem under the canvas.
+        let room = ui.available_size() - vec2(0.0, 48.0);
+        let fit = (room.x / 200.0).min(room.y / 160.0).floor().clamp(1.0, 6.0);
+        let z = st.zoom.unwrap_or(fit);
+        egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z));
         ui.weak(help(st.tool));
         if let Some(m) = &st.problem {
             ui.colored_label(ui.visuals().error_fg_color, m);
@@ -199,8 +209,8 @@ fn canvas(
     is_start: bool,
     images: &mut Images,
     st: &mut SceneUi,
+    z: f32,
 ) {
-    let z = st.zoom;
     // A fixed id, so the canvas keeps its click and drag state from frame to frame.
     let (area, _) = ui.allocate_exact_size(vec2(200.0 * z, 160.0 * z), Sense::hover());
     let resp = ui.interact(area, egui::Id::unique(("scene-canvas", &st.scene)), Sense::click_and_drag());
@@ -277,6 +287,19 @@ fn canvas(
         draw(Sel::Start, b, tex);
         painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, "start", FontId::proportional(12.0), Color32::WHITE);
     }
+    // Where doors bring the player in: a faint player, labelled with the scene it comes from.
+    let arrivals = model::arrivals(p, &st.scene);
+    for a in &arrivals {
+        let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), a.x, a.y, "down", None);
+        if let Some(t) = tex {
+            painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(110));
+        }
+        let sel = Sel::Arrival { from: a.from.clone(), trigger: a.trigger.clone() };
+        let stroke = if st.sel.as_ref() == Some(&sel) { white } else { Stroke::new(1.0, Color32::from_rgb(40, 110, 230)) };
+        painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, stroke, StrokeKind::Inside);
+        painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, format!("from {}", a.from_name), FontId::proportional(12.0), Color32::WHITE);
+        hits.insert(0, (sel, b)); // under the actors and the start when they overlap
+    }
     if let Some(b) = st.preview {
         painter.rect_stroke(rect(b), 0.0, white, StrokeKind::Inside);
     }
@@ -333,6 +356,9 @@ fn canvas(
                             Sel::Start => (pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0)),
                             Sel::Actor(id) => (scene["actors"][id]["x"].as_i64().unwrap_or(0), scene["actors"][id]["y"].as_i64().unwrap_or(0)),
                             Sel::Trigger(id) => (scene["triggers"][id]["rect"]["x"].as_i64().unwrap_or(0), scene["triggers"][id]["rect"]["y"].as_i64().unwrap_or(0)),
+                            Sel::Arrival { from, trigger } => {
+                                arrivals.iter().find(|a| &a.from == from && &a.trigger == trigger).map_or((0, 0), |a| (a.x, a.y))
+                            }
                         };
                         Drag::Move { sel, dx: x - ox, dy: y - oy }
                     });
@@ -376,6 +402,7 @@ fn canvas(
                         s["triggers"][id]["rect"]["x"] = nx.max(0).into();
                         s["triggers"][id]["rect"]["y"] = ny.max(0).into();
                     }),
+                    Sel::Arrival { from, trigger } => model::set_door(p, from, trigger, Some((&sid, nx.clamp(0, 199), ny.clamp(0, 159)))),
                 };
                 h.apply(next, Some(&tag));
             }
@@ -553,6 +580,8 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                                 h.apply(model::set_door(p, &sid, &id, Some((to, ax, v))), Some(&format!("door:{id}:y")));
                             }
                         });
+                        let name = all.iter().find(|s| s.id() == to).map_or(to.clone(), |s| s.name().to_owned());
+                        ui.weak(format!("{name} shows where the player arrives: drag it there to move it."));
                     }
                 }
             }
@@ -563,6 +592,23 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
             if ui.button("Delete trigger").clicked() {
                 remove_selected(h, st);
             }
+        }
+        Some(Sel::Arrival { from, trigger }) => {
+            let Some(a) = model::arrivals(p, &sid).into_iter().find(|a| a.from == from && a.trigger == trigger) else {
+                st.sel = None;
+                return None;
+            };
+            ui.heading("Arrival");
+            let door = model::scene_by_id(p, &from).and_then(|s| s.scene["triggers"][&trigger]["name"].as_str().map(str::to_owned)).unwrap_or_default();
+            ui.weak(format!("The player arrives here through {door} in {}. Drag it to move it.", a.from_name));
+            ui.horizontal(|ui| {
+                if let Some(v) = num(ui, "x", a.x, 0..=199) {
+                    h.apply(model::set_door(p, &from, &trigger, Some((&sid, v, a.y))), Some(&format!("door:{trigger}:x")));
+                }
+                if let Some(v) = num(ui, "y", a.y, 0..=159) {
+                    h.apply(model::set_door(p, &from, &trigger, Some((&sid, a.x, v))), Some(&format!("door:{trigger}:y")));
+                }
+            });
         }
         Some(Sel::Start) => {
             ui.heading("Start");

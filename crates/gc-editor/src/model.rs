@@ -229,6 +229,53 @@ pub fn set_door(p: &Project, scene: &str, trigger: &str, to: Option<(&str, i64, 
     })
 }
 
+/// A door that leads into a scene: where it is and where the player arrives.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Arrival {
+    pub from: String,
+    pub from_name: String,
+    pub trigger: String,
+    pub x: i64,
+    pub y: i64,
+}
+
+/// The doors (plain ones, from any scene) that lead into `scene`.
+pub fn arrivals(p: &Project, scene: &str) -> Vec<Arrival> {
+    let mut out = vec![];
+    for s in scenes(p) {
+        for (id, t) in s.scene["triggers"].as_object().into_iter().flatten() {
+            if let Door::To { scene: to, x, y } = door_of(t)
+                && to == scene
+            {
+                out.push(Arrival { from: s.id().to_owned(), from_name: s.name().to_owned(), trigger: id.clone(), x, y });
+            }
+        }
+    }
+    out
+}
+
+/// Where a new actor goes in `scene`: the floor spot nearest the middle that is clear of
+/// walls and at least 20 pixels from the start, the arrival points and the other actors.
+pub fn free_spot(p: &Project, scene: &str) -> (i64, i64) {
+    let Some(sf) = scene_by_id(p, scene) else { return (100, 80) };
+    let s = &sf.scene;
+    let pj = project_json(p);
+    let mut taken: Vec<(i64, i64)> = arrivals(p, scene).iter().map(|a| (a.x, a.y)).collect();
+    if pj["start"]["scene"] == scene {
+        taken.push((pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0)));
+    }
+    for a in s["actors"].as_object().into_iter().flatten().map(|(_, a)| a) {
+        taken.push((a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0)));
+    }
+    let floor = |x: i64, y: i64| [y - 1, y - 12].iter().all(|&py| !is_solid(s, x as usize / 8, py as usize / 8));
+    let mut spots: Vec<(i64, i64)> = (2..24).flat_map(|cx| (3..20).map(move |cy| (cx * 8 + 4, cy * 8))).collect();
+    spots.sort_by_key(|&(x, y)| ((x - 100).pow(2) + (y - 80).pow(2), x, y));
+    spots
+        .into_iter()
+        .find(|&(x, y)| floor(x, y) && taken.iter().all(|&(tx, ty)| (tx - x).abs().max((ty - y).abs()) >= 20))
+        .unwrap_or((100, 80))
+}
+
 /// What an actor's talk script is, as the editor can show it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Speech {
@@ -506,6 +553,30 @@ pub fn add_local(p: &Project, owner: &Owner) -> Result<(Project, String), String
 mod tests {
     use super::*;
     use crate::project::tests::example;
+
+    #[test]
+    fn arrivals_and_free_spots() {
+        let p = crate::template::blank_project("T");
+        let (p, second) = add_scene(&p, "Second");
+        let (p, door) = add_trigger(&p, "sc_start", 192, 72, 8, 16);
+        let p = set_door(&p, "sc_start", &door, Some((&second, 100, 80)));
+        assert_eq!(
+            arrivals(&p, &second),
+            [Arrival { from: "sc_start".into(), from_name: "Start".into(), trigger: door, x: 100, y: 80 }]
+        );
+        assert!(arrivals(&p, "sc_start").is_empty());
+        // Clear of the arrival point, then of the first actor too; never on a wall.
+        let a = free_spot(&p, &second);
+        assert!((a.0 - 100).abs().max((a.1 - 80).abs()) >= 20, "{a:?}");
+        let (p, _) = add_actor(&p, &second, "sp_hero", a.0, a.1);
+        let b = free_spot(&p, &second);
+        assert!((b.0 - a.0).abs().max((b.1 - a.1).abs()) >= 20, "{a:?} {b:?}");
+        let s = scene_by_id(&p, &second).unwrap().scene;
+        assert!(!is_solid(&s, b.0 as usize / 8, (b.1 - 1) as usize / 8));
+        // The start counts in the start scene.
+        let c = free_spot(&p, "sc_start");
+        assert!((c.0 - 100).abs().max((c.1 - 90).abs()) >= 20, "{c:?}");
+    }
 
     #[test]
     fn variables_and_custom_scripts() {

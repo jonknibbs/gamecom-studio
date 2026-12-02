@@ -37,7 +37,7 @@ crates/gc-editor
                edits on the JSON files
   expr.rs      expressions: infix text <-> the stored tree, names resolved by a scope
   events.rs    the event kinds, new events, one-line summaries, list edits, where an id is used
-  template.rs  New: a walled room with a doorway, and the example's hero
+  template.rs  New: a walled room with a doorway, and the example's hero and old man
   images.rs    pictures converted by gc_studio::source_pens (the build's own conversion)
   play.rs      the emulator: boot the BIOS, tap the Cartridge icon, run at 59.73 Hz
   app.rs       the window: menu, navigation, dialogs, Play, Export, build problems
@@ -78,7 +78,7 @@ crates/gc-editor
 | 3 | World view, scene editor (background, walls, actors, triggers and doors, the start), inspector | done |
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
-| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | Play from here, live watch and the budget bar done. Left: a first-time-user pass; chosen values before Play from here; scene and actor variables in the watch |
+| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | done; left for later: chosen values before Play from here, scene and actor variables in the watch |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
@@ -89,11 +89,17 @@ frame events (they wait for the engine), and the image bank map in Settings.
 - **New**, **Open...** (a project folder), **Save** (Ctrl+S; a new project asks for a
   folder), **Undo** and **Redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z). "(unsaved)" after the
   name means there are changes to save; opening another project asks first.
+- **Scenes** (left) list the start scene first.
 - **World**: every scene at its place, with arrows from each door to where it arrives. Drag
   to arrange (snapped to 8 pixels), click to open, **+ Scene**.
 - **A scene**: **Select** moves actors, triggers and the start, and resizes a trigger by its
   corner; **Walls** paints collision cells (red) and rubs them out; **Trigger** draws a
-  rectangle; **+ Actor**; Delete removes. Each drag or stroke is one undo step.
+  rectangle; **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
+  canvas fits the space (Zoom: Fit) unless a zoom is picked. Where a door brings the player in
+  is shown in the scene it leads to, a faint player labelled "from <scene>": click it to see
+  which door, drag it to move it. **+ Actor** puts the new actor on the floor near the middle,
+  clear of the start, the arrival points and the other actors, in a sprite that isn't the
+  player's when there is one.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, and what it says when talked to, in boxes split
   at blank lines, each checked against the text box), a trigger (position, size, the scene
@@ -162,6 +168,12 @@ frame events (they wait for the engine), and the image bank map in Settings.
   the door, arrives where it says and opens the actor's text box with A. Play from here starts
   in the second room at the chosen spot (only there is someone to talk to), and the project
   keeps its start.
+- `tests/first_time.rs`: the first-time-user pass. The same two-room game made in the real
+  window with only the mouse and keyboard, from New: + Scene, a trigger dragged over the
+  doorway, Leads to, the arrival marker dragged near the left wall, + Actor, its words typed,
+  the actor dragged beside the marker. Then Play: the arrow keys walk the player up to the
+  doorway and through it, it arrives at the marker, and Z opens the actor's text box.
+  Screenshots of each step are `gcstudio-first-*.png` in the temp folder.
 - `src/assets.rs`: importing backgrounds (wrong sizes refused, replaced, deleted with their
   picture when unused) and sprites (a PNG sheet's drawn cells; Aseprite tags grouped into
   facings, sets that don't go together split, an `idle` made when missing), renaming and
@@ -190,6 +202,14 @@ frame events (they wait for the engine), and the image bank map in Settings.
   build after a pause, checks the budget bar's meters, adds a number variable and sees it
   counted. kittest also checks that
   every widget has an accessible name.
+
+Things the first-time-user pass found and fixed: the canvas opened at 3x, which hid the
+room's right wall and its doorway behind the inspector (now it fits); a new door's arrival
+point and a new actor were both placed at 100, 80, so the player arrived inside the actor (the
+actor now goes to a free spot, and the arrival point is shown and draggable); the arrival
+point could only be set as numbers in the other scene; the scenes list put "Scene 2" before
+"Start"; and a new game's only sprite was the player's, so every actor looked like the player.
+Phase 5's last check still needs a person who hasn't seen the editor.
 
 Things the UI test found: egui's built-in fonts have no ✓ ▶ ■ ↶ ↷ glyphs (the labels are
 words now); the canvas needed a fixed widget id to keep its click state; and a drag's grab
