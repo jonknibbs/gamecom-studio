@@ -119,6 +119,27 @@ fn makes_a_scene_and_plays() {
     assert!(c.launched(), "launched after {} frames", c.frames);
     assert_eq!(c.sys.peek(0xE100) & 1, 1, "the player is there");
     shot(&mut h, "7-playing");
+
+    // Play from here: in the new scene, the player standing where the canvas was clicked.
+    h.get_by_label("Stop").click();
+    h.run();
+    assert_eq!(h.state().view(), "scene:sc_1");
+    h.get_by_label("Play here").click();
+    h.run();
+    // A click, stepped rather than run: once the game plays, the window repaints every frame.
+    let pos = on_canvas(&h, 120.0, 100.0);
+    h.event(Event::PointerMoved(pos));
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    for _ in 0..40 {
+        h.step();
+    }
+    let c = h.state().console().expect("playing from here");
+    assert!(c.launched(), "launched after {} frames", c.frames);
+    assert_eq!(c.sys.peek(0xE102), 115, "the hero's hitbox is 5 left of the clicked origin");
+    let start = gc_editor::model::project_json(h.state().project())["start"].clone();
+    assert_eq!((start["scene"].as_str(), start["x"].as_i64()), (Some("sc_room"), Some(45)), "the game's start is unchanged");
+    shot(&mut h, "8-playing-from-here");
 }
 
 fn talk_script(h: &Harness<App>) -> Vec<Value> {

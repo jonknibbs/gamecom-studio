@@ -63,6 +63,16 @@ pub fn update_project_json(p: &Project, f: impl FnOnce(&mut Value)) -> Project {
     p.with_json("project.json", &j)
 }
 
+/// The project as Play from here builds it: starting in `scene` with the player's origin at
+/// x, y, facing the start's way. The project itself keeps its start.
+pub fn play_from(p: &Project, scene: &str, x: i64, y: i64) -> Project {
+    update_project_json(p, |j| {
+        j["start"]["scene"] = scene.into();
+        j["start"]["x"] = x.into();
+        j["start"]["y"] = y.into();
+    })
+}
+
 /// Apply `f` to the scene and write it back.
 pub fn update_scene(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project {
     let Some(mut s) = scene_by_id(p, id) else { return p.clone() };

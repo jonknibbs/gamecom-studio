@@ -1,7 +1,7 @@
 //! A two-room game made only with the editor's operations, as a new user would make it (New,
 //! add a scene, a door in the doorway, someone who speaks), must build and play.
 
-use gc_editor::model::{add_actor, add_scene, add_trigger, project_json, set_door, set_speech};
+use gc_editor::model::{add_actor, add_scene, add_trigger, play_from, project_json, set_door, set_speech};
 use gc_editor::play::{Console, default_bios_dir};
 use gc_editor::template::blank_project;
 
@@ -51,4 +51,36 @@ fn a_two_room_game_made_in_the_editor_builds_and_plays() {
     assert_eq!(c.sys.peek(0xE019), 0, "no text yet");
     hold(&mut c, gc_core::button::A, 2);
     assert_ne!(c.sys.peek(0xE019), 0, "the text box is open");
+}
+
+#[test]
+fn play_from_here_starts_in_the_scene_being_edited() {
+    let p = blank_project("Two rooms");
+    let (p, garden) = add_scene(&p, "Garden");
+    let (p, npc) = add_actor(&p, &garden, "sp_hero", 70, 84);
+    let p = set_speech(&p, &garden, &npc, "Welcome to the garden!");
+    let here = play_from(&p, &garden, 50, 84);
+    assert_eq!(project_json(&p)["start"]["scene"], "sc_start", "the project keeps its start");
+    let b = gc_studio::build(&here.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+
+    let Some(bios) = default_bios_dir() else { return };
+    let mut c = Console::new(&bios, &b.rom).unwrap();
+    while !c.launched() {
+        c.launch_step();
+    }
+    assert_eq!(c.sys.peek(0xE102), 45, "origin 50, hitbox 5 to the left");
+    // Only the garden has someone to talk to: walk right into them and press A.
+    c.sys.input_mut().buttons = gc_core::button::RIGHT;
+    for _ in 0..60 {
+        c.frame();
+    }
+    c.sys.input_mut().buttons = gc_core::button::A;
+    for _ in 0..2 {
+        c.frame();
+    }
+    c.sys.input_mut().buttons = 0;
+    for _ in 0..4 {
+        c.frame();
+    }
+    assert_ne!(c.sys.peek(0xE019), 0, "the garden's text box is open");
 }

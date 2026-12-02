@@ -18,6 +18,7 @@ pub enum Tool {
     Select,
     Walls,
     Trigger,
+    PlayHere,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -46,6 +47,8 @@ pub struct SceneUi {
     problem: Option<String>,
     /// Where the canvas was last drawn, on screen, and its zoom.
     pub canvas: Option<(egui::Rect, f32)>,
+    /// Set by a click with Play here: where the player starts, for the app to play.
+    pub play_from: Option<(i64, i64)>,
 }
 
 impl SceneUi {
@@ -61,6 +64,7 @@ impl SceneUi {
             preview: None,
             problem: None,
             canvas: None,
+            play_from: None,
         }
     }
 }
@@ -125,7 +129,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
     let mut closing = None;
     egui::CentralPanel::default().show(ui, |ui| {
         ui.horizontal(|ui| {
-            for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Trigger")] {
+            for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Trigger"), (Tool::PlayHere, "Play here")] {
                 if ui.selectable_label(st.tool == t, name).on_hover_text(help(t)).clicked() {
                     st.tool = t;
                 }
@@ -171,6 +175,7 @@ fn help(t: Tool) -> &'static str {
         Tool::Select => "Click to select, drag to move. Delete removes the selection. Drag a trigger's corner to resize it.",
         Tool::Walls => "Click or drag to paint walls (red) the player can't walk through; on a wall, it rubs them out.",
         Tool::Trigger => "Drag a rectangle for a trigger: something happens when the player steps in, such as going to another scene.",
+        Tool::PlayHere => "Click where the player should stand: the game plays from this scene. The game's start doesn't change.",
     }
 }
 
@@ -278,6 +283,16 @@ fn canvas(
 
     // The pointer, in scene pixels.
     let at = |pos: Pos2| (((pos.x - o.x) / z).floor().clamp(0.0, 199.0) as i64, ((pos.y - o.y) / z).floor().clamp(0.0, 159.0) as i64);
+    if st.tool == Tool::PlayHere
+        && let Some(pos) = resp.hover_pos()
+    {
+        let (x, y) = at(pos);
+        let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), x, y, pj["start"]["direction"].as_str().unwrap_or("down"), None);
+        if let Some(t) = tex {
+            painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(160));
+        }
+        painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.0, Color32::from_rgb(0x6f, 0xd0, 0x7a)), StrokeKind::Inside);
+    }
     let sid = st.scene.clone();
     let pressed = resp.drag_started() || (resp.clicked() && st.drag.is_none());
     // A drag is reported once the pointer has moved a little: hit-test and measure the grab
@@ -296,6 +311,10 @@ fn canvas(
             Tool::Trigger => {
                 st.drag = Some(Drag::Trigger(x, y));
                 st.preview = Some((x, y, 1, 1));
+            }
+            Tool::PlayHere => {
+                st.play_from = Some((x, y));
+                st.tool = Tool::Select;
             }
             Tool::Select => {
                 let corner = match &st.sel {

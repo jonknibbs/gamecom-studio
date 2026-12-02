@@ -78,7 +78,7 @@ crates/gc-editor
 | 3 | World view, scene editor (background, walls, actors, triggers and doors, the start), inspector | done |
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
-| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | next |
+| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | Play from here done (not yet with chosen variable values); live watch next |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
@@ -135,6 +135,10 @@ frame events (they wait for the engine), and the image bank map in Settings.
   can't be deleted; the message says where it's used.
 - **Play**: arrows for the D-pad, Z for A, X for B, C for C, V for D, Enter for Pause; the
   mouse on the screen is the stylus.
+- **Play here** (a scene's tools): the player follows the pointer, faintly; a click plays
+  the game from that scene with the player standing there. It builds a copy of the project
+  with the start moved, so the game's start and the undo history don't change. Stop goes
+  back to the scene.
 
 ## Tests
 
@@ -144,7 +148,9 @@ frame events (they wait for the engine), and the image bank map in Settings.
   summaries, and a cart built with a default event of every kind.
 - `tests/two_rooms.rs`: a two-room game made only with the editor's operations (New, a scene,
   a door in the doorway, an actor that speaks) builds and plays: the player walks through
-  the door, arrives where it says and opens the actor's text box with A.
+  the door, arrives where it says and opens the actor's text box with A. Play from here starts
+  in the second room at the chosen spot (only there is someone to talk to), and the project
+  keeps its start.
 - `src/assets.rs`: importing backgrounds (wrong sizes refused, replaced, deleted with their
   picture when unused) and sprites (a PNG sheet's drawn cells; Aseprite tags grouped into
   facings, sets that don't go together split, an `idle` made when missing), renaming and
@@ -160,7 +166,8 @@ frame events (they wait for the engine), and the image bank map in Settings.
 - `tests/ui.rs` (egui_kittest, rendered with wgpu): the real window, driven by mouse and
   keyboard events. It opens the room, selects the old man by clicking him on the canvas,
   drags him, undoes the drag in one step, paints a wall, makes a scene through the dialog
-  and plays it until the game runs. Then it opens an event, types an expression (stored as
+  and plays it until the game runs, then stops and plays it again with Play here and a click
+  on the canvas (the player stands there; the start hasn't moved). Then it opens an event, types an expression (stored as
   a tree), types a mistake (explained, project unchanged), undoes the typing in one step,
   adds an event through the + Event menu, and renames a variable in the Variables view
   (the script's summary changes, its file doesn't). Each step is saved as `gcstudio-ui-*.png` in the temp

@@ -246,19 +246,33 @@ impl App {
         }
     }
 
-    fn compile(&mut self) -> Option<Vec<u8>> {
-        let b = gc_studio::build(&self.project().mem_files());
+    fn compile(&mut self, p: &Project) -> Option<Vec<u8>> {
+        let b = gc_studio::build(&p.mem_files());
         let rom = b.as_ref().ok().map(|b| b.rom.clone());
         self.build = Some(b);
         rom
     }
 
     fn play(&mut self) {
+        self.play_project(&self.project().clone());
+    }
+
+    /// Play from here: the game from `scene`, the player standing at x, y.
+    pub fn play_from(&mut self, scene: &str, x: i64, y: i64) {
+        let p = model::play_from(self.project(), scene, x, y);
+        self.play_project(&p);
+        if self.console.is_some() {
+            let name = model::scene_by_id(self.project(), scene).map(|s| s.name().to_owned()).unwrap_or_default();
+            self.note = format!("Playing from {name} at {x}, {y}. Stop goes back to the scene; the game's start is unchanged.");
+        }
+    }
+
+    fn play_project(&mut self, p: &Project) {
         let Some(bios) = self.config.bios_dir.clone().or_else(default_bios_dir) else {
             self.note = "Play needs your console's BIOS dumps: choose the folder that holds them (BIOS...).".into();
             return;
         };
-        let Some(rom) = self.compile() else { return };
+        let Some(rom) = self.compile(p) else { return };
         match Console::new(&bios, &rom) {
             Ok(c) => self.console = Some(c),
             Err(e) => self.note = format!("The emulator couldn't start: {e}. Choose the BIOS folder again (BIOS...)."),
@@ -266,7 +280,7 @@ impl App {
     }
 
     fn export(&mut self) {
-        let Some(rom) = self.compile() else { return };
+        let Some(rom) = self.compile(&self.project().clone()) else { return };
         let stem: String = self.project().cart_name().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         let Some(path) = rfd::FileDialog::new().set_file_name(format!("{}.tgc", stem.trim_matches('-'))).add_filter("Game.com cart", &["tgc"]).save_file()
         else {
@@ -679,9 +693,13 @@ impl eframe::App for App {
                 }
                 View::Scene(id) => {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
-                    if let Some(note) = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
+                    let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
+                    let from = st.play_from.take();
+                    if let Some(note) = note {
                         self.note = note;
                         self.go(View::World);
+                    } else if let Some((x, y)) = from {
+                        self.play_from(&id, x, y);
                     }
                 }
             }
