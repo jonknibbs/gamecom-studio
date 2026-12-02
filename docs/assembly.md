@@ -113,11 +113,9 @@ start:  movw rr0, #SCREEN_W     ; a global label
 
 ### Instruction set notes
 
-The instructions are the SM8521's: `mov movw clr inc dec incw decw add adc sub sbc and or
-xor cmp addw subw cmpw sll srl sra rl rr rlc rrc swap com neg da mult div push pop pushw
-popw bset bclr bbs bbc br jmp call ret iret dbnz di ei halt nop`, and others. The
-disassembler (`gc-core/src/cpu/disasm.rs`) is the reference for the operand forms. These
-things catch people out:
+The instructions are the SM8521's. [Instruction reference](#instruction-reference) lists
+every one, and the disassembler (`gc-core/src/cpu/disasm.rs`) is the reference for the
+operand forms. These things catch people out:
 
 - **A register moved to or from memory must be r0-r7.** `mov r11, score` and
   `mov @rr12, r8` have no encoding, so go through a low register: `mov r0, score` then
@@ -136,6 +134,144 @@ things catch people out:
 - **Multiply:** `mult rr2, #15` sets rr2 = r3 x 15. Clear r2 first.
 - **Branch range:** `br`, `dbnz`, `bbs` and `bbc` reach about +/-127 bytes. Past that the
   assembler reports an error: use `jmp`, or branch to a nearby `jmp`.
+
+## Instruction reference
+
+Every mnemonic `gcs asm` accepts, grouped by job. In the operand columns:
+
+| Shorthand | Means |
+|---|---|
+| `r` | any byte register `r0`-`r15`, a register name (`LCDC`) or a zero-page address (`$A6`) |
+| `rl` | a low register, `r0`-`r7` |
+| `rr` | a word register `rr0`-`rr14`, or a zero-page word |
+| `#n` | an immediate: 8 bits for byte instructions, 16 for word ones |
+| `mem` | a memory operand: `@r2`, `(r2)+`, `-(r2)`, `4(r2)`, `@rr2`, `(rr2)+`, `-(rr2)`, `$2000(rr2)` or an absolute `$E005` |
+| `label` | a code address |
+
+The flags live in PS1: **C** carry, **Z** zero, **S** sign (bit 7 of the result), **V**
+overflow, plus **H** half-carry and **D** (set by subtraction) for `da`, **B** the bit
+flag (`BF`) and **I** interrupts enabled. The flag column says which of C, Z, S and V an
+instruction changes; "-" means none. The semantics follow the emulator
+(`gc-core/src/cpu/exec.rs`), which follows MAME.
+
+### Moving data
+
+| Instruction | Does | Flags |
+|---|---|---|
+| `mov r, #n` | r = n | - |
+| `mov r, r` | copy a byte; with two `r0`-`r7` it's the short form | - |
+| `mov rl, mem` / `mov mem, rl` | load or store a byte. **The register must be `r0`-`r7`** | - |
+| `mov (r1)+, #n` | store an immediate at the zero-page address in r1, then r1 + 1. **Use only this form:** the emulator (after MAME) runs `mov @r1, #n` and `mov 4(r1), #n` through a second pointer. Otherwise load the value into a register first | - |
+| `movw rr, #n` | rr = n (16-bit) | - |
+| `movw rr, rr` | copy a word | - |
+| `movw rr, mem` / `movw mem, rr` | load or store a big-endian word | - |
+| `movm r, #mask, #n` | r = (r & mask) \| n: replace the bits `mask` clears | - |
+| `movm r, #mask, r2` | the same, with the new bits from a register | - |
+| `push r` / `pop r` | push or pop a byte on the stack (SP, `$1C`) | - |
+| `pushw rr` / `popw rr` | push or pop a word | - |
+
+`mov PS0, #n` selects the register bank (which 16 bytes `r0`-`r15` are); the BIOS sets it,
+so leave it alone unless you know why.
+
+### Arithmetic and logic
+
+All take the forms `op r, r`, `op r, #n` and `op rl, mem`, and `cmp` also takes
+`cmp @r1, #n` (a byte pointer against an immediate). The result goes to the first operand.
+
+| Instruction | Does | Flags |
+|---|---|---|
+| `add a, b` | a = a + b | C Z S V |
+| `adc a, b` | a = a + b + C, for multi-byte sums | C Z S V |
+| `sub a, b` | a = a - b; C set on a borrow | C Z S V |
+| `sbc a, b` | a = a - b - C | C Z S V |
+| `cmp a, b` | a - b, flags only | C Z S V |
+| `and a, b` | a = a & b | Z S, V cleared |
+| `or a, b` | a = a \| b | Z S, V cleared |
+| `xor a, b` | a = a ^ b; `xor r0, #$FF` inverts | Z S, V cleared |
+
+The word forms `addw adcw subw sbcw cmpw andw orw xorw` take `rr, #n` or `rr, rr` and set
+the same flags from the 16-bit result.
+
+### Single-operand byte instructions
+
+All take `r`. `clr`, `inc`, `dec` and the others also take `@r0`-`@r7` (the byte a
+register points at).
+
+| Instruction | Does | Flags |
+|---|---|---|
+| `clr r` | r = 0 | - |
+| `inc r` / `dec r` | r + 1, r - 1. **C is kept**, so don't chain carries with them | Z S V |
+| `neg r` | r = -r (two's complement) | C Z S V |
+| `com r` | r = ~r (invert every bit) | Z S, V cleared |
+| `sll r` | shift left, 0 into bit 0, bit 7 into C | C Z S |
+| `srl r` | shift right, 0 into bit 7, bit 0 into C (unsigned / 2) | C Z |
+| `sra r` | shift right, bit 7 kept (signed / 2), bit 0 into C | C Z S |
+| `rl r` / `rr r` | rotate left or right by one bit; the bit that falls off goes round and into C | C Z S V |
+| `rlc r` / `rrc r` | rotate through carry: 9 bits, C included (for multi-byte shifts) | C Z S V |
+| `swap r` | swap the two nibbles | - |
+| `da r` | decimal-adjust after `add`/`sub` on BCD bytes (see [Arithmetic](#arithmetic-tricks)) | C Z S |
+
+### Word instructions
+
+| Instruction | Does | Flags |
+|---|---|---|
+| `incw rr` / `decw rr` | rr + 1, rr - 1 | Z S V |
+| `exts rr` | sign-extend: the high byte becomes $FF if bit 7 of the low byte is set, else 0 | - |
+| `mult rr, #n` / `mult rr, r` | rr = (low byte of rr) x n, a 16-bit result | Z |
+| `div rr, #n` | rr = rr / n (16-bit by 8-bit) | Z; V on divide by 0 |
+| `div rr, rr2` | rr = rr / (low byte of rr2), and the remainder goes to rr2's high byte | Z; V on divide by 0 |
+
+`mult` and `div` are slow (24 and about 45 cycles), but much faster than a loop.
+
+### Bits
+
+| Instruction | Does | Flags |
+|---|---|---|
+| `bset r, #b` / `bclr r, #b` | set or clear bit b (0-7); works on I/O registers | - |
+| `bset $FFdd, #b`, `bset 3(r1), #b` | the same on a byte at `$FF00-$FFFF` or at `$dd + r1` | - |
+| `bbs r, #b, label` / `bbc r, #b, label` | branch if bit b is set / clear (same address forms as `bset`) | - |
+| `btst r, #mask` | test: Z set if `r & mask` is 0. **A mask, not a bit number** | Z, V cleared |
+| `bmov BF, r, #b` | copy bit b of r into the bit flag | Z |
+| `bmov r, #b, BF` | copy the bit flag into bit b of r | - |
+| `bcmp BF, r, #b` | Z set if bit b of r equals the bit flag | Z |
+| `band` / `bor` / `bxor BF, r, #b` | BF = BF op bit b of r | Z |
+
+### Branches, jumps and calls
+
+| Instruction | Does |
+|---|---|
+| `br label` | branch always, within about +/-127 bytes |
+| `br cc, label` | branch if the condition holds |
+| `dbnz rl, label` | decrement `r0`-`r7`, branch if it isn't zero; flags unchanged |
+| `jmp label` / `jmp cc, label` | jump anywhere in the 64 KiB (3 bytes) |
+| `jmp rr` / `jmp @$addr` / `jmp @$addr(r1)` | jump to the address in rr, or to the word stored at addr (+ r1): jump tables |
+| `call label` / `call rr` / `call @$addr(r1)` | call: pushes the return address, then jumps the same ways |
+| `cals $1xxx` | a 2-byte call into the BIOS page `$1000-$1FFF` |
+| `ret` | return from a call |
+| `iret` | return from an interrupt: pops PS1 and the PC |
+
+The conditions (`cc`), for `br` and `jmp`:
+
+| `cc` | Branches if | Use after `cmp a, b` |
+|---|---|---|
+| `z` / `nz` | Z set / clear | a = b / a != b |
+| `c` / `nc` | C set / clear | a < b / a >= b, unsigned |
+| `ule` / `ugt` | C or Z / neither | a <= b / a > b, unsigned |
+| `lt` / `ge` | S != V / S = V | a < b / a >= b, signed |
+| `le` / `gt` | Z or S != V / neither | a <= b / a > b, signed |
+| `mi` / `pl` | S set / clear | the result is negative / not |
+| `ov` / `nov` | V set / clear | signed overflow / none |
+| `f` | never | (a 2-byte no-op) |
+
+### CPU control
+
+| Instruction | Does |
+|---|---|
+| `ei` / `di` | enable or disable interrupts (the I flag) |
+| `setc` / `clrc` / `comc` | set, clear or invert the carry flag |
+| `halt` | sleep until an interrupt; the cheap way to wait for the next Timer1 tick |
+| `stop` | stop the clock (the emulator treats it as `nop`; don't use it) |
+| `nop` | do nothing (1 byte) |
 
 ## The BIOS contract
 
