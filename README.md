@@ -24,6 +24,10 @@ gcs hello [OUT]           write a small test ROM
 gcs studio build DIR      compile a studio project, such as examples/demo
 ```
 
+To write a game in assembly without the engine, read
+[`docs/assembly.md`](docs/assembly.md): a guide built around a complete example game,
+[`examples/asm/starfall`](examples/asm/starfall/starfall.s).
+
 The plan, including the editor, the engine and the project file formats, is in
 [`docs/plan.md`](docs/plan.md) and [`docs/editor-plan.md`](docs/editor-plan.md). Project file
 schemas are in [`schemas/`](schemas/).
