@@ -163,6 +163,7 @@ pub struct Project {
     pub sprites: Vec<Sprite>,
     pub backgrounds: Vec<Background>,
     pub customs: Vec<Custom>,
+    pub sounds: Vec<crate::sound::Sound>,
 }
 
 pub struct Scene {
@@ -308,7 +309,7 @@ fn read_json(files: &dyn Files, path: &str, r: &mut Report) -> Option<Value> {
     }
 }
 
-fn check_header(n: &N, format: &str) -> Result<(), String> {
+pub(crate) fn check_header(n: &N, format: &str) -> Result<(), String> {
     let f = n.req("format")?;
     if f.str()? != format {
         return Err(f.err(format!("expected \"{format}\"")));
@@ -374,7 +375,7 @@ fn unsupported(n: &N, key: &str, what: &str) -> Result<(), String> {
 pub const LATER: &str = "not supported by engine v0 yet (docs/studio.md lists what is)";
 
 /// The json files in a folder, sorted.
-fn json_files(files: &dyn Files, dir: &str) -> Vec<String> {
+pub(crate) fn json_files(files: &dyn Files, dir: &str) -> Vec<String> {
     let mut v: Vec<String> =
         files.list(dir).into_iter().filter(|f| f.ends_with(".json")).map(|f| format!("{dir}/{f}")).collect();
     v.sort();
@@ -396,6 +397,15 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
         match load_scene(&path, &N::root(&v), r) {
             Ok(s) => project.scenes.push(s),
             Err(e) => r.error(&path, e),
+        }
+    }
+    for (dir, load) in [("music", crate::sound::load_music as fn(&str, &N) -> _), ("sounds", crate::sound::load_effect)] {
+        for path in json_files(files, dir) {
+            let Some(v) = read_json(files, &path, r) else { continue };
+            match load(&path, &N::root(&v)) {
+                Ok(s) => project.sounds.push(s),
+                Err(e) => r.error(&path, e),
+            }
         }
     }
     for path in json_files(files, "sprites") {
@@ -533,6 +543,7 @@ fn load_project(n: &N) -> Result<Project, String> {
         sprites: vec![],
         backgrounds: vec![],
         customs: vec![],
+        sounds: vec![],
     })
 }
 

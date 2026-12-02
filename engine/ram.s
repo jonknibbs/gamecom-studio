@@ -110,6 +110,9 @@ scene_touch: .ds 2              ; the scene's touch script (word), then its regi
 touch_col:  .ds 1               ; the last cell touched
 touch_row:  .ds 1
 tick_count: .ds 2               ; ticks since power-on
+chan_inst:  .ds 6               ; the instrument whose waveform is in each channel (sound.s)
+chan_period: .ds 6              ; the time constant last written to each channel
+players:    .ds 16 * 6          ; music on channels 0-2, then an effect per channel
 
         .org $E100
 actors:     .ds ACTOR_SIZE * MAX_ACTORS

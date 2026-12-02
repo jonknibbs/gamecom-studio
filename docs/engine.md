@@ -210,6 +210,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
 | 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
 | 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on |
+| 45 | MUSIC | song (word) | play it from the start on channels 0-2 (0: stop the music) |
+| 46 | SFX | effect (word) | play it on its channel, over the music |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
@@ -245,6 +247,35 @@ to the same) starts with no save on the first game's battery, and the first keep
 checking, loading and erasing make no record; and the stack the BIOS call uses is measured:
 about 18 bytes below the main loop's (from `03FB` to `03E9`), with 40 to spare. The save
 opcodes need the BIOS, so `engine/vmtest.s` doesn't run them; this test does.
+
+## Sound (`engine/sound.s`)
+
+The chip has two wavetable channels (SG0, SG1: 32 steps of 4 bits, low nibble first in
+`60-6F` / `70-7F`) and a noise channel (SG2), each with a level (0-31) and a 12-bit time
+constant n: a tone is 5 MHz / (32 x (n - 1)) Hz in the emulator's model, fitted to recordings
+(the FPGA core says n + 1; the compiler's note table can be recalibrated). There are no
+envelopes or note lengths in hardware, so the driver steps once a tick from `update` and
+sets every channel's level, period and enable bit (SGC, with the master gate b7) itself. The
+engine writes SGC = 0 at boot: the BIOS leaves sound as it was.
+
+Six players: music on channels 0-2 and an effect per channel. A channel plays its effect
+while one runs, else its music, which keeps time underneath. A channel's wave RAM is
+rewritten only when its instrument changes, and its time constant only when that changes,
+with the channel switched off meanwhile (whether writes while playing are safe on hardware
+is unknown, and between the TH and TL writes the value is half old, half new). On the noise
+channel a note's time constant sets the noise's rate: the name picks a timbre, not a pitch.
+`engine/vmtest.s` doesn't run MUSIC and SFX (they need song data); `tests/sound.rs` does.
+
+Data (the compiler's, from `music/*.json` and `sounds/*.json`): music is ticks per row and a
+stream word per channel; an effect is ticks per row, its channel and its stream. A stream is
+one command per row: `S_HOLD`, `S_OFF`, `S_NOTE` + time constant, `S_INST` + instrument (then
+another command in the same row), `S_LOOP` (back to the start) or `S_STOP`. An instrument is
+its 16 wave bytes, then the envelope's length and levels, a tick each, the last held.
+
+`crates/gc-studio/tests/sound.rs` records the chip every frame while a game plays music, an
+effect over it and then stops: the notes, the envelope a level a tick, the wave RAM changing
+to the effect's instrument and back, the music going on underneath, and silence. It also
+measures the emulator's output: A4 plays at 440 Hz.
 
 ## Text (`engine/text.s`)
 

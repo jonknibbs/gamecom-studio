@@ -95,6 +95,14 @@ scripts, the scene's `touch` script for a tap outside them, `input.wait` with `"
 and the engine values `touch_col`, `touch_row` and `tick` in expressions (`engine.touch_col`
 in the editor).
 
+Sound: music (`music/*.json`, format `gcs-music`) and sound effects (`sounds/*.json`,
+`gcs-sound`), with instruments (a 32-step waveform and a volume envelope) and rows of text:
+`C4 lead` (a note and its instrument), `C4`, `off`, `-` (hold). Music has up to three
+channels (two tone, then noise) and loops; an effect has one, with the channel it takes
+over. Events `sound.music`, `sound.stop_music` and `sound.effect`. Notes out of the chip's
+range, unknown instruments and a first note without one are errors
+(`schemas/music.schema.json`).
+
 Saves: variables with `"saved": true` go in the BIOS save record, packed (a flag 1 bit, a
 number with `min` and `max` the bits that range needs, else 16), with `save.layoutVersion`.
 A game that saves needs a program id other than 0000; the save events need a saved variable.
@@ -108,7 +116,7 @@ compile time with the engine's 16-bit rules.
 | What | When |
 |---|---|
 | engine values `scene` and `choice`; touch picking a `text.choice` option | with the engine features they need |
-| sound and music events, frame sound events, the WAV converter | phase 6 (the sound driver comes first) |
+| samples (the DAC) and the WAV converter; frame sound events | phase 6, after the music driver |
 | password events | phase 6 |
 | `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
 | 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |

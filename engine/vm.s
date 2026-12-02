@@ -60,7 +60,9 @@ OP_LOADSAVE = 41                ; table: read them back and push 1, or push 0 if
 OP_HASSAVE = 42                 ; table: push 1 if there is a save, else 0
 OP_ERASE = 43                   ; table: the record no longer counts as a save
 OP_ENGINE = 44                  ; value: push an engine value (ENGINE_*)
-VM_OP_COUNT = 45
+OP_MUSIC = 45                   ; song (word): play it from the start (0: stop the music)
+OP_SFX = 46                     ; effect (word): play it on its channel, over the music
+VM_OP_COUNT = 47
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -203,6 +205,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
         .dw op_text, op_choice, op_pick, op_put, op_aget, op_amovev, op_aposv, op_afacea
         .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
+        .dw op_music, op_sfx
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).

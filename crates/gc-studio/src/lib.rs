@@ -13,6 +13,7 @@ pub mod json;
 pub mod pack;
 pub mod project;
 pub mod script;
+pub mod sound;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -376,6 +377,9 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     }
     for b in &p.backgrounds {
         add(r, &b.file, &b.id, Sym::Other("background"));
+    }
+    for s in &p.sounds {
+        add(r, &s.file, &s.id, Sym::Other(if s.effect.is_some() { "sound effect" } else { "music" }));
     }
     for c in &p.customs {
         add(r, &c.body.file, &c.id, Sym::Script { label: format!("g_scr_{}", c.id), params: c.params.len() });
@@ -812,6 +816,11 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     for (i, (mirror, steps)) in t.anims.iter().enumerate() {
         let st: Vec<String> = steps.iter().map(|(f, d)| format!("{f}, {d}")).collect();
         line(&format!("g_anim_{i}: .db {}, {}, {}", *mirror as u8, steps.len(), st.join(", ")));
+    }
+    for s in &p.sounds {
+        for l in s.asm() {
+            line(&l);
+        }
     }
     line("frames:");
     for &(img, dx, dy) in &t.frames {

@@ -118,7 +118,9 @@ frame events (they wait for the engine), and the image bank map in Settings.
   trigger (on entering, on leaving) and the scene (on entering, every tick): one line per
   event, indented under If, Else and Repeat. Click a line to open its form; "..." moves,
   duplicates, copies, pastes after, disables or deletes it; **+ Event** adds one from a menu
-  (Text, Control, Variables, Actors, Scene, Input, Save, Other). Save: save the game, load
+  (Text, Control, Variables, Actors, Scene, Input, Sound, Save, Other). Sound: play music,
+  stop the music, play a sound effect (from `music/` and `sounds/`; there is no music
+  editor yet). Save: save the game, load
   the save, if there's a save (then and else), erase the save. Variable dropdowns end with
   "+ New variable" (or flag), named right there. Text checks each box as the build does;
   `{$id}` prints a variable.

@@ -581,6 +581,21 @@ impl Sc<'_, '_, '_> {
                     }
                 }
             }
+            "sound.music" | "sound.effect" => {
+                let (key, kind, op) = if t == "sound.music" { ("music", "music", "MUSIC") } else { ("sound", "sound effect", "SFX") };
+                let n = e.req(key)?;
+                let id = n.str()?;
+                match self.sym(&n, id)? {
+                    Sym::Other(k) if k == kind => {}
+                    _ => return Err(n.err(format!("\"{id}\" is not {}", if kind == "music" { "music" } else { "a sound effect" }))),
+                }
+                self.op(op, 0);
+                self.w(format!("g_{}_{id}", if op == "MUSIC" { "mu" } else { "sf" }));
+            }
+            "sound.stop_music" => {
+                self.op("MUSIC", 0);
+                self.w("0");
+            }
             "raw.bytecode" => {
                 let h = e.req("hex")?;
                 let s = h.str()?;

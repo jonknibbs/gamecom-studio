@@ -44,6 +44,9 @@ pub const KINDS: &[Kind] = &[
     k("actor.hide", "Hide", "Actors"),
     k("scene.change", "Go to a scene", "Scene"),
     k("input.wait", "Wait for a button", "Input"),
+    k("sound.music", "Play music", "Sound"),
+    k("sound.stop_music", "Stop the music", "Sound"),
+    k("sound.effect", "Play a sound effect", "Sound"),
     k("save.save", "Save the game", "Save"),
     k("save.load", "Load the save", "Save"),
     k("save.if_saved", "If there's a save", "Save"),
@@ -52,7 +55,7 @@ pub const KINDS: &[Kind] = &[
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
 
-pub const GROUPS: [&str; 8] = ["Text", "Control", "Variables", "Actors", "Scene", "Input", "Save", "Other"];
+pub const GROUPS: [&str; 9] = ["Text", "Control", "Variables", "Actors", "Scene", "Input", "Sound", "Save", "Other"];
 
 pub fn kind(ty: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.ty == ty)
@@ -78,6 +81,8 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "comment" => json!({ "text": "" }),
         "control.if" => json!({ "condition": 1, "then": [] }),
         "save.if_saved" => json!({ "then": [] }),
+        "sound.music" => json!({ "music": model::music(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
+        "sound.effect" => json!({ "sound": model::sound_effects(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
         "control.loop" => json!({ "count": 3, "body": [] }),
         "control.while" => json!({ "condition": 0, "body": [] }),
         "control.wait" => json!({ "ticks": 30 }),
@@ -187,6 +192,13 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             format!("Wait for {}", b.join(" or "))
         }
         "raw.bytecode" => format!("Bytecode {}", e["hex"].as_str().unwrap_or("")),
+        "sound.music" | "sound.effect" => {
+            let (key, all, what) = if ty == "sound.music" { ("music", model::music(p), "music") } else { ("sound", model::sound_effects(p), "sound") };
+            let id = e[key].as_str().unwrap_or("");
+            let name = all.iter().find(|m| m["id"] == id).and_then(|m| m["name"].as_str()).map_or_else(|| format!("?{id}"), str::to_owned);
+            format!("Play {what} {name}")
+        }
+        "sound.stop_music" => "Stop the music".into(),
         "save.save" => "Save the game".into(),
         "save.load" => "Load the save".into(),
         "save.if_saved" => "If there's a save".into(),
@@ -504,7 +516,13 @@ mod tests {
         let p = example();
         let at = Place { scene: Some("sc_room".into()), actor: Some("a_old_man".into()), custom: None };
         let sc = Scope::new(&p, &at);
-        let mut q = model::set_saved(&p, "v_talks", true); // the save events need something saved
+        let q = model::set_saved(&p, "v_talks", true); // the save events need something saved
+        // ...and the sound events, music and an effect.
+        let inst = json!({ "beep": { "volume": [20] } });
+        let q = q
+            .with_json("music/tune.json", &json!({ "format": "gcs-music", "version": 1, "id": "mu_tune", "name": "Tune", "instruments": inst, "channels": [["C4 beep"]] }))
+            .with_json("sounds/beep.json", &json!({ "format": "gcs-sound", "version": 1, "id": "sf_beep", "name": "Beep", "instruments": inst, "rows": ["C5 beep"] }));
+        let mut q = q;
         for k in KINDS {
             let e = new_event(&q, k.ty, &sc);
             assert!(!summary(&e, &sc, &q).contains("can't run"), "{}", k.ty);

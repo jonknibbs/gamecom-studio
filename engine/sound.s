@@ -1,0 +1,283 @@
+; Sound driver (phase 6). docs/engine.md, "Sound".
+;
+; Two wavetable channels (SG0, SG1) and the noise channel (SG2), stepped once a tick from
+; `update`. Six players: music on channels 0-2 (players 0-2) and a sound effect per channel
+; (players 3-5). A channel plays its effect while one runs, else its music; the music keeps
+; time underneath. The hardware has no envelopes or note lengths: each tick the driver sets
+; every channel's level from its instrument's volume envelope.
+;
+; A stream is one command per row, rows ticksPerRow ticks apart:
+;   S_HOLD                  the note goes on
+;   S_OFF                   silence
+;   S_NOTE, period (word)   start a note: the channel's time constant, envelope from the top
+;   S_INST, instrument (word), then another command in the same row
+;   S_LOOP                  back to the stream's start (music)
+;   S_STOP                  the stream ends (effects)
+; An instrument: the waveform (16 bytes, 32 steps of 4 bits, low nibble first), the envelope
+; length, then that many levels (0-31), one a tick; the last one holds.
+; Music: byte ticksPerRow, then a stream word per channel (0: unused).
+; Effect: byte ticksPerRow, byte channel, then its stream.
+
+S_HOLD = 0
+S_OFF = 1
+S_NOTE = 2
+S_INST = 3
+S_LOOP = 4
+S_STOP = 5
+
+PL_PTR = 0                      ; the next row (word, 0: not playing)
+PL_START = 2                    ; the stream's start (word)
+PL_TIMER = 4                    ; ticks to the next row
+PL_ROW = 5                      ; ticks per row
+PL_INST = 6                     ; instrument (word)
+PL_ENV = 8                      ; envelope step
+PL_PERIOD = 9                   ; time constant (word)
+PL_ON = 11                      ; a note is sounding
+PL_LEVEL = 12                   ; this tick's level
+PL_SIZE = 16
+PLAYERS = 6
+WAVE_ENV = 16                   ; instrument offsets
+WAVE_LEVELS = 17
+
+; Each tick: step every player, then drive the three channels.
+sound_tick:
+        movw rr10, #players
+        mov r7, #PLAYERS
+.p:     push r7
+        call player_step
+        pop r7
+        addw rr10, #PL_SIZE
+        dbnz r7, .p
+        ; The channels.
+        movw rr8, #channels
+        clr r7                  ; the channel
+        clr r5                  ; SGC's enable bits
+.c:     push r7
+        call drive_channel
+        pop r7
+        addw rr8, #4
+        inc r7
+        cmp r7, #3
+        br nz, .c
+        cmp r5, #0
+        br z, .off
+        or r5, #$80             ; the master gate
+.off:   mov SGC, r5
+        ret
+
+; The player at rr10: a row when its timer runs out, then its level. Uses rr0, rr2.
+player_step:
+        movw rr2, PL_PTR(rr10)
+        cmpw rr2, #0
+        br z, .out
+        mov r0, PL_TIMER(rr10)
+        dec r0
+        mov PL_TIMER(rr10), r0
+        cmp r0, #0
+        br nz, .env
+        mov r0, PL_ROW(rr10)
+        mov PL_TIMER(rr10), r0
+.cmd:   mov r0, (rr2)+
+        cmp r0, #S_HOLD
+        br z, .row
+        cmp r0, #S_OFF
+        br nz, .note
+        clr r0
+        mov PL_ON(rr10), r0
+        br .row
+.note:  cmp r0, #S_NOTE
+        br nz, .inst
+        mov r0, (rr2)+
+        mov r1, (rr2)+
+        movw PL_PERIOD(rr10), rr0
+        clr r0
+        mov PL_ENV(rr10), r0
+        mov r0, #1
+        mov PL_ON(rr10), r0
+        br .row
+.inst:  cmp r0, #S_INST
+        br nz, .loop
+        mov r0, (rr2)+
+        mov r1, (rr2)+
+        movw PL_INST(rr10), rr0
+        br .cmd
+.loop:  cmp r0, #S_LOOP
+        br nz, .stop
+        movw rr2, PL_START(rr10)
+        br .cmd
+.stop:  movw rr2, #0            ; S_STOP
+        clr r0
+        mov PL_ON(rr10), r0
+.row:   movw PL_PTR(rr10), rr2
+.env:   jmp player_level
+.out:   ret
+
+; Drive channel r7 (its channels entry at rr8) from its effect player if one is running,
+; else its music; its enable bit goes into r5 if it sounds.
+drive_channel:
+        movw rr10, #players + 3 * PL_SIZE
+        call player_at          ; rr10 = the channel's effect player
+        movw rr0, PL_PTR(rr10)
+        cmpw rr0, #0
+        br nz, .own
+        movw rr10, #players
+        call player_at          ; no effect: its music
+.own:   mov r4, PL_LEVEL(rr10)
+        cmp r4, #0
+        br z, .level
+        mov r0, 3(rr8)          ; enable bit
+        or r5, r0
+        mov r0, 2(rr8)          ; the channel's wave RAM (0: none)
+        cmp r0, #0
+        br z, .period
+        movw rr0, PL_INST(rr10)
+        push r4
+        call load_wave
+        pop r4
+.period:
+        movw rr0, PL_PERIOD(rr10)
+        movw rr10, #chan_period ; only when it changes, with the channel off: between the
+        mov r2, r7              ; two writes the time constant is half old, half new
+        sll r2
+        add r11, r2
+        adc r10, #0
+        movw rr2, @rr10
+        cmpw rr2, rr0
+        br z, .level
+        movw @rr10, rr0
+        mov r2, 3(rr8)          ; enable bit off
+        com r2
+        mov r3, SGC
+        and r3, r2
+        mov SGC, r3
+        clr r2
+        mov r3, 1(rr8)          ; SGxTH, then SGxTL
+        mov @rr2, r0
+        inc r3
+        mov @rr2, r1
+.level: clr r2
+        mov r3, 0(rr8)          ; SGxL
+        mov @rr2, r4
+        ret
+
+; rr10 += r7 * PL_SIZE.
+player_at:
+        mov r0, r7
+        swap r0                 ; * 16
+        add r11, r0
+        adc r10, #0
+        ret
+
+; PL_LEVEL = the level of the player at rr10 this tick, from its instrument's envelope;
+; the envelope moves on a step. Uses rr0, rr2.
+player_level:
+        clr r1
+        mov r0, PL_ON(rr10)
+        cmp r0, #0
+        br z, .set
+        movw rr2, PL_INST(rr10)
+        cmpw rr2, #0
+        br z, .set
+        mov r0, WAVE_ENV(rr2)   ; envelope length
+        mov r1, PL_ENV(rr10)
+        dec r0                  ; the last step holds
+        cmp r1, r0
+        br nc, .hold
+        inc r1
+        mov PL_ENV(rr10), r1
+        dec r1
+.hold:  cmp r1, r0
+        br c, .at
+        mov r1, r0
+.at:    addw rr2, #WAVE_LEVELS
+        add r3, r1
+        adc r2, #0
+        mov r1, @rr2
+.set:   mov PL_LEVEL(rr10), r1
+        ret
+
+; Put instrument rr0's waveform in the wave RAM of the channel at rr8 (channels table), if
+; it isn't there already. The channel is switched off while its table changes.
+load_wave:
+        movw rr2, #chan_inst
+        mov r4, r7
+        sll r4
+        add r3, r4
+        adc r2, #0
+        pushw rr2
+        movw rr2, @rr2
+        cmpw rr2, rr0
+        popw rr2
+        br z, .same
+        movw @rr2, rr0
+        mov r4, 3(rr8)          ; enable bit off
+        com r4
+        mov r2, SGC
+        and r2, r4
+        mov SGC, r2
+        clr r2
+        mov r3, 2(rr8)          ; SGxW0
+        mov r4, #16
+.copy:  push r4
+        mov r4, (rr0)+
+        mov (rr2)+, r4
+        pop r4
+        dbnz r4, .copy
+.same:  ret
+
+; Per channel: SGxL, SGxTH, its wave RAM (0: noise, none), its SGC enable bit.
+channels:
+        .db SG0L, SG0TH, SG0W0, 1
+        .db SG1L, SG1TH, SG1W0, 2
+        .db SG2L, SG2TH, 0, 4
+
+; Start the stream rr0 on the player at rr10, rows r4 ticks apart (rr0 = 0: stop it).
+player_start:
+        movw PL_PTR(rr10), rr0
+        movw PL_START(rr10), rr0
+        mov r0, #1              ; the first row on the next tick
+        mov PL_TIMER(rr10), r0
+        mov PL_ROW(rr10), r4
+        clr r0
+        mov PL_ON(rr10), r0
+        mov PL_LEVEL(rr10), r0
+        ret
+
+; ---------------------------------------------------------------- opcodes
+; MUSIC song: play it from the start on channels 0-2 (0: stop the music).
+op_music:
+        call vm_word
+        movw rr8, rr0
+        clr r7
+.ch:    movw rr10, #players
+        call player_at
+        movw rr0, #0
+        clr r4
+        cmpw rr8, #0
+        br z, .set
+        mov r4, @rr8            ; ticks per row
+        movw rr2, rr8
+        addw rr2, #1            ; the channel's stream word: song + 1 + 2 * channel
+        add r3, r7
+        adc r2, #0
+        add r3, r7
+        adc r2, #0
+        movw rr0, @rr2
+.set:   call player_start
+        inc r7
+        cmp r7, #3
+        br nz, .ch
+        jmp vm_next
+
+; SFX effect: play it on its channel, over the music.
+op_sfx:
+        call vm_word
+        movw rr8, rr0
+        mov r4, @rr8            ; ticks per row
+        mov r7, 1(rr8)          ; the channel
+        movw rr10, #players + 3 * PL_SIZE
+        call player_at
+        movw rr0, rr8
+        addw rr0, #2
+        call player_start
+        jmp vm_next

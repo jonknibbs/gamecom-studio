@@ -11,6 +11,7 @@ has no art yet: it exists to test the schemas.
 | `sprites/*.json` | `sprite.schema.json` | `gcs-sprite` |
 | `backgrounds/*.json` | `background.schema.json` | `gcs-background` |
 | `scripts/*.json` | `script.schema.json` | `gcs-script` |
+| `music/*.json`, `sounds/*.json` | `music.schema.json` | `gcs-music`, `gcs-sound` |
 | (shared definitions) | `common.schema.json` | |
 
 Check them with `python tools/check_schemas.py` (needs `pip install jsonschema`). It validates
@@ -35,8 +36,8 @@ the schemas themselves, the example project, and 25 deliberately broken copies t
   text and parses what the user types.
 - **Text** can include `{$id}` to print a variable's value.
 - **Ticks** are 1/60 s (Timer1-driven game logic; see editor-plan.md §6.4).
-- Discovery: the compiler reads every `*.json` in `scenes/`, `sprites/`, `backgrounds/` and
-  `scripts/`. `project.json` doesn't list them.
+- Discovery: the compiler reads every `*.json` in `scenes/`, `sprites/`, `backgrounds/`,
+  `scripts/`, `music/` and `sounds/`. `project.json` doesn't list them.
 
 ## What the compiler must check (the schemas can't)
 

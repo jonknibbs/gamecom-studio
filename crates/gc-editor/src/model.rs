@@ -54,6 +54,15 @@ pub fn backgrounds(p: &Project) -> Vec<Value> {
     objects(p, "backgrounds")
 }
 
+/// Music (`music/*.json`) and sound effects (`sounds/*.json`).
+pub fn music(p: &Project) -> Vec<Value> {
+    objects(p, "music")
+}
+
+pub fn sound_effects(p: &Project) -> Vec<Value> {
+    objects(p, "sounds")
+}
+
 pub fn project_json(p: &Project) -> Value {
     p.read_json("project.json").unwrap_or(Value::Null)
 }

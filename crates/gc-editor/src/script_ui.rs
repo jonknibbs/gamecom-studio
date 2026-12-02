@@ -611,6 +611,27 @@ impl Cx<'_> {
                     });
                 }
             }
+            "sound.music" | "sound.effect" => {
+                let (key, all, label) = if ty == "sound.music" {
+                    ("music", model::music(self.p), "Music")
+                } else {
+                    ("sound", model::sound_effects(self.p), "Sound effect")
+                };
+                let opts: Vec<(String, String)> = all
+                    .iter()
+                    .map(|m| (m["id"].as_str().unwrap_or("").to_owned(), m["name"].as_str().unwrap_or("?").to_owned()))
+                    .collect();
+                let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                self.choose(ui, e, id, key, label, &o);
+                ui.weak(if ty == "sound.music" {
+                    "Plays from the start, round and round, until other music or Stop the music."
+                } else {
+                    "Plays once on its channel, over the music, which goes on underneath."
+                });
+            }
+            "sound.stop_music" => {
+                ui.weak("Silence: the music stops. Sound effects still play.");
+            }
             "save.save" | "save.load" | "save.if_saved" | "save.erase" => {
                 ui.weak(match ty {
                     "save.save" => "Keeps the saved variables in the console's battery memory, in place of the last save.",

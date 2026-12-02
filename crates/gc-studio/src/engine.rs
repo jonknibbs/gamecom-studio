@@ -6,6 +6,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("engine.s", include_str!("../../../engine/engine.s")),
     ("vm.s", include_str!("../../../engine/vm.s")),
     ("save.s", include_str!("../../../engine/save.s")),
+    ("sound.s", include_str!("../../../engine/sound.s")),
     ("ram.s", include_str!("../../../engine/ram.s")),
     ("text.s", include_str!("../../../engine/text.s")),
 ];

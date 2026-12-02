@@ -39,6 +39,7 @@ start:  di
         mov TM1C, #TICK_SELECT
         mov IE0, #IE0_RUN
         mov IE1, #IE1_RUN
+        mov SGC, #0             ; silence: the BIOS leaves sound as it was
         mov MMU3, #$21          ; the rest of the game's code and data
         movw rr0, #ram_start    ; clear engine RAM
         clr r2
@@ -220,6 +221,7 @@ update: call read_input
         call check_triggers
         call check_talk
         call check_tap
+        call sound_tick
         movw rr0, tick_count
         addw rr0, #1
         movw tick_count, rr0
@@ -965,4 +967,5 @@ dma_go: di
 
         .include "vm.s"
         .include "save.s"
+        .include "sound.s"
         .include "text.s"
