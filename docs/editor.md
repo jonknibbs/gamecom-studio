@@ -78,7 +78,7 @@ crates/gc-editor
 | 3 | World view, scene editor (background, walls, actors, triggers and doors, the start), inspector | done |
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
-| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | Play from here done (not yet with chosen variable values); live watch next |
+| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | Play from here and live watch done (not yet: chosen values before starting, scene and actor variables); the budget bar next |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
@@ -139,6 +139,10 @@ frame events (they wait for the engine), and the image bank map in Settings.
   the game from that scene with the player standing there. It builds a copy of the project
   with the start moved, so the game's start and the undo history don't change. Stop goes
   back to the scene.
+- **Live watch**: while the game plays, the game's variables are beside the screen with their
+  values now, read from RAM at the addresses in the build's map. Type a number or tick a flag
+  and it's written into the game's RAM at once. Scene and actor variables aren't in the map
+  yet, so they aren't shown.
 
 ## Tests
 
@@ -162,11 +166,13 @@ frame events (they wait for the engine), and the image bank map in Settings.
 - `tests/events.rs`: a game scripted only with the editor's operations and parsed
   expressions (a custom script with a parameter, a variable and a flag, an if with an else,
   text printing a variable) builds and runs in the emulator; the test reads the variables
-  from RAM at the addresses in the build's map after each talk.
+  through the live watch after each talk, then writes a number and clears a flag through it,
+  and the next talk acts on both.
 - `tests/ui.rs` (egui_kittest, rendered with wgpu): the real window, driven by mouse and
   keyboard events. It opens the room, selects the old man by clicking him on the canvas,
   drags him, undoes the drag in one step, paints a wall, makes a scene through the dialog
-  and plays it until the game runs, then stops and plays it again with Play here and a click
+  and plays it until the game runs, ticks a flag and types a number in the live watch (both
+  land in RAM), then stops and plays it again with Play here and a click
   on the canvas (the player stands there; the start hasn't moved). Then it opens an event, types an expression (stored as
   a tree), types a mistake (explained, project unchanged), undoes the typing in one step,
   adds an event through the + Event menu, and renames a variable in the Variables view

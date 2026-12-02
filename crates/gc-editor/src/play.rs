@@ -34,11 +34,43 @@ pub fn default_bios_dir() -> Option<PathBuf> {
     gc_core::bios::default_rom_dir().filter(|d| gc_core::Bios::find_paths_in_dir(d).is_ok())
 }
 
+/// A variable the live watch shows: where the build put it in RAM.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Watched {
+    pub id: String,
+    pub name: String,
+    pub addr: u16,
+    /// A flag's bit in its byte; None for a number (a big-endian 16-bit word).
+    pub bit: Option<u8>,
+}
+
+/// The game's variables from a build's map, by name.
+pub fn watch_list(map: &str) -> Vec<Watched> {
+    let map: serde_json::Value = serde_json::from_str(map).unwrap_or_default();
+    let mut out: Vec<Watched> = map["variables"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, v)| {
+            Some(Watched {
+                id: id.clone(),
+                name: v["name"].as_str().unwrap_or(id).to_owned(),
+                addr: u16::from_str_radix(v["address"].as_str()?, 16).ok()?,
+                bit: if v["kind"] == "flag" { Some(v["bit"].as_u64()? as u8) } else { None },
+            })
+        })
+        .collect();
+    out.sort_by_key(|w| w.name.to_lowercase());
+    out
+}
+
 pub struct Console {
     pub sys: gc_core::System,
     pub frames: u32,
     /// Real time not yet run, in frames.
     behind: f64,
+    /// The variables shown while the game plays.
+    pub watch: Vec<Watched>,
 }
 
 impl Console {
@@ -47,7 +79,30 @@ impl Console {
         let bios = gc_core::Bios::find_in_dir(bios_dir).map_err(|e| e.to_string())?;
         let mut sys = gc_core::System::new(bios);
         sys.insert_cart(0, gc_core::Cart::from_bytes(rom).map_err(|e| format!("{e:?}"))?);
-        Ok(Console { sys, frames: 0, behind: 0.0 })
+        Ok(Console { sys, frames: 0, behind: 0.0, watch: vec![] })
+    }
+
+    /// A variable's value in the running game: a number, or 0 or 1 for a flag.
+    pub fn read(&self, w: &Watched) -> i32 {
+        match w.bit {
+            Some(b) => (self.sys.peek(w.addr) >> b & 1) as i32,
+            None => i16::from_be_bytes([self.sys.peek(w.addr), self.sys.peek(w.addr.wrapping_add(1))]) as i32,
+        }
+    }
+
+    /// Change a variable in the running game (numbers are clamped to 16 bits).
+    pub fn write(&mut self, w: &Watched, v: i32) {
+        match w.bit {
+            Some(b) => {
+                let byte = self.sys.peek(w.addr);
+                self.sys.poke(w.addr, if v != 0 { byte | 1 << b } else { byte & !(1 << b) });
+            }
+            None => {
+                let [hi, lo] = (v.clamp(-32768, 32767) as i16).to_be_bytes();
+                self.sys.poke(w.addr, hi);
+                self.sys.poke(w.addr.wrapping_add(1), lo);
+            }
+        }
     }
 
     pub fn launched(&self) -> bool {
@@ -91,5 +146,23 @@ impl Console {
 
     pub fn image(&self) -> egui::ColorImage {
         egui::ColorImage::from_rgba_unmultiplied([200, 160], &self.sys.framebuffer_rgba())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_watch_list_comes_from_the_map_by_name() {
+        let map = r#"{"variables": {
+            "v_talks": {"name": "talks", "kind": "number", "address": "E502"},
+            "v_met": {"name": "Met", "kind": "flag", "address": "E700", "bit": 3}
+        }, "scenes": {}}"#;
+        let w = watch_list(map);
+        assert_eq!(w.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Met", "talks"]);
+        assert_eq!((w[0].addr, w[0].bit), (0xE700, Some(3)));
+        assert_eq!((w[1].addr, w[1].bit), (0xE502, None));
+        assert!(watch_list("not json").is_empty());
     }
 }

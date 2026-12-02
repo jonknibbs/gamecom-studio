@@ -10,7 +10,7 @@ use crate::assets_ui::{BackgroundUi, SpriteUi};
 use crate::config::Config;
 use crate::history::History;
 use crate::images::Images;
-use crate::play::{Console, KEYS, default_bios_dir};
+use crate::play::{Console, KEYS, default_bios_dir, watch_list};
 use crate::project::{Project, changed_paths, read_folder, save_to_folder};
 use crate::scene::SceneUi;
 use crate::script_ui::ScriptUi;
@@ -274,7 +274,12 @@ impl App {
         };
         let Some(rom) = self.compile(p) else { return };
         match Console::new(&bios, &rom) {
-            Ok(c) => self.console = Some(c),
+            Ok(mut c) => {
+                if let Some(Ok(b)) = &self.build {
+                    c.watch = watch_list(&b.map);
+                }
+                self.console = Some(c);
+            }
             Err(e) => self.note = format!("The emulator couldn't start: {e}. Choose the BIOS folder again (BIOS...)."),
         }
     }
@@ -492,6 +497,7 @@ impl App {
         };
         let Some(c) = &mut self.console else { return };
         c.advance(dt, buttons);
+        egui::Panel::right("live-watch").resizable(true).default_size(220.0).show(ui, |ui| live_watch(ui, c));
         let image = c.image();
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
@@ -643,6 +649,40 @@ impl App {
             self.dialog = None;
         }
     }
+}
+
+/// The game's variables as they are now in the running game; a change is written into RAM.
+fn live_watch(ui: &mut Ui, c: &mut Console) {
+    ui.heading("Variables");
+    if c.watch.is_empty() {
+        ui.weak("The game has no variables.");
+        return;
+    }
+    if !c.launched() {
+        ui.weak("Shown once the game runs.");
+        return;
+    }
+    ui.weak("Live: change one to try the game with it.");
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::Grid::new("watch").num_columns(2).striped(true).show(ui, |ui| {
+            for w in c.watch.clone() {
+                let v = c.read(&w);
+                let l = ui.label(&w.name).id;
+                if w.bit.is_some() {
+                    let mut on = v != 0;
+                    if ui.checkbox(&mut on, "").labelled_by(l).changed() {
+                        c.write(&w, on as i32);
+                    }
+                } else {
+                    let mut n = v;
+                    if ui.add(egui::DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
+                        c.write(&w, n);
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    });
 }
 
 impl eframe::App for App {

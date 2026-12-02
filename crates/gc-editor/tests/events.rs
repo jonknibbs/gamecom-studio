@@ -5,7 +5,7 @@
 use gc_editor::events::{self, insert, new_event, update};
 use gc_editor::expr::{Place, Scope, parse};
 use gc_editor::model::{add_actor, add_custom_script, add_global, add_param, custom_scripts, update_custom_script, update_var};
-use gc_editor::play::{Console, default_bios_dir};
+use gc_editor::play::{Console, Watched, default_bios_dir, watch_list};
 use gc_editor::project::Project;
 use gc_editor::template::blank_project;
 use serde_json::{Value, json};
@@ -22,14 +22,17 @@ fn add(p: &mut Project, file: &str, list: &str, at: &Place, ty: &str, f: impl Fn
     id
 }
 
-fn word(c: &Console, map: &Value, id: &str) -> i16 {
-    let a = u16::from_str_radix(map["variables"][id]["address"].as_str().unwrap(), 16).unwrap();
-    i16::from_be_bytes([c.sys.peek(a), c.sys.peek(a + 1)])
+/// A variable as the live watch has it.
+fn watched(c: &Console, id: &str) -> Watched {
+    c.watch.iter().find(|w| w.id == id).unwrap().clone()
 }
 
-fn flag(c: &Console, map: &Value, id: &str) -> bool {
-    let a = u16::from_str_radix(map["variables"][id]["address"].as_str().unwrap(), 16).unwrap();
-    c.sys.peek(a) >> map["variables"][id]["bit"].as_u64().unwrap() & 1 != 0
+fn word(c: &Console, id: &str) -> i32 {
+    c.read(&watched(c, id))
+}
+
+fn flag(c: &Console, id: &str) -> bool {
+    c.read(&watched(c, id)) != 0
 }
 
 #[test]
@@ -71,9 +74,10 @@ fn a_script_made_with_events_runs() {
     add(&mut p, ROOM, &otherwise, &at, "text.show", |e, _| e["pages"] = json!(["Here's 3."]));
 
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let map: Value = serde_json::from_str(&b.map).unwrap();
     let Some(bios) = default_bios_dir() else { return };
     let mut c = Console::new(&bios, &b.rom).unwrap();
+    c.watch = watch_list(&b.map);
+    assert_eq!(c.watch.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["coins", "rich"]);
     while !c.launched() {
         c.launch_step();
     }
@@ -99,17 +103,26 @@ fn a_script_made_with_events_runs() {
         panic!("the text box stays open");
     };
     hold(&mut c, gc_core::button::DOWN, 30); // walk into him
-    assert_eq!(word(&c, &map, &coins), 0);
+    assert_eq!(word(&c, &coins), 0);
     hold(&mut c, gc_core::button::A, 2);
     assert!(text_open(&c), "the first talk shows text");
-    assert_eq!(word(&c, &map, &coins), 3, "Give(1 + 2)");
-    assert!(!flag(&c, &map, &rich), "3 coins isn't rich");
+    assert_eq!(word(&c, &coins), 3, "Give(1 + 2)");
+    assert!(!flag(&c, &rich), "3 coins isn't rich");
     close(&mut c);
     hold(&mut c, gc_core::button::A, 2);
-    assert_eq!(word(&c, &map, &coins), 6);
-    assert!(flag(&c, &map, &rich), "the then part ran");
+    assert_eq!(word(&c, &coins), 6);
+    assert!(flag(&c, &rich), "the then part ran");
     close(&mut c);
     hold(&mut c, gc_core::button::A, 2);
-    assert_eq!(word(&c, &map, &coins), 9);
+    assert_eq!(word(&c, &coins), 9);
     assert!(text_open(&c), "already rich: the else part");
+    close(&mut c);
+
+    // Live watch: set coins to 40 and clear rich in RAM; the next talk acts on both.
+    c.write(&watched(&c, &coins), 40);
+    c.write(&watched(&c, &rich), 0);
+    assert_eq!((word(&c, &coins), flag(&c, &rich)), (40, false));
+    hold(&mut c, gc_core::button::A, 2);
+    assert_eq!(word(&c, &coins), 43, "Give added to the written value");
+    assert!(flag(&c, &rich), "the cleared flag let the then part run again");
 }

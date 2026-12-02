@@ -120,6 +120,25 @@ fn makes_a_scene_and_plays() {
     assert_eq!(c.sys.peek(0xE100) & 1, 1, "the player is there");
     shot(&mut h, "7-playing");
 
+    // Live watch: the demo's variables beside the screen; a change goes into the game's RAM.
+    let value = |h: &Harness<App>, name: &str| {
+        let c = h.state().console().unwrap();
+        c.read(c.watch.iter().find(|w| w.name == name).expect(name))
+    };
+    assert_eq!(value(&h, "met_old_man"), 0);
+    h.get_by_label("met_old_man").click();
+    h.step();
+    assert_eq!(value(&h, "met_old_man"), 1, "ticked: the flag is set in RAM");
+    h.get_by_label("talks").focus();
+    h.step();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_by_label("talks").type_text("7");
+    h.key_press(Key::Enter);
+    h.step();
+    h.step();
+    assert_eq!(value(&h, "talks"), 7, "typed: the number is in RAM");
+    shot(&mut h, "7b-live-watch");
+
     // Play from here: in the new scene, the player standing where the canvas was clicked.
     h.get_by_label("Stop").click();
     h.run();
