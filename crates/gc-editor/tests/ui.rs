@@ -313,3 +313,36 @@ fn edits_a_sprite_and_imports_pictures() {
     assert_eq!(h.state().view(), "sprite:sp_1");
     shot(&mut h, "16-imported-sprite");
 }
+
+/// Step until the build made after a pause in editing has `variables` number variables.
+fn wait_for_build(h: &mut Harness<App>, variables: usize) {
+    for _ in 0..200 {
+        if h.state().usage().is_some_and(|u| u.variables == variables) {
+            return;
+        }
+        h.step();
+    }
+    panic!("no build with {variables} variables: {:?}", h.state().usage());
+}
+
+#[test]
+fn the_budget_bar_follows_the_edits() {
+    let mut h = harness();
+    h.run();
+    wait_for_build(&mut h, 3); // answer, talks, visits
+    let u = *h.state().usage().unwrap();
+    assert_eq!((u.flags, u.image_banks), (1, 2));
+    assert!(u.code > 4096 && u.code < u.code_limit, "{u:?}");
+    for meter in ["Code", "Images", "Numbers", "Flags"] {
+        assert!(h.query_by_label(meter).is_some(), "the {meter} meter");
+    }
+    shot(&mut h, "budget-1");
+
+    h.get_by_label("Variables").click();
+    h.run();
+    h.get_by_label("+ Number").click();
+    h.run();
+    wait_for_build(&mut h, 4);
+    assert_eq!(h.state().usage().unwrap().flags, 1);
+    shot(&mut h, "budget-2");
+}

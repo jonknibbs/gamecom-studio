@@ -83,6 +83,23 @@ pub struct Build {
     pub warnings: Vec<Diag>,
     /// A few lines on what was built and how much space it takes.
     pub summary: String,
+    pub usage: Usage,
+}
+
+/// How much of each limited resource the game uses, against the limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// The engine, scripts and scene data, in bytes (banks $20-$21).
+    pub code: usize,
+    pub code_limit: usize,
+    /// 16 KiB image banks for backgrounds, sprite frames and the icon.
+    pub image_banks: usize,
+    pub image_bank_limit: usize,
+    /// Number variables: the game's, plus the most any one scene has.
+    pub variables: usize,
+    pub variable_limit: usize,
+    pub flags: usize,
+    pub flag_limit: usize,
 }
 
 /// The failure of a build: its errors and the warnings so far.
@@ -812,7 +829,17 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         banks.len(),
         rom.len() / 1024
     );
-    Some(Build { rom, sym, map, source: s, warnings: vec![], summary })
+    let usage = Usage {
+        code: used,
+        code_limit: CODE_LIMIT,
+        image_banks: banks.len(),
+        image_bank_limit: (0x11u8..0x80).filter(|&b| Some(b) != reserved).count(),
+        variables: nglobal + scene_var_max,
+        variable_limit: engine::ram::MAX_VARS,
+        flags: nflag,
+        flag_limit: engine::ram::MAX_FLAGS,
+    };
+    Some(Build { rom, sym, map, source: s, warnings: vec![], summary, usage })
 }
 
 /// Turn prologue items "OP_X, w:label" into separate .db and .dw lines.

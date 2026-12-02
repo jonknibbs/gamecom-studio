@@ -78,7 +78,7 @@ crates/gc-editor
 | 3 | World view, scene editor (background, walls, actors, triggers and doors, the start), inspector | done |
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
-| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | Play from here and live watch done (not yet: chosen values before starting, scene and actor variables); the budget bar next |
+| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | Play from here, live watch and the budget bar done. Left: a first-time-user pass; chosen values before Play from here; scene and actor variables in the watch |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
@@ -139,6 +139,13 @@ frame events (they wait for the engine), and the image bank map in Settings.
   the game from that scene with the player standing there. It builds a copy of the project
   with the start moved, so the game's start and the undo history don't change. Stop goes
   back to the scene.
+- **The budget bar** (along the bottom): how full the cart's limited spaces are: code (the
+  engine, scripts and scene data share 16 KiB), image banks, number variables (the game's
+  plus the most any scene has) and flags. Amber from 75%, red from 90%; hover for what each
+  holds. The project is built again 0.4 s after the last edit, so the bar and the build
+  problems follow the edits; after a failed build the bar keeps the last good numbers.
+  A save meter comes with save events (phase 6), and the per-scene DMA meter with the
+  hardware calibration (phase 2).
 - **Live watch**: while the game plays, the game's variables are beside the screen with their
   values now, read from RAM at the addresses in the build's map. Type a number or tick a flag
   and it's written into the game's RAM at once. Scene and actor variables aren't in the map
@@ -179,7 +186,9 @@ frame events (they wait for the engine), and the image bank map in Settings.
   (the script's summary changes, its file doesn't). Each step is saved as `gcstudio-ui-*.png` in the temp
   folder. A third test opens the hero's sprite, adds a frame by clicking the picture, sets an
   origin by clicking the frame, undoes it, renames an animation, imports a background and
-  deletes it, and imports a PNG sheet through the frame-size dialog. kittest also checks that
+  deletes it, and imports a PNG sheet through the frame-size dialog. A fourth waits for the
+  build after a pause, checks the budget bar's meters, adds a number variable and sees it
+  counted. kittest also checks that
   every widget has an accessible name.
 
 Things the UI test found: egui's built-in fonts have no ✓ ▶ ■ ↶ ↷ glyphs (the labels are

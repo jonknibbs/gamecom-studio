@@ -404,3 +404,18 @@ fn image_banks_skip_the_security_check_byte() {
     assert!(b.source.contains(".bank $24") && !b.source.contains(".bank $22"), "{}", b.source);
     gc_pack::verify(&b.rom).unwrap();
 }
+
+#[test]
+fn usage_counts_what_the_game_takes() {
+    let b = compiled(&project());
+    let u = b.usage;
+    assert_eq!((u.variables, u.variable_limit), (23, 256), "22 numbers and the scene's 1");
+    assert_eq!((u.flags, u.flag_limit), (2, 1024));
+    assert!(b.summary.contains(&format!("code and data {} of {} bytes", u.code, u.code_limit)), "{}", b.summary);
+    assert!(b.summary.contains(&format!("in {} image banks", u.image_banks)), "{}", b.summary);
+    // Image banks $11-$7F, less the one holding a security check byte ($11 for program id
+    // 0000, a later one for 7A01).
+    assert_eq!(u.image_bank_limit, 110);
+    let f = with("project.json", r#""programId": "7A01""#, r#""programId": "0000""#);
+    assert_eq!(compiled(&f).usage.image_bank_limit, 110);
+}

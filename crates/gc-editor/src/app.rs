@@ -64,6 +64,12 @@ pub struct App {
     world_ui: WorldUi,
     scripts: ScriptUi,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
+    /// The project `build` was made from.
+    built: Option<Project>,
+    /// The last good build's usage, for the budget bar.
+    usage: Option<gc_studio::Usage>,
+    /// The project as last seen, and when it changed (seconds): builds wait for a pause.
+    seen: Option<(Project, f64)>,
     console: Option<Console>,
     screen: Option<egui::TextureHandle>,
     config: Config,
@@ -86,6 +92,9 @@ impl App {
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
             build: None,
+            built: None,
+            usage: None,
+            seen: None,
             console: None,
             screen: None,
             config,
@@ -178,6 +187,11 @@ impl App {
         self.console.as_ref()
     }
 
+    /// What the budget bar shows: the last good build's usage.
+    pub fn usage(&self) -> Option<&gc_studio::Usage> {
+        self.usage.as_ref()
+    }
+
     pub fn note(&self) -> &str {
         &self.note
     }
@@ -205,6 +219,8 @@ impl App {
         self.scripts = ScriptUi::default();
         self.console = None;
         self.build = None;
+        self.built = None;
+        self.usage = None;
         self.note.clear();
     }
 
@@ -249,8 +265,38 @@ impl App {
     fn compile(&mut self, p: &Project) -> Option<Vec<u8>> {
         let b = gc_studio::build(&p.mem_files());
         let rom = b.as_ref().ok().map(|b| b.rom.clone());
+        if let Ok(b) = &b {
+            self.usage = Some(b.usage);
+        }
         self.build = Some(b);
+        self.built = Some(p.clone());
         rom
+    }
+
+    /// Build again once the project has stayed the same for a moment, so the problems and the
+    /// budget bar follow the edits. Not while playing: the game's own build stays shown.
+    fn build_when_idle(&mut self, ui: &Ui) {
+        if self.console.is_some() {
+            return;
+        }
+        let now = ui.input(|i| i.time);
+        let p = self.project().clone();
+        let changed_at = match &self.seen {
+            Some((q, t)) if q.same(&p) => *t,
+            _ => {
+                self.seen = Some((p.clone(), now));
+                now
+            }
+        };
+        if self.built.as_ref().is_some_and(|b| b.same(&p)) {
+            return;
+        }
+        let wait = IDLE_BUILD - (now - changed_at);
+        if wait <= 0.0 {
+            self.compile(&p);
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
+        }
     }
 
     fn play(&mut self) {
@@ -463,6 +509,10 @@ impl App {
     }
 
     fn problems(&self, ui: &mut Ui) {
+        if let Some(u) = &self.usage {
+            budget_bar(ui, u, matches!(self.build, Some(Err(_))));
+            ui.separator();
+        }
         let err = ui.visuals().error_fg_color;
         let warn = ui.visuals().warn_fg_color;
         match &self.build {
@@ -651,6 +701,52 @@ impl App {
     }
 }
 
+/// Seconds without an edit before the project is built again.
+const IDLE_BUILD: f64 = 0.4;
+
+/// How full each of the cart's limited spaces is, from the last build that worked.
+fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
+    let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
+    let meters = [
+        (
+            "Code",
+            u.code as f32 / u.code_limit as f32,
+            format!("{} / {} KiB", kib(u.code), kib(u.code_limit)),
+            "The engine, scripts and scene data share 16 KiB: more events and scenes take more.",
+        ),
+        (
+            "Images",
+            u.image_banks as f32 / u.image_bank_limit as f32,
+            format!("{} / {} banks", u.image_banks, u.image_bank_limit),
+            "Backgrounds, sprite frames and the icon, packed into 16 KiB image banks; each background takes most of one.",
+        ),
+        (
+            "Numbers",
+            u.variables as f32 / u.variable_limit as f32,
+            format!("{} / {}", u.variables, u.variable_limit),
+            "Number variables: the game's, plus the most any one scene has.",
+        ),
+        ("Flags", u.flags as f32 / u.flag_limit as f32, format!("{} / {}", u.flags, u.flag_limit), "On/off variables."),
+    ];
+    ui.horizontal(|ui| {
+        for (name, full, text, hint) in meters {
+            let colour = if full >= 0.9 {
+                ui.visuals().error_fg_color
+            } else if full >= 0.75 {
+                ui.visuals().warn_fg_color
+            } else {
+                Color32::from_rgb(0x3f, 0x7a, 0x4a)
+            };
+            let l = ui.label(name).id;
+            ui.add(egui::ProgressBar::new(full).text(text).fill(colour).desired_width(130.0)).labelled_by(l).on_hover_text(hint);
+            ui.add_space(8.0);
+        }
+        if stale {
+            ui.weak("(from the last build that worked)");
+        }
+    });
+}
+
 /// The game's variables as they are now in the running game; a change is written into RAM.
 fn live_watch(ui: &mut Ui, c: &mut Console) {
     ui.heading("Variables");
@@ -690,6 +786,7 @@ impl eframe::App for App {
         if self.dialog.is_none() {
             self.shortcuts(ui);
         }
+        self.build_when_idle(ui);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("problems").resizable(true).max_size(200.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.problems(ui));
