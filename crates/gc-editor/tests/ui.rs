@@ -1,7 +1,8 @@
 //! The editor's UI, driven headlessly with egui_kittest: navigation, selecting and dragging
-//! an actor on the canvas, undo, painting walls, a new scene, Play, editing a script's events
-//! and renaming a variable. Screenshots of each
-//! step go to the OS temp folder (gcstudio-ui-*.png) to look at; the checks are on state.
+//! an actor on the canvas, undo, painting walls, a new scene, Play, live watch, Play here,
+//! editing a script's events, renaming a variable, the sprite view, importing pictures and
+//! the budget bar. Screenshots of each step go to the OS temp folder (gcstudio-ui-*.png) to
+//! look at; the checks are on state.
 
 use std::path::Path;
 

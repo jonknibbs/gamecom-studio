@@ -1,6 +1,6 @@
 //! Engine v0 demo (`gcs demo`): the engine in `engine/` with a room and a garden joined by
 //! a door, a walking hero and an old man. The art and collision grids are made here
-//! (clean-room) until the phase 4 compiler imports PNGs.
+//! (clean-room); `examples/demo` has the same art as PNGs (`the_example_art_is_the_demo_art`).
 
 use crate::font::{SCREEN_H, SCREEN_W};
 pub use gc_studio::engine::{BOX_H, BOX_Y, textbox_pixel};

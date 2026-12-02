@@ -46,6 +46,7 @@ crates/gc-editor
   assets.rs    sprites and backgrounds: import (PNG, Aseprite tags), import settings,
                animations, facing layouts, frames, uses, the ROM cost, the preview's timing
   assets_ui.rs the Sprites and Backgrounds views
+  config.rs    the BIOS folder and the last project, kept between runs
   settings.rs, world.rs, scene.rs   the views
 ```
 
@@ -188,20 +189,20 @@ frame events (they wait for the engine), and the image bank map in Settings.
   through the live watch after each talk, then writes a number and clears a flag through it,
   and the next talk acts on both.
 - `tests/ui.rs` (egui_kittest, rendered with wgpu): the real window, driven by mouse and
-  keyboard events. It opens the room, selects the old man by clicking him on the canvas,
-  drags him, undoes the drag in one step, paints a wall, makes a scene through the dialog
-  and plays it until the game runs, ticks a flag and types a number in the live watch (both
-  land in RAM), then stops and plays it again with Play here and a click
-  on the canvas (the player stands there; the start hasn't moved). Then it opens an event, types an expression (stored as
-  a tree), types a mistake (explained, project unchanged), undoes the typing in one step,
-  adds an event through the + Event menu, and renames a variable in the Variables view
-  (the script's summary changes, its file doesn't). Each step is saved as `gcstudio-ui-*.png` in the temp
-  folder. A third test opens the hero's sprite, adds a frame by clicking the picture, sets an
-  origin by clicking the frame, undoes it, renames an animation, imports a background and
-  deletes it, and imports a PNG sheet through the frame-size dialog. A fourth waits for the
-  build after a pause, checks the budget bar's meters, adds a number variable and sees it
-  counted. kittest also checks that
-  every widget has an accessible name.
+  keyboard events, in five tests. The first opens the room, selects the old man by clicking
+  him on the canvas, drags him, undoes the drag in one step and paints a wall. The second
+  makes a scene through the dialog and plays it until the game runs, ticks a flag and types a
+  number in the live watch (both land in RAM), then stops and plays it again with Play here
+  and a click on the canvas (the player stands there; the start hasn't moved). The third
+  opens an event, types an expression (stored as a tree), types a mistake (explained, project
+  unchanged), undoes the typing in one step, adds an event through the + Event menu, and
+  renames a variable in the Variables view (the script's summary changes, its file doesn't).
+  The fourth opens the hero's sprite, adds a frame by clicking the picture, sets an origin by
+  clicking the frame, undoes it, renames an animation, imports a background and deletes it,
+  and imports a PNG sheet through the frame-size dialog. The fifth waits for the build after
+  a pause, checks the budget bar's meters, adds a number variable and sees it counted. Each
+  step is saved as `gcstudio-ui-*.png` in the temp folder. kittest also checks that every
+  widget has an accessible name.
 
 Things the first-time-user pass found and fixed: the canvas opened at 3x, which hid the
 room's right wall and its doorway behind the inspector (now it fits); a new door's arrival

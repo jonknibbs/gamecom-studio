@@ -1,7 +1,8 @@
 # The studio compiler (phase 4)
 
 `gc-studio` turns a project folder (the formats in `schemas/`) into a cart image. The editor
-(phase 5) will run the same crate compiled to WASM; until then, the command line does it:
+(`docs/editor.md`) calls the same crate for Play, Export and the budget bar; the command line
+does it with:
 
 ```
 gcs studio build examples/demo                  # writes examples/demo/build/demo.tgc
@@ -131,7 +132,8 @@ likely the 16 KB: far data banks come later.
   BIOS (calls with parameters, loops, expressions, initial values, flags, actor and scene
   variables and threads, text, choice cancel, waiting for a button, moves, facing, visibility,
   trigger enter and leave, speed 1.5, ping-pong, left facings), every kind of error, the
-  security check bank, and an Aseprite sprite compiling to the same cart as its PNG sheet.
+  security check bank, an Aseprite sprite compiling to the same cart as its PNG sheet, and
+  `Build::usage` (`usage_counts_what_the_game_takes`).
 - `the_cart_icon_shows_in_the_two_cart_chooser` (`demo.rs`): the example's icon, pixel for
   pixel, in the BIOS chooser with Lights Out in the second slot.
 - `crates/gcs/src/demo.rs`, `phase4_example_project_plays_like_the_phase3_demo`: phase 4's

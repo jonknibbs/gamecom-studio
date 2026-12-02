@@ -1,5 +1,6 @@
-//! Editing scenes, actors, triggers and settings. Every function returns a new project
-//! (project.rs); the files stay the source of truth, in the formats of schemas/.
+//! Editing scenes, actors, triggers and doors, speech, settings, variables and custom
+//! scripts. Every function returns a new project (project.rs); the files stay the source of
+//! truth, in the formats of schemas/.
 
 use serde_json::{Value, json};
 

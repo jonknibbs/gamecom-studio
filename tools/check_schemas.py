@@ -1,7 +1,7 @@
 """Check the project-file schemas in schemas/.
 
-Needs the jsonschema package (pip install jsonschema). The compiler will do the real
-validation (and cross-reference checks) in Rust; this keeps the schemas honest until then.
+Needs the jsonschema package (pip install jsonschema). The compiler (crates/gc-studio)
+does the real validation and the cross-reference checks; this keeps the schemas honest.
 
   1. every schema is valid draft 2020-12;
   2. every file in schemas/examples/ validates against the schema its "format" names;

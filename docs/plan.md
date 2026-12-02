@@ -5,7 +5,7 @@ scenes, placing actors and wiring up events, then press Play to run it in an
 embedded emulator and Export to get a `.tgc` that runs in emulators and, through
 a flash cart, on real hardware.
 
-## Status (2026-12-01)
+## Status (2026-12-02)
 
 Phases 0-4 are done in the emulator; four phases (5-8) are left. Hardware runs for 0-2
 are waiting for a game.flash cart.
@@ -80,7 +80,7 @@ design:
 ## 3. Architecture
 
 ```
- Editor (web UI)  ──project.json + PNG/WAV/tracker files──►  gc-studio compiler (Rust)
+ Editor (gcstudio) ─project.json + PNG/WAV/tracker files──►  gc-studio compiler (Rust)
      ▲                                                          │  events → VM bytecode
      │ Play                                                     │  images → 2bpp image banks
      │                                                          │  music  → driver data

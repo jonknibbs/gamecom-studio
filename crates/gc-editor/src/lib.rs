@@ -1,4 +1,5 @@
-//! Game.com Studio's editor (egui): projects, the world and scene editors, Play and Export.
+//! Game.com Studio's editor (egui): projects, the world and scene editors, events and
+//! variables, sprites and backgrounds, Play (with live watch), Export and the budget bar.
 //! The binary is `gcstudio` (main.rs). Design: docs/editor-plan.md; progress: docs/editor.md.
 
 pub mod app;
