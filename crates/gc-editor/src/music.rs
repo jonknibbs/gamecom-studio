@@ -250,6 +250,92 @@ pub fn check_rows(rows: &[String], instruments: &[String]) -> Vec<Option<String>
         .collect()
 }
 
+// ---------------------------------------------------------------- playing
+
+fn is_hold(text: &str) -> bool {
+    matches!(text.split_whitespace().next(), None | Some("-"))
+}
+
+/// Start the file at row `from`, for Preview: the rows before it go, or, for music that loops,
+/// move to the end (so it loops as it would). In each channel the instrument in use carries
+/// over, and a note still sounding at `from` starts again there. The result's row r is the
+/// file's row (r + from) % its rows.
+pub fn start_at(v: &mut Value, from: usize) {
+    let len = row_count(v);
+    if from == 0 || from >= len {
+        return;
+    }
+    let looping = is_music(v) && v["loop"].as_bool().unwrap_or(true);
+    let insts = instrument_ids(v);
+    let mut chans = channels(v);
+    for c in &mut chans {
+        c.resize(len, "-".into());
+        let (before, after) = c.split_at(from);
+        let mut inst = None; // the last instrument named before `from`
+        let mut sounding = None; // the note sounding at `from`
+        for text in before {
+            let mut w = text.split_whitespace();
+            match w.next() {
+                None | Some("-") => {}
+                Some("off") => sounding = None,
+                Some(note) => {
+                    if let Some(i) = w.next().filter(|i| insts.iter().any(|x| x == i)) {
+                        inst = Some(i.to_owned());
+                    }
+                    sounding = Some(note.to_owned());
+                }
+            }
+        }
+        let mut rows: Vec<String> = after.to_vec();
+        if is_hold(&rows[0])
+            && let Some(n) = sounding
+        {
+            rows[0] = n;
+        }
+        // The first note after `from` names the instrument, unless it names its own.
+        if let (Some(i), Some(first)) = (inst, rows.iter_mut().find(|r| !is_hold(r) && r.trim() != "off"))
+            && first.split_whitespace().nth(1).is_none()
+        {
+            *first = format!("{} {i}", first.trim());
+        }
+        if looping {
+            rows.extend_from_slice(before);
+        }
+        *c = rows;
+    }
+    set_channels(v, chans);
+}
+
+/// Bytes each row takes in the compiled stream (gc_studio::sound: a hold or `off` one, a note
+/// three, and three more when it names an instrument).
+fn row_bytes(text: &str) -> usize {
+    let mut w = text.split_whitespace();
+    match w.next() {
+        None | Some("-") | Some("off") => 1,
+        Some(_) => 3 + if w.next().is_some() { 3 } else { 0 },
+    }
+}
+
+/// The channel whose player Preview follows: the first the compiler keeps (one not all holds).
+pub fn followed_channel(v: &Value) -> Option<usize> {
+    channels(v).iter().position(|c| !c.iter().all(|r| is_hold(r)))
+}
+
+/// The row playing, from how far the player's pointer is into the channel's stream (the
+/// player points at the next row). None before the first row.
+pub fn row_at(rows: &[String], offset: usize) -> Option<usize> {
+    let mut end = 0;
+    let mut playing = None;
+    for (r, text) in rows.iter().enumerate() {
+        end += row_bytes(text);
+        if end > offset {
+            break;
+        }
+        playing = Some(r);
+    }
+    playing
+}
+
 // ---------------------------------------------------------------- instruments
 
 pub fn instrument_ids(v: &Value) -> Vec<String> {
@@ -446,6 +532,65 @@ mod tests {
         if let Err(f) = gc_studio::build(&p.mem_files()) {
             panic!("{:?}", f.errors);
         }
+    }
+
+    fn music(rows: &[&[&str]], looping: bool) -> Value {
+        let (p, id) = add_music(&blank_project("T"), "M");
+        let mut v = find(&p, &id).unwrap().value;
+        v["loop"] = looping.into();
+        v["channels"] = json!(rows);
+        v
+    }
+
+    #[test]
+    fn starting_at_a_row_keeps_the_instrument_and_the_sounding_note() {
+        let mut v = music(&[&["C4 lead", "D4", "-", "E4", "off"], &["C2 bass", "-", "-", "-", "G2"]], true);
+        start_at(&mut v, 2);
+        assert_eq!(
+            channels(&v),
+            [vec!["D4 lead", "E4", "off", "C4 lead", "D4"], vec!["C2 bass", "-", "G2", "C2 bass", "-"]],
+            "the held notes start again with their instruments, and the rows before go to the end"
+        );
+        let mut v = music(&[&["C4 lead", "-", "off", "-", "E4"]], false);
+        start_at(&mut v, 3);
+        assert_eq!(channels(&v), [vec!["-", "E4 lead"]], "no loop: the rows before go; an off note stays off");
+        let mut v = music(&[&["C4 lead", "D4"]], true);
+        let before = v.clone();
+        start_at(&mut v, 0);
+        start_at(&mut v, 9);
+        assert_eq!(v, before, "row 0, or past the end: as it is");
+    }
+
+    /// The row mapping matches the compiler's stream: every prefix of rows, compiled, is as
+    /// long as row_at says.
+    #[test]
+    fn the_playing_row_follows_the_stream() {
+        let rows: Vec<String> = ["C4 lead", "-", "D4", "off", "", "E4 bass"].map(String::from).to_vec();
+        assert_eq!(row_at(&rows, 0), None, "not started");
+        let offsets: Vec<usize> = rows.iter().scan(0, |a, r| {
+            *a += row_bytes(r);
+            Some(*a)
+        }).collect();
+        assert_eq!(offsets, [6, 7, 10, 11, 12, 18]);
+        for (r, &o) in offsets.iter().enumerate() {
+            assert_eq!(row_at(&rows, o), Some(r), "after reading row {r}");
+        }
+        // Check the byte counts against the compiler's assembly for these rows.
+        let mut v = music(&[&["C4 lead", "-", "D4", "off", "", "E4 bass"]], true);
+        v["instruments"]["bass"] = v["instruments"]["lead"].clone();
+        let file = serde_json::to_string(&v).unwrap();
+        let n = gc_studio::json::parse(&file).unwrap();
+        let s = gc_studio::sound::load_music("m.json", &gc_studio::project::N::root(&n)).unwrap();
+        let asm = s.asm(None);
+        let bytes: usize = asm
+            .iter()
+            .skip_while(|l| !l.ends_with("_s0:"))
+            .skip(1)
+            .take_while(|l| !l.contains("S_LOOP"))
+            .map(|l| if l.contains(".dw") { 2 } else { 1 })
+            .sum();
+        assert_eq!(bytes, 18);
+        assert_eq!(followed_channel(&music(&[&["-", ""], &["off"]], true)), Some(1));
     }
 
     #[test]

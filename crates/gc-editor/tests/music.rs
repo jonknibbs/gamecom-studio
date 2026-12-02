@@ -205,3 +205,39 @@ fn a_sound_effect_takes_a_channel() {
     assert!(music::find(h.state().project(), "sf_1").is_none());
     assert_eq!(h.state().view(), "world");
 }
+
+/// Under the real BIOS (skipped without it): right-click a row number, Preview from here, and
+/// the playhead marks the row playing, from that row on.
+#[test]
+fn preview_from_a_row_shows_the_playhead() {
+    if gc_editor::play::default_bios_dir().is_none() {
+        return;
+    }
+    let mut h = harness();
+    h.run();
+    create(&mut h, "+ Music");
+    h.get_by_label(" 08").click_secondary();
+    h.run();
+    h.get_by_label("Preview from here").click();
+    let mut rows = vec![];
+    for _ in 0..400 {
+        h.step();
+        if let Some(r) = h.state().preview().and_then(|pv| pv.row())
+            && rows.last() != Some(&r)
+        {
+            rows.push(r);
+        }
+        if rows.len() >= 3 {
+            break;
+        }
+    }
+    assert_eq!(rows, [8, 9, 10], "from row 8, a row at a time");
+    h.step();
+    let r = h.state().preview().and_then(|pv| pv.row()).unwrap();
+    assert!(h.query_by_label(&format!("▶{r:02}")).is_some(), "the row playing is marked");
+    shot(&mut h, "playhead");
+    h.get_by_label("Stop").click();
+    h.run();
+    assert!(h.state().preview().is_none());
+    assert!(h.query_by_label_contains("▶").is_none());
+}

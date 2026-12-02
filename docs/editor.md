@@ -85,7 +85,7 @@ crates/gc-editor
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
 | 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | done; left for later: chosen values before Play from here, scene and actor variables in the watch |
-| 7 | Music and sounds (phase 6): the tracker, instruments, recordings, Preview through the speakers | started; left: a playhead in the tracker, previewing from a row, a faster Preview start |
+| 7 | Music and sounds (phase 6): the tracker, instruments, recordings, Preview through the speakers, the playhead, Preview from a row | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
@@ -170,7 +170,7 @@ frame events (they wait for the engine), and the image bank map in Settings.
   the channel it takes from the music). A cell is text: `C4 lead` (a note and its
   instrument), `C4` (the channel's last instrument), `off`, or `-` to hold. Mistakes turn
   red, with the compiler's message above the grid and on hover. Down and Enter go to the next
-  row (adding one at the end), Up to the one before; right-click a row number to insert or
+  row (adding one at the end), Up to the one before; right-click a row number to preview from it, insert or
   delete a row. **Ticks per row** sets the speed (shown in ms and beats a minute); music can
   loop. **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
   it), draw its waveform (32 steps, -8 to 7; presets Square, Pulse, Triangle, Saw, Sine) and
@@ -178,9 +178,14 @@ frame events (they wait for the engine), and the image bank map in Settings.
   mouse, a stroke an undo step. A sound effect can be **a recording** instead (Use a
   recording...: a WAV file, kept in `sounds/`; Use notes instead goes back). **Preview**
   plays it through the speakers as the game will: the editor builds a small cart that plays
-  it as it starts and runs it in the emulator under the BIOS, so it starts about a second
-  later and plays what you last previewed (press it again after a change). It stops when
-  you leave the view or press Play.
+  it as it starts and runs it in the emulator under the BIOS. The first Preview or Play of a
+  session takes about two seconds to start; later ones under a second, as the console's
+  start up to the BIOS menu is kept and reused. It plays what you last previewed (press it
+  again after a change). While it plays, a ▶ marks the row playing, read from the sound
+  driver's player in the console's RAM, and the tracker scrolls to follow it. **Preview from
+  here** (right-click a row number) starts at that row: each channel keeps the instrument
+  in use there and starts again a note still sounding; music that loops plays the rows
+  before at the end, as it would. It stops when you leave the view or press Play.
 - **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
   `gcs studio build` does; a project not saved yet asks where to put it. Enter in a New
   dialog's name field is Create.

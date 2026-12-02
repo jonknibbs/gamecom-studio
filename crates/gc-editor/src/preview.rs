@@ -13,10 +13,11 @@ use crate::play::Console;
 use crate::project::Project;
 use crate::template::blank_project;
 
-/// The cart that plays `id` (music or a sound effect) as it starts.
-pub fn preview_project(p: &Project, id: &str) -> Option<Project> {
-    let s = music::find(p, id)?;
-    let mut q = blank_project("Preview").with_file(&s.path, Some(p.files.get(&s.path)?.to_vec()));
+/// The cart that plays `id` (music or a sound effect) from row `from` as it starts.
+pub fn preview_project(p: &Project, id: &str, from: usize) -> Option<Project> {
+    let mut s = music::find(p, id)?;
+    music::start_at(&mut s.value, from);
+    let mut q = blank_project("Preview").with_file(&s.path, Some(serde_json::to_vec_pretty(&s.value).ok()?));
     if let Some(wav) = music::sample_of(&s.value) {
         q = q.with_file(wav, p.files.get(wav).map(|d| d.to_vec()));
     }
@@ -28,9 +29,23 @@ pub fn preview_project(p: &Project, id: &str) -> Option<Project> {
     Some(crate::model::update_scene(&q, "sc_start", |sc| sc["scripts"] = json!({ "init": [event] })))
 }
 
+/// Where the playing row is: the player in RAM, and the rows its stream was built from.
+struct Follow {
+    /// The player's PL_PTR and PL_START (engine/sound.s), big-endian words.
+    player: u16,
+    rows: Vec<String>,
+    /// The preview's row r is the file's row (r + from) % len.
+    from: usize,
+    len: usize,
+}
+
+/// engine/sound.s: a player's size; music on players 0-2, effects on 3-5.
+const PL_SIZE: u16 = 16;
+
 pub struct Preview {
     /// What's playing.
     pub id: String,
+    follow: Option<Follow>,
     pub console: Console,
     stage: OutputStage,
     /// The last frame's sound (-1 to 1, 48 kHz), for meters and tests.
@@ -38,18 +53,54 @@ pub struct Preview {
 }
 
 impl Preview {
-    /// Build the preview cart for `id` and power the console on.
-    pub fn new(bios_dir: &Path, p: &Project, id: &str) -> Result<Preview, String> {
-        let q = preview_project(p, id).ok_or("it's gone")?;
+    /// Build the preview cart for `id`, from row `from`, and power the console on.
+    pub fn new(bios_dir: &Path, p: &Project, id: &str, from: usize) -> Result<Preview, String> {
+        let q = preview_project(p, id, from).ok_or("it's gone")?;
         let b = gc_studio::build(&q.mem_files()).map_err(|f| f.errors.first().map_or("it doesn't build".into(), |e| e.to_string()))?;
         let mut console = Console::new(bios_dir, &b.rom)?;
         console.sys.audio_mut().set_capture(true);
-        Ok(Preview { id: id.to_owned(), console, stage: OutputStage::default(), last: vec![] })
+        if let Some(t) = crate::play::symbol(&b.sym, "tick_count") {
+            console.start_when_ticking(t);
+        }
+        let s = music::find(&q, id).ok_or("it's gone")?;
+        let follow = (|| {
+            if music::sample_of(&s.value).is_some() {
+                return None;
+            }
+            let (index, ch) = if s.is_music() {
+                let c = music::followed_channel(&s.value)?;
+                (c, c)
+            } else {
+                (3 + s.value["channel"].as_u64().unwrap_or(0).min(2) as usize, 0)
+            };
+            let player = crate::play::symbol(&b.sym, "players")? + PL_SIZE * index as u16;
+            let len = music::row_count(&music::find(p, id)?.value);
+            Some(Follow { player, rows: music::channels(&s.value).swap_remove(ch), from, len })
+        })();
+        Ok(Preview { id: id.to_owned(), follow, console, stage: OutputStage::default(), last: vec![] })
+    }
+
+    /// The file's row playing now, if it's playing rows.
+    pub fn row(&self) -> Option<usize> {
+        let f = self.follow.as_ref()?;
+        if !self.console.launched() {
+            return None;
+        }
+        let word = |a: u16| u16::from_be_bytes([self.console.sys.peek(a), self.console.sys.peek(a + 1)]);
+        let (ptr, start) = (word(f.player), word(f.player + 2));
+        if ptr == 0 || ptr < start {
+            return None;
+        }
+        let r = music::row_at(&f.rows, (ptr - start) as usize)?;
+        Some((r + f.from) % f.len.max(1))
     }
 
     /// How far the console has got through starting the cart, 0-1; 1 once it plays.
     pub fn progress(&self) -> f32 {
-        (self.console.frames as f32 / crate::play::LAUNCHED as f32).min(1.0)
+        if self.console.launched() {
+            return 1.0;
+        }
+        (self.console.frames as f32 / crate::play::LAUNCHED as f32).min(0.99)
     }
 
     /// Run `dt` seconds (the start as fast as it goes) and send the sound to `out`. The BIOS's
@@ -77,15 +128,15 @@ mod tests {
     #[test]
     fn the_preview_cart_plays_the_sound_as_it_starts() {
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
-        let q = preview_project(&p, &mu).unwrap();
+        let q = preview_project(&p, &mu, 0).unwrap();
         assert!(gc_studio::build(&q.mem_files()).is_ok());
         assert_eq!(q.read_json("scenes/start.json").unwrap()["scripts"]["init"][0]["music"], mu.as_str());
         let (p, sf) = music::add_sound(&p, "Boom");
         let p = music::set_sample(&p, &sf, "boom.wav", gc_studio::sound::wav_16(8000, &[0; 800])).unwrap();
-        let q = preview_project(&p, &sf).unwrap();
+        let q = preview_project(&p, &sf, 0).unwrap();
         assert!(q.files.contains_key("sounds/boom.wav"));
         assert!(gc_studio::build(&q.mem_files()).is_ok());
-        assert!(preview_project(&p, "nope").is_none());
+        assert!(preview_project(&p, "nope", 0).is_none());
     }
 
     /// Under the real BIOS (skipped without it): the music sounds once the cart runs.
@@ -93,7 +144,7 @@ mod tests {
     fn music_is_heard() {
         let Some(bios) = crate::play::default_bios_dir() else { return };
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
-        let mut pv = Preview::new(&bios, &p, &mu).unwrap();
+        let mut pv = Preview::new(&bios, &p, &mu, 0).unwrap();
         while pv.progress() < 1.0 {
             pv.advance(0.0, None);
             assert!(pv.last.is_empty(), "nothing while starting");
@@ -105,5 +156,44 @@ mod tests {
         }
         assert!(loudest > 0.05, "the music is heard: {loudest}");
         assert_eq!(pv.console.sys.peek(0x40) & 0x81, 0x81, "the chip on, tone 1 playing (SGC)");
+    }
+
+    /// Under the real BIOS: from row 4, the playhead starts at 4, moves on a row every
+    /// ticksPerRow ticks, and wraps to row 0 after the last, as the music loops. An effect's
+    /// playhead ends with it.
+    #[test]
+    fn the_playhead_follows_the_driver() {
+        let Some(bios) = crate::play::default_bios_dir() else { return };
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let ticks = music::find(&p, &mu).unwrap().value["ticksPerRow"].as_u64().unwrap() as usize;
+        let rows = music::row_count(&music::find(&p, &mu).unwrap().value);
+        let mut pv = Preview::new(&bios, &p, &mu, 4).unwrap();
+        while !pv.console.launched() {
+            pv.console.launch_step();
+        }
+        let mut seen: Vec<usize> = vec![];
+        for _ in 0..(rows + 2) * ticks {
+            pv.console.frame();
+            if let Some(r) = pv.row()
+                && seen.last() != Some(&r)
+            {
+                seen.push(r);
+            }
+        }
+        let want: Vec<usize> = (4..rows).chain(0..=4).collect();
+        assert_eq!(seen[..want.len()], want[..], "rows in order from 4, wrapping");
+
+        let (p, sf) = music::add_sound(&p, "Blip");
+        let mut pv = Preview::new(&bios, &p, &sf, 0).unwrap();
+        while !pv.console.launched() {
+            pv.console.launch_step();
+        }
+        let mut seen = vec![];
+        for _ in 0..600 {
+            pv.console.frame();
+            seen.push(pv.row());
+        }
+        assert_eq!(seen.first(), Some(&Some(0)), "the effect starts as the cart does");
+        assert_eq!(seen.last(), Some(&None), "and ends");
     }
 }

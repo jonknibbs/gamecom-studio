@@ -159,13 +159,13 @@ impl App {
     }
 
     /// Hear music or a sound effect: its preview cart in the emulator, sent to the speakers.
-    pub fn start_preview(&mut self, id: &str) {
+    pub fn start_preview(&mut self, id: &str, from: usize) {
         self.stop_preview();
         let Some(bios) = self.config.bios_dir.clone().or_else(default_bios_dir) else {
             self.note = "Preview needs your console's BIOS dumps: choose the folder that holds them (BIOS...).".into();
             return;
         };
-        match Preview::new(&bios, self.project(), id) {
+        match Preview::new(&bios, self.project(), id, from) {
             Ok(pv) => {
                 self.console = None;
                 if !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
@@ -971,12 +971,12 @@ impl eframe::App for App {
                 View::Music(id) => {
                     let state = match &self.preview {
                         Some(pv) if pv.id == id && pv.progress() < 1.0 => PreviewState::Starting(pv.progress()),
-                        Some(pv) if pv.id == id => PreviewState::Playing,
+                        Some(pv) if pv.id == id => PreviewState::Playing(pv.row()),
                         _ => PreviewState::Off,
                     };
                     let st = self.music_ui.get_or_insert_with(|| MusicUi::new(&id));
                     match music_ui::show(ui, &mut self.history, st, state) {
-                        Some(music_ui::Action::Preview) => self.start_preview(&id),
+                        Some(music_ui::Action::Preview(from)) => self.start_preview(&id, from),
                         Some(music_ui::Action::Stop) => self.stop_preview(),
                         Some(music_ui::Action::Deleted(note)) => {
                             self.note = note;

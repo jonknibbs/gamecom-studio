@@ -11,7 +11,8 @@ use crate::project::Project;
 
 /// What the view asks of the window.
 pub enum Action {
-    Preview,
+    /// Hear it from this row.
+    Preview(usize),
     Stop,
     /// The file was deleted: a note for the status line.
     Deleted(String),
@@ -22,7 +23,8 @@ pub enum Action {
 pub enum PreviewState {
     Off,
     Starting(f32),
-    Playing,
+    /// The row playing, while it plays rows.
+    Playing(Option<usize>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -47,11 +49,13 @@ pub struct MusicUi {
     pub problem: Option<String>,
     /// The project when `problem` was shown.
     seen: Option<Project>,
+    /// The playing row last scrolled to.
+    follow_row: Option<usize>,
 }
 
 impl MusicUi {
     pub fn new(id: &str) -> Self {
-        MusicUi { id: id.to_owned(), inst: None, rename: None, focus: None, painting: None, stroke: 0, problem: None, seen: None }
+        MusicUi { id: id.to_owned(), inst: None, rename: None, focus: None, painting: None, stroke: 0, problem: None, seen: None, follow_row: None }
     }
 }
 
@@ -96,7 +100,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
             PreviewState::Off => {
                 let tip = if is_music { "Hear it as the game will play it (it loops)" } else { "Hear it as the game will play it" };
                 if ui.button("Preview").on_hover_text(tip).clicked() {
-                    action = Some(Action::Preview);
+                    action = Some(Action::Preview(0));
                 }
             }
             PreviewState::Starting(f) => {
@@ -105,7 +109,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 }
                 ui.add(egui::ProgressBar::new(f).text("Starting the console...").desired_width(160.0));
             }
-            PreviewState::Playing => {
+            PreviewState::Playing(_) => {
                 if ui.button("Stop").clicked() {
                     action = Some(Action::Stop);
                 }
@@ -163,7 +167,13 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     egui::Panel::right(egui::Id::unique(("music-instruments", &id))).resizable(false).exact_size(360.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| instruments(ui, h, st, &id, &v, noise));
     });
-    tracker(ui, h, st, &id, &v, is_music);
+    let playing = match preview {
+        PreviewState::Playing(r) => r,
+        _ => None,
+    };
+    if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
+        action = Some(Action::Preview(r));
+    }
     action
 }
 
@@ -210,7 +220,9 @@ fn cell_id(id: &str, ch: usize, row: usize) -> egui::Id {
     egui::Id::unique(("music-cell", id, ch, row))
 }
 
-fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool) {
+/// The rows, with the one `playing` marked. Returns a row to preview from.
+fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, playing: Option<usize>) -> Option<usize> {
+    let mut preview_from = None;
     let chans = music::channels(v);
     let insts = music::instrument_ids(v);
     let rows = music::row_count(v);
@@ -241,7 +253,7 @@ fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, 
             }
         }
     });
-    ui.weak("A row: a note and an instrument (C4 lead), a note (C4), off, or - to hold. Down and Enter go to the next row; right-click a row number for more.");
+    ui.weak("A row: a note and an instrument (C4 lead), a note (C4), off, or - to hold. Down and Enter go to the next row; right-click a row number to preview from it, and more.");
     let first = errors.iter().enumerate().find_map(|(ch, e)| e.iter().enumerate().find_map(|(r, x)| x.as_ref().map(|x| (ch, r, x))));
     if let Some((ch, r, e)) = first {
         ui.colored_label(ui.visuals().error_fg_color, format!("{}, row {r}: {e}", names[ch]));
@@ -257,9 +269,28 @@ fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, 
             // One move a frame: the cell given the keyboard sees the same key press.
             let mut moved = false;
             for r in 0..rows {
-                let num = RichText::new(format!("{r:02}")).monospace();
-                let num = if r % 4 == 0 { num.strong() } else { num.weak() };
-                ui.add(egui::Label::new(num).sense(Sense::click())).context_menu(|ui| {
+                let here = playing == Some(r);
+                let num = RichText::new(format!("{}{r:02}", if here { "▶" } else { " " })).monospace();
+                let num = if here {
+                    num.strong().color(BAR)
+                } else if r % 4 == 0 {
+                    num.strong()
+                } else {
+                    num.weak()
+                };
+                let resp = ui.add(egui::Label::new(num).sense(Sense::click())).on_hover_text("Right-click: preview from here, insert or delete a row");
+                if here && st.follow_row != Some(r) {
+                    // Keep the playing row in view, unless a cell is being typed in.
+                    if !ui.memory(|m| m.focused().is_some()) {
+                        resp.scroll_to_me(None);
+                    }
+                    st.follow_row = Some(r);
+                }
+                resp.context_menu(|ui| {
+                    if ui.button("Preview from here").clicked() {
+                        preview_from = Some(r);
+                        ui.close();
+                    }
                     if ui.button("Insert a row above").clicked() {
                         edit(h, id, None, |v| music::insert_rows(v, r, 1));
                         ui.close();
@@ -307,6 +338,10 @@ fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, 
             }
         });
     });
+    if playing.is_none() {
+        st.follow_row = None;
+    }
+    preview_from
 }
 
 /// Where the pointer is on a canvas while the button is down on it, starting a new stroke
