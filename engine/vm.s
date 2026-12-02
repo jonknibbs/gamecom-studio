@@ -55,7 +55,11 @@ OP_AFACEA = 37                  ; actor, other: face towards the other actor
 OP_STARTA = 38                  ; actor, address: start a thread owned by that actor
 OP_SCENEV = 39                  ; scene (word), facing ($FF: keep): pop y, x (the player's
                                 ; origin there); change scene
-VM_OP_COUNT = 40
+OP_SAVE = 40                    ; table: write the saved variables into the BIOS record
+OP_LOADSAVE = 41                ; table: read them back and push 1, or push 0 if no save
+OP_HASSAVE = 42                 ; table: push 1 if there is a save, else 0
+OP_ERASE = 43                   ; table: the record no longer counts as a save
+VM_OP_COUNT = 44
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -194,7 +198,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_wait, op_waitv, op_waitbtn, op_lock, op_unlock, op_amove, op_apos
         .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
         .dw op_text, op_choice, op_pick, op_put, op_aget, op_amovev, op_aposv, op_afacea
-        .dw op_starta, op_scenev
+        .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -263,6 +267,13 @@ vm_var: clr r2
         addw rr2, #vars
         ret
 
+; rr2 = the address of global variable rr0.
+var_at: movw rr2, rr0
+        sll r3
+        rlc r2
+        addw rr2, #vars
+        ret
+
 ; rr2 = the address of the owner's actor variable (byte operand at the PC).
 vm_local:
         mov r4, T_OWNER(rr14)
@@ -281,6 +292,8 @@ vm_local:
 ; rr2 = the flag's byte, r4 = its bit mask (word operand at the PC).
 vm_flag:
         call vm_word
+; The same for flag number rr0. Uses rr8.
+flag_at:
         mov r4, r1
         and r4, #7
         srl r0                  ; rr0 / 8

@@ -600,6 +600,18 @@ impl Cx<'_> {
                     }
                 });
             }
+            "save.save" | "save.load" | "save.if_saved" | "save.erase" => {
+                ui.weak(match ty {
+                    "save.save" => "Keeps the saved variables in the console's battery memory, in place of the last save.",
+                    "save.load" => "Puts the saved variables back as they were saved. Nothing changes if there is no save.",
+                    "save.if_saved" => "Then runs if the game has a save, else Else.",
+                    _ => "The save is gone: \"If there's a save\" is false until the game saves again.",
+                });
+                let saved = model::project_json(self.p)["variables"].as_object().is_some_and(|o| o.values().any(|v| v["saved"] == true));
+                if !saved {
+                    ui.colored_label(ui.visuals().warn_fg_color, "No variable is saved yet: tick \"saved\" on the ones to keep, in Variables.");
+                }
+            }
             "raw.bytecode" => {
                 self.text(ui, e, id, "hex", "Bytes, in hex", false, |t| t.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().into());
                 ui.weak("For engine work: inserted as is (engine/vm.s has the opcodes).");

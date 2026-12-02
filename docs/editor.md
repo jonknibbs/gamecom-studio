@@ -110,14 +110,19 @@ frame events (they wait for the engine), and the image bank map in Settings.
   trigger (on entering, on leaving) and the scene (on entering, every tick): one line per
   event, indented under If, Else and Repeat. Click a line to open its form; "..." moves,
   duplicates, copies, pastes after, disables or deletes it; **+ Event** adds one from a menu
-  (Text, Control, Variables, Actors, Scene, Input, Other). Variable dropdowns end with
+  (Text, Control, Variables, Actors, Scene, Input, Save, Other). Save: save the game, load
+  the save, if there's a save (then and else), erase the save. Variable dropdowns end with
   "+ New variable" (or flag), named right there. Text checks each box as the build does;
   `{$id}` prints a variable.
 - **Expressions**: numbers, names, `+ - * / %`, `== != < <= > >=`, `and or not` (or `&& || !`),
   `min(a, b) max(a, b) abs(a) rnd(n)`, `true false`, and actors' `x y direction visible`
   (`player.x`, `self.y`, `old_man.x`).
 - **Variables** (left): the game's numbers, flags and constants, with a name, a starting
-  value, a description and how often each is used (hover for where). Renaming is safe;
+  value, a description and how often each is used (hover for where). **saved** puts one in
+  the save (the Save events); **+ Range** keeps a number between two values, so a saved one
+  takes fewer bits ("Saved: 16 of 472 bits" above the list). Changing what's saved raises the
+  layout version, so older saves read as no save, and ticking "saved" in a game with program
+  id 0000 gives it an id of its own. Renaming is safe;
   deleting one that is used asks first and lists where. A scene's variables (reset on
   entering it) and an actor's (up to 4) are in their inspectors.
 - **Scripts** (left, **+ Script**): scripts any script can call (Control > Call a script),
@@ -151,7 +156,7 @@ frame events (they wait for the engine), and the image bank map in Settings.
   plus the most any scene has) and flags. Amber from 75%, red from 90%; hover for what each
   holds. The project is built again 0.4 s after the last edit, so the bar and the build
   problems follow the edits; after a failed build the bar keeps the last good numbers.
-  A save meter comes with save events (phase 6), and the per-scene DMA meter with the
+  **Save data** counts the saved variables' bits. The per-scene DMA meter comes with the
   hardware calibration (phase 2).
 - **Live watch**: while the game plays, the game's variables are beside the screen with their
   values now, read from RAM at the addresses in the build's map. Type a number or tick a flag

@@ -100,6 +100,19 @@ pub struct Usage {
     pub variable_limit: usize,
     pub flags: usize,
     pub flag_limit: usize,
+    /// Bits the saved variables take in the save record.
+    pub save_bits: usize,
+    pub save_bit_limit: usize,
+}
+
+/// Bits a save holds for variables: the record's 61 data bytes, less the layout version and
+/// the checksum (engine/save.s).
+pub const SAVE_BITS: usize = 59 * 8;
+
+/// Bits a saved number in lo..=hi takes.
+pub fn save_width(lo: i32, hi: i32) -> u8 {
+    let span = (hi - lo) as u32;
+    (32 - span.leading_zeros()).max(1) as u8
 }
 
 /// The failure of a build: its errors and the warnings so far.
@@ -367,6 +380,27 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             add(r, &c.body.file, id, Sym::Param { script: c.id.clone(), i });
         }
     }
+    // ---------------------------------------------------------------- the save layout
+    // (width, bit 7 for a flag; variable index or flag number; minimum) per saved variable.
+    let mut save: Vec<(u8, u16, i32)> = vec![];
+    for v in p.vars.iter().filter(|v| v.saved) {
+        save.push(match syms[&v.id] {
+            Sym::Flag(i) => (0x81, i, 0),
+            Sym::Global(i) => match v.range {
+                Some((lo, hi)) => (save_width(lo, hi), i as u16, lo),
+                None => (16, i as u16, 0),
+            },
+            _ => continue,
+        });
+    }
+    let save_bits: usize = save.iter().map(|e| (e.0 & 0x1F) as usize).sum();
+    if save_bits > SAVE_BITS {
+        r.error("project.json", format!("the saved variables take {save_bits} bits; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), or save fewer"));
+    }
+    if !save.is_empty() && p.program_id == 0 {
+        r.error("project.json", "a game that saves needs a program id other than 0000 (Game settings): the BIOS keeps saves by program id".into());
+    }
+
     let scene = |id: &str| p.scenes.iter().find(|s| s.id == id);
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     if scene(&p.start_scene).is_none() {
@@ -537,6 +571,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
 
     // ---------------------------------------------------------------- scripts
     let mut g = Gen::new(&syms);
+    g.saves = !save.is_empty();
     let mut bodies: Vec<(String, Body)> = vec![];
     let mut customs: HashMap<String, Body> = HashMap::new();
     let mut entries: Vec<(String, String)> = vec![]; // (file, label) of thread entry bodies
@@ -704,6 +739,14 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         line(&format!("        .db {}", chunk.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")));
     }
     line(&format!("VAR_INIT_LEN = {init_len}"));
+    // The save table (engine/save.s).
+    line("g_save:");
+    line(&format!("        .dw ${:04X}", p.program_id));
+    line(&format!("        .db {}, {}", p.save_version, save.len()));
+    for (w, i, min) in &save {
+        line(&format!("        .db ${w:02X}"));
+        line(&format!("        .dw {i}, ${:04X}", *min as u16));
+    }
     line("");
     // Collision grids, shared when equal.
     let mut grids: Vec<&Vec<u8>> = vec![];
@@ -838,6 +881,8 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         variable_limit: engine::ram::MAX_VARS,
         flags: nflag,
         flag_limit: engine::ram::MAX_FLAGS,
+        save_bits,
+        save_bit_limit: SAVE_BITS,
     };
     Some(Build { rom, sym, map, source: s, warnings: vec![], summary, usage })
 }

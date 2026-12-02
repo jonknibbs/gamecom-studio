@@ -44,11 +44,15 @@ pub const KINDS: &[Kind] = &[
     k("actor.hide", "Hide", "Actors"),
     k("scene.change", "Go to a scene", "Scene"),
     k("input.wait", "Wait for a button", "Input"),
+    k("save.save", "Save the game", "Save"),
+    k("save.load", "Load the save", "Save"),
+    k("save.if_saved", "If there's a save", "Save"),
+    k("save.erase", "Erase the save", "Save"),
     k("comment", "Comment", "Other"),
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
 
-pub const GROUPS: [&str; 7] = ["Text", "Control", "Variables", "Actors", "Scene", "Input", "Other"];
+pub const GROUPS: [&str; 8] = ["Text", "Control", "Variables", "Actors", "Scene", "Input", "Save", "Other"];
 
 pub fn kind(ty: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.ty == ty)
@@ -73,6 +77,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
     let mut e = match ty {
         "comment" => json!({ "text": "" }),
         "control.if" => json!({ "condition": 1, "then": [] }),
+        "save.if_saved" => json!({ "then": [] }),
         "control.loop" => json!({ "count": 3, "body": [] }),
         "control.while" => json!({ "condition": 0, "body": [] }),
         "control.wait" => json!({ "ticks": 30 }),
@@ -182,6 +187,10 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             format!("Wait for {}", b.join(" or "))
         }
         "raw.bytecode" => format!("Bytecode {}", e["hex"].as_str().unwrap_or("")),
+        "save.save" => "Save the game".into(),
+        "save.load" => "Load the save".into(),
+        "save.if_saved" => "If there's a save".into(),
+        "save.erase" => "Erase the save".into(),
         other => format!("{other} (the engine can't run this yet)"),
     }
 }
@@ -487,7 +496,7 @@ mod tests {
         let p = example();
         let at = Place { scene: Some("sc_room".into()), actor: Some("a_old_man".into()), custom: None };
         let sc = Scope::new(&p, &at);
-        let mut q = p.clone();
+        let mut q = model::set_saved(&p, "v_talks", true); // the save events need something saved
         for k in KINDS {
             let e = new_event(&q, k.ty, &sc);
             assert!(!summary(&e, &sc, &q).contains("can't run"), "{}", k.ty);

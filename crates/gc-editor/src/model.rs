@@ -494,17 +494,85 @@ pub fn update_var(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project 
     p.with_json(&file, &root)
 }
 
+/// The save layout changed: old saves must read as no save.
+fn bump_layout(j: &mut Value) {
+    let v = j["save"]["layoutVersion"].as_u64().unwrap_or(0);
+    j["save"]["layoutVersion"] = (v % 255 + 1).into();
+}
+
+/// A program id for a game that saves: not 0000 (no saves), and not one whose security check
+/// bytes all fall in the code banks (table row 10), so the cart always packs.
+pub fn fresh_program_id(seed: &str) -> u16 {
+    let mut h: u32 = 2166136261;
+    for b in seed.bytes() {
+        h = (h ^ b as u32).wrapping_mul(16777619);
+    }
+    let mut id = (h ^ (h >> 16)) as u16;
+    while id == 0 || gc_pack::checksum_for(id) & 0xF == 10 {
+        id = id.wrapping_add(1);
+    }
+    id
+}
+
+/// Tick or untick "saved" on a global variable. The layout version goes up, and a game that
+/// starts saving with program id 0000 gets an id of its own.
+pub fn set_saved(p: &Project, id: &str, saved: bool) -> Project {
+    let q = update_var(p, id, |v| {
+        if saved {
+            v["saved"] = true.into();
+        } else if let Some(o) = v.as_object_mut() {
+            o.remove("saved");
+        }
+    });
+    update_project_json(&q, |j| {
+        bump_layout(j);
+        if saved && j["cart"]["programId"].as_str().is_none_or(|s| s == "0000") {
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            let seed = format!("{}{nanos}", j["cart"]["name"]);
+            j["cart"]["programId"] = format!("{:04X}", fresh_program_id(&seed)).into();
+        }
+    })
+}
+
+/// Set or clear a number's range (min, max); its starting value is kept inside it. A saved
+/// number's range is part of the save layout.
+pub fn set_range(p: &Project, id: &str, range: Option<(i64, i64)>) -> Project {
+    let mut saved = false;
+    let q = update_var(p, id, |v| {
+        saved = v["saved"] == true;
+        let o = v.as_object_mut().unwrap();
+        match range {
+            Some((lo, hi)) => {
+                let (lo, hi) = (lo.min(hi), lo.max(hi));
+                o.insert("min".into(), lo.into());
+                o.insert("max".into(), hi.into());
+                let init = o.get("initial").and_then(Value::as_i64).unwrap_or(0).clamp(lo, hi);
+                o.insert("initial".into(), init.into());
+            }
+            None => {
+                o.remove("min");
+                o.remove("max");
+            }
+        }
+    });
+    if saved { update_project_json(&q, bump_layout) } else { q }
+}
+
 pub fn delete_var(p: &Project, id: &str) -> Project {
     let Some((file, ptr)) = var_home(p, id) else { return p.clone() };
     let Some(mut root) = p.read_json(&file) else { return p.clone() };
+    let mut saved = false;
     if let Some(o) = root.pointer_mut(&ptr).and_then(|o| o.as_object_mut()) {
-        o.remove(id);
+        saved = o.remove(id).is_some_and(|v| v["saved"] == true);
         if o.is_empty() && file != "project.json" {
             let (holder, key) = ptr.rsplit_once('/').unwrap();
             if let Some(h) = root.pointer_mut(holder).and_then(|h| h.as_object_mut()) {
                 h.remove(key);
             }
         }
+    }
+    if saved {
+        bump_layout(&mut root); // saved variables are globals, in project.json
     }
     p.with_json(&file, &root)
 }
@@ -554,6 +622,43 @@ pub fn add_local(p: &Project, owner: &Owner) -> Result<(Project, String), String
 mod tests {
     use super::*;
     use crate::project::tests::example;
+
+    #[test]
+    fn saving_variables() {
+        let p = crate::template::blank_project("Saver");
+        let (p, gold) = add_global(&p, false);
+        let (p, key) = add_global(&p, true);
+        let version = |p: &Project| project_json(p)["save"]["layoutVersion"].as_u64();
+        let id = |p: &Project| project_json(p)["cart"]["programId"].as_str().unwrap().to_owned();
+        assert_eq!((version(&p), id(&p).as_str()), (None, "0000"));
+
+        // Ticking "saved" raises the layout version, and the game gets a program id.
+        let p = set_saved(&p, &gold, true);
+        assert_eq!(version(&p), Some(1));
+        let pid = u16::from_str_radix(&id(&p), 16).unwrap();
+        assert!(pid != 0 && gc_pack::checksum_for(pid) & 0xF != 10, "{pid:04X}");
+        let p = set_saved(&p, &key, true);
+        assert_eq!((version(&p), id(&p)), (Some(2), format!("{pid:04X}")), "the id stays");
+
+        // A range keeps the starting value inside it; on a saved number it's a new layout.
+        let p = update_var(&p, &gold, |v| v["initial"] = 500.into());
+        let p = set_range(&p, &gold, Some((100, 0)));
+        let g = &project_json(&p)["variables"][&gold];
+        assert_eq!((g["min"].as_i64(), g["max"].as_i64(), g["initial"].as_i64()), (Some(0), Some(100), Some(100)));
+        assert_eq!(version(&p), Some(3));
+        let p = set_range(&p, &gold, None);
+        assert!(project_json(&p)["variables"][&gold].get("min").is_none());
+
+        // Deleting a saved variable changes the layout too; unticking does.
+        let p = delete_var(&p, &key);
+        assert_eq!(version(&p), Some(5));
+        let q = set_saved(&p, &gold, false);
+        assert!(project_json(&q)["variables"][&gold].get("saved").is_none());
+
+        // The game builds, and counts its saved bits.
+        let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        assert_eq!(b.usage.save_bits, 16);
+    }
 
     #[test]
     fn arrivals_and_free_spots() {

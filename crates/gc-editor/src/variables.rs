@@ -73,11 +73,74 @@ fn description(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str, v: &Va
 }
 
 /// The Variables view: the game's numbers, flags and constants.
+/// Bits one saved variable takes: a flag 1, a number with a range what the range needs, else 16.
+fn var_bits(v: &Value) -> usize {
+    if v["kind"] == "flag" {
+        return 1;
+    }
+    match (v["min"].as_i64(), v["max"].as_i64()) {
+        (Some(lo), Some(hi)) => gc_studio::save_width(lo as i32, hi as i32) as usize,
+        _ => 16,
+    }
+}
+
+/// Bits the saved variables take.
+pub fn save_bits(pj: &Value) -> usize {
+    pj["variables"].as_object().into_iter().flatten().filter(|(_, v)| v["saved"] == true).map(|(_, v)| var_bits(v)).sum()
+}
+
+/// "saved", and a number's range.
+fn saving(ui: &mut Ui, h: &mut History, id: &str, v: &Value, flag: bool) {
+    ui.vertical(|ui| {
+        let mut saved = v["saved"] == true;
+        if ui.checkbox(&mut saved, "saved").on_hover_text("Kept by the Save events, in the console's battery memory").changed() {
+            h.apply(model::set_saved(&h.present, id, saved), None);
+        }
+        if flag {
+            return;
+        }
+        match (v["min"].as_i64(), v["max"].as_i64()) {
+            (Some(lo), Some(hi)) => {
+                ui.horizontal(|ui| {
+                    let (mut a, mut b) = (lo, hi);
+                    let l = ui.label("from").id;
+                    let ra = ui.add(DragValue::new(&mut a).range(-32768..=32767)).labelled_by(l);
+                    let l2 = ui.label("to").id;
+                    let rb = ui.add(DragValue::new(&mut b).range(-32768..=32767)).labelled_by(l2);
+                    if ra.changed() || rb.changed() {
+                        h.apply(model::set_range(&h.present, id, Some((a, b))), Some(&format!("range:{id}")));
+                    }
+                    if ui.small_button("x").on_hover_text("Any number").clicked() {
+                        h.apply(model::set_range(&h.present, id, None), None);
+                    }
+                });
+                if saved {
+                    ui.label(RichText::new(format!("{} bits saved", var_bits(v))).small().weak());
+                }
+            }
+            _ => {
+                if ui.small_button("+ Range").on_hover_text("Keep it between two numbers: saved, it takes fewer bits").clicked() {
+                    h.apply(model::set_range(&h.present, id, Some((0, 100))), None);
+                }
+            }
+        }
+    });
+}
+
 pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
     let p = h.present.clone();
     let pj = project_json(&p);
     ui.heading("Variables");
     ui.weak("Scripts use these by name in expressions (gold - price * 2) and in text as {$id}. Each scene and actor can have variables of its own: select it in its scene.");
+    let bits = save_bits(&pj);
+    if bits > 0 {
+        let text = format!("Saved: {bits} of {} bits. A save keeps the ticked ones; a number with a range takes fewer bits.", gc_studio::SAVE_BITS);
+        if bits > gc_studio::SAVE_BITS {
+            ui.colored_label(ui.visuals().error_fg_color, text);
+        } else {
+            ui.weak(text);
+        }
+    }
     egui::ScrollArea::vertical().show(ui, |ui| {
         let all: Vec<(String, Value)> = pj["variables"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
         for flag in [false, true] {
@@ -94,7 +157,7 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
                 ui.weak("None yet.");
                 continue;
             }
-            egui::Grid::new(if flag { "flags" } else { "numbers" }).num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
+            egui::Grid::new(if flag { "flags" } else { "numbers" }).num_columns(6).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
                 for (id, v) in rows {
                     ui.push_id(id, |ui| {
                         let name = v["name"].as_str().unwrap_or("").to_owned();
@@ -116,6 +179,7 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
                                 }
                             });
                         }
+                        saving(ui, h, id, v, flag);
                         description(ui, h, su, id, v);
                         let uses = events::uses(&p, id);
                         used(ui, &uses);

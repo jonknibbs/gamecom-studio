@@ -867,4 +867,5 @@ dma_go: di
         ret
 
         .include "vm.s"
+        .include "save.s"
         .include "text.s"

@@ -732,6 +732,12 @@ fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
             "Number variables: the game's, plus the most any one scene has.",
         ),
         ("Flags", u.flags as f32 / u.flag_limit as f32, format!("{} / {}", u.flags, u.flag_limit), "On/off variables."),
+        (
+            "Save data",
+            u.save_bits as f32 / u.save_bit_limit as f32,
+            format!("{} / {} bits", u.save_bits, u.save_bit_limit),
+            "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.",
+        ),
     ];
     ui.horizontal(|ui| {
         for (name, full, text, hint) in meters {

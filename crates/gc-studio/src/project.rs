@@ -137,6 +137,10 @@ pub struct Var {
     pub name: String,
     pub flag: bool,
     pub initial: i32,
+    /// Kept in the BIOS save record.
+    pub saved: bool,
+    /// The values it can take, when declared: a saved number takes only the bits they need.
+    pub range: Option<(i32, i32)>,
 }
 
 pub struct Project {
@@ -152,6 +156,8 @@ pub struct Project {
     /// Pixels per tick, 8.8 fixed point.
     pub player_speed: u16,
     pub vars: Vec<Var>,
+    /// Written into the save record; old saves with another version read as no save.
+    pub save_version: u8,
     pub consts: BTreeMap<String, i32>,
     pub scenes: Vec<Scene>,
     pub sprites: Vec<Sprite>,
@@ -472,12 +478,15 @@ fn load_project(n: &N) -> Result<Project, String> {
                 Some(i) if flag => i.bool()? as i32,
                 Some(i) => i.int_in(-32768, 32767)? as i32,
             };
-            if let (Some(lo), Some(hi)) = (v.opt_int_in("min", -32768, 32767)?, v.opt_int_in("max", -32768, 32767)?)
-                && (lo > hi || !(lo..=hi).contains(&(initial as i64)))
-            {
-                return Err(v.err("needs min <= initial <= max"));
-            }
-            vars.push(Var { id: id.to_owned(), name: v.req("name")?.str()?.to_owned(), flag, initial });
+            let range = match (v.opt_int_in("min", -32768, 32767)?, v.opt_int_in("max", -32768, 32767)?) {
+                (Some(lo), Some(hi)) if lo > hi || !(lo..=hi).contains(&(initial as i64)) => {
+                    return Err(v.err("needs min <= initial <= max"));
+                }
+                (Some(lo), Some(hi)) if !flag => Some((lo as i32, hi as i32)),
+                _ => None,
+            };
+            let saved = v.opt_bool("saved", false)?;
+            vars.push(Var { id: id.to_owned(), name: v.req("name")?.str()?.to_owned(), flag, initial, saved, range });
         }
     }
     let mut consts = BTreeMap::new();
@@ -497,6 +506,10 @@ fn load_project(n: &N) -> Result<Project, String> {
         player_sprite: player.req("sprite")?.str()?.to_owned(),
         player_speed: (s * 256.0) as u16,
         vars,
+        save_version: match n.get("save") {
+            Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
+            None => 1,
+        },
         consts,
         scenes: vec![],
         sprites: vec![],

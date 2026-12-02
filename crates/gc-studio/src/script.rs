@@ -51,6 +51,8 @@ pub struct Gen<'a> {
     pub data: Vec<String>,
     pub warnings: Vec<Diag>,
     event_ids: HashSet<String>,
+    /// Some variable is saved, so the save events have a table (`g_save`).
+    pub saves: bool,
 }
 
 enum Item {
@@ -70,7 +72,7 @@ pub enum End {
 
 impl<'a> Gen<'a> {
     pub fn new(syms: &'a HashMap<String, Sym>) -> Self {
-        Gen { syms, labels: 0, data: vec![], warnings: vec![], event_ids: HashSet::new() }
+        Gen { syms, labels: 0, data: vec![], warnings: vec![], event_ids: HashSet::new(), saves: false }
     }
 
     fn label(&mut self) -> String {
@@ -549,6 +551,35 @@ impl Sc<'_, '_, '_> {
                 self.op("WAITBTN", 0);
                 self.b(format!("${pad:02X}"));
                 self.b(format!("${pad2:02X}"));
+            }
+            "save.save" | "save.load" | "save.erase" | "save.if_saved" => {
+                if !self.g.saves {
+                    return Err(e.err("no variable is saved: tick \"saved\" on the ones a save keeps"));
+                }
+                match t {
+                    "save.save" => self.op("SAVE", 0),
+                    "save.erase" => self.op("ERASE", 0),
+                    "save.load" => self.op("LOADSAVE", 1),
+                    _ => self.op("HASSAVE", 1),
+                }
+                self.w("g_save");
+                if t == "save.load" {
+                    self.op("DROP", -1);
+                } else if t == "save.if_saved" {
+                    let (els, end) = (self.g.label(), self.g.label());
+                    self.op("JZ", -1);
+                    self.w(&els);
+                    self.opt_events(e, "then")?;
+                    if e.get("else").is_some() {
+                        self.op("JMP", 0);
+                        self.w(&end);
+                        self.place(&els);
+                        self.opt_events(e, "else")?;
+                        self.place(&end);
+                    } else {
+                        self.place(&els);
+                    }
+                }
             }
             "raw.bytecode" => {
                 let h = e.req("hex")?;

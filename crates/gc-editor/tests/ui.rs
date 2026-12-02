@@ -346,4 +346,19 @@ fn the_budget_bar_follows_the_edits() {
     wait_for_build(&mut h, 4);
     assert_eq!(h.state().usage().unwrap().flags, 1);
     shot(&mut h, "budget-2");
+
+    // Tick "saved" on the first number: the game gets a program id and the Save meter counts it.
+    h.get_all_by_label("saved").next().unwrap().click();
+    h.run();
+    let pj = gc_editor::model::project_json(h.state().project());
+    assert_ne!(pj["cart"]["programId"], "0000");
+    for _ in 0..200 {
+        if h.state().usage().is_some_and(|u| u.save_bits == 16) {
+            break;
+        }
+        h.step();
+    }
+    assert_eq!(h.state().usage().unwrap().save_bits, 16, "a number without a range takes 16 bits");
+    assert!(h.query_by_label("Save data").is_some(), "the save data meter");
+    shot(&mut h, "budget-3-saved");
 }

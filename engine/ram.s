@@ -99,6 +99,12 @@ speed_acc:  .ds 1               ; fraction of a pixel the player has yet to move
 move_steps: .ds 1               ; pixels the player still moves this tick
 trig_in:    .ds 2               ; bit n: the player is inside trigger n
 next_dir:   .ds 1               ; the player's facing in next_scene ($FF: keep it)
+save_tab:   .ds 2               ; the save table being used (save.s)
+save_rec:   .ds 2               ; the BIOS record's data
+save_bit:   .ds 2               ; the bit being read or written
+save_mask:  .ds 2               ; save_get's bit in the value
+save_idx:   .ds 2               ; the variable or flag being loaded
+save_n:     .ds 1               ; table entries left
 
         .org $E100
 actors:     .ds ACTOR_SIZE * MAX_ACTORS

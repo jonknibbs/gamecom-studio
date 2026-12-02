@@ -189,10 +189,45 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 37 | AFACEA | actor, other | face the other actor: sideways if it is further across than up or down |
 | 38 | STARTA | actor, address | start a thread owned by that actor |
 | 39 | SCENEV | scene (word), facing | pop y, x (the player's origin): change scene, facing that way ($FF: keep it) |
+| 40 | SAVE | table (word) | write the saved variables into the BIOS record (below) |
+| 41 | LOADSAVE | table | if the record holds a save: read them back, push 1; else change nothing, push 0 |
+| 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
+| 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
 checks the results.
+
+## Saves (`engine/save.s`)
+
+The BIOS keeps one 64-byte record per program id in battery RAM (`FC60-FEDF`, 10 records:
+the id, a byte the BIOS takes from the caller's r2, then 61 data bytes). SAVE calls service
+`4C` (the id in rr0, r2 = 0; the VM's registers are pushed around the call), which finds or
+makes the record and returns the address of its data; a new record's data starts
+`FF FF FF FF FF`. LOADSAVE, HASSAVE and ERASE look for the record themselves and never make
+one, so a game that only checks for a save doesn't push another game's record out of the 10.
+The engine's layout of the data:
+
+| Byte | |
+|---|---|
+| 0 | the layout version (1-255; 0: no save) |
+| 1 | checksum: the program id's two bytes, the version and the 59 packed bytes added up, XOR `$A5` |
+| 2-60 | the saved variables, packed low bit first: a flag 1 bit, a number its width |
+
+A record is a save only if both the version and the checksum match, so a new record, an
+erased one or one saved by an older layout reads as no save. The table the compiler writes
+(`g_save`): the program id (word), the layout version, the entry count, then per variable
+its width (bit 7: a flag), its index or flag number (word) and its minimum (word; numbers are
+stored minus it, so a number in 0..255 takes 8 bits). A number outside its declared range is
+saved cut to the width.
+
+`crates/gc-studio/tests/save.rs` plays one game over three power-ups with the battery RAM
+carried over: the values come back, a new layout version reads as no save, and so do an
+erased record and one with a changed byte. A second game with another id (whose bytes add up
+to the same) starts with no save on the first game's battery, and the first keeps its save;
+checking, loading and erasing make no record; and the stack the BIOS call uses is measured:
+about 18 bytes below the main loop's (from `03FB` to `03E9`), with 40 to spare. The save
+opcodes need the BIOS, so `engine/vmtest.s` doesn't run them; this test does.
 
 ## Text (`engine/text.s`)
 

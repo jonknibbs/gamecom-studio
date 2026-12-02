@@ -87,7 +87,12 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `var.random`, `flag.set`, `flag.toggle`, `actor.move_to`, `actor.move_by`,
 `actor.set_position`, `actor.face` (a direction or towards an actor), `actor.show`,
 `actor.hide`, `text.show`, `text.choice` (2 options, with an optional B cancel),
-`scene.change`, `input.wait` (buttons), `raw.bytecode`. Disabled events are left out.
+`scene.change`, `input.wait` (buttons), `save.save`, `save.load`, `save.if_saved`,
+`save.erase`, `raw.bytecode`. Disabled events are left out.
+
+Saves: variables with `"saved": true` go in the BIOS save record, packed (a flag 1 bit, a
+number with `min` and `max` the bits that range needs, else 16), with `save.layoutVersion`.
+A game that saves needs a program id other than 0000; the save events need a saved variable.
 
 Expressions: numbers, variables, flags, script parameters, constants, actor `x`, `y`,
 `direction` and `visible`, and every operator in the schema. Constant parts are folded at
@@ -99,7 +104,7 @@ compile time with the engine's 16-bit rules.
 |---|---|
 | `pointclick` scenes, touch regions, scene `touch` scripts, `input.wait` with `touch` | phase 6 (touch) |
 | sound and music events, frame sound events, the WAV converter | phase 6 (the sound driver comes first) |
-| save and password events | phase 6 |
+| password events | phase 6 |
 | `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
 | 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
 
@@ -114,6 +119,7 @@ ignored with a warning.
 | engine, scripts, strings, scene data, grids | 16,352 bytes (banks `$20`-`$21`); about 9.9 KB are free with the demo |
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
+| saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
 | actors per scene (player, actors, animated areas) | 16 |
 | triggers per scene | 16 |
 | threads at a scene's start (init, actor init and update threads, scene update) | 8 |

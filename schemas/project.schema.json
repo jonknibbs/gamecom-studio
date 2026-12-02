@@ -115,7 +115,7 @@
         "min": { "$ref": "common.schema.json#/$defs/int16" },
         "max": { "$ref": "common.schema.json#/$defs/int16" },
         "saved": {
-          "description": "Stored in the 62 bytes of the save record. A flag takes 1 bit; a number takes the bits its min-max range needs, or 16 without a range.",
+          "description": "Stored in the save record (472 bits: engine/save.s). A flag takes 1 bit; a number takes the bits its min-max range needs, or 16 without a range.",
           "type": "boolean",
           "default": false
         },
