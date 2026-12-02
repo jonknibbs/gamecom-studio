@@ -72,6 +72,8 @@ pub struct App {
     seen: Option<(Project, f64)>,
     console: Option<Console>,
     screen: Option<egui::TextureHandle>,
+    /// Where the game's screen was last drawn, and its scale (for tests).
+    pub screen_rect: Option<(egui::Rect, f32)>,
     config: Config,
     note: String,
     dialog: Option<Dialog>,
@@ -97,6 +99,7 @@ impl App {
             seen: None,
             console: None,
             screen: None,
+            screen_rect: None,
             config,
             note: "A new game: one room and the player. Press Play to try it.".into(),
             dialog: None,
@@ -564,6 +567,7 @@ impl App {
             let scale = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0)).floor().clamp(1.0, 4.0);
             let tex = self.screen.as_ref().unwrap();
             let resp = ui.add(egui::Image::new((tex.id(), egui::vec2(200.0 * scale, 160.0 * scale))).sense(egui::Sense::drag()));
+            self.screen_rect = Some((resp.rect, scale));
             // The mouse is the stylus.
             if let Some(c) = &mut self.console {
                 match resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on()) {

@@ -101,6 +101,14 @@ frame events (they wait for the engine), and the image bank map in Settings.
   which door, drag it to move it. **+ Actor** puts the new actor on the floor near the middle,
   clear of the start, the arrival points and the other actors, in a sprite that isn't the
   player's when there is one.
+- **Touch** (a scene's tools): drag over the cells of the 13x10 touch grid (drawn in purple
+  while touch regions are being worked on, and always in a point-and-click scene) for a touch
+  region; its inspector has its cells and a "when tapped" script. Drag it to move it, cell
+  by cell. The scene's **Kind** is "walk around" (a player with the D-pad) or "point and
+  click" (no player: the start and arrival markers aren't drawn); every scene has a "when
+  tapped elsewhere" script. In Play, clicking the screen taps it. **Wait for a button** has
+  "a tap on the screen counts too", and expressions can read `engine.touch_col`,
+  `engine.touch_row` and `engine.tick`.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, and what it says when talked to, in boxes split
   at blank lines, each checked against the text box), a trigger (position, size, the scene
@@ -207,7 +215,9 @@ frame events (they wait for the engine), and the image bank map in Settings.
   and imports a PNG sheet through the frame-size dialog. The fifth waits for the build after
   a pause, checks the budget bar's meters, adds a number variable and sees it counted. Each
   step is saved as `gcstudio-ui-*.png` in the temp folder. kittest also checks that every
-  widget has an accessible name.
+  widget has an accessible name. A fifth draws a touch region with the Touch tool,
+  gives it a script through + Event, makes the room point-and-click, then plays and clicks
+  the region on the game's screen: the script runs.
 
 Things the first-time-user pass found and fixed: the canvas opened at 3x, which hid the
 room's right wall and its doorway behind the inspector (now it fits); a new door's arrival

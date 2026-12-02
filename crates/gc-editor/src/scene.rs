@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::images::{Images, color_image, frame_rect, standing_frame};
-use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, TRIGGER_SLOTS};
+use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, TOUCH_SLOTS, TRIGGER_SLOTS};
 use crate::expr::Place;
 use crate::model::{self, DIRS, Door, GRID_H, GRID_W, Owner, Speech};
 use crate::project::Project;
@@ -18,6 +18,7 @@ pub enum Tool {
     Select,
     Walls,
     Trigger,
+    Touch,
     PlayHere,
 }
 
@@ -25,6 +26,8 @@ pub enum Tool {
 pub enum Sel {
     Actor(String),
     Trigger(String),
+    /// A touch region.
+    Touch(String),
     Start,
     /// Where a door (a trigger in scene `from`) brings the player into this scene.
     Arrival { from: String, trigger: String },
@@ -35,6 +38,8 @@ enum Drag {
     Resize(String),
     Walls(bool),
     Trigger(i64, i64),
+    /// A touch region being drawn, from this cell.
+    Touch(i64, i64),
 }
 
 pub struct SceneUi {
@@ -132,7 +137,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
     let mut closing = None;
     egui::CentralPanel::default().show(ui, |ui| {
         ui.horizontal(|ui| {
-            for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Trigger"), (Tool::PlayHere, "Play here")] {
+            for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Trigger"), (Tool::Touch, "Touch"), (Tool::PlayHere, "Play here")] {
                 if ui.selectable_label(st.tool == t, name).on_hover_text(help(t)).clicked() {
                     st.tool = t;
                 }
@@ -185,6 +190,7 @@ fn help(t: Tool) -> &'static str {
         Tool::Select => "Click to select, drag to move. Delete removes the selection. Drag a trigger's corner to resize it.",
         Tool::Walls => "Click or drag to paint walls (red) the player can't walk through; on a wall, it rubs them out.",
         Tool::Trigger => "Drag a rectangle for a trigger: something happens when the player steps in, such as going to another scene.",
+        Tool::Touch => "Drag over the touch grid's cells for a touch region: tapping it with the stylus runs its script.",
         Tool::PlayHere => "Click where the player should stand: the game plays from this scene. The game's start doesn't change.",
     }
 }
@@ -194,6 +200,7 @@ fn remove_selected(h: &mut History, st: &mut SceneUi) {
     match st.sel.take() {
         Some(Sel::Actor(id)) => h.apply(model::remove(&p, &st.scene, "actors", &id), None),
         Some(Sel::Trigger(id)) => h.apply(model::remove(&p, &st.scene, "triggers", &id), None),
+        Some(Sel::Touch(id)) => h.apply(model::remove(&p, &st.scene, "touchRegions", &id), None),
         other => st.sel = other,
     }
 }
@@ -268,6 +275,27 @@ fn canvas(
         }
         hits.push((Sel::Trigger(id.clone()), b));
     }
+    // Touch regions, and the touch grid while they're being worked on.
+    let purple = Color32::from_rgb(170, 90, 220);
+    let touching = st.tool == Tool::Touch || matches!(st.sel, Some(Sel::Touch(_))) || scene["type"] == "pointclick";
+    if touching {
+        let faint = Stroke::new(1.0, Color32::from_rgba_unmultiplied(170, 90, 220, 110));
+        for c in 1..model::TOUCH_COLS {
+            let x = model::touch_x(c);
+            painter.line_segment([to_screen(x, 0), to_screen(x, 160)], faint);
+        }
+        for r in 1..model::TOUCH_ROWS {
+            painter.line_segment([to_screen(0, r * 16), to_screen(200, r * 16)], faint);
+        }
+    }
+    for (id, t) in scene["touchRegions"].as_object().into_iter().flatten() {
+        let b = model::touch_rect(t);
+        painter.rect_filled(rect(b), 0.0, Color32::from_rgba_unmultiplied(170, 90, 220, 70));
+        let selected = st.sel == Some(Sel::Touch(id.clone()));
+        painter.rect_stroke(rect(b), 0.0, if selected { white } else { Stroke::new(1.0, purple) }, StrokeKind::Inside);
+        painter.text(to_screen(b.0, b.1) + vec2(2.0, 1.0), Align2::LEFT_TOP, t["name"].as_str().unwrap_or(id), FontId::proportional(11.0), Color32::WHITE);
+        hits.push((Sel::Touch(id.clone()), b));
+    }
     let mut draw = |sel: Sel, b: Box4, tex: Option<egui::TextureHandle>| {
         match tex {
             Some(t) => painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE),
@@ -282,13 +310,13 @@ fn canvas(
         let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
         draw(Sel::Actor(id.clone()), b, tex);
     }
-    if is_start {
+    if is_start && scene["type"] != "pointclick" {
         let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
         draw(Sel::Start, b, tex);
         painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, "start", FontId::proportional(12.0), Color32::WHITE);
     }
     // Where doors bring the player in: a faint player, labelled with the scene it comes from.
-    let arrivals = model::arrivals(p, &st.scene);
+    let arrivals = if scene["type"] == "pointclick" { vec![] } else { model::arrivals(p, &st.scene) };
     for a in &arrivals {
         let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), a.x, a.y, "down", None);
         if let Some(t) = tex {
@@ -335,6 +363,12 @@ fn canvas(
                 st.drag = Some(Drag::Trigger(x, y));
                 st.preview = Some((x, y, 1, 1));
             }
+            Tool::Touch => {
+                let c = model::touch_cell(x, y);
+                st.drag = Some(Drag::Touch(c.0, c.1));
+                let cx = model::touch_x(c.0);
+                st.preview = Some((cx, c.1 * 16, model::touch_x(c.0 + 1) - cx, 16));
+            }
             Tool::PlayHere => {
                 st.play_from = Some((x, y));
                 st.tool = Tool::Select;
@@ -356,6 +390,10 @@ fn canvas(
                             Sel::Start => (pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0)),
                             Sel::Actor(id) => (scene["actors"][id]["x"].as_i64().unwrap_or(0), scene["actors"][id]["y"].as_i64().unwrap_or(0)),
                             Sel::Trigger(id) => (scene["triggers"][id]["rect"]["x"].as_i64().unwrap_or(0), scene["triggers"][id]["rect"]["y"].as_i64().unwrap_or(0)),
+                            Sel::Touch(id) => {
+                                let b = model::touch_rect(&scene["touchRegions"][id]);
+                                (b.0, b.1)
+                            }
                             Sel::Arrival { from, trigger } => {
                                 arrivals.iter().find(|a| &a.from == from && &a.trigger == trigger).map_or((0, 0), |a| (a.x, a.y))
                             }
@@ -379,6 +417,11 @@ fn canvas(
                 }
             }
             Drag::Trigger(x0, y0) => st.preview = Some(((*x0).min(x), (*y0).min(y), (x - x0).abs() + 1, (y - y0).abs() + 1)),
+            Drag::Touch(c0, r0) => {
+                let (c1, r1) = model::touch_cell(x, y);
+                let (ca, cb, ra, rb) = ((*c0).min(c1), (*c0).max(c1), (*r0).min(r1), (*r0).max(r1));
+                st.preview = Some((model::touch_x(ca), ra * 16, model::touch_x(cb + 1) - model::touch_x(ca), (rb - ra + 1) * 16));
+            }
             Drag::Resize(id) => h.apply(
                 model::update_scene(p, &sid, |s| {
                     let r = &mut s["triggers"][id]["rect"];
@@ -403,12 +446,24 @@ fn canvas(
                         s["triggers"][id]["rect"]["y"] = ny.max(0).into();
                     }),
                     Sel::Arrival { from, trigger } => model::set_door(p, from, trigger, Some((&sid, nx.clamp(0, 199), ny.clamp(0, 159)))),
+                    Sel::Touch(id) => {
+                        // The cell nearest the dragged top-left corner.
+                        let (c, r) = model::touch_cell(nx + 7, ny + 8);
+                        model::move_touch_region(p, &sid, id, c, r)
+                    }
                 };
                 h.apply(next, Some(&tag));
             }
         }
     }
     if resp.drag_stopped() || (resp.clicked() && st.drag.is_some()) {
+        if let (Some(Drag::Touch(c0, r0)), Some(pos)) = (&st.drag, resp.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()))) {
+            let (x, y) = at(pos);
+            let (np, id) = model::add_touch_region(&h.present, &sid, (*c0, *r0), model::touch_cell(x, y));
+            h.apply(np, None);
+            st.sel = Some(Sel::Touch(id));
+            st.tool = Tool::Select;
+        }
         if let (Some(Drag::Trigger(..)), Some(b)) = (&st.drag, st.preview) {
             let b = if b.2 < 3 && b.3 < 3 { (b.0, b.1, 16, 16) } else { b };
             let (np, id) = model::add_trigger(&h.present, &sid, b.0, b.1, b.2, b.3);
@@ -593,6 +648,43 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 remove_selected(h, st);
             }
         }
+        Some(Sel::Touch(id)) if scene["touchRegions"].get(&id).is_some() => {
+            let t = &scene["touchRegions"][&id];
+            let set = |h: &mut History, field: &str, f: &dyn Fn(&mut Value)| {
+                h.apply(model::update_scene(p, &sid, |s| f(&mut s["touchRegions"][&id])), Some(&format!("touch:{id}:{field}")));
+            };
+            ui.heading("Touch region");
+            let mut name = t["name"].as_str().unwrap_or("").to_owned();
+            let ln = ui.label("Name").id;
+            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+                set(h, "name", &|t| t["name"] = name.clone().into());
+            }
+            let (c, r, cs, rs) = model::touch_cells(t);
+            ui.horizontal(|ui| {
+                if let Some(v) = num(ui, "column", c, 0..=model::TOUCH_COLS - cs) {
+                    set(h, "col", &|t| t["col"] = v.into());
+                }
+                if let Some(v) = num(ui, "row", r, 0..=model::TOUCH_ROWS - rs) {
+                    set(h, "row", &|t| t["row"] = v.into());
+                }
+            });
+            ui.horizontal(|ui| {
+                if let Some(v) = num(ui, "columns", cs, 1..=model::TOUCH_COLS - c) {
+                    set(h, "cols", &|t| t["cols"] = v.into());
+                }
+                if let Some(v) = num(ui, "rows", rs, 1..=model::TOUCH_ROWS - r) {
+                    set(h, "rows", &|t| t["rows"] = v.into());
+                }
+            });
+            ui.weak("The touch screen is a grid of 13 by 10 cells; a tap anywhere in these cells runs the script below.");
+            ui.separator();
+            ui.strong("Scripts");
+            script_ui::slots(ui, h, su, path, &format!("/touchRegions/{id}"), &TOUCH_SLOTS, &at(None));
+            ui.separator();
+            if ui.button("Delete touch region").clicked() {
+                remove_selected(h, st);
+            }
+        }
         Some(Sel::Arrival { from, trigger }) => {
             let Some(a) = model::arrivals(p, &sid).into_iter().find(|a| a.from == from && a.trigger == trigger) else {
                 st.sel = None;
@@ -650,8 +742,24 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                     }
                 }
             }).response.labelled_by(lc6);
+            let lk = ui.label("Kind").id;
+            let pointclick = scene["type"] == "pointclick";
+            let kinds = [(false, "Walk around: the player moves with the D-pad"), (true, "Point and click: no player; taps and menus drive it")];
+            let _ = ComboBox::from_id_salt("scene-kind").width(260.0).selected_text(kinds[pointclick as usize].1).show_ui(ui, |ui| {
+                for (pc, label) in kinds {
+                    if ui.selectable_label(pc == pointclick, label).clicked() && pc != pointclick {
+                        let ty = if pc { "pointclick" } else { "topdown" };
+                        h.apply(model::update_scene(p, &sid, |s| s["type"] = ty.into()), None);
+                    }
+                }
+            }).response.labelled_by(lk);
             let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
-            ui.weak(format!("{} actor(s), {} trigger(s). Select one on the scene to change it.", count("actors"), count("triggers")));
+            ui.weak(format!(
+                "{} actor(s), {} trigger(s), {} touch region(s). Select one on the scene to change it.",
+                count("actors"),
+                count("triggers"),
+                count("touchRegions")
+            ));
             ui.separator();
             variables::locals(ui, h, su, &Owner::Scene(sid.clone()), &scene["variables"], "scene");
             ui.separator();

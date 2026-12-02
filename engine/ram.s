@@ -44,6 +44,7 @@ PAD_A = 7
 PAD2_B = 0
 PAD2_C = 1
 PAD2_D = 3
+PAD2_TAP = 7                    ; the touch screen, as a button
 
 ; Script threads (vm.s)
 MAX_THREADS = 8
@@ -105,6 +106,10 @@ save_bit:   .ds 2               ; the bit being read or written
 save_mask:  .ds 2               ; save_get's bit in the value
 save_idx:   .ds 2               ; the variable or flag being loaded
 save_n:     .ds 1               ; table entries left
+scene_touch: .ds 2              ; the scene's touch script (word), then its regions
+touch_col:  .ds 1               ; the last cell touched
+touch_row:  .ds 1
+tick_count: .ds 2               ; ticks since power-on
 
         .org $E100
 actors:     .ds ACTOR_SIZE * MAX_ACTORS

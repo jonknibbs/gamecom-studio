@@ -367,6 +367,9 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         for a in &s.areas {
             add(r, &s.file, &a.id, Sym::Other("animated area"));
         }
+        for t in &s.touch_regions {
+            add(r, &s.file, &t.id, Sym::Other("touch region"));
+        }
     }
     for s in &p.sprites {
         add(r, &s.file, &s.id, Sym::Other("sprite"));
@@ -483,7 +486,8 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         // Scene changes place the player; only the start scene's record is used as is.
         let (x, y) = if s.id == p.start_scene { (p.start.0 + hx, p.start.1 + hy) } else { (0, 0) };
         recs.push(ActorRec {
-            flags: "F_ACTIVE | F_VISIBLE | F_PLAYER",
+            // A point-and-click scene has no player: its record stays inactive.
+            flags: if s.pointclick { "0" } else { "F_ACTIVE | F_VISIBLE | F_PLAYER" },
             sprite: player_sprite.unwrap_or(0),
             x,
             y,
@@ -656,6 +660,14 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
                 }
             }
         }
+        let taps = s.touch_regions.iter().filter_map(|t| t.tap.as_ref().map(|sc| (format!("g_tap_{}", t.id), sc)));
+        for (label, sc) in taps.chain(s.touch.as_ref().map(|sc| (format!("g_st_{}", s.id), sc))) {
+            match g.compile(&cx, &label, &[], Some(sc), End::Stop) {
+                Ok(b) => bodies.push((label.clone(), b)),
+                Err(e) => fail(r, e),
+            }
+            entries.push((s.file.clone(), label));
+        }
         if threads > engine::ram::MAX_THREADS {
             r.error(&s.file, format!("{threads} scripts run at the start of the scene; the engine runs {}", engine::ram::MAX_THREADS));
         }
@@ -778,6 +790,14 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         for a in recs {
             line(&format!("        .db {}, {}, {}, {}, {}", a.flags, a.sprite, a.x, a.y, a.dir as u8));
             line(&format!("        .dw {}", a.talk.as_deref().unwrap_or("0")));
+        }
+        // Touch: the scene's script for a tap outside the regions, then the regions.
+        line(&format!("        .dw {}", sc.touch.as_ref().map_or("0".into(), |_| format!("g_st_{}", sc.id))));
+        line(&format!("        .db {}", sc.touch_regions.len()));
+        for t in &sc.touch_regions {
+            let tap = t.tap.as_ref().map_or("0".into(), |_| format!("g_tap_{}", t.id));
+            line(&format!("        .db {}, {}, {}, {}", t.col, t.row, t.cols, t.rows));
+            line(&format!("        .dw {tap}"));
         }
     }
     line("");

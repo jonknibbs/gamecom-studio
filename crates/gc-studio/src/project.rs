@@ -177,7 +177,25 @@ pub struct Scene {
     pub areas: Vec<Area>,
     pub init: Option<Script>,
     pub update: Option<Script>,
+    /// A point-and-click scene: no player; taps and menus drive it.
+    pub pointclick: bool,
+    pub touch_regions: Vec<TouchRegion>,
+    /// Runs on a tap outside every touch region.
+    pub touch: Option<Script>,
 }
+
+/// A block of cells on the 13x10 touch grid, and what a tap on it runs.
+pub struct TouchRegion {
+    pub id: String,
+    pub col: u8,
+    pub row: u8,
+    pub cols: u8,
+    pub rows: u8,
+    pub tap: Option<Script>,
+}
+
+pub const TOUCH_COLS: u8 = 13;
+pub const TOUCH_ROWS: u8 = 10;
 
 pub struct Actor {
     pub id: String,
@@ -532,10 +550,29 @@ fn local_vars(n: &N, max: usize) -> Result<Vec<(String, i32)>, String> {
 fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     check_header(n, "gcs-scene")?;
     let t = n.req("type")?;
-    if t.str()? != "topdown" {
-        return Err(t.err(format!("\"{}\" scenes: {LATER}", t.str()?)));
+    let pointclick = match t.str()? {
+        "topdown" => false,
+        "pointclick" => true,
+        other => return Err(t.err(format!("\"{other}\" scenes: {LATER}"))),
+    };
+    let mut touch_regions = vec![];
+    if let Some(regions) = n.get("touchRegions") {
+        for (id, g) in regions.obj()? {
+            let col = g.req("col")?.int_in(0, TOUCH_COLS as i64 - 1)? as u8;
+            let row = g.req("row")?.int_in(0, TOUCH_ROWS as i64 - 1)? as u8;
+            let cols = g.opt_int_in("cols", 1, TOUCH_COLS as i64)?.unwrap_or(1) as u8;
+            let rows = g.opt_int_in("rows", 1, TOUCH_ROWS as i64)?.unwrap_or(1) as u8;
+            if col + cols > TOUCH_COLS || row + rows > TOUCH_ROWS {
+                return Err(g.err("goes past the edge of the 13x10 touch grid"));
+            }
+            let scripts = g.get("scripts");
+            let tap = script(file, scripts.as_ref().and_then(|s| s.get("tap")));
+            touch_regions.push(TouchRegion { id: id.to_owned(), col, row, cols, rows, tap });
+        }
     }
-    unsupported(n, "touchRegions", "touch regions")?;
+    if touch_regions.len() > 32 {
+        return Err(n.err("a scene has at most 32 touch regions"));
+    }
     let mut grid = vec![0u8; GRID_W * GRID_H];
     if let Some(c) = n.get("collision") {
         let rows = c.arr()?;
@@ -612,9 +649,6 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         }
     }
     let scripts = n.get("scripts");
-    if let Some(s) = &scripts {
-        unsupported(s, "touch", "touch scripts")?;
-    }
     let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
     let _ = r;
     Ok(Scene {
@@ -628,6 +662,9 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         areas,
         init: slot("init"),
         update: slot("update"),
+        pointclick,
+        touch_regions,
+        touch: slot("touch"),
     })
 }
 

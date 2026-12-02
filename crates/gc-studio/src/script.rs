@@ -533,10 +533,10 @@ impl Sc<'_, '_, '_> {
                 self.b(d);
             }
             "input.wait" => {
-                if e.opt_bool("touch", false)? {
-                    return Err(e.err(format!("waiting for a tap: {LATER}")));
-                }
                 let (mut pad, mut pad2) = (0u8, 0u8);
+                if e.opt_bool("touch", false)? {
+                    pad2 |= 0x80; // the engine reports a tap as pad2 bit 7
+                }
                 for b in e.req("buttons")?.arr()? {
                     let name = b.str()?;
                     let &(_, p, p2) =
@@ -786,8 +786,16 @@ impl Sc<'_, '_, '_> {
             let id = c.str()?;
             return Err(c.err(format!("\"{id}\" is not a constant")));
         }
-        if e.get("engine").is_some() {
-            return Err(e.err(format!("engine values: {LATER}")));
+        if let Some(v) = e.get("engine") {
+            let n = match v.str()? {
+                "touch_col" => "ENGINE_TOUCH_COL",
+                "touch_row" => "ENGINE_TOUCH_ROW",
+                "tick" => "ENGINE_TICK",
+                other => return Err(v.err(format!("the engine value \"{other}\": {LATER}"))),
+            };
+            self.op("ENGINE", 1);
+            self.b(n);
+            return Ok(());
         }
         if let Some(a) = e.get("actor") {
             let a = self.actor(&a)?;

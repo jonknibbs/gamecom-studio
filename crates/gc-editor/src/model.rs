@@ -186,6 +186,54 @@ pub fn add_trigger(p: &Project, scene: &str, x: i64, y: i64, w: i64, h: i64) -> 
     (p, id)
 }
 
+/// The touch grid: 13 columns over 200 pixels, 10 rows of 16.
+pub const TOUCH_COLS: i64 = 13;
+pub const TOUCH_ROWS: i64 = 10;
+
+/// The screen x where touch column `c` starts (c = 13: the right edge).
+pub fn touch_x(c: i64) -> i64 {
+    (c * 200 + TOUCH_COLS - 1) / TOUCH_COLS
+}
+
+/// The touch cell holding screen pixel x, y (as the emulator maps the stylus).
+pub fn touch_cell(x: i64, y: i64) -> (i64, i64) {
+    (x.clamp(0, 199) * TOUCH_COLS / 200, y.clamp(0, 159) * TOUCH_ROWS / 160)
+}
+
+/// A touch region's cells: col, row, cols, rows.
+pub fn touch_cells(t: &Value) -> (i64, i64, i64, i64) {
+    let g = |k: &str, d: i64| t[k].as_i64().unwrap_or(d);
+    (g("col", 0), g("row", 0), g("cols", 1), g("rows", 1))
+}
+
+/// Its screen rectangle: x, y, w, h.
+pub fn touch_rect(t: &Value) -> (i64, i64, i64, i64) {
+    let (c, r, cs, rs) = touch_cells(t);
+    (touch_x(c), r * 16, touch_x(c + cs) - touch_x(c), rs * 16)
+}
+
+/// Add a touch region over the cells from (c0, r0) to (c1, r1), either way round.
+pub fn add_touch_region(p: &Project, scene: &str, (c0, r0): (i64, i64), (c1, r1): (i64, i64)) -> (Project, String) {
+    let id = new_id(p, "tr");
+    let n = scene_by_id(p, scene).map_or(0, |s| s.scene["touchRegions"].as_object().map_or(0, |o| o.len())) + 1;
+    let (col, row) = (c0.min(c1), r0.min(r1));
+    let (cols, rows) = ((c0 - c1).abs() + 1, (r0 - r1).abs() + 1);
+    let p = update_scene(p, scene, |s| {
+        insert(s, "touchRegions", &id, json!({ "name": format!("Touch {n}"), "col": col, "row": row, "cols": cols, "rows": rows }))
+    });
+    (p, id)
+}
+
+/// Move a touch region so its top-left cell is (col, row), kept on the grid.
+pub fn move_touch_region(p: &Project, scene: &str, id: &str, col: i64, row: i64) -> Project {
+    update_scene(p, scene, |s| {
+        let t = &mut s["touchRegions"][id];
+        let (_, _, cs, rs) = touch_cells(t);
+        t["col"] = col.clamp(0, TOUCH_COLS - cs).into();
+        t["row"] = row.clamp(0, TOUCH_ROWS - rs).into();
+    })
+}
+
 /// What a trigger does when entered, as the editor can show it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Door {

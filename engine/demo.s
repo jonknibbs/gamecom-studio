@@ -35,6 +35,8 @@ scene_room:
         .dw 0
         .db F_ACTIVE | F_VISIBLE | F_SOLID, SPR_MAN, 140, 60, DIR_DOWN
         .dw man_talk
+        .dw 0                   ; touch: no script for a tap, no touch regions
+        .db 0
 
 scene_garden:
         .db GARDEN
@@ -46,6 +48,8 @@ scene_garden:
         .db 1
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 100, 130, DIR_DOWN
         .dw 0
+        .dw 0
+        .db 0
 
 ; ---------------------------------------------------------------- scripts
 ; The doors.

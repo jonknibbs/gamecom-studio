@@ -377,7 +377,9 @@ pub struct Slot {
 
 pub const ACTOR_SLOTS: [(&str, &str); 3] = [("interact", "when talked to"), ("init", "at the start"), ("update", "every tick")];
 pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
-pub const SCENE_SLOTS: [(&str, &str); 2] = [("init", "on entering the scene"), ("update", "every tick")];
+pub const SCENE_SLOTS: [(&str, &str); 3] =
+    [("init", "on entering the scene"), ("update", "every tick"), ("touch", "when tapped elsewhere")];
+pub const TOUCH_SLOTS: [(&str, &str); 1] = [("tap", "when tapped")];
 
 pub fn slots(p: &Project) -> Vec<Slot> {
     let mut out = vec![];
@@ -396,6 +398,12 @@ pub fn slots(p: &Project) -> Vec<Slot> {
             for (slot, when) in TRIGGER_SLOTS {
                 let place = format!("{}: {}, {when}", s.name(), t["name"].as_str().unwrap_or(id));
                 out.push(Slot { file: s.path.clone(), list: format!("/triggers/{id}/scripts/{slot}"), place, at: at(None) });
+            }
+        }
+        for (id, t) in s.scene["touchRegions"].as_object().into_iter().flatten() {
+            for (slot, when) in TOUCH_SLOTS {
+                let place = format!("{}: {}, {when}", s.name(), t["name"].as_str().unwrap_or(id));
+                out.push(Slot { file: s.path.clone(), list: format!("/touchRegions/{id}/scripts/{slot}"), place, at: at(None) });
             }
         }
     }

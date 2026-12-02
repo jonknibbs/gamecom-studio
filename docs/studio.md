@@ -90,6 +90,11 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `scene.change`, `input.wait` (buttons), `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `raw.bytecode`. Disabled events are left out.
 
+Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
+scripts, the scene's `touch` script for a tap outside them, `input.wait` with `"touch": true`,
+and the engine values `touch_col`, `touch_row` and `tick` in expressions (`engine.touch_col`
+in the editor).
+
 Saves: variables with `"saved": true` go in the BIOS save record, packed (a flag 1 bit, a
 number with `min` and `max` the bits that range needs, else 16), with `save.layoutVersion`.
 A game that saves needs a program id other than 0000; the save events need a saved variable.
@@ -102,7 +107,7 @@ compile time with the engine's 16-bit rules.
 
 | What | When |
 |---|---|
-| `pointclick` scenes, touch regions, scene `touch` scripts, `input.wait` with `touch` | phase 6 (touch) |
+| engine values `scene` and `choice`; touch picking a `text.choice` option | with the engine features they need |
 | sound and music events, frame sound events, the WAV converter | phase 6 (the sound driver comes first) |
 | password events | phase 6 |
 | `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
@@ -122,6 +127,7 @@ ignored with a warning.
 | saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
 | actors per scene (player, actors, animated areas) | 16 |
 | triggers per scene | 16 |
+| touch regions per scene | 32 |
 | threads at a scene's start (init, actor init and update threads, scene update) | 8 |
 | stack per thread | 16 words |
 | distinct sprite frames | 256 |

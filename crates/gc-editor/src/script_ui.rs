@@ -588,17 +588,28 @@ impl Cx<'_> {
             "input.wait" => {
                 ui.label("Wait until one of these is pressed:");
                 let cur: Vec<String> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect();
+                let touch = e["touch"] == true;
                 ui.horizontal_wrapped(|ui| {
                     for b in BUTTONS {
                         let mut on = cur.iter().any(|c| c == b);
                         if ui.checkbox(&mut on, b).changed() {
                             let next: Vec<&str> = BUTTONS.iter().copied().filter(|x| if *x == b { on } else { cur.iter().any(|c| c == x) }).collect();
-                            if !next.is_empty() {
+                            if !next.is_empty() || touch {
                                 self.set(id, "buttons", |e| e["buttons"] = json!(next));
                             }
                         }
                     }
                 });
+                let mut tap = touch;
+                if ui.checkbox(&mut tap, "a tap on the screen counts too").changed() && (tap || !cur.is_empty()) {
+                    self.set(id, "touch", |e| {
+                        if tap {
+                            e["touch"] = true.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("touch");
+                        }
+                    });
+                }
             }
             "save.save" | "save.load" | "save.if_saved" | "save.erase" => {
                 ui.weak(match ty {

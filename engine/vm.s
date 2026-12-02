@@ -59,7 +59,11 @@ OP_SAVE = 40                    ; table: write the saved variables into the BIOS
 OP_LOADSAVE = 41                ; table: read them back and push 1, or push 0 if no save
 OP_HASSAVE = 42                 ; table: push 1 if there is a save, else 0
 OP_ERASE = 43                   ; table: the record no longer counts as a save
-VM_OP_COUNT = 44
+OP_ENGINE = 44                  ; value: push an engine value (ENGINE_*)
+VM_OP_COUNT = 45
+ENGINE_TOUCH_COL = 0            ; the last touch cell
+ENGINE_TOUCH_ROW = 1
+ENGINE_TICK = 2                 ; ticks since power-on
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -198,7 +202,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_wait, op_waitv, op_waitbtn, op_lock, op_unlock, op_amove, op_apos
         .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
         .dw op_text, op_choice, op_pick, op_put, op_aget, op_amovev, op_aposv, op_afacea
-        .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase
+        .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -626,8 +630,12 @@ op_amove:
         mov r0, (rr12)+
         mov A_TY(rr10), r0
         mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .gone       ; not active (no player in a point-and-click scene): it
+                                ; would never arrive, so don't wait for it
         or r0, #F_MOVING
         mov A_FLAGS(rr10), r0
+        br amove_wait
+.gone:  jmp vm_next
 amove_wait:
         movw rr0, rr10          ; T_ARG = actor index = (rr10 - actors) / 32
         subw rr0, #actors
@@ -780,11 +788,14 @@ op_amovev:
         mov A_TX(rr10), r0
         mov A_TY(rr10), r1
         mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .gone       ; not active: no walk, no wait
         or r0, #F_MOVING
         mov A_FLAGS(rr10), r0
         mov r0, (rr12)+         ; 1: wait until it arrives
         cmp r0, #0
         jmp nz, amove_wait
+        jmp vm_next
+.gone:  addw rr12, #1            ; skip the wait operand
         jmp vm_next
 
 op_aposv:
@@ -838,6 +849,22 @@ op_starta:
 .go:    call vm_word
         call thread_start
         jmp vm_next
+
+op_engine:
+        mov r4, (rr12)+
+        clr r0
+        mov r1, touch_col
+        cmp r4, #ENGINE_TOUCH_COL
+        jmp z, push_next
+        mov r1, touch_row
+        cmp r4, #ENGINE_TOUCH_ROW
+        jmp z, push_next
+        cmp r4, #ENGINE_TICK
+        br nz, .none
+        movw rr0, tick_count
+        jmp push_next
+.none:  movw rr0, #0
+        jmp push_next
 
 op_scenev:
         clr r4

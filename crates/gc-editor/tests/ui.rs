@@ -362,3 +362,76 @@ fn the_budget_bar_follows_the_edits() {
     assert!(h.query_by_label("Save data").is_some(), "the save data meter");
     shot(&mut h, "budget-3-saved");
 }
+
+#[test]
+fn a_touch_region_made_with_the_mouse_runs_when_tapped() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+
+    // Drag over two cells of the touch grid with the Touch tool.
+    h.get_by_label("Touch").click();
+    h.run();
+    press(&mut h, 16.0, 20.0, true);
+    for i in 1..=6 {
+        let pos = on_canvas(&h, 16.0 + 5.0 * i as f32, 20.0);
+        h.event(Event::PointerMoved(pos));
+        h.run();
+    }
+    press(&mut h, 46.0, 20.0, false);
+    let room = scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+    let (id, t) = room["touchRegions"].as_object().expect("a touch region").iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();
+    assert_eq!((t["col"].as_i64(), t["row"].as_i64(), t["cols"].as_i64(), t["rows"].as_i64()), (Some(1), Some(1), Some(2), Some(1)));
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(Sel::Touch(id.clone())));
+    shot(&mut h, "touch-1-region");
+
+    // Its script: + Event > Variables > Add to a variable.
+    h.get_all_by_label("+ Event").last().unwrap().click();
+    h.run();
+    h.get_all_by_label("Variables").last().unwrap().click(); // the menu's, not the nav's
+    h.run();
+    h.get_by_label("Add to a variable").click();
+    h.run();
+    let room = scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+    let tap = room["touchRegions"][&id]["scripts"]["tap"].as_array().expect("a tap script").clone();
+    let var = tap[0]["var"].as_str().unwrap().to_owned();
+    shot(&mut h, "touch-2-script");
+
+    // A point-and-click room: no player, the touch grid shown.
+    h.key_press(Key::Escape);
+    click(&mut h, 100.0, 150.0); // nothing there: the scene's own inspector
+    h.get_by_label("Kind").click();
+    h.run();
+    h.get_by_label("Point and click: no player; taps and menus drive it").click();
+    h.run();
+    assert_eq!(scene_by_id(h.state().project(), "sc_room").unwrap().scene["type"], "pointclick");
+    shot(&mut h, "touch-3-pointclick");
+
+    if gc_editor::play::default_bios_dir().is_none() {
+        return;
+    }
+    h.get_by_label("Play").click();
+    for _ in 0..40 {
+        h.step();
+    }
+    let value = |h: &Harness<App>| {
+        let c = h.state().console().unwrap();
+        c.read(c.watch.iter().find(|w| w.id == var).unwrap())
+    };
+    let before = value(&h);
+    // Tap the region's cells with the mouse on the game's screen.
+    let (r, scale) = h.state().screen_rect.unwrap();
+    let pos = r.min + egui::vec2(25.0 * scale, 20.0 * scale);
+    h.event(Event::PointerMoved(pos));
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    for _ in 0..3 {
+        h.step();
+    }
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    for _ in 0..3 {
+        h.step();
+    }
+    assert_eq!(value(&h), before + 1, "the tap ran the region's script");
+    shot(&mut h, "touch-4-tapped");
+}

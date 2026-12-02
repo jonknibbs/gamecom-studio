@@ -167,6 +167,7 @@ scene_start:
         popw rr2
         addw rr10, #ACTOR_SIZE
         dbnz r5, .a
+        movw scene_touch, rr2   ; the touch script and regions follow the actors
         call trig_mask          ; the triggers the player starts in don't fire
         movw trig_in, rr10
         movw rr0, scene_init
@@ -218,6 +219,10 @@ update: call read_input
         dbnz r5, .a
         call check_triggers
         call check_talk
+        call check_tap
+        movw rr0, tick_count
+        addw rr0, #1
+        movw tick_count, rr0
         jmp run_threads
 
 ; Walk the actor at rr10 one pixel toward A_TX, A_TY (x first), animating as it goes.
@@ -259,6 +264,9 @@ step_move:
 ; player faces (its hitbox overlaps the player's moved 4 pixels that way), unless that
 ; actor's script is already running.
 check_talk:
+        movw rr10, #actors      ; no player (a point-and-click scene): nobody to talk
+        mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .no
         mov r0, lock
         or r0, text_open
         cmp r0, #0
@@ -302,6 +310,49 @@ check_talk:
         br nz, .no
         movw rr0, A_SCRIPT(rr12)
         jmp thread_start
+
+; A new tap starts the tap script of the touch region it is in or, outside every region,
+; the scene's touch script. Not while the text box is open or the player is locked.
+check_tap:
+        mov r0, pad2_new
+        bbc r0, #PAD2_TAP, .no
+        mov r0, lock
+        or r0, text_open
+        cmp r0, #0
+        br nz, .no
+        movw rr12, scene_touch
+        mov r0, (rr12)+         ; the scene's touch script
+        mov r1, (rr12)+
+        movw rr10, rr0
+        mov r7, (rr12)+         ; regions
+        cmp r7, #0
+        br z, .scene
+        mov r2, touch_col
+        mov r3, touch_row
+.r:     mov r0, 0(rr12)         ; col <= touch_col < col + cols
+        mov r4, 2(rr12)
+        cmp r2, r0
+        br c, .next
+        add r0, r4
+        cmp r2, r0
+        br nc, .next
+        mov r1, 1(rr12)         ; row <= touch_row < row + rows
+        mov r4, 3(rr12)
+        cmp r3, r1
+        br c, .next
+        add r1, r4
+        cmp r3, r1
+        br nc, .next
+        movw rr0, 4(rr12)       ; the region's tap script
+        br .start
+.next:  addw rr12, #6
+        dbnz r7, .r
+.scene: movw rr0, rr10
+.start: cmpw rr0, #0
+        br z, .no
+        mov r2, #SELF
+        jmp thread_start
+.no:    ret
 
 ; The actor at rr10 walks PLAYER_SPEED pixels per tick with the D-pad (a pixel at a time,
 ; carrying the fraction over to the next tick) and faces the way it is told (left/right
@@ -667,12 +718,58 @@ read_input:
         and r3, r0
         mov pad_new, r3
         mov pad, r0
-        mov r3, pad2
+        call read_touch
+        cmp r0, #$FF
+        br z, .up
+        or r1, #1 << PAD2_TAP   ; touching: a button of its own
+.up:    mov r3, pad2
         com r3
         and r3, r1
         mov pad2_new, r3
         mov pad2, r1
         ret
+
+; Scan the 13 columns of the touch grid. Pressed: touch_col, touch_row = the cell (the
+; lowest row in the first column found) and r0 = the column; not pressed: r0 = $FF. Each
+; column is selected by clearing its bit (2-14) in the P2:P1 input mux, then its rows read
+; active low: 0-7 on P0, 8-9 on P1 bits 0-1. Uses rr2, r4, r7; keeps r1.
+read_touch:
+        movw rr2, #touch_cols
+        clr r7                  ; the column
+.col:   mov r4, (rr2)+
+        mov P1, r4
+        mov r4, (rr2)+
+        mov P2, r4
+        mov r4, P0
+        com r4
+        cmp r4, #0
+        br nz, .row
+        mov r4, P1
+        com r4
+        and r4, #3
+        cmp r4, #0
+        br z, .next
+        mov r0, #8              ; rows 8-9
+        br .bit
+.row:   clr r0
+.bit:   bbs r4, #0, .found
+        srl r4
+        inc r0
+        br .bit
+.found: mov touch_row, r0
+        mov touch_col, r7
+        mov r0, r7
+        br .idle
+.next:  inc r7
+        cmp r7, #13
+        br nz, .col
+        mov r0, #$FF
+.idle:  mov P2, #$FF            ; deselect every column (the mux FFFF), P2 first: a column
+        mov P1, #$FF            ; left selected would turn the next pad read into its rows
+        ret
+touch_cols:                     ; P1, P2 for each column
+        .db $FB, $FF, $F7, $FF, $EF, $FF, $DF, $FF, $BF, $FF, $7F, $FF
+        .db $FF, $FE, $FF, $FD, $FF, $FB, $FF, $F7, $FF, $EF, $FF, $DF, $FF, $BF
 
 ; ---------------------------------------------------------------- drawing
 ; Draw one frame on the back page: restore what every actor covered the last time this

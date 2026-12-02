@@ -61,6 +61,18 @@ Pause Sound A, active low) and P1 bits 0-1 (B C). It then writes P2=`FF` and rea
 0-1 (Power D). `joy` has the same bit layout as `gc_core::button`, and `joy_new` holds the
 buttons pressed since the last tick.
 
+**Touch.** The stylus selects a cell on a 13x10 grid (columns about 15 pixels wide, rows
+16; the emulator's mapping, still tentative). `read_touch` scans it every tick: a column is
+selected by clearing its bit (2-14) in the `P2:P1` input mux, then its rows read active low,
+0-7 on P0 and 8-9 on P1 bits 0-1; afterwards the mux goes back to `FFFF`, P2 first (a column
+left selected makes the next pad read return its rows: a phantom B or C, and a dead D-pad,
+while the stylus is held). A touch is reported as a button of its own, `pad2` bit 7
+(`PAD2_TAP`), so a new tap shows in `pad2_new` and a script waiting for buttons can wait for
+it too; the cell goes in `touch_col` and `touch_row` and stays there after the stylus lifts.
+On a new tap, unless the text box is open or the player is locked, `check_tap` starts the
+tap script of the touch region holding the cell or, outside every region, the scene's touch
+script (owned by the scene). Holding the stylus down is one tap.
+
 ## RAM (extended RAM, `E000-F7FF`)
 
 | Address | What |
@@ -106,7 +118,10 @@ carries over from tick to tick).
 - **Scene:** background image bank (DMBR); collision grid (word); init script (word, 0:
   none); triggers (count, at most 16, then 8 bytes each: x, y, w, h, enter script word, leave
   script word, 0: none); actors (count, then flags, sprite, x, y, facing and talk script word
-  each). Actor 0 is the player. When the player's hitbox comes to overlap a trigger, its
+  each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
+most 32, then 6 bytes each: column, row, columns, rows, tap script word). Actor 0 is the
+player; a point-and-click scene's player record is inactive (flags 0), so nothing moves,
+draws, talks or steps on triggers as the player. When the player's hitbox comes to overlap a trigger, its
   enter script starts (owned by the scene); when it stops overlapping, its leave script
   does. The triggers the player is in when a scene starts don't fire. A door is a trigger
   whose enter script changes scene.
@@ -157,7 +172,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 - **Actor operands** are scene actor indexes (0 = the player) or `SELF` ($FF): the owner,
   or the player for scene scripts. Scene scripts' actor variables are the player's.
 - **Scripted walks** move one pixel per tick, x first, with the walk animation, ignoring
-  collision.
+  collision. A walk for an inactive actor (the absent player of a point-and-click scene) does
+  nothing and doesn't wait, and without a player, A talks to no one.
 
 | Op | Name | Operands | Effect |
 |---|---|---|---|
@@ -193,6 +209,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 41 | LOADSAVE | table | if the record holds a save: read them back, push 1; else change nothing, push 0 |
 | 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
 | 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
+| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
