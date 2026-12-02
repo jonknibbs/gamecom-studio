@@ -46,6 +46,11 @@ crates/gc-editor
   assets.rs    sprites and backgrounds: import (PNG, Aseprite tags), import settings,
                animations, facing layouts, frames, uses, the ROM cost, the preview's timing
   assets_ui.rs the Sprites and Backgrounds views
+  music.rs     music and sound effects: new files, the tracker's rows (checked as the
+               compiler does), instruments (waveform, volume envelope), recordings (WAV)
+  music_ui.rs  the Music and Sounds views
+  preview.rs   Preview: a small cart that plays the sound as it starts, in the emulator
+  audio.rs     the speakers (cpal): the emulator's 48 kHz samples at the device's rate
   config.rs    the BIOS folder and the last project, kept between runs
   settings.rs, world.rs, scene.rs   the views
 ```
@@ -80,6 +85,7 @@ crates/gc-editor
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
 | 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | done; left for later: chosen values before Play from here, scene and actor variables in the watch |
+| 7 | Music and sounds (phase 6): the tracker, instruments, recordings, Preview through the speakers | started; left: a playhead in the tracker, previewing from a row, a faster Preview start |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
@@ -121,8 +127,7 @@ frame events (they wait for the engine), and the image bank map in Settings.
   event, indented under If, Else and Repeat. Click a line to open its form; "..." moves,
   duplicates, copies, pastes after, disables or deletes it; **+ Event** adds one from a menu
   (Text, Control, Variables, Actors, Scene, Input, Sound, Save, Other). Sound: play music,
-  stop the music, play a sound effect (from `music/` and `sounds/`; there is no music
-  editor yet). Save: save the game, load
+  stop the music, play a sound effect (from `music/` and `sounds/`). Save: save the game, load
   the save, if there's a save (then and else), erase the save. Variable dropdowns end with
   "+ New variable" (or flag), named right there. Text checks each box as the build does;
   `{$id}` prints a variable.
@@ -157,6 +162,23 @@ frame events (they wait for the engine), and the image bank map in Settings.
   which can be changed (the colours swap); a picture of more colours has dithering,
   brightness and contrast. Sprites have the same settings. A sprite or background that's used
   can't be deleted; the message says where it's used.
+- **Music** and **Sounds** (left, **+ Music**, **+ Sound**): new music is a lead over a bass
+  line, 16 rows; a new sound effect a rising blip. The tracker has a row per step and a
+  column per channel (music: Tone 1, Tone 2, then Noise, added with **+ Channel**; an effect:
+  the channel it takes from the music). A cell is text: `C4 lead` (a note and its
+  instrument), `C4` (the channel's last instrument), `off`, or `-` to hold. Mistakes turn
+  red, with the compiler's message above the grid and on hover. Down and Enter go to the next
+  row (adding one at the end), Up to the one before; right-click a row number to insert or
+  delete a row. **Ticks per row** sets the speed (shown in ms and beats a minute); music can
+  loop. **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
+  it), draw its waveform (32 steps, -8 to 7; presets Square, Pulse, Triangle, Saw, Sine) and
+  its volume envelope (a level 0-31 a tick, the last held; its length; presets) with the
+  mouse, a stroke an undo step. A sound effect can be **a recording** instead (Use a
+  recording...: a WAV file, kept in `sounds/`; Use notes instead goes back). **Preview**
+  plays it through the speakers as the game will: the editor builds a small cart that plays
+  it as it starts and runs it in the emulator under the BIOS, so it starts about a second
+  later and plays what you last previewed (press it again after a change). It stops when
+  you leave the view or press Play.
 - **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
   `gcs studio build` does; a project not saved yet asks where to put it. Enter in a New
   dialog's name field is Create.
@@ -208,6 +230,24 @@ frame events (they wait for the engine), and the image bank map in Settings.
   text printing a variable) builds and runs in the emulator; the test reads the variables
   through the live watch after each talk, then writes a number and clears a flag through it,
   and the next talk acts on both.
+- `src/music.rs`: new music and effects build; rows inserted, deleted and typed in every
+  channel; channels added up to three; each row checked with the compiler's messages (and a
+  bad file fails the build); instruments added, renamed (rows follow, notes and duplicates
+  refused) and deleted only when unused; waveform presets span -8 to 7; an effect made a
+  recording and back (the WAV kept, replaced in place and removed); delete refused while an
+  event plays it. `src/audio.rs`: the speaker queue waits to fill, resamples and runs dry.
+  `src/preview.rs`: the preview cart plays the sound as its scene starts; under the BIOS,
+  nothing is sent while the console starts, then the music is heard and the chip's tone
+  channel is on.
+- `tests/music.rs` (egui_kittest): + Music, rows typed into the tracker by their accessible
+  names (`Tone 1 row 1`), a mistake shown above the grid and fixed, Down from the last row
+  adding one with the keyboard following, Down and Up from a middle row moving one row,
+  + Channel, and five undos back to the template. A stroke across the waveform sets every
+  step it crosses and undoes as one step; a preset; an envelope drawn as a fade; an
+  instrument renamed with its rows, also by picking another instrument to leave the field.
+  A hand-edited file the build refuses (four channels, an empty envelope) opens and can be
+  drawn on. + Sound: the channel changed to Noise, then Delete sound. Screenshots are
+  `gcstudio-music-*.png`.
 - `tests/ui.rs` (egui_kittest, rendered with wgpu): the real window, driven by mouse and
   keyboard events, in five tests. The first opens the room, selects the old man by clicking
   him on the canvas, drags him, undoes the drag in one step and paints a wall. The second

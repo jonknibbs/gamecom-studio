@@ -16,6 +16,7 @@ gc-core.workspace = true
 gc-pack.workspace = true
 eframe = "0.37.0"
 rfd = "0.18.0"
+cpal = "0.15"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 egui = "0.37"
 

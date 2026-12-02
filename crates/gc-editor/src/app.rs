@@ -7,15 +7,18 @@ use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, TextureOptions, 
 
 use crate::assets::Kind;
 use crate::assets_ui::{BackgroundUi, SpriteUi};
+use crate::audio::Output;
 use crate::config::Config;
 use crate::history::History;
 use crate::images::Images;
+use crate::music_ui::{MusicUi, PreviewState};
 use crate::play::{Console, KEYS, default_bios_dir, watch_list};
+use crate::preview::Preview;
 use crate::project::{Project, changed_paths, read_folder, save_to_folder};
 use crate::scene::SceneUi;
 use crate::script_ui::ScriptUi;
 use crate::world::WorldUi;
-use crate::{assets, assets_ui, model, scene, settings, template, variables, world};
+use crate::{assets, assets_ui, model, music, music_ui, scene, settings, template, variables, world};
 
 #[derive(Clone, PartialEq, Eq)]
 enum View {
@@ -27,12 +30,16 @@ enum View {
     Script(String),
     Sprite(String),
     Background(String),
+    /// Music or a sound effect, by id.
+    Music(String),
 }
 
 enum Dialog {
     NewProject(String),
     NewScene(String),
     NewScript(String),
+    /// New music (true) or a new sound effect (false), and its name.
+    NewSound(bool, String),
     /// Replacing the project would lose unsaved changes: ask first.
     Discard(Project, Option<PathBuf>),
     /// A PNG sheet to import as a sprite: the size of its frames.
@@ -61,6 +68,7 @@ pub struct App {
     scene_ui: Option<SceneUi>,
     sprite_ui: Option<SpriteUi>,
     background_ui: Option<BackgroundUi>,
+    music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
@@ -71,6 +79,10 @@ pub struct App {
     /// The project as last seen, and when it changed (seconds): builds wait for a pause.
     seen: Option<(Project, f64)>,
     console: Option<Console>,
+    /// Music or a sound effect playing in the editor.
+    preview: Option<Preview>,
+    /// The speakers, opened the first time something is previewed.
+    audio: Option<Result<Output, String>>,
     screen: Option<egui::TextureHandle>,
     /// Where the game's screen was last drawn, and its scale (for tests).
     pub screen_rect: Option<(egui::Rect, f32)>,
@@ -91,6 +103,7 @@ impl App {
             scene_ui: None,
             sprite_ui: None,
             background_ui: None,
+            music_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
             build: None,
@@ -98,6 +111,8 @@ impl App {
             usage: None,
             seen: None,
             console: None,
+            preview: None,
+            audio: None,
             screen: None,
             screen_rect: None,
             config,
@@ -128,7 +143,56 @@ impl App {
             View::Script(id) => format!("script:{id}"),
             View::Sprite(id) => format!("sprite:{id}"),
             View::Background(id) => format!("background:{id}"),
+            View::Music(id) => match music::find(self.project(), id) {
+                Some(s) if !s.is_music() => format!("sound:{id}"),
+                _ => format!("music:{id}"),
+            },
         }
+    }
+
+    pub fn music_ui(&self) -> Option<&MusicUi> {
+        self.music_ui.as_ref()
+    }
+
+    pub fn preview(&self) -> Option<&Preview> {
+        self.preview.as_ref()
+    }
+
+    /// Hear music or a sound effect: its preview cart in the emulator, sent to the speakers.
+    pub fn start_preview(&mut self, id: &str) {
+        self.stop_preview();
+        let Some(bios) = self.config.bios_dir.clone().or_else(default_bios_dir) else {
+            self.note = "Preview needs your console's BIOS dumps: choose the folder that holds them (BIOS...).".into();
+            return;
+        };
+        match Preview::new(&bios, self.project(), id) {
+            Ok(pv) => {
+                self.console = None;
+                if !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+                    self.audio = Some(Output::new());
+                }
+                if let Some(Err(e)) = &self.audio {
+                    self.note = format!("No sound: {e}.");
+                }
+                self.preview = Some(pv);
+            }
+            Err(e) => self.note = format!("Couldn't preview it: {e}."),
+        }
+    }
+
+    pub fn stop_preview(&mut self) {
+        self.preview = None;
+        if let Some(Ok(o)) = &self.audio {
+            o.clear();
+        }
+    }
+
+    /// Run the preview for this frame's time.
+    fn run_preview(&mut self, ui: &Ui) {
+        let Some(pv) = &mut self.preview else { return };
+        let dt = ui.input(|i| i.stable_dt) as f64;
+        pv.advance(dt, self.audio.as_ref().and_then(|a| a.as_ref().ok()));
+        ui.ctx().request_repaint();
     }
 
     pub fn sprite_ui(&self) -> Option<&SpriteUi> {
@@ -219,8 +283,10 @@ impl App {
         self.scene_ui = None;
         self.sprite_ui = None;
         self.background_ui = None;
+        self.music_ui = None;
         self.scripts = ScriptUi::default();
         self.console = None;
+        self.stop_preview();
         self.build = None;
         self.built = None;
         self.usage = None;
@@ -317,6 +383,7 @@ impl App {
     }
 
     fn play_project(&mut self, p: &Project) {
+        self.stop_preview();
         let Some(bios) = self.config.bios_dir.clone().or_else(default_bios_dir) else {
             self.note = "Play needs your console's BIOS dumps: choose the folder that holds them (BIOS...).".into();
             return;
@@ -474,6 +541,26 @@ impl App {
                 go = Some(v);
             }
         }
+        for (is_music, title, button, hint) in [
+            (true, "MUSIC", "+ Music", "A tune: rows of notes on up to three channels"),
+            (false, "SOUNDS", "+ Sound", "A sound effect: notes on one channel, or a recording"),
+        ] {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).small().weak());
+                if ui.small_button(button).on_hover_text(hint).clicked() {
+                    let n = music::all(self.project(), is_music).len() + 1;
+                    let name = if is_music { format!("Music {n}") } else { format!("Sound {n}") };
+                    self.dialog = Some(Dialog::NewSound(is_music, name));
+                }
+            });
+            for s in music::all(self.project(), is_music) {
+                let v = View::Music(s.id().to_owned());
+                if ui.selectable_label(self.view == v, s.name()).clicked() {
+                    go = Some(v);
+                }
+            }
+        }
         for (kind, title, button, hint) in [
             (Kind::Sprite, "SPRITES", "+ Sprite", "Import a PNG sheet or an Aseprite file"),
             (Kind::Background, "BACKGROUNDS", "+ Background", "Import a 200x160 PNG"),
@@ -508,6 +595,14 @@ impl App {
 
     fn go(&mut self, v: View) {
         self.console = None;
+        if self.view != v {
+            self.stop_preview();
+        }
+        if let View::Music(id) = &v
+            && self.music_ui.as_ref().is_none_or(|s| &s.id != id)
+        {
+            self.music_ui = Some(MusicUi::new(id));
+        }
         if let View::Scene(id) = &v
             && self.scene_ui.as_ref().is_none_or(|s| &s.scene != id)
         {
@@ -655,6 +750,25 @@ impl App {
                                 let (p, id) = model::add_custom_script(app.project(), &name);
                                 app.history.apply(p, None);
                                 app.go(View::Script(id));
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewSound(is_music, name) => {
+                    ui.heading(if *is_music { "New music" } else { "New sound effect" });
+                    let l = ui.label("Its name:").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    r.request_focus();
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let (name, is_music) = (name.clone(), *is_music);
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id) = if is_music { music::add_music(app.project(), &name) } else { music::add_sound(app.project(), &name) };
+                                app.history.apply(p, None);
+                                app.go(View::Music(id));
                             }));
                         }
                         if ui.button("Cancel").clicked() {
@@ -812,6 +926,7 @@ impl eframe::App for App {
             self.shortcuts(ui);
         }
         self.build_when_idle(ui);
+        self.run_preview(ui);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("problems").resizable(true).max_size(200.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.problems(ui));
@@ -853,6 +968,23 @@ impl eframe::App for App {
                         self.go(View::World);
                     }
                 }
+                View::Music(id) => {
+                    let state = match &self.preview {
+                        Some(pv) if pv.id == id && pv.progress() < 1.0 => PreviewState::Starting(pv.progress()),
+                        Some(pv) if pv.id == id => PreviewState::Playing,
+                        _ => PreviewState::Off,
+                    };
+                    let st = self.music_ui.get_or_insert_with(|| MusicUi::new(&id));
+                    match music_ui::show(ui, &mut self.history, st, state) {
+                        Some(music_ui::Action::Preview) => self.start_preview(&id),
+                        Some(music_ui::Action::Stop) => self.stop_preview(),
+                        Some(music_ui::Action::Deleted(note)) => {
+                            self.note = note;
+                            self.go(View::World);
+                        }
+                        None => {}
+                    }
+                }
                 View::Scene(id) => {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
@@ -873,10 +1005,12 @@ impl eframe::App for App {
             View::Script(id) => !model::custom_scripts(self.project()).iter().any(|s| s.id() == id),
             View::Sprite(id) => assets::find(self.project(), Kind::Sprite, id).is_none(),
             View::Background(id) => assets::find(self.project(), Kind::Background, id).is_none(),
+            View::Music(id) => music::find(self.project(), id).is_none(),
             _ => false,
         };
         if gone {
             self.view = View::World;
+            self.stop_preview(); // it may be of what's gone
         }
     }
 }

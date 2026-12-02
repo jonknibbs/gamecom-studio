@@ -1,17 +1,22 @@
 //! Game.com Studio's editor (egui): projects, the world and scene editors, events and
-//! variables, sprites and backgrounds, Play (with live watch), Export and the budget bar.
+//! variables, sprites and backgrounds, music and sound effects (with Preview), Play (with
+//! live watch), Export and the budget bar.
 //! The binary is `gcstudio` (main.rs). Design: docs/editor-plan.md; progress: docs/editor.md.
 
 pub mod app;
 pub mod assets;
 pub mod assets_ui;
+pub mod audio;
 pub mod config;
 pub mod events;
 pub mod expr;
 pub mod history;
 pub mod images;
 pub mod model;
+pub mod music;
+pub mod music_ui;
 pub mod play;
+pub mod preview;
 pub mod project;
 pub mod scene;
 pub mod script_ui;
