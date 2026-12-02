@@ -6,5 +6,5 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# No dependencies: this crate must also build for WASM (the web editor's Export).
+# No dependencies: this crate must also build for WASM (keeps a web build of the editor possible).
 [dependencies]

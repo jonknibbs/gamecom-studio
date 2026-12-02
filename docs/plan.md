@@ -100,7 +100,7 @@ design:
 - Accepting Tiger's `ASM8521` syntax as an alternative would let existing
   homebrew build without DOSBox. Worth it if cheap, and it brings in the
   current community.
-- Ships as a crate plus a `gc-cli asm` command. It is useful on its own, and
+- Ships as a crate plus a `gcs asm` command. It is useful on its own, and
   is the first thing worth releasing to the community.
 
 ### 3.2 `gc-pack`: ROM builder
@@ -192,11 +192,11 @@ before the editor exists.
 
 | # | Deliverable | Done when |
 |---|---|---|
-| 0 | Header fields in `cart.rs`, a `gc-cli cartinfo` report, and a hand-assembled "hello" ROM | All 22 carts pass both security checks; the hello ROM boots in our emulator |
-| 1 | `gc-asm` + `gc-pack` + `gc-cli asm` | Round-trip test across all carts and the kernel passes; a hello-world written in source boots in our emulator, and on hardware through game.flash |
+| 0 | Header fields in `cart.rs`, a `gcs cartinfo` report, and a hand-assembled "hello" ROM | All 22 carts pass both security checks; the hello ROM boots in our emulator |
+| 1 | `gc-asm` + `gc-pack` + `gcs asm` | Round-trip test across all carts and the kernel passes; a hello-world written in source boots in our emulator, and on hardware through game.flash |
 | 2 | Hardware calibration ROMs (DMA throughput by size and source, timer clock, vblank rate) | Measured on hardware and fed back into the emulator. This settles the DMA budget the engine is designed around, and makes the emulator more accurate |
 | 3 | Engine v0: boot, double-buffered compositor, actors, input, VM with about 25 opcodes, font and text box, one flip-screen top-down scene type | A hand-written bytecode demo (walk, talk to an NPC, change room) passes a `tests/scenarios` check |
-| 4 | `gc-studio` compiler + `gc-cli studio build`, an example project, image and sample converters | The example project builds into a `.tgc` that matches a blessed scenario |
+| 4 | `gc-studio` compiler + `gcs studio build`, an example project, image and sample converters | The example project builds into a `.tgc` that matches a blessed scenario |
 | 5 | Editor MVP (native, egui): scenes, actors, events, Play in the built-in emulator, Export | Someone new makes a two-room game without reading any docs |
 | 6 | Sound driver + tracker editor; touch / point-and-click scene type; save/load | |
 | 7 | Platformer and shmup scene types; scrolling if phase 2 shows it fits | |

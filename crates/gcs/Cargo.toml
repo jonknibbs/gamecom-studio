@@ -1,6 +1,6 @@
 [package]
 name = "gcs"
-description = "Game.com studio command line: cartinfo, asm, pack, studio build"
+description = "Game.com studio command line: cartinfo, asm, hello, calib, demo, studio build"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
