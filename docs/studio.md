@@ -190,8 +190,12 @@ an error; so is `then` on an animation that isn't `once`.
 | signals | 255 |
 | image banks | up to `$7F` (a 2 MiB cart); the cart size is the smallest that fits unless `romSize` says |
 
-A collision grid takes 500 bytes and identical grids are shared, so the first limit to hit is
-likely the 16 KB: far data banks come later.
+Scripts (each with its strings), scene data and collision grids (500 bytes each; identical
+grids are shared) are packed into 8 KiB data banks, two to an image bank, from the same pool
+as the pictures; the engine's banks keep a three-byte far pointer to each. A script or a
+scene's data larger than 8 KiB, or a scene's data over 512 bytes, is an error. What stays in
+the engine's 16 KiB is the engine (10.8 KB) and the game's tables: sprites, animations,
+frames, frame events, sounds and the variables' initial values.
 
 ## Tests
 

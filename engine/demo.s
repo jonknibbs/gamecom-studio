@@ -33,46 +33,59 @@ SHOT_COOLDOWN = 10
 var_init:                       ; every variable starts at 0
 VAR_INIT_LEN = 0
 
-; ---------------------------------------------------------------- scenes
-start_scene = scene_room
+; ---------------------------------------------------------------- far pointers
+; Scenes and scripts are referred to by these, in the engine's banks; the data is in bank $28.
+start_scene:   farptr scene_room
+fp_garden:     farptr scene_garden
+fp_room_init:  farptr room_init
+fp_to_garden:  farptr to_garden
+fp_to_room:    farptr to_room
+fp_man_talk:   farptr man_talk
 
+        .include "assets.s"     ; ends in the data bank
+
+; ---------------------------------------------------------------- scenes
 scene_room:
+        .dw scene_room_end - scene_room - 2
         .db ROOM
-        .dw room_grid
-        .dw room_init
+        farptr room_grid
+        .dw fp_room_init
         .db 1                   ; triggers: x, y, w, h, enter script, leave script
         .db 196, 64, 4, 32
-        .dw to_garden, 0
+        .dw fp_to_garden, 0
         .db 2                   ; actors: flags, sprite, x, y, facing, talk script
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 80, DIR_DOWN
         .dw 0
         .db F_ACTIVE | F_VISIBLE | F_SOLID, SPR_MAN, 140, 60, DIR_DOWN
-        .dw man_talk
+        .dw fp_man_talk
         .dw 0                   ; touch: no script for a tap, no touch regions
         .db 0
+scene_room_end:
 
 scene_garden:
+        .dw scene_garden_end - scene_garden - 2
         .db GARDEN
-        .dw garden_grid
+        farptr garden_grid
         .dw 0
         .db 1
         .db 0, 64, 4, 32
-        .dw to_room, 0
+        .dw fp_to_room, 0
         .db 1
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 100, 130, DIR_DOWN
         .dw 0
         .dw 0
         .db 0
+scene_garden_end:
 
 ; ---------------------------------------------------------------- scripts
 ; The doors.
 to_garden:
         .db OP_SCENE
-        .dw scene_garden
+        .dw fp_garden
         .db 10, 77, OP_STOP
 to_room:
         .db OP_SCENE
-        .dw scene_room
+        .dw start_scene
         .db 182, 77, OP_STOP
 
 ; Count visits; from the third, the old man waits by the rug instead.
@@ -116,5 +129,3 @@ msg_hello: .db "HELLO, TRAVELLER!\nTHE GARDEN IS THROUGH\nTHE DOOR TO THE EAST."
 msg_ask:   .db "SHALL I STEP ASIDE?\n  YES\n  NO", 0
 msg_yes:   .db "VERY WELL.", 0
 msg_no:    .db "AS YOU WISH.", 0
-
-        .include "assets.s"

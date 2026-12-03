@@ -34,9 +34,13 @@ pub struct Ctx<'a> {
     pub custom: Option<(&'a str, usize)>,
 }
 
-/// One compiled script body.
+/// One compiled script body. It and its strings go in one data bank (`size` bytes together).
 pub struct Body {
     pub lines: Vec<String>,
+    /// Its strings, after it in the same bank.
+    pub data: Vec<String>,
+    /// Bytes of code and strings.
+    pub size: usize,
     /// Most stack entries it uses itself.
     pub max: i32,
     /// Custom scripts it calls, with the depth at the call (arguments included).
@@ -47,8 +51,6 @@ pub struct Body {
 pub struct Gen<'a> {
     pub syms: &'a HashMap<String, Sym>,
     labels: u32,
-    /// Strings, emitted after the scripts.
-    pub data: Vec<String>,
     pub warnings: Vec<Diag>,
     event_ids: HashSet<String>,
     /// Some variable is saved, so the save events have a table (`g_save`).
@@ -88,7 +90,6 @@ impl<'a> Gen<'a> {
         Gen {
             syms,
             labels: 0,
-            data: vec![],
             warnings: vec![],
             event_ids: HashSet::new(),
             saves: false,
@@ -110,7 +111,7 @@ impl<'a> Gen<'a> {
     /// Compile `prologue` (opcode lines, stack-neutral) then the script's events, then the end.
     pub fn compile(&mut self, cx: &Ctx, label: &str, prologue: &[&str], script: Option<&Script>, end: End) -> Result<Body, Diag> {
         let file = script.map_or(String::new(), |s| s.file.clone());
-        let mut sc = Sc { g: self, cx, items: vec![], depth: 0, max: 0, calls: vec![], file: file.clone() };
+        let mut sc = Sc { g: self, cx, items: vec![], depth: 0, max: 0, calls: vec![], file: file.clone(), data: vec![], data_size: 0 };
         sc.items.push(Item::Label(label.to_owned()));
         for p in prologue {
             for b in p.split(',') {
@@ -132,7 +133,17 @@ impl<'a> Gen<'a> {
                 sc.w(&top);
             }
         }
-        Ok(Body { lines: lines(&sc.items), max: sc.max, calls: sc.calls })
+        let code: usize = sc
+            .items
+            .iter()
+            .map(|it| match it {
+                Item::Byte(b) if b.starts_with("w:") => 2,
+                Item::Byte(_) => 1,
+                Item::Word(_) => 2,
+                _ => 0,
+            })
+            .sum();
+        Ok(Body { lines: lines(&sc.items), data: sc.data, size: code + sc.data_size, max: sc.max, calls: sc.calls })
     }
 }
 
@@ -224,6 +235,8 @@ struct Sc<'g, 'a, 'c> {
     max: i32,
     calls: Vec<(i32, String)>,
     file: String,
+    data: Vec<String>,
+    data_size: usize,
 }
 
 fn wrap16(v: i64) -> i32 {
@@ -820,7 +833,7 @@ impl Sc<'_, '_, '_> {
                     return Err(n.err(format!("\"{id}\" is a parameter of script \"{script}\"")));
                 };
                 let _ = me;
-                let k = self.depth + count as i32 - i as i32;
+                let k = self.depth + count as i32 - i as i32 + 1; // past the return address and bank
                 self.op("PICK", 1);
                 self.b(k.to_string());
             }
@@ -856,7 +869,7 @@ impl Sc<'_, '_, '_> {
                     return Err(n.err(format!("\"{id}\" is a parameter of script \"{script}\"")));
                 };
                 self.depth -= 1;
-                let k = self.depth + count as i32 - i as i32;
+                let k = self.depth + count as i32 - i as i32 + 1;
                 self.depth += 1;
                 self.op("PUT", -1);
                 self.b(k.to_string());
@@ -1038,8 +1051,9 @@ impl Sc<'_, '_, '_> {
         }
         bytes.push(0);
         let label = self.g.label();
-        self.g.data.push(format!("{label}:"));
-        self.g.data.push(db_string(&bytes));
+        self.data.push(format!("{label}:"));
+        self.data.push(db_string(&bytes));
+        self.data_size += bytes.len();
         Ok((label, ids.len() as i32))
     }
 }

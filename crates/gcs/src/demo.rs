@@ -309,6 +309,8 @@ mod tests {
         fn walk_until_scene(&mut self, buttons: u16, bank: u8) {
             for _ in 0..300 {
                 if self.scene() == bank {
+                    // The background is set first: a frame later the scene has started.
+                    self.frames(1, 0);
                     return;
                 }
                 self.frames(1, buttons);

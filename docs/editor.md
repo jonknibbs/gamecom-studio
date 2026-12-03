@@ -231,7 +231,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   with the start moved, so the game's start and the undo history don't change. Stop goes
   back to the scene.
 - **The budget bar** (along the bottom): how full the cart's limited spaces are: code (the
-  engine, scripts and scene data share 16 KiB), image banks, number variables (the game's
+  engine and the game's tables share 16 KiB), cart banks (pictures, recordings, and the data
+  banks scripts and scenes are packed into), number variables (the game's
   plus the most any scene has) and flags. Amber from 75%, red from 90%; hover for what each
   holds. The project is built again 0.4 s after the last edit, so the bar and the build
   problems follow the edits; after a failed build the bar keeps the last good numbers.

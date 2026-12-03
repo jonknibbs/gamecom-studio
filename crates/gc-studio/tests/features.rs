@@ -411,8 +411,8 @@ fn usage_counts_what_the_game_takes() {
     let u = b.usage;
     assert_eq!((u.variables, u.variable_limit), (23, 256), "22 numbers and the scene's 1");
     assert_eq!((u.flags, u.flag_limit), (2, 1024));
-    assert!(b.summary.contains(&format!("code and data {} of {} bytes", u.code, u.code_limit)), "{}", b.summary);
-    assert!(b.summary.contains(&format!("in {} image banks", u.image_banks)), "{}", b.summary);
+    assert!(b.summary.contains(&format!("engine and tables {} of {} bytes", u.code, u.code_limit)), "{}", b.summary);
+    assert!(b.summary.contains(&format!("{} of {} cart banks", u.image_banks, u.image_bank_limit)), "{}", b.summary);
     // Image banks $11-$7F, less the one holding a security check byte ($11 for program id
     // 0000, a later one for 7A01).
     assert_eq!(u.image_bank_limit, 110);

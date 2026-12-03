@@ -218,9 +218,10 @@ screens first, with flip-screen exits through triggers as top-down scenes have.
 | 3 | Shmup scenes: eight-way movement, a fire button, enemies with patterns; single-screen | Done (2026-12-03): the shmup player and its shot, the fly and zigzag patterns, diagonal projectiles; `docs/engine.md`, Shmups; `examples/shmup` |
 | 4 | Scrolling: scenes larger than the screen, a camera, 16-bit actor coordinates, collision grids copied to RAM, measured against the emulator's DMA model until hardware numbers exist | |
 
-The engine and the game's data share banks `$20`-`$21` (16 KB, the engine 10.7 KB after milestone 3). Each
-milestone adds engine code, so by milestone 4 the game's data or scripts likely have to move
-to other banks.
+The engine and the game's tables share banks `$20`-`$21` (16 KB, the engine 10.8 KB). Scripts,
+scene data and collision grids moved to data banks read through MMU4 on 2026-12-03
+(`docs/engine.md`, Banks), so games no longer run out of room for scripts; the engine's own
+growth is the limit to watch.
 
 ## 5. Testing
 

@@ -21,8 +21,8 @@ OP_ALU = 9                      ; ALU_* : pop b, pop a, push a op b (unary: pop 
 OP_JMP = 10                     ; address
 OP_JZ = 11                      ; address: pop; jump if zero
 OP_JNZ = 12                     ; address: pop; jump if not zero
-OP_CALL = 13                    ; address: push the return address, jump
-OP_RET = 14                     ; pop the return address
+OP_CALL = 13                    ; far pointer: push the return address and bank, jump
+OP_RET = 14                     ; pop the bank and the return address
 OP_WAIT = 15                    ; ticks (word)
 OP_WAITV = 16                   ; pop ticks
 OP_WAITBTN = 17                 ; pad mask, pad2 mask: wait until one of those buttons is
@@ -113,7 +113,8 @@ ALU_UNARY = ALU_NOT
 SELF = $FF                      ; actor operand: the thread's owner (the player if none)
 
 ; ---------------------------------------------------------------- threads
-; Start a thread at script rr0 owned by actor r2 ($FF: none), if a slot is free.
+; Start a thread at the script whose far pointer is at rr0, owned by actor r2 ($FF: none),
+; if a slot is free. Uses r4, r7 and rr8; changes rr0.
 thread_start:
         movw rr8, #threads
         mov r7, #MAX_THREADS
@@ -126,6 +127,10 @@ thread_start:
 .take:  mov r4, #TS_RUN
         mov T_STATE(rr8), r4
         mov T_OWNER(rr8), r2
+        mov r4, @rr0
+        mov T_BANK(rr8), r4
+        addw rr0, #1
+        movw rr0, @rr0
         movw T_PC(rr8), rr0
         clr r4
         mov T_SP(rr8), r4
@@ -255,8 +260,10 @@ sig_sent:
         mov r4, #1
 .no:    ret
 
-; Run the thread at rr14 until it yields.
+; Run the thread at rr14 until it yields, with its script's bank mapped at MMU4.
 vm_run: movw rr12, T_PC(rr14)
+        mov r0, T_BANK(rr14)
+        mov MMU4, r0
         mov r0, #VM_BUDGET
         mov vm_steps, r0
 vm_next:
@@ -658,15 +665,27 @@ op_jnz: call vm_pop
         movw rr12, rr0
 .no:    jmp vm_next
 
+; CALL's operand is the callee's far pointer: the return address and the caller's bank go on
+; the stack (two entries), and RET takes them back.
 op_call:
         call vm_word
         movw rr2, rr0
         movw rr0, rr12          ; return address: after the operand
         call vm_push
-        movw rr12, rr2
+        clr r0
+        mov r1, T_BANK(rr14)
+        call vm_push
+        mov r0, @rr2
+        mov T_BANK(rr14), r0
+        mov MMU4, r0
+        addw rr2, #1
+        movw rr12, @rr2
         jmp vm_next
 
-op_ret: call vm_pop
+op_ret: call vm_pop             ; the caller's bank
+        mov T_BANK(rr14), r1
+        mov MMU4, r1
+        call vm_pop
         movw rr12, rr0
         jmp vm_next
 

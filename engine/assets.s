@@ -1,14 +1,13 @@
 ; Demo assets shared by demo.s and vmtest.s: sprites, frames, collision grids and image
 ; banks. `gcs demo` draws the images and grids (crates/gcs/src/demo.rs, which lists the
-; frames in this order). Include it last: it ends by switching to the image banks.
+; frames in this order). Include it after the far pointers: it ends in the data bank ($28,
+; read through MMU4 at $8000) after the grids, where the including file puts its scenes and
+; scripts.
 
 ROOM = bank(room_bank) / 2      ; DMBR of each image bank
 GARDEN = bank(garden_bank) / 2
 SPR_HERO = 0
 SPR_MAN = 1
-
-room_grid:   .incbin "room.grid"        ; 25 x 20 cells, row by row, 1 = solid
-garden_grid: .incbin "garden.grid"
 
 sprites: .dw spr_hero, spr_man
 
@@ -74,3 +73,9 @@ room_bank:
         .org $6000
 garden_bank:
         .incbin "garden.bin"
+
+; ---------------------------------------------------------------- data bank
+        .bank $28
+        .org $8000
+room_grid:   .incbin "room.grid"        ; 25 x 20 cells, row by row, 1 = solid
+garden_grid: .incbin "garden.grid"

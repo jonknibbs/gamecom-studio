@@ -849,13 +849,13 @@ fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
             "Code",
             u.code as f32 / u.code_limit as f32,
             format!("{} / {} KiB", kib(u.code), kib(u.code_limit)),
-            "The engine, scripts and scene data share 16 KiB: more events and scenes take more.",
+            "The engine and the game's tables (sprites, animations, sounds) share 16 KiB. Scripts and scenes have banks of their own.",
         ),
         (
-            "Images",
+            "Banks",
             u.image_banks as f32 / u.image_bank_limit as f32,
-            format!("{} / {} banks", u.image_banks, u.image_bank_limit),
-            "Backgrounds, sprite frames and the icon, packed into 16 KiB image banks; each background takes most of one.",
+            format!("{} / {}", u.image_banks, u.image_bank_limit),
+            "The cart's 16 KiB banks: backgrounds and sprite frames (each background takes most of one), sound recordings, and the scripts and scenes (two 8 KiB banks to one).",
         ),
         (
             "Numbers",

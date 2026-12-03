@@ -1,5 +1,13 @@
 ; Engine RAM layout (extended RAM, E000-F7FF; F800- belongs to the BIOS). docs/engine.md.
 
+; A far pointer: a memory bank, then an address in the MMU4 window (8000-9FFF), where the
+; engine reads scripts and scene data. Every script and scene is referred to by the address
+; of its far pointer, which stays in the engine's banks.
+        .macro farptr label
+        .db bank(\label)
+        .dw \label
+        .endm
+
 MAX_ACTORS = 16
 ACTOR_SIZE = 32
 
@@ -100,7 +108,7 @@ PAD2_TAP = 7                    ; the touch screen, as a button
 
 ; Script threads (vm.s)
 MAX_THREADS = 8
-THREAD_SIZE = 40
+THREAD_SIZE = 42
 STACK_DEPTH = 16
 T_STATE = 0                     ; TS_*
 T_OWNER = 1                     ; actor the script belongs to ($FF: the scene)
@@ -109,6 +117,7 @@ T_SP = 4                        ; stack entries in use
 T_ARG = 5                       ; wait argument: actor index (TS_MOVE) or pad mask (TS_BUTTON)
 T_WAIT = 6                      ; ticks left (TS_TICKS), word
 T_STACK = 8                     ; STACK_DEPTH words
+T_BANK = 40                     ; the memory bank its script is in (mapped at MMU4 to run)
 TS_FREE = 0
 TS_RUN = 1
 TS_TICKS = 2
@@ -213,3 +222,8 @@ ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)
 actor_ext_end:
+SCENE_MAX = 512                 ; the most bytes a scene's data takes
+        .org $EB00
+grid_ram:   .ds 25 * 20         ; the scene's collision grid (GRID_W x GRID_H), copied at its start
+        .org $ED00
+scene_ram:  .ds SCENE_MAX       ; the scene's data, copied at its start

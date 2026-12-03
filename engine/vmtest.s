@@ -31,16 +31,30 @@ var_init:
         .dw 1234                ; v31 starts at 1234
 VAR_INIT_LEN = 64
 
-start_scene:
+; Far pointers to the scene and scripts, which are in the data bank ($28).
+start_scene: farptr scene
+fp_init:     farptr t_init
+fp_sub:      farptr t_sub
+fp_other:    farptr t_other
+fp_owned:    farptr t_owned
+fp_locker:   farptr t_locker
+
+        .include "assets.s"     ; ends in the data bank
+
+scene:
+        .dw scene_end - scene - 2
         .db ROOM
-        .dw room_grid
-        .dw t_init
+        farptr room_grid
+        .dw fp_init
         .db 0                   ; no triggers
         .db 2
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 110, DIR_DOWN    ; drawn at y 100-115: under the box's top edge
         .dw 0
         .db F_ACTIVE | F_VISIBLE, SPR_MAN, 100, 20, DIR_DOWN
         .dw 0
+        .dw 0                   ; touch: none
+        .db 0
+scene_end:
 
 ; Results: v0..v14 and v16..v31 as listed in the test, v15 = $BEEF when the script got to
 ; the end.
@@ -75,9 +89,9 @@ t_init:
         .dw 101
         .db OP_ALU, ALU_ADD, OP_STORE, 6                                        ; 1
         .db OP_CALL
-        .dw .sub                                                                ; v7 = 99
+        .dw fp_sub                                                                ; v7 = 99
         .db OP_START
-        .dw .other                                                              ; v8 = 77
+        .dw fp_other                                                              ; v8 = 77
         .db OP_WAIT
         .dw 10
         .db OP_PUSHB, 1, OP_STORE, 9                                            ; 1, ten ticks on
@@ -132,9 +146,9 @@ t_init:
         .db OP_PUSHB, 160, OP_PUSHB, 20, OP_AMOVEV, 1, 0
         .db OP_AGET, 1, 0, OP_STORE, 27                                         ; 150: not yet
         .db OP_STARTA, 1
-        .dw .owned                                                              ; his variable 0 = 33
+        .dw fp_owned                                                              ; his variable 0 = 33
         .db OP_START
-        .dw .locker
+        .dw fp_locker
         .db OP_WAIT
         .dw 20
         .db OP_AFACEA, 1, 0                                                     ; the player is left and below
@@ -156,9 +170,7 @@ t_init:
         .db OP_STOP
 .msg:   .db "Lower case: abc~\n0123456789012345678901234567890123\nLINE 3\nLINE 4", 0
 .values: .db "VALUE ", 1, " AND ", 1, "\nZERO ", 1, 0
-.owned: .db OP_PUSHB, 33, OP_STOREL, 0, OP_STOP
-.locker: .db OP_LOCK, OP_STOP                                                   ; unlocks as it stops
-.sub:   .db OP_PUSHB, 99, OP_STORE, 7, OP_RET
-.other: .db OP_PUSHB, 77, OP_STORE, 8, OP_STOP
-
-        .include "assets.s"
+t_owned: .db OP_PUSHB, 33, OP_STOREL, 0, OP_STOP
+t_locker: .db OP_LOCK, OP_STOP                                                  ; unlocks as it stops
+t_sub:   .db OP_PUSHB, 99, OP_STORE, 7, OP_RET
+t_other: .db OP_PUSHB, 77, OP_STORE, 8, OP_STOP

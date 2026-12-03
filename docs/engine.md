@@ -79,10 +79,12 @@ script (owned by the scene). Holding the stylus down is one tap.
 |---|---|
 | `E000-E0FF` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
-| `E300-E43F` | 8 script threads x 40 bytes |
+| `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
+| `EB00-ECF3` | the scene's collision grid, copied from its bank as the scene starts |
+| `ED00-EEFF` | the scene's data, copied the same way (at most `SCENE_MAX`, 512 bytes) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -135,7 +137,20 @@ The phase 4 compiler (`docs/studio.md`) emits these formats from project files. 
 data is hand-written in `engine/demo.s`, with images and grids made by
 `crates/gcs/src/demo.rs`. All words are big-endian.
 
-A game file includes `engine.s` and provides `start_scene`, `sprites` (a word table),
+**Banks.** The engine and the game's tables (sprites, animations, frames, frame events,
+sounds, variables' initial values, save tables) are in banks `$20`-`$21`, always mapped at
+MMU2 and MMU3. Scripts, their strings, scene data and collision grids are in **data banks**:
+8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
+referred to by its **far pointer**, three bytes in the engine's banks (the memory bank, then
+the address; `farptr` in `ram.s`), so every script reference in the formats below is the
+address of a far pointer. A thread keeps its script's bank and `vm_run` maps it; CALL takes
+a far pointer and saves the caller's bank with the return address. A scene's data and grid
+are copied into RAM as it starts, so collision, triggers and taps read RAM. In the emulator
+nothing but the sample interrupt (which puts it back) changes MMU4 while a game runs: a
+probe set it and ran 600 frames, through ten clock-timer interrupts, and it kept its value
+(2026-12-03). The engine maps it again before every read regardless.
+
+A game file includes `engine.s` and provides `start_scene` (the first scene's far pointer), `sprites` (a word table),
 `frames`, `var_init` with `VAR_INIT_LEN` (bytes copied over `vars` and on into `flags` at
 boot: the initial values) and `PLAYER_SPEED` (pixels a tick, 8.8 fixed point; the fraction
 carries over from tick to tick), and for platformers `GRAVITY`, `JUMP_VY`, `MAX_FALL` and
@@ -143,8 +158,8 @@ carries over from tick to tick), and for platformers `GRAVITY`, `JUMP_VY`, `MAX_
 them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHOT_COOLDOWN`
 (Shmups, below; `SHOT_SPRITE` `$FF`: no shot).
 
-- **Scene:** background image bank (DMBR); collision grid (word); init script (word, 0:
-  none); triggers (count, at most 16, then 8 bytes each: x, y, w, h, enter script word, leave
+- **Scene** (in a data bank): its size (word: the bytes after it), background image bank
+  (DMBR); collision grid (far pointer); init script (word, 0: none); triggers (count, at most 16, then 8 bytes each: x, y, w, h, enter script word, leave
   script word, 0: none); actors (count, then flags, sprite, x, y, facing and talk script word
   each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
 most 32, then 6 bytes each: column, row, columns, rows, tap script word). Actor 0 is the
@@ -219,7 +234,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 7, 8 | FLAG, SETFLAG | flag (word) | push 0/1; pop and set or clear |
 | 9 | ALU | op | pop b, a; push a op b: add sub mul div mod and or xor, eq ne lt le gt ge (signed, 1/0), min max; not neg abs are unary. div truncates towards 0 and mod takes the dividend's sign; x/0 = 0, x%0 = x |
 | 10-12 | JMP, JZ, JNZ | address | jump; pop and jump if zero / not zero |
-| 13, 14 | CALL, RET | address | the return address goes on the thread's stack |
+| 13, 14 | CALL, RET | far pointer | the return address and the caller's bank go on the thread's stack (two entries); RET takes them back |
 | 15, 16 | WAIT, WAITV | ticks (word) / pop | wait that many ticks (0: until the next tick) |
 | 17 | WAITBTN | pad mask, pad2 mask | wait for one of those buttons to be pressed |
 | 18, 19 | LOCK, UNLOCK | | stop / restore D-pad control of the player (also restored when the locking thread stops) |
@@ -260,9 +275,11 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 57 | ALAUNCH | actor, sprite, way, speed (word), group, lifetime | a projectile from the actor's centre, the way it faces (way `$FF`) or the given way, diagonals included (`launch`) |
 | 58 | AREMOVE | actor | it stops being active and its threads end (not the player) |
 
-Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
-in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
-checks the results.
+Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
+banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
+`crates/gc-studio/tests/banking.rs` runs a game with six scripts of about 6 KB each (more
+than twice the engine's banks), a custom script with parameters calling another across
+banks, text from a far bank, and a second scene whose grid replaces the first in RAM.
 
 ## Animations (`engine/engine.s`)
 

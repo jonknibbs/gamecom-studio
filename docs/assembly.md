@@ -59,7 +59,7 @@ interactively.
 | `2000-3FFF` | MMU1 window (the BIOS uses it; leave it alone) |
 | `4000-5FFF` | MMU2: the header's bank, where your entry point runs |
 | `6000-7FFF` | MMU3: yours to map |
-| `8000-9FFF` | MMU4: yours to map (the BIOS's interrupt code may change it) |
+| `8000-9FFF` | MMU4: yours to map (map it again after BIOS calls; the studio engine reads its data banks here) |
 | `A000-BFFF` | VRAM page 0, **write-only** |
 | `C000-DFFF` | VRAM page 1, write-only |
 | `E000-F7FF` | extended RAM: the game's |

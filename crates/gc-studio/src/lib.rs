@@ -91,10 +91,11 @@ pub struct Build {
 /// How much of each limited resource the game uses, against the limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// The engine, scripts and scene data, in bytes (banks $20-$21).
+    /// The engine and the game's tables (sprites, animations, frames, sounds), in bytes (banks $20-$21).
     pub code: usize,
     pub code_limit: usize,
-    /// 16 KiB image banks for backgrounds, sprite frames and the icon.
+    /// 16 KiB cart banks for backgrounds, sprite frames, the icon, samples, and the 8 KiB data
+    /// banks of scripts and scenes (two to an image bank).
     pub image_banks: usize,
     pub image_bank_limit: usize,
     /// Number variables: the game's, plus the most any one scene has.
@@ -126,6 +127,10 @@ pub struct Failed {
 
 /// Bytes the engine's code and the game's data may take in banks $20-$21 (MMU2 and MMU3).
 pub const CODE_LIMIT: usize = 0x4000 - 0x20;
+/// A data bank: 8 KiB, read through MMU4 at $8000 (scripts, scene data, collision grids).
+pub const DATA_BANK_SIZE: usize = 0x2000;
+/// The most bytes of a scene's data (engine/ram.s, SCENE_MAX).
+pub const SCENE_MAX: usize = 512;
 
 pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut r = Report { errors: vec![], warnings: vec![] };
@@ -1029,7 +1034,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         }
         let Some(b) = customs.get(id) else { return Ok(0) };
         seen.push(id.to_owned());
-        let mut m = b.max + 1;
+        let mut m = b.max + 2; // its frame: the return address and the caller's bank
         for (d, callee) in &b.calls {
             m = m.max(d + 1 + total(callee, customs, seen)?);
         }
@@ -1138,12 +1143,25 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             grids.push(&sc.grid);
         }
     }
+    // Scene data, collision grids and scripts go in data banks (below); the engine's banks
+    // keep a far pointer to each (engine/ram.s, farptr).
+    struct Chunk {
+        lines: Vec<String>,
+        size: usize,
+        what: String,
+    }
+    let mut chunks: Vec<Chunk> = vec![];
     for (si, sc) in p.scenes.iter().enumerate() {
-        line(&format!("g_sc_{}:", sc.id));
-        line(&format!("        .db ${:02X}", bg_bank[&sc.background]));
-        line(&format!("        .dw g_grid_{}", grids.iter().position(|g| *g == &sc.grid).unwrap()));
-        line(&format!("        .dw {}", scene_init[si].as_deref().unwrap_or("0")));
-        line(&format!("        .db {}", sc.triggers.len()));
+        let mut l: Vec<String> = vec![];
+        let mut n = 0usize;
+        let db = |l: &mut Vec<String>, n: &mut usize, bytes: usize, text: String| {
+            *n += bytes;
+            l.push(format!("        {text}"));
+        };
+        db(&mut l, &mut n, 1, format!(".db ${:02X}", bg_bank[&sc.background]));
+        db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &sc.grid).unwrap()));
+        db(&mut l, &mut n, 2, format!(".dw {}", scene_init[si].as_deref().unwrap_or("0")));
+        db(&mut l, &mut n, 1, format!(".db {}", sc.triggers.len()));
         for tr in &sc.triggers {
             let (x, y, w, h) = tr.rect;
             let (x0, y0, x1, y1) = (x.max(0), y.max(0), (x + w).min(255), (y + h).min(255));
@@ -1153,23 +1171,52 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             }
             let enter = tr.enter.as_ref().map_or("0".into(), |_| format!("g_te_{}", tr.id));
             let leave = tr.leave.as_ref().map_or("0".into(), |_| format!("g_tl_{}", tr.id));
-            line(&format!("        .db {x0}, {y0}, {}, {}", x1 - x0, y1 - y0));
-            line(&format!("        .dw {enter}, {leave}"));
+            db(&mut l, &mut n, 4, format!(".db {x0}, {y0}, {}, {}", x1 - x0, y1 - y0));
+            db(&mut l, &mut n, 4, format!(".dw {enter}, {leave}"));
         }
         let recs = &scene_actors[si];
-        line(&format!("        .db {}", recs.len()));
+        db(&mut l, &mut n, 1, format!(".db {}", recs.len()));
         for a in recs {
-            line(&format!("        .db {}, {}, {}, {}, {}", a.flags, a.sprite, a.x, a.y, a.dir as u8));
-            line(&format!("        .dw {}", a.talk.as_deref().unwrap_or("0")));
+            db(&mut l, &mut n, 5, format!(".db {}, {}, {}, {}, {}", a.flags, a.sprite, a.x, a.y, a.dir as u8));
+            db(&mut l, &mut n, 2, format!(".dw {}", a.talk.as_deref().unwrap_or("0")));
         }
         // Touch: the scene's script for a tap outside the regions, then the regions.
-        line(&format!("        .dw {}", sc.touch.as_ref().map_or("0".into(), |_| format!("g_st_{}", sc.id))));
-        line(&format!("        .db {}", sc.touch_regions.len()));
+        db(&mut l, &mut n, 2, format!(".dw {}", sc.touch.as_ref().map_or("0".into(), |_| format!("g_st_{}", sc.id))));
+        db(&mut l, &mut n, 1, format!(".db {}", sc.touch_regions.len()));
         for t in &sc.touch_regions {
             let tap = t.tap.as_ref().map_or("0".into(), |_| format!("g_tap_{}", t.id));
-            line(&format!("        .db {}, {}, {}, {}", t.col, t.row, t.cols, t.rows));
-            line(&format!("        .dw {tap}"));
+            db(&mut l, &mut n, 4, format!(".db {}, {}, {}, {}", t.col, t.row, t.cols, t.rows));
+            db(&mut l, &mut n, 2, format!(".dw {tap}"));
         }
+        if n > SCENE_MAX {
+            r.error(&sc.file, format!("the scene's data takes {n} bytes; the engine copies at most {SCENE_MAX}"));
+        }
+        line(&format!("g_sc_{}: farptr g_scd_{}", sc.id, sc.id));
+        let mut lines = vec![format!("g_scd_{}:", sc.id), format!("        .dw {n}")];
+        lines.extend(l);
+        chunks.push(Chunk { lines, size: n + 2, what: format!("scene \"{}\"", sc.id) });
+    }
+    for (i, grid) in grids.iter().enumerate() {
+        let mut lines = vec![format!("g_grid_{i}:")];
+        for row in grid.chunks(project::GRID_W) {
+            lines.push(format!("        .db {}", row.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")));
+        }
+        chunks.push(Chunk { lines, size: grid.len(), what: "a collision grid".into() });
+    }
+    // Scripts: each body with its strings, behind a far pointer with the body's own label.
+    let customs_sorted: BTreeMap<&String, &Body> = customs.iter().collect();
+    let all_bodies: Vec<(String, &Body)> = bodies
+        .iter()
+        .map(|(l, b)| (l.clone(), b))
+        .chain(customs_sorted.into_iter().map(|(id, b)| (format!("g_scr_{id}"), b)))
+        .collect();
+    for (label, b) in &all_bodies {
+        line(&format!("{label}: farptr {label}__b"));
+        let mut lines = vec![format!("{label}__b:")];
+        // The body starts with its label, which the far pointer now has.
+        lines.extend(b.lines.iter().skip(1).map(|l| fix_prologue(l)));
+        lines.extend(b.data.iter().cloned());
+        chunks.push(Chunk { lines, size: b.size, what: format!("script {label}") });
     }
     line("");
     line(&format!(
@@ -1215,23 +1262,39 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         line(&format!("        .db ${:02X}, {}, {}, {}, {}, {dx}, {dy}, 0", pl.bank, pl.x, pl.y, px.w, px.h));
     }
     line("");
-    let customs_sorted: BTreeMap<&String, &Body> = customs.iter().collect();
-    for b in bodies.iter().map(|(_, b)| b).chain(customs_sorted.into_values()) {
-        for l in &b.lines {
-            // Prologue words are written "w:label".
-            line(&fix_prologue(l));
-        }
-    }
-    for l in &g.data {
-        line(l);
-    }
-    for (i, grid) in grids.iter().enumerate() {
-        line(&format!("g_grid_{i}:"));
-        for row in grid.chunks(project::GRID_W) {
-            line(&format!("        .db {}", row.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")));
-        }
-    }
     line("g_end:");
+    // Pack the chunks into 8 KiB memory banks, first fit, taking image banks (two memory banks
+    // each) from the same pool as the pictures.
+    let mut data_banks: Vec<(u8, usize, Vec<String>)> = vec![];
+    let mut spare: Option<u8> = None;
+    let mut data_image_banks = 0;
+    for c in chunks {
+        if c.size > DATA_BANK_SIZE {
+            r.error("", format!("{} takes {} bytes; a data bank holds {DATA_BANK_SIZE}", c.what, c.size));
+            continue;
+        }
+        let i = match data_banks.iter().position(|(_, used, _)| used + c.size <= DATA_BANK_SIZE) {
+            Some(i) => i,
+            None => {
+                let mb = match spare.take() {
+                    Some(m) => m,
+                    None => {
+                        let Some(b) = new_bank() else {
+                            r.error("", "the scripts and scenes don't fit in a 2 MiB cart".into());
+                            return None;
+                        };
+                        data_image_banks += 1;
+                        spare = Some(2 * b + 1);
+                        2 * b
+                    }
+                };
+                data_banks.push((mb, 0, vec![]));
+                data_banks.len() - 1
+            }
+        };
+        data_banks[i].1 += c.size;
+        data_banks[i].2.extend(c.lines);
+    }
     for (b, ..) in &banks {
         line(&format!("        .bank ${:02X}", 2 * *b as usize));
         line("        .org $6000");
@@ -1241,6 +1304,13 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         line(&format!("        .bank ${:02X}", 2 * *b as usize));
         line("        .org $6000");
         line(&format!("g_smp_{b:02X}: .incbin \"smp_{b:02X}.bin\""));
+    }
+    for (mb, _, lines) in &data_banks {
+        line(&format!("        .bank ${mb:02X}"));
+        line("        .org $8000");
+        for l in lines {
+            line(l);
+        }
     }
     if !r.errors.is_empty() {
         return None;
@@ -1270,7 +1340,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let end = &lookup(&out, "g_end").expect("g_end is defined");
     let used = (end.bank.unwrap_or(0x22) as usize - 0x20) * 0x2000 + (end.value as usize & 0x1FFF) - 0x20;
     if end.bank.is_none_or(|b| b > 0x21) || (end.bank == Some(0x21) && end.value > 0x8000) {
-        r.error("", format!("the engine, scripts and scene data take more than {CODE_LIMIT} bytes"));
+        r.error("", format!("the engine and the game's tables (sprites, animations, frames, sounds, variables) take more than {CODE_LIMIT} bytes"));
         return None;
     }
     let icon = icon_image.and_then(|i| placed[i].as_ref()).map_or(gc_pack::Icon::None, |pl| gc_pack::Icon::Image {
@@ -1287,18 +1357,21 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     };
     let sym = cart::symbol_file(&out);
     let map = symbol_map(p, &syms, &out, nglobal);
+    let cart_banks = banks.len() + sample_banks.len() + skipped_banks + data_image_banks;
     let summary = format!(
-        "{}: {} scenes, {} sprite frames in {} image banks; code and data {used} of {CODE_LIMIT} bytes; {} KiB cart",
+        "{}: {} scenes, {} sprite frames in {} image banks, scripts and scenes in {} data banks; engine and tables {used} of {CODE_LIMIT} bytes; {cart_banks} of {} cart banks; {} KiB cart",
         p.title,
         p.scenes.len(),
         t.frames.len(),
         banks.len(),
+        data_banks.len(),
+        (0x11u8..0x80).filter(|&b| Some(b) != reserved).count(),
         rom.len() / 1024
     );
     let usage = Usage {
         code: used,
         code_limit: CODE_LIMIT,
-        image_banks: banks.len() + sample_banks.len() + skipped_banks,
+        image_banks: cart_banks,
         image_bank_limit: (0x11u8..0x80).filter(|&b| Some(b) != reserved).count(),
         variables: nglobal + scene_var_max,
         variable_limit: engine::ram::MAX_VARS,

@@ -124,9 +124,12 @@ wait_vblank:
 .done:  ret
 
 ; ---------------------------------------------------------------- scenes
-; rr2 -> scene: background image bank, collision grid (word), init script (word, 0:
-; none), triggers (count, then TRIG_SIZE bytes each), actors (count, then flags, sprite,
-; x, y, facing, talk script word each). Every script thread ends; the player is unlocked.
+; rr2 -> the scene's far pointer. Its data there: its size (word: the bytes after it, at most
+; SCENE_MAX), background image bank, collision grid (bank, address), init script (word, 0:
+; none), triggers (count, then TRIG_SIZE bytes each), actors (count, then flags, sprite, x,
+; y, facing, talk script word each), then touch. The data is copied into scene_ram and the
+; grid into grid_ram, so nothing is read from its bank while the scene runs. Every script
+; thread ends; the player is unlocked.
 scene_start:
         movw rr0, #actors       ; forget every actor, what it drew, and every thread
         clr r4
@@ -139,10 +142,33 @@ scene_start:
         br nz, .clrx
         mov lock, r4
         mov text_open, r4
+        mov r0, (rr2)+          ; the far pointer
+        mov MMU4, r0
+        movw rr2, @rr2
+        mov r0, (rr2)+          ; the size
+        mov r1, (rr2)+
+        movw rr8, #scene_ram
+.cp:    cmpw rr0, #0
+        br z, .cpd
+        mov r4, (rr2)+
+        mov (rr8)+, r4
+        decw rr0
+        br .cp
+.cpd:   movw rr2, #scene_ram
         mov r0, (rr2)+
         mov bg_bank, r0
+        mov r0, (rr2)+          ; the grid's far pointer
+        mov MMU4, r0
         mov r0, (rr2)+
         mov r1, (rr2)+
+        movw rr8, #grid_ram
+        movw rr10, #GRID_W * GRID_H
+.gr:    mov r4, (rr0)+
+        mov (rr8)+, r4
+        decw rr10
+        cmpw rr10, #0
+        br nz, .gr
+        movw rr0, #grid_ram
         movw scene_grid, rr0
         mov r0, (rr2)+
         mov r1, (rr2)+
