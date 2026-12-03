@@ -90,6 +90,7 @@ crates/gc-editor
 | 9 | The pixel editor (phase 6, `editor-plan.md` §5.3): Draw on a sprite's frame or a background | done |
 | 10 | Platformers (phase 7): the Platformer scene kind, Wall, One-way and Ladder brushes, the jump in Game settings | done |
 | 11 | Actors that move themselves (phase 7): Moves and Speed, the actor's group and Hit by, "when hit" and "when the player is hit", and the launch, remove and set speed events | done |
+| 12 | Shmups (phase 7): the Shoot-'em-up scene kind, the shot in Game settings, the fly and zigzag movements (with the sway), the diagonal launch directions | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -128,7 +129,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   game has a platformer scene.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
-  or a flash), how it moves (stays put, wanders, follows the player, patrols) and its speed,
+  or a flash), how it moves (stays put, wanders, follows the player, patrols, flies or zigzags
+  round the screen) and its speed (and a zigzag's sway),
   its group and what runs its "when hit" (checkboxes: the player, groups 1-3), and what it says
   when talked to, in boxes split
   at blank lines, each checked against the text box), a trigger (position, size, the scene

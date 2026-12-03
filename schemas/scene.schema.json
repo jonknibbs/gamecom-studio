@@ -11,8 +11,8 @@
     "id": { "$ref": "common.schema.json#/$defs/id" },
     "name": { "$ref": "common.schema.json#/$defs/name" },
     "type": {
-      "description": "topdown: the player walks on a collision grid. pointclick: no player; touch regions and menus drive it. platformer: the player runs, jumps (A) and climbs, pulled down by gravity; B talks.",
-      "enum": ["topdown", "pointclick", "platformer"]
+      "description": "topdown: the player walks on a collision grid. pointclick: no player; touch regions and menus drive it. platformer: the player runs, jumps (A) and climbs, pulled down by gravity; B talks. shmup: the player flies eight ways, keeping its facing, and fires player.shot with A; B talks.",
+      "enum": ["topdown", "pointclick", "platformer", "shmup"]
     },
     "world": {
       "description": "Where the editor's World view draws this scene. No effect on the game.",
@@ -102,10 +102,11 @@
           "type": "object",
           "properties": {
             "type": {
-              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer). In a platformer, actors that move themselves fall and walk left and right.",
-              "enum": ["static", "wander", "follow", "patrol"],
+              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer). In a platformer, wander, follow and patrol fall and walk left and right. fly: flies the way it faces through walls and actors, coming back in at the other side of the screen. zigzag: the same, swaying across its way.",
+              "enum": ["static", "wander", "follow", "patrol", "fly", "zigzag"],
               "default": "static"
             },
+            "width": { "description": "zigzag: the pixels of each sway.", "type": "integer", "minimum": 1, "maximum": 255, "default": 24 },
             "speed": {
               "description": "Its movement's speed and its scripted walks' (left out: half a pixel a tick, and a pixel a tick for a static actor's walks).",
               "$ref": "common.schema.json#/$defs/speed"

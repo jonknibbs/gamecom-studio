@@ -35,6 +35,10 @@
       "maximum": 3
     },
     "direction": { "enum": ["down", "up", "left", "right"] },
+    "way": {
+      "description": "The way a projectile flies: a direction or a diagonal.",
+      "enum": ["down", "up", "left", "right", "down_left", "down_right", "up_left", "up_right"]
+    },
     "button": {
       "description": "Buttons a game may use. Menu, Sound and Power are left to the system until we know what the BIOS does with them.",
       "enum": ["up", "down", "left", "right", "a", "b", "c", "d", "pause"]
@@ -428,7 +432,7 @@
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
         "sprite": { "$ref": "#/$defs/id" },
-        "direction": { "description": "Left out: the way the actor faces.", "$ref": "#/$defs/direction" },
+        "direction": { "description": "Left out: the way the actor faces.", "$ref": "#/$defs/way" },
         "speed": { "$ref": "#/$defs/speed" },
         "group": { "enum": ["player", "1", "2", "3"], "default": "1" },
         "lifetime": { "description": "Ticks before it disappears (left out: no limit).", "type": "integer", "minimum": 1, "maximum": 255 }

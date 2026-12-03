@@ -536,7 +536,7 @@ impl Sc<'_, '_, '_> {
                     return Err(sn.err(format!("there is no sprite \"{id}\"")));
                 };
                 let dir = match e.get("direction") {
-                    Some(d) => dir_name(d.str()?).ok_or_else(|| d.err("not a direction"))?,
+                    Some(d) => crate::project::way(&d)?,
                     None => "$FF",
                 };
                 let s = crate::project::speed(&e.req("speed")?)?;

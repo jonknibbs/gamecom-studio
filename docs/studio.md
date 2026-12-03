@@ -81,7 +81,7 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 
 ## What engine v0 supports
 
-Scenes: `topdown`, `platformer`, a background, collision, scene variables, actors, triggers, animated
+Scenes: `topdown`, `platformer`, `shmup`, a background, collision, scene variables, actors, triggers, animated
 areas, and `init`, `update` and `playerHit` scripts (with `playerHitBy`). Actors: `static`,
 `wander`, `follow` and `patrol` movement with a `speed`, `solid`, `visible`, `direction`, a
 starting `animation`, a `palette` effect, a `collisionGroup` and `hitBy`, up to 4
@@ -118,6 +118,14 @@ out) touches the player. `actor.launch` sends a projectile (a sprite, `speed`, `
 optional `direction` and `lifetime` in ticks) from an actor's centre; `actor.remove` removes an
 actor for the rest of the scene (not the player, an error); `actor.set_speed` sets an actor's
 speed, or the player's walking speed (`docs/engine.md`, Actors that move themselves, Hits).
+
+Shmups (phase 7): `shmup` scenes, whose player flies eight ways keeping its facing and fires
+`player.shot` with A (`sprite`, `speed`, `direction` up when left out, `cooldown` in ticks, 12
+when left out, `group` 1 when left out) and talks with B; the `fly` and `zigzag` movements
+(`width`, the sway, 24 pixels when left out), which only wander, follow and patrol turn into
+falling walkers in a platformer; and the diagonal directions `down_left`, `down_right`,
+`up_left`, `up_right` for `actor.launch` and the shot (`docs/engine.md`, Shmups).
+`examples/shmup` is a one-screen example.
 
 Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
 scripts, the scene's `touch` script for a tap outside them, `input.wait` with `"touch": true`,

@@ -1,0 +1,405 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_space",
+  "name": "Space",
+  "type": "shmup",
+  "world": {
+    "x": 0,
+    "y": 0
+  },
+  "background": "bg_space",
+  "actors": {
+    "a_saucer1": {
+      "name": "Saucer 1",
+      "sprite": "sp_saucer",
+      "x": 40,
+      "y": 16,
+      "direction": "down",
+      "solid": false,
+      "movement": {
+        "type": "zigzag",
+        "speed": 0.5,
+        "width": 24
+      },
+      "collisionGroup": "2",
+      "hitBy": [
+        "1"
+      ],
+      "scripts": {
+        "hit": [
+          {
+            "id": "e_s1",
+            "type": "var.add",
+            "var": "v_score",
+            "value": 10
+          },
+          {
+            "id": "e_s2",
+            "type": "actor.hide",
+            "actor": "$self"
+          },
+          {
+            "id": "e_s3",
+            "type": "control.wait",
+            "ticks": 90
+          },
+          {
+            "id": "e_s4",
+            "type": "actor.set_position",
+            "actor": "$self",
+            "x": 40,
+            "y": 8
+          },
+          {
+            "id": "e_s5",
+            "type": "actor.show",
+            "actor": "$self"
+          }
+        ],
+        "init": [
+          {
+            "id": "e_s9",
+            "type": "control.loop",
+            "body": [
+              {
+                "id": "e_s6",
+                "type": "control.wait",
+                "ticks": 110
+              },
+              {
+                "id": "e_s8",
+                "type": "control.if",
+                "condition": {
+                  "actor": "$self",
+                  "prop": "visible"
+                },
+                "then": [
+                  {
+                    "id": "e_s7",
+                    "type": "actor.launch",
+                    "actor": "$self",
+                    "sprite": "sp_bomb",
+                    "direction": "down",
+                    "speed": 1.5,
+                    "group": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "a_saucer2": {
+      "name": "Saucer 2",
+      "sprite": "sp_saucer",
+      "x": 110,
+      "y": 50,
+      "direction": "down",
+      "solid": false,
+      "movement": {
+        "type": "zigzag",
+        "speed": 0.5,
+        "width": 40
+      },
+      "collisionGroup": "2",
+      "hitBy": [
+        "1"
+      ],
+      "scripts": {
+        "hit": [
+          {
+            "id": "e_s10",
+            "type": "var.add",
+            "var": "v_score",
+            "value": 10
+          },
+          {
+            "id": "e_s11",
+            "type": "actor.hide",
+            "actor": "$self"
+          },
+          {
+            "id": "e_s12",
+            "type": "control.wait",
+            "ticks": 90
+          },
+          {
+            "id": "e_s13",
+            "type": "actor.set_position",
+            "actor": "$self",
+            "x": 110,
+            "y": 8
+          },
+          {
+            "id": "e_s14",
+            "type": "actor.show",
+            "actor": "$self"
+          }
+        ],
+        "init": [
+          {
+            "id": "e_s18",
+            "type": "control.loop",
+            "body": [
+              {
+                "id": "e_s15",
+                "type": "control.wait",
+                "ticks": 150
+              },
+              {
+                "id": "e_s17",
+                "type": "control.if",
+                "condition": {
+                  "actor": "$self",
+                  "prop": "visible"
+                },
+                "then": [
+                  {
+                    "id": "e_s16",
+                    "type": "actor.launch",
+                    "actor": "$self",
+                    "sprite": "sp_bomb",
+                    "direction": "down",
+                    "speed": 1.5,
+                    "group": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "a_saucer3": {
+      "name": "Saucer 3",
+      "sprite": "sp_saucer",
+      "x": 160,
+      "y": 90,
+      "direction": "down",
+      "solid": false,
+      "movement": {
+        "type": "zigzag",
+        "speed": 0.75,
+        "width": 16
+      },
+      "collisionGroup": "2",
+      "hitBy": [
+        "1"
+      ],
+      "scripts": {
+        "hit": [
+          {
+            "id": "e_s19",
+            "type": "var.add",
+            "var": "v_score",
+            "value": 10
+          },
+          {
+            "id": "e_s20",
+            "type": "actor.hide",
+            "actor": "$self"
+          },
+          {
+            "id": "e_s21",
+            "type": "control.wait",
+            "ticks": 90
+          },
+          {
+            "id": "e_s22",
+            "type": "actor.set_position",
+            "actor": "$self",
+            "x": 160,
+            "y": 8
+          },
+          {
+            "id": "e_s23",
+            "type": "actor.show",
+            "actor": "$self"
+          }
+        ],
+        "init": [
+          {
+            "id": "e_s27",
+            "type": "control.loop",
+            "body": [
+              {
+                "id": "e_s24",
+                "type": "control.wait",
+                "ticks": 130
+              },
+              {
+                "id": "e_s26",
+                "type": "control.if",
+                "condition": {
+                  "actor": "$self",
+                  "prop": "visible"
+                },
+                "then": [
+                  {
+                    "id": "e_s25",
+                    "type": "actor.launch",
+                    "actor": "$self",
+                    "sprite": "sp_bomb",
+                    "direction": "down",
+                    "speed": 1.5,
+                    "group": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "a_dart": {
+      "name": "Dart",
+      "sprite": "sp_dart",
+      "x": 180,
+      "y": 34,
+      "direction": "left",
+      "solid": false,
+      "movement": {
+        "type": "fly",
+        "speed": 1.5
+      },
+      "collisionGroup": "2",
+      "hitBy": [
+        "1"
+      ],
+      "scripts": {
+        "hit": [
+          {
+            "id": "e_s28",
+            "type": "var.add",
+            "var": "v_score",
+            "value": 25
+          },
+          {
+            "id": "e_s29",
+            "type": "actor.hide",
+            "actor": "$self"
+          },
+          {
+            "id": "e_s30",
+            "type": "control.wait",
+            "ticks": 90
+          },
+          {
+            "id": "e_s31",
+            "type": "actor.set_position",
+            "actor": "$self",
+            "x": 190,
+            "y": 34
+          },
+          {
+            "id": "e_s32",
+            "type": "actor.show",
+            "actor": "$self"
+          }
+        ],
+        "init": [
+          {
+            "id": "e_s36",
+            "type": "control.loop",
+            "body": [
+              {
+                "id": "e_s33",
+                "type": "control.wait",
+                "ticks": 200
+              },
+              {
+                "id": "e_s35",
+                "type": "control.if",
+                "condition": {
+                  "actor": "$self",
+                  "prop": "visible"
+                },
+                "then": [
+                  {
+                    "id": "e_s34",
+                    "type": "actor.launch",
+                    "actor": "$self",
+                    "sprite": "sp_bomb",
+                    "direction": "down",
+                    "speed": 1.5,
+                    "group": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "playerHitBy": [
+    "2",
+    "3"
+  ],
+  "scripts": {
+    "init": [
+      {
+        "id": "e_s37",
+        "type": "text.show",
+        "pages": [
+          "Arrows fly the ship. A fires. Saucers 10, darts 25!"
+        ]
+      }
+    ],
+    "playerHit": [
+      {
+        "id": "e_s38",
+        "type": "var.add",
+        "var": "v_lives",
+        "value": -1
+      },
+      {
+        "id": "e_s39",
+        "type": "actor.set_palette",
+        "actor": "$player",
+        "effect": {
+          "effect": "flash",
+          "pen": 0,
+          "ticks": 30
+        }
+      },
+      {
+        "id": "e_s43",
+        "type": "control.if",
+        "condition": {
+          "op": "<=",
+          "args": [
+            {
+              "var": "v_lives"
+            },
+            0
+          ]
+        },
+        "then": [
+          {
+            "id": "e_s40",
+            "type": "text.show",
+            "pages": [
+              "Game over! You scored {$v_score}."
+            ]
+          },
+          {
+            "id": "e_s41",
+            "type": "var.set",
+            "var": "v_score",
+            "value": 0
+          },
+          {
+            "id": "e_s42",
+            "type": "var.set",
+            "var": "v_lives",
+            "value": 3
+          }
+        ]
+      }
+    ]
+  }
+}

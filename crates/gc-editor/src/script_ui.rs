@@ -678,8 +678,8 @@ impl Cx<'_> {
                                 e.as_object_mut().unwrap().remove("direction");
                             });
                         }
-                        for d in DIRS {
-                            if ui.selectable_label(cur.as_deref() == Some(d), d).clicked() {
+                        for d in model::WAYS {
+                            if ui.selectable_label(cur.as_deref() == Some(d), d.replace('_', "-")).clicked() {
                                 self.set(id, "direction", |e| e["direction"] = d.into());
                             }
                         }

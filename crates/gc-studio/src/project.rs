@@ -156,6 +156,8 @@ pub struct Project {
     /// Pixels per tick, 8.8 fixed point.
     pub player_speed: u16,
     pub platform: Platform,
+    /// A shmup player's shot, fired with A.
+    pub shot: Option<Shot>,
     pub vars: Vec<Var>,
     /// Written into the save record; old saves with another version read as no save.
     pub save_version: u8,
@@ -229,6 +231,47 @@ pub enum MoveKind {
     Wander = 1,
     Follow = 2,
     Patrol = 3,
+    Fly = 5,
+    Zigzag = 6,
+}
+
+impl MoveKind {
+    /// Walks (and in a platformer falls), rather than flying through everything.
+    pub fn walks(self) -> bool {
+        matches!(self, MoveKind::Wander | MoveKind::Follow | MoveKind::Patrol)
+    }
+}
+
+/// A zigzag's sway when the project doesn't give one, in pixels.
+pub const DEFAULT_SWAY: u8 = 24;
+
+/// A projectile's way (`common.schema.json#/$defs/way`) as the engine's DIR_* name.
+pub fn way(n: &N) -> Result<&'static str, String> {
+    Ok(match n.str()? {
+        "down" => "DIR_DOWN",
+        "up" => "DIR_UP",
+        "right" => "DIR_RIGHT",
+        "left" => "DIR_LEFT",
+        "down_left" => "DIR_DOWN_LEFT",
+        "down_right" => "DIR_DOWN_RIGHT",
+        "up_left" => "DIR_UP_LEFT",
+        "up_right" => "DIR_UP_RIGHT",
+        s => return Err(n.err(format!("unknown direction \"{s}\""))),
+    })
+}
+
+/// A shmup player's shot (project.json `player.shot`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shot {
+    pub sprite: String,
+    /// 8.8 pixels a tick.
+    pub speed: u16,
+    /// DIR_* name.
+    pub dir: &'static str,
+    /// Ticks between shots while A is held.
+    pub cooldown: u8,
+    /// GROUP_* bit.
+    pub group: u8,
 }
 
 /// The speed an actor's movement has when the project doesn't give one: half a pixel a tick.
@@ -242,6 +285,8 @@ pub enum SceneKind {
     PointClick,
     /// The player runs, jumps and climbs, pulled down by gravity.
     Platformer,
+    /// The player flies eight ways, facing one way, and fires with A.
+    Shmup,
 }
 
 /// Collision cells (engine/ram.s, CELL_*).
@@ -326,6 +371,8 @@ pub struct Actor {
     pub group: u8,
     /// GROUP_* bits that set off `hit`.
     pub hit_by: u8,
+    /// A zigzag's sway, in pixels.
+    pub width: u8,
 }
 
 pub struct Trigger {
@@ -675,6 +722,22 @@ fn load_project(n: &N) -> Result<Project, String> {
             }
         }
     };
+    let shot = match player.get("shot") {
+        None => None,
+        Some(sh) => Some(Shot {
+            sprite: sh.req("sprite")?.str()?.to_owned(),
+            speed: speed(&sh.req("speed")?)?,
+            dir: match sh.get("direction") {
+                Some(d) => way(&d)?,
+                None => "DIR_UP",
+            },
+            cooldown: sh.opt_int_in("cooldown", 1, 255)?.unwrap_or(12) as u8,
+            group: match sh.get("group") {
+                Some(g) => group_bit(&g)?,
+                None => 2,
+            },
+        }),
+    };
     let mut vars = vec![];
     if let Some(vs) = n.get("variables") {
         for (id, v) in vs.obj()? {
@@ -717,6 +780,7 @@ fn load_project(n: &N) -> Result<Project, String> {
         player_sprite: player.req("sprite")?.str()?.to_owned(),
         player_speed,
         platform,
+        shot,
         vars,
         save_version: match n.get("save") {
             Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
@@ -753,6 +817,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         "topdown" => SceneKind::TopDown,
         "pointclick" => SceneKind::PointClick,
         "platformer" => SceneKind::Platformer,
+        "shmup" => SceneKind::Shmup,
         other => return Err(t.err(format!("\"{other}\" scenes: {LATER}"))),
     };
     let mut touch_regions = vec![];
@@ -805,6 +870,10 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let mut actors = vec![];
     if let Some(a) = n.get("actors") {
         for (id, a) in a.obj()? {
+            let width = match a.get("movement") {
+                Some(m) => m.opt_int_in("width", 1, 255)?.map_or(DEFAULT_SWAY, |w| w as u8),
+                None => DEFAULT_SWAY,
+            };
             let (movement, speed) = match a.get("movement") {
                 None => (MoveKind::Static, 0),
                 Some(m) => {
@@ -814,6 +883,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                         "wander" => MoveKind::Wander,
                         "follow" => MoveKind::Follow,
                         "patrol" => MoveKind::Patrol,
+                        "fly" => MoveKind::Fly,
+                        "zigzag" => MoveKind::Zigzag,
                         s => return Err(t.err(format!("unknown movement \"{s}\""))),
                     };
                     let sp = m.get("speed").map(|s| speed(&s)).transpose()?;
@@ -842,6 +913,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 speed,
                 group: a.get("collisionGroup").map(|g| group_bit(&g)).transpose()?.unwrap_or(0),
                 hit_by: group_mask(a.get("hitBy"), GROUP_PLAYER)?,
+                width,
             });
         }
     }

@@ -88,7 +88,7 @@ Actor layout, offsets in `ram.s`:
 
 | Off | Size | Field |
 |---|---|---|
-| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script, 5 gravity (a platformer's player, and its actors that move themselves) |
+| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script, 5 gravity (a platformer's player, and its actors that walk by themselves), 6 a shmup's player |
 | 1 | 1 | sprite id |
 | 2 | 2 | x of the hitbox's top-left, 8.8 fixed point (pixel in the high byte) |
 | 4 | 2 | y, 8.8 |
@@ -125,9 +125,9 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 17 | 1 | the groups whose touch starts its hit script |
 | 18 | 2 | its hit script (0: none) |
 | 20 | 2 | bit *n*: actor *n* of those groups touched it last tick |
-| 22 | 1 | a projectile's ticks left (0: no limit) |
+| 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels |
 | 23 | 1 | wander: ticks until it chooses again |
-| 24 | 1 | the way it walks by itself (`$FF`: it stands) |
+| 24 | 1 | the way it walks by itself (`$FF`: it stands); a projectile's way (`DIR_*`, the diagonals 4-7 too); a zigzag's sway (bit 0: the negative way) |
 
 ## Data (ROM)
 
@@ -140,7 +140,8 @@ A game file includes `engine.s` and provides `start_scene`, `sprites` (a word ta
 boot: the initial values) and `PLAYER_SPEED` (pixels a tick, 8.8 fixed point; the fraction
 carries over from tick to tick), and for platformers `GRAVITY`, `JUMP_VY`, `MAX_FALL` and
 `ANIM_JUMP`, `ANIM_FALL`, `ANIM_CLIMB` (Platformers, below; a game without platformers gives
-them any value).
+them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHOT_COOLDOWN`
+(Shmups, below; `SHOT_SPRITE` `$FF`: no shot).
 
 - **Scene:** background image bank (DMBR); collision grid (word); init script (word, 0:
   none); triggers (count, at most 16, then 8 bytes each: x, y, w, h, enter script word, leave
@@ -253,10 +254,10 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 51 | APAL | actor, DMPL, ticks | draw it with that pen map: from now on (ticks 0), or as a flash for that many ticks |
 | 52 | AWAITSIG | actor, signal | wait until its animation shows a frame that sends the signal |
 | 53 | AEND | actor, script (word) | its animation-end script (the compiler's scene init sets it) |
-| 54 | AMOVET | actor, type, speed (word) | how it moves itself (`MOVE_*`) and how fast, 8.8 (Actors that move themselves, below) |
+| 54 | AMOVET | actor, type, speed (word), width | how it moves itself (`MOVE_*`), how fast (8.8) and a zigzag's sway (Actors that move themselves, below) |
 | 55 | ASPEED | actor, speed (word) | its speed, 8.8; for the player, how fast the D-pad walks it (kept across scenes) |
 | 56 | AHIT | actor, group, hit-by, script (word) | its collision group, the groups whose touch starts its hit script, and the script (Hits, below) |
-| 57 | ALAUNCH | actor, sprite, facing, speed (word), group, lifetime | a projectile from the actor's centre, the way it faces (facing `$FF`) or the given way |
+| 57 | ALAUNCH | actor, sprite, way, speed (word), group, lifetime | a projectile from the actor's centre, the way it faces (way `$FF`) or the given way, diagonals included (`launch`) |
 | 58 | AREMOVE | actor | it stops being active and its threads end (not the player) |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
@@ -355,9 +356,11 @@ walk animation and standing the idle one, through `auto_anim`, so a script's ani
 | wander (1) | every 32-95 ticks it chooses: stand (half the time) or walk one of the four ways; stopped by something, it stands until it chooses again |
 | follow (2) | a pixel towards the player each step, across and up or down (hitbox centres), facing the way the player is further; it stands while it touches the player, or with no player |
 | patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick |
-| projectile (4) | the way it faces, through actors; removed when its lifetime (ticks) runs out or anything else stops it |
+| projectile (4) | its way (a facing or a diagonal), through actors; removed when its lifetime (ticks) runs out or anything else stops it |
+| fly (5) | the way it faces, through walls and actors; past an edge of the screen it comes back in at the other side |
+| zigzag (6) | as fly, and a pixel across its way each step, turning back every *width* pixels |
 
-In a platformer the compiler gives actors that move themselves `F_GRAVITY`: they fall as the
+In a platformer the compiler gives actors that wander, follow or patrol `F_GRAVITY`: they fall as the
 player does (`fall`, without jumps or ladders), walk only right and left, and show `ANIM_FALL`
 in the air. A patrol standing on a cell's top also turns back where the cell under its leading
 edge after the step is open: at a ledge.
@@ -392,6 +395,28 @@ at a wall, a turret whose bullets hit the player's hit script every 40 ticks, a 
 platformer patrol that falls onto a platform and walks it end to end without falling off, and
 `set_speed` for the player and for a scripted walk. `examples/platformer`'s cave has a slug
 that patrols the floor and sends the hero back to the entrance.
+
+## Shmups (phase 7, `engine/engine.s`)
+
+A shmup scene's player has `F_SHMUP`. It moves eight ways with the D-pad as a top-down player
+does, but never turns: it keeps the facing it came in with, and plays walk while it moves. `fire`
+launches the project's shot while A is held, one at once and then every `SHOT_COOLDOWN` ticks,
+not while the player is locked or the text box is open: `SHOT_SPRITE` flying `SHOT_DIR` (a
+facing or a diagonal, `DIR_DOWN_LEFT` 4 to `DIR_UP_RIGHT` 7) at `SHOT_SPEED`, in `SHOT_GROUP`,
+through the same `launch` as ALAUNCH. B talks, as in platformers.
+
+Enemies are actors with the fly and zigzag patterns (above), hit scripts and scripts that launch
+their own projectiles; a projectile going a diagonal faces down or up. Each tick's logic
+(every actor's movement, then `check_hits`) has to fit in the tick: `tests/shmup.rs`'s
+`the_example_plays` fires for 1200 frames with all 15 actor slots in use at its busiest and
+checks the logic ran a tick per tick.
+
+`crates/gc-studio/tests/shmup.rs` plays: the ship flying eight ways at its speed keeping its
+facing and kept on screen, a shot from its middle, a shot every 10 ticks while A is held, shots
+hitting an enemy in their group and not a hidden one, a zigzag swaying 16 pixels down the screen
+and back in at the top, a fly crossing the screen through a wall and wrapping, a diagonal
+projectile, and the compiler's checks. `examples/shmup` (Saucers) has zigzagging saucers and a
+dart that drop bombs, a score and lives.
 
 ## Saves (`engine/save.s`)
 

@@ -1,10 +1,10 @@
 //! Game settings (project.json): the cart's name and id, where the game starts, the player's
-//! speed, and how a platformer's player jumps and falls.
+//! speed, how a platformer's player jumps and falls, and a shmup's shot.
 
 use egui::{ComboBox, DragValue, RichText, TextEdit, Ui};
 
 use crate::history::History;
-use crate::model::{DIRS, project_json, scenes, update_project_json};
+use crate::model::{DIRS, WAYS, project_json, scenes, sprites, update_project_json};
 
 const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
 
@@ -115,6 +115,63 @@ pub fn show(ui: &mut Ui, h: &mut History) {
                 if ui.add(drag).labelled_by(l).changed() {
                     let v = if key == "jumpHeight" { serde_json::json!(v.round() as i64) } else { serde_json::json!((v * 100.0).round() / 100.0) };
                     h.apply(update_project_json(&p, |j| j["player"]["platform"][key] = v), Some(&format!("settings:{key}")));
+                }
+                ui.end_row();
+            }
+        }
+
+        // A shmup's shot (player.shot; defaults as gc_studio::project's).
+        if scenes(&p).iter().any(|s| s.scene["type"] == "shmup") {
+            let shot = &j["player"]["shot"];
+            let ls = ui.label("Shot (A fires it)").id;
+            let all = sprites(&p);
+            let cur = shot["sprite"].as_str().map(str::to_owned);
+            let name = |id: &str| all.iter().find(|s| s["id"] == id).and_then(|s| s["name"].as_str()).unwrap_or(id).to_owned();
+            let _ = ComboBox::from_id_salt("shot-sprite").selected_text(cur.as_deref().map_or("none".into(), name)).show_ui(ui, |ui| {
+                if ui.selectable_label(cur.is_none(), "none").clicked() {
+                    h.apply(update_project_json(&p, |j| {
+                        if let Some(o) = j["player"].as_object_mut() {
+                            o.remove("shot");
+                        }
+                    }), None);
+                }
+                for s in &all {
+                    let id = s["id"].as_str().unwrap_or("").to_owned();
+                    if ui.selectable_label(cur.as_deref() == Some(id.as_str()), s["name"].as_str().unwrap_or(&id)).clicked() {
+                        h.apply(update_project_json(&p, |j| {
+                            if !j["player"]["shot"].is_object() {
+                                j["player"]["shot"] = serde_json::json!({ "speed": 3, "cooldown": 12 });
+                            }
+                            j["player"]["shot"]["sprite"] = id.clone().into();
+                        }), None);
+                    }
+                }
+            }).response.labelled_by(ls);
+            ui.end_row();
+            if cur.is_some() {
+                let lsp = ui.label("Shot speed (pixels a tick)").id;
+                let old = shot["speed"].as_f64().unwrap_or(3.0);
+                let mut v = old;
+                let r = ui.add(DragValue::new(&mut v).range(0.0625..=8.0).speed(0.0625).max_decimals(4)).labelled_by(lsp);
+                let v = ((v * 16.0).round() / 16.0).clamp(0.0625, 8.0);
+                if let Some(s) = (r.changed() && v != old).then_some(v) {
+                    h.apply(update_project_json(&p, |j| j["player"]["shot"]["speed"] = s.into()), Some("settings:shot-speed"));
+                }
+                ui.end_row();
+                let ld = ui.label("Shot direction").id;
+                let way = shot["direction"].as_str().unwrap_or("up").to_owned();
+                let _ = ComboBox::from_id_salt("shot-dir").selected_text(way.replace('_', "-")).show_ui(ui, |ui| {
+                    for w in WAYS {
+                        if ui.selectable_label(w == way, w.replace('_', "-")).clicked() {
+                            h.apply(update_project_json(&p, |j| j["player"]["shot"]["direction"] = w.into()), None);
+                        }
+                    }
+                }).response.labelled_by(ld);
+                ui.end_row();
+                let lc = ui.label("Ticks between shots (A held)").id;
+                let mut t = shot["cooldown"].as_i64().unwrap_or(12);
+                if ui.add(DragValue::new(&mut t).range(1..=255)).labelled_by(lc).changed() {
+                    h.apply(update_project_json(&p, |j| j["player"]["shot"]["cooldown"] = t.into()), Some("settings:cooldown"));
                 }
                 ui.end_row();
             }

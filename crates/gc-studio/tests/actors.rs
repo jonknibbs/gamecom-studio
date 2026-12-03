@@ -448,8 +448,8 @@ fn set_speed_changes_the_player_and_scripted_walks() {
 fn movement_hits_and_launches_are_checked() {
     let rows = open_rows();
     let one = |actor: &str| errors(&project("topdown", &rows, (20, 100), actor, ""));
-    let e = one(r#""a": { "name": "A", "sprite": "sp_box", "x": 0, "y": 0, "movement": { "type": "fly" } }"#);
-    assert!(e.contains("unknown movement \"fly\""), "{e}");
+    let e = one(r#""a": { "name": "A", "sprite": "sp_box", "x": 0, "y": 0, "movement": { "type": "teleport" } }"#);
+    assert!(e.contains("unknown movement \"teleport\""), "{e}");
     let e = one(r#""a": { "name": "A", "sprite": "sp_box", "x": 0, "y": 0, "movement": { "type": "wander", "speed": 0.3 } }"#);
     assert!(e.contains("a speed is 1/16 to 8"), "{e}");
     let e = one(r#""a": { "name": "A", "sprite": "sp_box", "x": 0, "y": 0, "collisionGroup": "4" }"#);

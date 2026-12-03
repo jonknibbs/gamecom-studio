@@ -43,14 +43,19 @@ A_GROUP = A_EXT + 16            ; the collision group it belongs to (GROUP_*, 0:
 A_HITBY = A_EXT + 17            ; the groups whose touch starts its hit script
 A_HITSCR = A_EXT + 18           ; its hit script (word, 0: none)
 A_TOUCH = A_EXT + 20            ; word: bit n = actor n of those groups touched it last tick
-A_LIFE = A_EXT + 22             ; MOVE_PROJECTILE: ticks left (0: no limit)
+A_LIFE = A_EXT + 22             ; MOVE_PROJECTILE: ticks left (0: no limit); MOVE_ZIGZAG:
+                                ; the pixels of each sway
 A_MTIMER = A_EXT + 23           ; MOVE_WANDER: ticks until it chooses again
-A_MDIR = A_EXT + 24             ; the way it walks by itself ($FF: it stands)
+A_MDIR = A_EXT + 24             ; the way it walks by itself ($FF: it stands); a projectile:
+                                ; the way it flies (DIR_*, the diagonals too); zigzag: bit 0
+                                ; set while it sways the negative way
 
 MOVE_WANDER = 1                 ; random steps
 MOVE_FOLLOW = 2                 ; walks towards the player
 MOVE_PATROL = 3                 ; walks the way it faces, turning back when stopped
-MOVE_PROJECTILE = 4             ; flies the way it faces; removed at walls and the edges
+MOVE_PROJECTILE = 4             ; flies its way (A_MDIR); removed at walls and the edges
+MOVE_FLY = 5                    ; flies the way it faces through everything, wrapping round
+MOVE_ZIGZAG = 6                 ; the same, swaying across its way every A_LIFE pixels
 
 GROUP_PLAYER = 1                ; collision groups (A_GROUP, A_HITBY)
 GROUP_1 = 2
@@ -63,6 +68,7 @@ F_PLAYER = 4                    ; moved by the D-pad
 F_SOLID = 8                     ; blocks other actors
 F_MOVING = 16                   ; walking to A_TX, A_TY for a script
 F_GRAVITY = 32                  ; falls (and the player jumps and climbs): platformers
+F_SHMUP = 64                    ; a shmup's player: flies eight ways facing one way, A fires
 
 ; Collision grid cells
 CELL_SOLID = 1
@@ -75,6 +81,10 @@ DIR_DOWN = 0
 DIR_UP = 1
 DIR_RIGHT = 2
 DIR_LEFT = 3
+DIR_DOWN_LEFT = 4               ; projectiles only (A_MDIR)
+DIR_DOWN_RIGHT = 5
+DIR_UP_LEFT = 6
+DIR_UP_RIGHT = 7
 
 ; Pad bits (pad), as gc_core::button: U D L R Menu Pause Sound A
 PAD_UP = 0
@@ -174,6 +184,12 @@ plat_y:     .ds 1               ; its y before a pixel's move
 player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
 hit_now:    .ds 2               ; check_hits: the actors touching this one now
 hit_new:    .ds 2               ; and those that weren't last tick
+shot_wait:  .ds 1               ; ticks until a shmup's player can fire again
+launch_spr: .ds 1               ; launch: the projectile's sprite,
+launch_dir: .ds 1               ;   its way ($FF: the launcher's facing),
+launch_spd: .ds 2               ;   speed (8.8),
+launch_grp: .ds 1               ;   group
+launch_life: .ds 1              ;   and lifetime
 players:    .ds 16 * 6          ; music on channels 0-2, then an effect per channel
 
         .org $E100

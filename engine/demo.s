@@ -24,6 +24,12 @@ MAX_FALL = $0400
 ANIM_JUMP = 0
 ANIM_FALL = 0
 ANIM_CLIMB = 0
+; A shmup's shot (engine.s, fire): none here
+SHOT_SPRITE = $FF
+SHOT_DIR = DIR_UP
+SHOT_SPEED = $0200
+SHOT_GROUP = GROUP_1
+SHOT_COOLDOWN = 10
 var_init:                       ; every variable starts at 0
 VAR_INIT_LEN = 0
 

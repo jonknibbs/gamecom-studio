@@ -209,11 +209,13 @@ const BRUSHES: [(u8, &str, &str); 3] = [
 ];
 
 /// Movement types (scene.schema.json, actor movement), as the inspector names them.
-const MOVES: [(&str, &str); 4] = [
+const MOVES: [(&str, &str); 6] = [
     ("static", "Stays put (scripts move it)"),
     ("wander", "Wanders about"),
     ("follow", "Follows the player"),
     ("patrol", "Patrols: walks, turns back at walls"),
+    ("fly", "Flies straight on, round the screen"),
+    ("zigzag", "Zigzags on, round the screen"),
 ];
 
 const PLATFORM_WALLS_HELP: &str = "Pick Wall, One-way or Ladder above, then click or drag to paint cells; on a cell of that kind, it rubs them out. A jumps, B talks.";
@@ -641,7 +643,16 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 if let Some(s) = script_ui::speed_form(ui, "Speed (pixels a tick)", cur) {
                     set(h, "speed", &|a| a["movement"]["speed"] = s.into());
                 }
-                if scene["type"] == "platformer" {
+                if mv == "zigzag" {
+                    let mut w = a["movement"]["width"].as_i64().unwrap_or(24);
+                    let lw = ui.label("Sway (pixels each way)").id;
+                    if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(lw).changed() {
+                        set(h, "width", &|a| a["movement"]["width"] = w.into());
+                    }
+                }
+                if mv == "fly" || mv == "zigzag" {
+                    ui.weak("It flies the way it faces, through walls, and comes back in at the other side of the screen.");
+                } else if scene["type"] == "platformer" {
                     ui.weak("In a platformer it walks left and right, and falls.");
                 }
             }
@@ -875,6 +886,7 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 ("topdown", "Walk around: the player moves with the D-pad"),
                 ("platformer", "Platformer: the player runs, jumps with A and climbs"),
                 ("pointclick", "Point and click: no player; taps and menus drive it"),
+                ("shmup", "Shoot-'em-up: the player flies eight ways and fires with A"),
             ];
             let shown = kinds.iter().find(|k| k.0 == kind).map_or(kind, |k| k.1);
             let _ = ComboBox::from_id_salt("scene-kind").width(260.0).selected_text(shown).show_ui(ui, |ui| {

@@ -9,6 +9,8 @@ use crate::project::Project;
 pub const GRID_W: usize = 25;
 pub const GRID_H: usize = 20;
 pub const DIRS: [&str; 4] = ["down", "up", "left", "right"];
+/// The ways a projectile flies: the facings and the diagonals.
+pub const WAYS: [&str; 8] = ["up", "down", "left", "right", "up_left", "up_right", "down_left", "down_right"];
 
 /// A scene file and its scene.
 pub struct SceneFile {

@@ -1,0 +1,67 @@
+{
+  "$schema": "../../../schemas/sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_dart",
+  "name": "Dart",
+  "source": "sprites/dart.png",
+  "hitbox": {
+    "x": -5,
+    "y": -3,
+    "w": 10,
+    "h": 6
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 6
+            },
+            "origin": {
+              "x": 6,
+              "y": 6
+            },
+            "duration": 60
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 6
+            },
+            "origin": {
+              "x": 6,
+              "y": 6
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 12,
+              "y": 0,
+              "w": 12,
+              "h": 6
+            },
+            "origin": {
+              "x": 6,
+              "y": 6
+            },
+            "duration": 8
+          }
+        ]
+      }
+    }
+  }
+}

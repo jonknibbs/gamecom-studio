@@ -336,6 +336,7 @@ check_talk:
         cmp r1, #0
         br nz, .no
         bbs r0, #5, .b          ; F_GRAVITY
+        bbs r0, #6, .b          ; F_SHMUP
         mov r0, pad_new
         bbc r0, #PAD_A, .no
         br .talk
@@ -424,11 +425,14 @@ check_tap:
 
 ; The actor at rr10 walks PLAYER_SPEED pixels per tick with the D-pad (a pixel at a time,
 ; carrying the fraction over to the next tick) and faces the way it is told (left/right
-; win over up/down). Not while locked. A platformer's player moves by move_platform.
+; win over up/down). Not while locked. A platformer's player moves by move_platform; a
+; shmup's keeps its facing and fires with A.
 move_player:
         mov r4, A_FLAGS(rr10)
-        bbc r4, #5, .top        ; F_GRAVITY
+        bbc r4, #5, .shmup      ; F_GRAVITY
         jmp move_platform
+.shmup: bbc r4, #6, .top        ; F_SHMUP
+        call fire
 .top:   mov r4, lock
         or r4, text_open
         cmp r4, #0
@@ -440,6 +444,8 @@ move_player:
         mov r1, A_DIR(rr10)
         jmp auto_anim
 .walk:  mov r1, A_DIR(rr10)
+        mov r0, A_FLAGS(rr10)
+        bbs r0, #6, .f4         ; F_SHMUP: it keeps facing the same way
         bbc r4, #PAD_UP, .f1
         mov r1, #DIR_UP
 .f1:    bbc r4, #PAD_DOWN, .f2
@@ -480,6 +486,38 @@ move_player:
         cmp r4, #0
         br nz, .step
 .done:  ret
+
+; A shmup's player fires its shot (SHOT_*) with A, again every SHOT_COOLDOWN ticks while A
+; is held; not while locked or while the text box is open. SHOT_SPRITE $FF: no shot.
+fire:   mov r4, shot_wait
+        cmp r4, #0
+        br z, .ready
+        dec r4
+        mov shot_wait, r4
+        cmp r4, #0
+        br nz, .no
+.ready: mov r4, lock
+        or r4, text_open
+        cmp r4, #0
+        br nz, .no
+        mov r4, pad
+        bbc r4, #PAD_A, .no
+        mov r4, #SHOT_SPRITE
+        cmp r4, #$FF
+        br z, .no
+        mov launch_spr, r4
+        mov r4, #SHOT_DIR
+        mov launch_dir, r4
+        movw rr0, #SHOT_SPEED
+        movw launch_spd, rr0
+        mov r4, #SHOT_GROUP
+        mov launch_grp, r4
+        clr r4
+        mov launch_life, r4
+        call launch
+        mov r4, #SHOT_COOLDOWN
+        mov shot_wait, r4
+.no:    ret
 
 ; r4 = the whole pixels the player moves this tick at player_speed (8.8), carrying the
 ; fraction over in speed_acc.
@@ -994,6 +1032,8 @@ move_actor:
 .go:    mov r4, A_MOVE(rr10)
         cmp r4, #MOVE_PROJECTILE
         jmp z, move_projectile
+        cmp r4, #MOVE_FLY
+        jmp nc, move_fly
         cmp r4, #MOVE_WANDER
         br nz, .speed
         call wander_choose
@@ -1207,7 +1247,7 @@ follow_step:
         clr r4
         ret
 
-; A projectile: its lifetime counts down, then it flies its speed's pixels the way it faces.
+; A projectile: its lifetime counts down, then it flies its speed's pixels its way (A_MDIR).
 ; It is removed when its lifetime ends or anything but an actor stops it.
 move_projectile:
         mov r4, A_LIFE(rr10)
@@ -1221,7 +1261,7 @@ move_projectile:
         cmp r4, #0
         br z, .done
         mov move_steps, r4
-.step:  mov r1, A_DIR(rr10)
+.step:  mov r1, A_MDIR(rr10)
         call dir_delta
         call try_move
         cmp r4, #0
@@ -1241,7 +1281,7 @@ face:   push r1
         mov A_DIR(rr10), r1
         ret
 
-; r0, r1 = the step across and down (each -1, 0 or 1) for facing r1.
+; r0, r1 = the step across and down (each -1, 0 or 1) for way r1 (DIR_*, diagonals too).
 dir_delta:
         clr r8
         mov r9, r1
@@ -1252,6 +1292,178 @@ dir_delta:
         ret
 dir_deltas:
         .db 0, 1, 0, $FF, 1, 0, $FF, 0  ; down, up, right, left
+        .db $FF, 1, 1, 1, $FF, $FF, 1, $FF ; down-left, down-right, up-left, up-right
+
+; Fly and zigzag: its speed's pixels the way it faces, through walls and actors, coming back
+; in at the other side past an edge of the screen. A zigzag also sways across its way,
+; turning back every A_LIFE pixels.
+move_fly:
+        call speed_steps
+        cmp r4, #0
+        br z, .anim
+        mov move_steps, r4
+.step:  mov r1, A_DIR(rr10)
+        call dir_delta
+        mov r4, A_MOVE(rr10)
+        cmp r4, #MOVE_ZIGZAG
+        br nz, .go
+        call sway
+.go:    call wrap_move
+        mov r4, move_steps
+        dec r4
+        mov move_steps, r4
+        cmp r4, #0
+        br nz, .step
+.anim:  mov r0, #ANIM_WALK
+        mov r1, A_DIR(rr10)
+        jmp auto_anim
+
+; A zigzag's step (r0, r1) gains a pixel across its way: the positive way, or the negative
+; one while A_MDIR bit 0 is set, which flips every A_LIFE pixels.
+sway:   mov r4, A_MTIMER(rr10)
+        cmp r4, #0
+        br nz, .on
+        mov r4, A_MDIR(rr10)
+        xor r4, #1
+        mov A_MDIR(rr10), r4
+        mov r4, A_LIFE(rr10)
+.on:    dec r4
+        mov A_MTIMER(rr10), r4
+        mov r4, #1
+        mov r7, A_MDIR(rr10)
+        bbc r7, #0, .s
+        mov r4, #$FF
+.s:     cmp r0, #0
+        br nz, .across
+        mov r0, r4              ; flying up or down: it sways across
+        ret
+.across:
+        mov r1, r4              ; flying across: up and down
+        ret
+
+; Move the actor at rr10 by (r0, r1), each -1, 0 or 1, through walls and actors; past an edge
+; of the screen it comes back in at the other side.
+wrap_move:
+        push r1
+        push r0
+        call hitbox             ; r2, r3 = its size
+        pop r0
+        pop r1
+        mov r4, #SCREEN_W       ; the last x it can have
+        sub r4, r2
+        mov r7, A_X(rr10)
+        add r7, r0
+        cmp r7, r4
+        br ugt, .xw
+        br .xok
+.xw:    clr r7                  ; going right: in at the left
+        bbc r0, #7, .xok
+        mov r7, r4              ; going left: in at the right
+.xok:   mov A_X(rr10), r7
+        mov r4, #SCREEN_H
+        sub r4, r3
+        mov r7, A_Y(rr10)
+        add r7, r1
+        cmp r7, r4
+        br ugt, .yw
+        br .yok
+.yw:    clr r7
+        bbc r1, #7, .yok
+        mov r7, r4
+.yok:   mov A_Y(rr10), r7
+        ret
+
+; A projectile in a free actor slot (none free: nothing), its hitbox centred on the actor at
+; rr10's, flying launch_dir (DIR_*, the diagonals too; $FF: the actor's facing) at launch_spd,
+; in group launch_grp, for launch_life ticks (0: no limit). It faces the way it flies (down for
+; the diagonals going down, up for those going up). The slot is cleared but for the rectangles
+; it last drew, restored as usual, and no actor counts as touching it already. Keeps rr10,
+; rr12, rr14, r5 and r6.
+launch:
+        pushw rr10
+        call hitbox             ; r2, r3 = the launcher's centre
+        srl r2
+        srl r3
+        add r2, A_X(rr10)
+        add r3, A_Y(rr10)
+        mov r1, launch_dir
+        cmp r1, #$FF
+        br nz, .find
+        mov r1, A_DIR(rr10)
+.find:  movw rr10, #actors + ACTOR_SIZE
+        mov r7, #MAX_ACTORS - 1
+.f:     mov r4, A_FLAGS(rr10)
+        bbc r4, #0, .free
+        addw rr10, #ACTOR_SIZE
+        dbnz r7, .f
+        popw rr10               ; no room
+        ret
+.free:  push r2
+        push r3
+        clr r4
+        movw rr8, rr10
+        addw rr8, #A_ANIM
+        mov r7, #ACTOR_SIZE - A_ANIM
+.c1:    mov (rr8)+, r4
+        dbnz r7, .c1
+        movw rr8, rr10
+        addw rr8, #A_EXT
+        mov r7, #ACTOR_SIZE
+.c2:    mov (rr8)+, r4
+        dbnz r7, .c2
+        mov A_MDIR(rr10), r1
+        cmp r1, #DIR_DOWN_LEFT
+        br c, .face
+        srl r1                  ; 4, 5: down (0); 6, 7: up (1)
+        sub r1, #2
+.face:  mov A_DIR(rr10), r1
+        mov r0, launch_spr
+        mov A_SPRITE(rr10), r0
+        mov r0, #F_ACTIVE | F_VISIBLE
+        mov A_FLAGS(rr10), r0
+        mov r0, #MOVE_PROJECTILE
+        mov A_MOVE(rr10), r0
+        movw rr0, launch_spd
+        movw A_SPEED(rr10), rr0
+        mov r0, launch_grp
+        mov A_GROUP(rr10), r0
+        mov r0, launch_life
+        mov A_LIFE(rr10), r0
+        call hitbox             ; its hitbox's centre on the launcher's
+        srl r2
+        srl r3
+        pop r1
+        pop r0
+        sub r0, r2
+        br nc, .x
+        clr r0
+.x:     sub r1, r3
+        br nc, .y
+        clr r1
+.y:     mov A_X(rr10), r0
+        mov A_Y(rr10), r1
+        clr r0
+        mov A_X+1(rr10), r0
+        mov A_Y+1(rr10), r0
+        call restart_anim       ; standing, the way it faces
+        call actor_index        ; nothing counts as touching it from before
+        movw rr0, #1
+        cmp r2, #0
+        br z, .mask
+.sh:    sll r1
+        rlc r0
+        dbnz r2, .sh
+.mask:  com r0
+        com r1
+        movw rr8, #actors + A_TOUCH
+        mov r7, #MAX_ACTORS
+.u:     movw rr2, @rr8
+        andw rr2, rr0
+        movw @rr8, rr2
+        addw rr8, #ACTOR_SIZE
+        dbnz r7, .u
+        popw rr10
+        ret
 
 ; r4 = 1 unless the actor at rr10, standing on a cell's top, would step (r0: 1 right, $FF
 ; left) off it: the cell below its leading edge after the step is open.

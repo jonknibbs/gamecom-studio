@@ -52,7 +52,7 @@
       "additionalProperties": false
     },
     "player": {
-      "description": "The player actor, present in every top-down and platformer scene.",
+      "description": "The player actor, present in every top-down, platformer and shmup scene.",
       "type": "object",
       "properties": {
         "sprite": { "$ref": "common.schema.json#/$defs/id" },
@@ -65,6 +65,19 @@
             "gravity": { "description": "Pixels a tick added to the speed down each tick.", "type": "number", "minimum": 0.01, "maximum": 2, "default": 0.25 },
             "maxFall": { "description": "The fastest fall, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 4 }
           },
+          "additionalProperties": false
+        },
+        "shot": {
+          "description": "Shmup scenes: what A fires, from the player's middle; held, again every cooldown ticks.",
+          "type": "object",
+          "properties": {
+            "sprite": { "$ref": "common.schema.json#/$defs/id" },
+            "speed": { "$ref": "common.schema.json#/$defs/speed" },
+            "direction": { "$ref": "common.schema.json#/$defs/way", "default": "up" },
+            "cooldown": { "description": "Ticks between shots while A is held.", "type": "integer", "minimum": 1, "maximum": 255, "default": 12 },
+            "group": { "enum": ["player", "1", "2", "3"], "default": "1" }
+          },
+          "required": ["sprite", "speed"],
           "additionalProperties": false
         }
       },

@@ -124,6 +124,33 @@ fn edits_a_scene_with_the_mouse_and_undoes() {
 }
 
 #[test]
+fn a_shmup_scene_gets_a_shot_in_game_settings() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    h.get_by_label("Kind").click();
+    h.run();
+    h.get_by_label("Shoot-'em-up: the player flies eight ways and fires with A").click();
+    h.run();
+    assert_eq!(scene_by_id(h.state().project(), "sc_room").unwrap().scene["type"], "shmup");
+    let shot_of = |h: &Harness<App>| gc_editor::model::project_json(h.state().project())["player"]["shot"].clone();
+    h.get_by_label("Game settings").click();
+    h.run();
+    h.get_by_label("Shot (A fires it)").click();
+    h.run();
+    h.get_all_by_label("Old man").last().unwrap().click(); // the dropdown's, after the sprite list's
+    h.run();
+    assert_eq!(shot_of(&h), json!({ "sprite": "sp_old_man", "speed": 3, "cooldown": 12 }));
+    h.get_by_label("Shot direction").click();
+    h.run();
+    h.get_by_label("up-right").click();
+    h.run();
+    assert_eq!(shot_of(&h)["direction"], "up_right");
+    shot(&mut h, "shmup-settings");
+}
+
+#[test]
 fn a_platformer_scene_gets_one_way_and_ladder_cells() {
     use gc_editor::model::{LADDER, ONE_WAY, WALL, cell};
     let mut h = harness();

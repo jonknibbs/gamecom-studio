@@ -690,6 +690,12 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             }
         }
     }
+    if let Some(sh) = &p.shot {
+        if sprite(&sh.sprite).is_none() {
+            r.error("project.json", format!("player.shot: there is no sprite \"{}\"", sh.sprite));
+        }
+        launched.insert(sh.sprite.clone());
+    }
     let mut launch_sprites: HashMap<String, usize> = HashMap::new();
     for id in &launched {
         if sprite(id).is_some()
@@ -719,6 +725,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
                 SceneKind::PointClick => "0",
                 SceneKind::TopDown => "F_ACTIVE | F_VISIBLE | F_PLAYER",
                 SceneKind::Platformer => "F_ACTIVE | F_VISIBLE | F_PLAYER | F_GRAVITY",
+                SceneKind::Shmup => "F_ACTIVE | F_VISIBLE | F_PLAYER | F_SHMUP",
             }
             .to_owned(),
             sprite: player_sprite.unwrap_or(0),
@@ -740,7 +747,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             }
             // In a platformer, actors that move themselves fall, and walk across.
             let mut dir = a.dir;
-            if s.kind == SceneKind::Platformer && a.movement != MoveKind::Static {
+            if s.kind == SceneKind::Platformer && a.movement.walks() {
                 flags += " | F_GRAVITY";
                 if matches!(dir, Dir::Down | Dir::Up) {
                     dir = Dir::Right;
@@ -861,6 +868,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             g.actor_sprites.insert(a.id.clone(), a.sprite.clone());
         }
     }
+    let g_launch = launch_sprites.clone();
     g.launch_sprites = launch_sprites;
     g.saves = !save.is_empty();
     g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
@@ -937,7 +945,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
                 entries.push((s.file.clone(), label));
             }
             if a.movement != MoveKind::Static {
-                pro.push(format!("OP_AMOVET, {index}, {}, w:{}", a.movement as u8, hex_word(a.speed as i32)));
+                pro.push(format!("OP_AMOVET, {index}, {}, w:{}, {}", a.movement as u8, hex_word(a.speed as i32), a.width));
             } else if a.speed != 0 {
                 pro.push(format!("OP_ASPEED, {index}, w:{}", hex_word(a.speed as i32)));
             }
@@ -1072,6 +1080,23 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     line(&format!("MAX_FALL = ${:04X}", pf.max_fall));
     for name in PLATFORM_ANIMS {
         line(&format!("ANIM_{} = {}", name.to_uppercase(), names.anims.get(name).copied().unwrap_or(0)));
+    }
+    // A shmup player's shot (engine.s, fire); SHOT_SPRITE $FF: none.
+    match &p.shot {
+        Some(sh) => {
+            line(&format!("SHOT_SPRITE = {}", g_launch.get(&sh.sprite).copied().unwrap_or(0)));
+            line(&format!("SHOT_DIR = {}", sh.dir));
+            line(&format!("SHOT_SPEED = ${:04X}", sh.speed));
+            line(&format!("SHOT_GROUP = {}", sh.group));
+            line(&format!("SHOT_COOLDOWN = {}", sh.cooldown));
+        }
+        None => {
+            line("SHOT_SPRITE = $FF");
+            line("SHOT_DIR = DIR_UP");
+            line("SHOT_SPEED = $0100");
+            line("SHOT_GROUP = GROUP_1");
+            line("SHOT_COOLDOWN = 1");
+        }
     }
     line(&format!("start_scene = g_sc_{}", p.start_scene));
     // Initial values: the variables (words), then the flags (bits), up to the last non-zero byte.

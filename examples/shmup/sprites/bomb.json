@@ -1,0 +1,35 @@
+{
+  "$schema": "../../../schemas/sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_bomb",
+  "name": "Bomb",
+  "source": "sprites/bomb.png",
+  "hitbox": {
+    "x": -2,
+    "y": -2,
+    "w": 4,
+    "h": 4
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 4
+            },
+            "origin": {
+              "x": 2,
+              "y": 2
+            },
+            "duration": 60
+          }
+        ]
+      }
+    }
+  }
+}

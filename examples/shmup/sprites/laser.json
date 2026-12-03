@@ -1,0 +1,35 @@
+{
+  "$schema": "../../../schemas/sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_laser",
+  "name": "Laser",
+  "source": "sprites/laser.png",
+  "hitbox": {
+    "x": -2,
+    "y": -3,
+    "w": 4,
+    "h": 6
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 6
+            },
+            "origin": {
+              "x": 2,
+              "y": 3
+            },
+            "duration": 60
+          }
+        ]
+      }
+    }
+  }
+}

@@ -73,12 +73,13 @@ OP_APAL = 51                    ; actor, DMPL, ticks: draw it with that pen map 
                                 ; from now on; else a flash for that many ticks)
 OP_AWAITSIG = 52                ; actor, signal: wait until its animation sends the signal
 OP_AEND = 53                    ; actor, script (word): its animation-end script (0: none)
-OP_AMOVET = 54                  ; actor, type, speed (word): how it moves itself (MOVE_*)
+OP_AMOVET = 54                  ; actor, type, speed (word), width: how it moves itself
+                                ; (MOVE_*; width: a zigzag's sway)
 OP_ASPEED = 55                  ; actor, speed (word): pixels a tick, 8.8 (the player's too)
 OP_AHIT = 56                    ; actor, group, hit-by groups, script (word): its collision
                                 ; group and what starts its hit script
-OP_ALAUNCH = 57                 ; actor, sprite, facing ($FF: the actor's), speed (word),
-                                ; group, lifetime: a projectile from the actor's centre
+OP_ALAUNCH = 57                 ; actor, sprite, way (DIR_*, diagonals too; $FF: the actor's
+                                ; facing), speed (word), group, lifetime: a projectile
 OP_AREMOVE = 58                 ; actor: remove it (not the player); its scripts end
 VM_OP_COUNT = 59
 ENGINE_TOUCH_COL = 0            ; the last touch cell
@@ -1024,6 +1025,8 @@ op_amovet:
         mov A_MOVE(rr10), r0
         call vm_word
         movw A_SPEED(rr10), rr0
+        mov r0, (rr12)+         ; zigzag: the sway's width
+        mov A_LIFE(rr10), r0
         clr r0
         mov A_MTIMER(rr10), r0  ; a wanderer chooses at once
         mov r0, #$FF            ; standing until it first steps
@@ -1051,85 +1054,20 @@ op_ahit:
         movw A_HITSCR(rr10), rr0
         jmp vm_next
 
-; A projectile in a free actor slot (none free: nothing), centred on the actor's hitbox.
+; A projectile from the actor (engine.s, launch).
 op_alaunch:
         call vm_actor
-        call hitbox             ; r2, r3 = the launcher's centre
-        srl r2
-        srl r3
-        add r2, A_X(rr10)
-        add r3, A_Y(rr10)
-        mov r0, (rr12)+         ; sprite
-        mov r1, (rr12)+         ; facing
-        cmp r1, #$FF
-        br nz, .find
-        mov r1, A_DIR(rr10)
-.find:  movw rr10, #actors + ACTOR_SIZE
-        mov r7, #MAX_ACTORS - 1
-.f:     mov r4, A_FLAGS(rr10)
-        bbc r4, #0, .free
-        addw rr10, #ACTOR_SIZE
-        dbnz r7, .f
-        addw rr12, #4           ; no room: skip speed, group and lifetime
-        jmp vm_next
-.free:  push r2
-        push r3
-        clr r4                  ; clear it, all but what it drew last (restored as usual)
-        movw rr8, rr10
-        addw rr8, #A_ANIM
-        mov r7, #ACTOR_SIZE - A_ANIM
-.c1:    mov (rr8)+, r4
-        dbnz r7, .c1
-        movw rr8, rr10
-        addw rr8, #A_EXT
-        mov r7, #ACTOR_SIZE
-.c2:    mov (rr8)+, r4
-        dbnz r7, .c2
-        mov A_SPRITE(rr10), r0
-        mov A_DIR(rr10), r1
-        mov r0, #F_ACTIVE | F_VISIBLE
-        mov A_FLAGS(rr10), r0
-        mov r0, #MOVE_PROJECTILE
-        mov A_MOVE(rr10), r0
+        mov r0, (rr12)+
+        mov launch_spr, r0
+        mov r0, (rr12)+
+        mov launch_dir, r0
         call vm_word
-        movw A_SPEED(rr10), rr0
+        movw launch_spd, rr0
         mov r0, (rr12)+
-        mov A_GROUP(rr10), r0
+        mov launch_grp, r0
         mov r0, (rr12)+
-        mov A_LIFE(rr10), r0
-        call hitbox             ; its hitbox's centre on the launcher's
-        srl r2
-        srl r3
-        pop r1
-        pop r0
-        sub r0, r2
-        br nc, .x
-        clr r0
-.x:     sub r1, r3
-        br nc, .y
-        clr r1
-.y:     mov A_X(rr10), r0
-        mov A_Y(rr10), r1
-        clr r0
-        mov A_X+1(rr10), r0
-        mov A_Y+1(rr10), r0
-        call restart_anim       ; standing, the way it faces
-        call actor_index        ; nothing counts as touching it from before
-        movw rr0, #1
-        cmp r2, #0
-        br z, .mask
-.sh:    sll r1
-        rlc r0
-        dbnz r2, .sh
-.mask:  com r0
-        com r1
-        movw rr8, #actors + A_TOUCH
-        mov r7, #MAX_ACTORS
-.u:     movw rr2, @rr8
-        andw rr2, rr0
-        movw @rr8, rr2
-        addw rr8, #ACTOR_SIZE
-        dbnz r7, .u
+        mov launch_life, r0
+        call launch
         jmp vm_next
 
 op_aremove:

@@ -1,0 +1,38 @@
+{
+  "$schema": "../../schemas/project.schema.json",
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "SAUCERS",
+    "programId": "0000"
+  },
+  "start": {
+    "scene": "sc_space",
+    "x": 100,
+    "y": 150,
+    "direction": "up"
+  },
+  "player": {
+    "sprite": "sp_ship",
+    "speed": 1.5,
+    "shot": {
+      "sprite": "sp_laser",
+      "speed": 3,
+      "direction": "up",
+      "cooldown": 10
+    }
+  },
+  "variables": {
+    "v_score": {
+      "name": "score",
+      "kind": "number",
+      "description": "Points for saucers and darts shot."
+    },
+    "v_lives": {
+      "name": "lives",
+      "kind": "number",
+      "initial": 3,
+      "description": "Hits the ship can take."
+    }
+  }
+}
