@@ -81,10 +81,11 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 
 ## What engine v0 supports
 
-Scenes: `topdown`, a background, collision, scene variables, actors, triggers, animated
-areas, and `init` and `update` scripts. Actors: `static` movement, `solid`, `visible`,
-`direction`, a starting `animation`, a `palette` effect, up to 4 variables, and `init`,
-`interact`, `update` and `animationEnd` scripts. Sprites: PNG sheets with `rect` frames or
+Scenes: `topdown`, `platformer`, a background, collision, scene variables, actors, triggers, animated
+areas, and `init`, `update` and `playerHit` scripts (with `playerHitBy`). Actors: `static`,
+`wander`, `follow` and `patrol` movement with a `speed`, `solid`, `visible`, `direction`, a
+starting `animation`, a `palette` effect, a `collisionGroup` and `hitBy`, up to 4
+variables, and `init`, `interact`, `update`, `hit` and `animationEnd` scripts. Sprites: PNG sheets with `rect` frames or
 Aseprite files with `sourceFrame`, all facing sets, every loop mode (loop, ping-pong, once
 with `then`, hold) and frame events (a sound effect, a signal, a palette effect). The cart
 icon.
@@ -94,9 +95,29 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `var.random`, `flag.set`, `flag.toggle`, `actor.move_to`, `actor.move_by`,
 `actor.set_position`, `actor.face` (a direction or towards an actor), `actor.show`,
 `actor.hide`, `actor.set_animation` (optionally waiting for it to end),
-`actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `text.show`, `text.choice` (2 options, with an optional B cancel),
+`actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
+`actor.launch`, `actor.remove`, `text.show`, `text.choice` (2 options, with an optional B cancel),
 `scene.change`, `input.wait` (buttons), `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `raw.bytecode`. Disabled events are left out.
+
+Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
+is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:
+stood on from above, passed through otherwise) and `H` (ladder), which other scene types
+refuse; `player.platform` in project.json (`jumpHeight` in pixels, `gravity` and `maxFall` in
+pixels a tick); and the player's `jump`, `fall` and `climb` animations, picked by name
+(`docs/engine.md`, Platformers). `examples/platformer` is a two-screen example.
+
+Actors that move themselves and hit things (phase 7): `movement` (`wander`, `follow`,
+`patrol`; `speed` in pixels a tick, half a pixel when left out) becomes an AMOVET in the
+scene's init script, and a static actor's `speed` (for its scripted walks) an ASPEED. In a
+platformer, actors that move themselves get gravity and face right if they faced up or down.
+An actor's `hit` script runs when something in its `hitBy` (`player`, `1`, `2`, `3`; just
+the player when left out) starts to touch it; `collisionGroup` puts it in a group; both become
+an AHIT. The scene's `playerHit` runs when something in `playerHitBy` (every group when left
+out) touches the player. `actor.launch` sends a projectile (a sprite, `speed`, `group`, an
+optional `direction` and `lifetime` in ticks) from an actor's centre; `actor.remove` removes an
+actor for the rest of the scene (not the player, an error); `actor.set_speed` sets an actor's
+speed, or the player's walking speed (`docs/engine.md`, Actors that move themselves, Hits).
 
 Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
 scripts, the scene's `touch` script for a tap outside them, `input.wait` with `"touch": true`,
@@ -132,7 +153,7 @@ compile time with the engine's 16-bit rules.
 | What | When |
 |---|---|
 | engine values `scene` and `choice`; touch picking a `text.choice` option | with the engine features they need |
-| `wander` and `follow` movement, `hit` scripts, `set_speed`, `scene.shake`, `text.number`, `input.attach` | with the engine features they need |
+| `scene.shake`, `text.number`, `input.attach` | with the engine features they need |
 | 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
 
 Scripted moves ignore collision in v0; an event that asks for `"collide": true` gets a
@@ -144,7 +165,7 @@ an error; so is `then` on an animation that isn't `once`.
 
 | Limit | Value |
 |---|---|
-| engine, scripts, strings, scene data, grids | 16,352 bytes (banks `$20`-`$21`); about 9.9 KB are free with the demo |
+| engine, scripts, strings, scene data, grids | 16,352 bytes (banks `$20`-`$21`); about 5.7 KB are free with the demo |
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
 | saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
@@ -170,6 +191,9 @@ likely the 16 KB: far data banks come later.
   layout.
 - `crates/gc-studio/tests/animation.rs`: scripts' animations, frame events, signals and
   palettes, under the BIOS (`docs/engine.md`, Animations), and their errors.
+- `crates/gc-studio/tests/platformer.rs`: platformer physics, one-way cells, ladders and
+  talking with B under the BIOS, the jump speed against its height, the cell errors, and a
+  run through `examples/platformer` (`docs/engine.md`, Platformers).
 - `crates/gc-studio/tests/features.rs`: a feature project built in memory and run under the
   BIOS (calls with parameters, loops, expressions, initial values, flags, actor and scene
   variables and threads, text, choice cancel, waiting for a button, moves, facing, visibility,

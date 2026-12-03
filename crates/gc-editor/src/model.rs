@@ -184,20 +184,69 @@ pub fn delete_scene(p: &Project, id: &str) -> Result<Project, String> {
 }
 
 pub fn is_solid(scene: &Value, cx: usize, cy: usize) -> bool {
-    scene["collision"][cy].as_str().and_then(|r| r.as_bytes().get(cx).copied()) == Some(b'#')
+    cell(scene, cx, cy) == WALL
+}
+
+/// Collision cells, as the scene file writes them.
+pub const OPEN: u8 = b'.';
+pub const WALL: u8 = b'#';
+/// Platformers: stood on from above, passed through from below.
+pub const ONE_WAY: u8 = b'-';
+/// Platformers: climbed with Up and Down.
+pub const LADDER: u8 = b'H';
+
+/// The cell at cx, cy ('.' where the grid has none).
+pub fn cell(scene: &Value, cx: usize, cy: usize) -> u8 {
+    scene["collision"][cy].as_str().and_then(|r| r.as_bytes().get(cx).copied()).unwrap_or(OPEN)
 }
 
 pub fn set_cell(scene: &mut Value, cx: usize, cy: usize, solid: bool) {
+    set_cell_to(scene, cx, cy, if solid { WALL } else { OPEN });
+}
+
+pub fn set_cell_to(scene: &mut Value, cx: usize, cy: usize, ch: u8) {
     if !scene["collision"].is_array() {
         scene["collision"] = json!(vec![".".repeat(GRID_W); GRID_H]);
     }
     if let Some(row) = scene["collision"][cy].as_str() {
         let mut b = row.as_bytes().to_vec();
         if let Some(c) = b.get_mut(cx) {
-            *c = if solid { b'#' } else { b'.' };
+            *c = ch;
         }
         scene["collision"][cy] = Value::String(String::from_utf8(b).unwrap());
     }
+}
+
+/// Change a scene's kind. One-way and ladder cells work only in platformers: other kinds turn
+/// them back into open cells. The number of cells cleared comes back too.
+pub fn set_kind(scene: &mut Value, kind: &str) -> usize {
+    scene["type"] = kind.into();
+    if kind == "platformer" {
+        return 0;
+    }
+    let mut cleared = 0;
+    if let Some(rows) = scene["collision"].as_array_mut() {
+        for r in rows {
+            if let Some(s) = r.as_str() {
+                cleared += s.bytes().filter(|&c| c == ONE_WAY || c == LADDER).count();
+                *r = Value::String(s.replace([ONE_WAY as char, LADDER as char], "."));
+            }
+        }
+    }
+    cleared
+}
+
+/// Set how an actor moves itself. Static leaves no `movement` at all; a moving type keeps the
+/// speed it had, or starts at half a pixel a tick.
+pub fn set_movement(actor: &mut Value, ty: &str) {
+    if ty == "static" {
+        if let Some(o) = actor.as_object_mut() {
+            o.remove("movement");
+        }
+        return;
+    }
+    let speed = actor["movement"]["speed"].as_f64().unwrap_or(0.5);
+    actor["movement"] = json!({ "type": ty, "speed": speed });
 }
 
 /// Insert into a keyed collection (actors, triggers), creating it if needed.
@@ -895,5 +944,28 @@ mod tests {
         assert_eq!(speech_of(&actor(&t2)), Speech::Says("Hello!\n\nSecond box.".into()));
         assert_eq!(speech_of(&actor(&set_speech(&t2, "sc_room", &a, ""))), Speech::None);
         assert!(scene_by_id(&remove(&t2, "sc_room", "actors", &a), "sc_room").unwrap().scene["actors"].get(&a).is_none());
+    }
+
+    #[test]
+    fn movement_and_hits() {
+        let p = example();
+        let (p, a) = add_actor(&p, "sc_room", "sp_old_man", 50, 50);
+        let actor = |p: &Project| scene_by_id(p, "sc_room").unwrap().scene["actors"][&a].clone();
+        let q = update_scene(&p, "sc_room", |s| set_movement(&mut s["actors"][&a], "patrol"));
+        assert_eq!(actor(&q)["movement"], json!({ "type": "patrol", "speed": 0.5 }));
+        // Another type keeps the speed; static leaves no movement.
+        let q = update_scene(&q, "sc_room", |s| s["actors"][&a]["movement"]["speed"] = 2.0.into());
+        let q = update_scene(&q, "sc_room", |s| set_movement(&mut s["actors"][&a], "wander"));
+        assert_eq!(actor(&q)["movement"], json!({ "type": "wander", "speed": 2.0 }));
+        assert!(actor(&update_scene(&q, "sc_room", |s| set_movement(&mut s["actors"][&a], "static"))).get("movement").is_none());
+        // What the inspector writes compiles: the wanderer, in group 2, hit by the player.
+        let q = update_scene(&q, "sc_room", |s| {
+            s["actors"][&a]["collisionGroup"] = "2".into();
+            s["actors"][&a]["hitBy"] = json!(["player"]);
+            s["actors"][&a]["scripts"] = json!({ "hit": [{ "id": "e_hit1", "type": "actor.remove", "actor": "$self" }] });
+            s["playerHitBy"] = json!(["2"]);
+        });
+        let b = gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        assert!(b.source.contains("OP_AMOVET") && b.source.contains("OP_AHIT") && b.source.contains("OP_AREMOVE"));
     }
 }

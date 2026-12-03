@@ -36,7 +36,8 @@ pub enum Sel {
 enum Drag {
     Move { sel: Sel, dx: i64, dy: i64 },
     Resize(String),
-    Walls(bool),
+    /// Painting this cell (model::WALL, ONE_WAY, LADDER or OPEN to rub out).
+    Walls(u8),
     Trigger(i64, i64),
     /// A touch region being drawn, from this cell.
     Touch(i64, i64),
@@ -49,6 +50,8 @@ pub struct SceneUi {
     /// None: the largest whole zoom that fits the space.
     zoom: Option<f32>,
     show_walls: bool,
+    /// The cell the Walls tool paints: a wall, or in platformers a one-way cell or a ladder.
+    brush: u8,
     drag: Option<Drag>,
     strokes: u32,
     preview: Option<(i64, i64, i64, i64)>,
@@ -67,6 +70,7 @@ impl SceneUi {
             sel: None,
             zoom: None,
             show_walls: true,
+            brush: model::WALL,
             drag: None,
             strokes: 0,
             preview: None,
@@ -155,6 +159,18 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                     None => st.problem = Some("Add a sprite first.".into()),
                 }
             }
+            let platformer = scene["type"] == "platformer";
+            if !platformer {
+                st.brush = model::WALL;
+            } else if st.tool == Tool::Walls {
+                ui.separator();
+                for (b, name, tip) in BRUSHES {
+                    if ui.selectable_label(st.brush == b, name).on_hover_text(tip).clicked() {
+                        st.brush = b;
+                    }
+                }
+                ui.separator();
+            }
             ui.checkbox(&mut st.show_walls, "walls");
             let lc1 = ui.label("Zoom").id;
             let shown = st.zoom.map_or("Fit".to_owned(), |z| format!("{z}x"));
@@ -170,7 +186,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         let fit = (room.x / 200.0).min(room.y / 160.0).floor().clamp(1.0, 6.0);
         let z = st.zoom.unwrap_or(fit);
         egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z));
-        ui.weak(help(st.tool));
+        ui.weak(if st.tool == Tool::Walls && scene["type"] == "platformer" { PLATFORM_WALLS_HELP } else { help(st.tool) });
         if let Some(m) = &st.problem {
             ui.colored_label(ui.visuals().error_fg_color, m);
         }
@@ -184,6 +200,23 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
     }
     closed.or(closing)
 }
+
+/// The Walls tool's cells in a platformer scene.
+const BRUSHES: [(u8, &str, &str); 3] = [
+    (model::WALL, "Wall", "Solid: nothing passes through"),
+    (model::ONE_WAY, "One-way", "A platform the player jumps up through and stands on"),
+    (model::LADDER, "Ladder", "Climbed with Up and Down; the player can stand on its top"),
+];
+
+/// Movement types (scene.schema.json, actor movement), as the inspector names them.
+const MOVES: [(&str, &str); 4] = [
+    ("static", "Stays put (scripts move it)"),
+    ("wander", "Wanders about"),
+    ("follow", "Follows the player"),
+    ("patrol", "Patrols: walks, turns back at walls"),
+];
+
+const PLATFORM_WALLS_HELP: &str = "Pick Wall, One-way or Ladder above, then click or drag to paint cells; on a cell of that kind, it rubs them out. A jumps, B talks.";
 
 fn help(t: Tool) -> &'static str {
     match t {
@@ -247,10 +280,28 @@ fn canvas(
         }
     }
     if st.show_walls {
+        let platform = Color32::from_rgb(240, 160, 30);
+        let ladder = Stroke::new(z.max(1.0), Color32::from_rgb(60, 200, 90));
         for cy in 0..GRID_H {
             for cx in 0..GRID_W {
-                if model::is_solid(scene, cx, cy) {
-                    painter.rect_filled(rect((cx as i64 * 8, cy as i64 * 8, 8, 8)), 0.0, Color32::from_rgba_unmultiplied(220, 40, 40, 90));
+                let (x, y) = (cx as i64 * 8, cy as i64 * 8);
+                match model::cell(scene, cx, cy) {
+                    model::WALL => {
+                        painter.rect_filled(rect((x, y, 8, 8)), 0.0, Color32::from_rgba_unmultiplied(220, 40, 40, 90));
+                    }
+                    model::ONE_WAY => {
+                        painter.rect_filled(rect((x, y, 8, 2)), 0.0, platform);
+                        painter.rect_filled(rect((x, y, 8, 8)), 0.0, Color32::from_rgba_unmultiplied(240, 160, 30, 40));
+                    }
+                    model::LADDER => {
+                        for rx in [x + 1, x + 6] {
+                            painter.line_segment([to_screen(rx, y), to_screen(rx, y + 8)], ladder);
+                        }
+                        for ry in [y + 2, y + 6] {
+                            painter.line_segment([to_screen(x + 1, ry), to_screen(x + 7, ry)], ladder);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -355,9 +406,10 @@ fn canvas(
         st.problem = None;
         match st.tool {
             Tool::Walls => {
-                let solid = !model::is_solid(scene, x as usize / 8, y as usize / 8);
-                h.apply(model::update_scene(p, &sid, |s| model::set_cell(s, x as usize / 8, y as usize / 8, solid)), Some(&format!("walls:{}", st.strokes)));
-                st.drag = Some(Drag::Walls(solid));
+                let (cx, cy) = (x as usize / 8, y as usize / 8);
+                let paint = if model::cell(scene, cx, cy) == st.brush { model::OPEN } else { st.brush };
+                h.apply(model::update_scene(p, &sid, |s| model::set_cell_to(s, cx, cy, paint)), Some(&format!("walls:{}", st.strokes)));
+                st.drag = Some(Drag::Walls(paint));
             }
             Tool::Trigger => {
                 st.drag = Some(Drag::Trigger(x, y));
@@ -410,10 +462,12 @@ fn canvas(
         let (x, y) = at(pos);
         let tag = format!("drag:{}", st.strokes);
         match d {
-            Drag::Walls(solid) => {
+            Drag::Walls(paint) => {
                 let (cx, cy) = (x as usize / 8, y as usize / 8);
-                if model::is_solid(scene, cx, cy) != *solid {
-                    h.apply(model::update_scene(p, &sid, |s| model::set_cell(s, cx, cy, *solid)), Some(&format!("walls:{}", st.strokes)));
+                // Rubbing out takes only the brush's kind of cell.
+                let cur = model::cell(scene, cx, cy);
+                if cur != *paint && (*paint != model::OPEN || cur == st.brush) {
+                    h.apply(model::update_scene(p, &sid, |s| model::set_cell_to(s, cx, cy, *paint)), Some(&format!("walls:{}", st.strokes)));
                 }
             }
             Drag::Trigger(x0, y0) => st.preview = Some(((*x0).min(x), (*y0).min(y), (x - x0).abs() + 1, (y - y0).abs() + 1)),
@@ -569,6 +623,46 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                         a["palette"] = v.clone();
                     }
                 });
+            }
+            ui.separator();
+            ui.strong("Moving and hitting");
+            let lm = ui.label("Moves").id;
+            let mv = a["movement"]["type"].as_str().unwrap_or("static").to_owned();
+            let shown = MOVES.iter().find(|m| m.0 == mv).map_or(mv.as_str(), |m| m.1).to_owned();
+            let _ = ComboBox::from_id_salt("actor-move").width(260.0).selected_text(shown).show_ui(ui, |ui| {
+                for (ty, label) in MOVES {
+                    if ui.selectable_label(ty == mv, label).clicked() && ty != mv {
+                        set(h, "movement", &|a| model::set_movement(a, ty));
+                    }
+                }
+            }).response.labelled_by(lm);
+            if mv != "static" {
+                let cur = a["movement"]["speed"].as_f64().unwrap_or(0.5);
+                if let Some(s) = script_ui::speed_form(ui, "Speed (pixels a tick)", cur) {
+                    set(h, "speed", &|a| a["movement"]["speed"] = s.into());
+                }
+                if scene["type"] == "platformer" {
+                    ui.weak("In a platformer it walks left and right, and falls.");
+                }
+            }
+            let lg = ui.label("Its group (for what it hits)").id;
+            let group = a["collisionGroup"].as_str().map(str::to_owned);
+            let _ = ComboBox::from_id_salt("actor-group").selected_text(group.as_deref().map_or("none".into(), |g| format!("group {g}"))).show_ui(ui, |ui| {
+                if ui.selectable_label(group.is_none(), "none").clicked() {
+                    set(h, "group", &|a| {
+                        if let Some(o) = a.as_object_mut() {
+                            o.remove("collisionGroup");
+                        }
+                    });
+                }
+                for g in ["1", "2", "3"] {
+                    if ui.selectable_label(group.as_deref() == Some(g), format!("group {g}")).clicked() {
+                        set(h, "group", &|a| a["collisionGroup"] = g.into());
+                    }
+                }
+            }).response.labelled_by(lg);
+            if let Some(v) = script_ui::groups_form(ui, "\"When hit\" runs when it is touched by:", &a["hitBy"], &["player"], &script_ui::GROUP_NAMES) {
+                set(h, "hitBy", &|a| a["hitBy"] = v.clone());
             }
             ui.separator();
             match model::speech_of(a) {
@@ -776,13 +870,23 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 }
             }).response.labelled_by(lc6);
             let lk = ui.label("Kind").id;
-            let pointclick = scene["type"] == "pointclick";
-            let kinds = [(false, "Walk around: the player moves with the D-pad"), (true, "Point and click: no player; taps and menus drive it")];
-            let _ = ComboBox::from_id_salt("scene-kind").width(260.0).selected_text(kinds[pointclick as usize].1).show_ui(ui, |ui| {
-                for (pc, label) in kinds {
-                    if ui.selectable_label(pc == pointclick, label).clicked() && pc != pointclick {
-                        let ty = if pc { "pointclick" } else { "topdown" };
-                        h.apply(model::update_scene(p, &sid, |s| s["type"] = ty.into()), None);
+            let kind = scene["type"].as_str().unwrap_or("topdown");
+            let kinds = [
+                ("topdown", "Walk around: the player moves with the D-pad"),
+                ("platformer", "Platformer: the player runs, jumps with A and climbs"),
+                ("pointclick", "Point and click: no player; taps and menus drive it"),
+            ];
+            let shown = kinds.iter().find(|k| k.0 == kind).map_or(kind, |k| k.1);
+            let _ = ComboBox::from_id_salt("scene-kind").width(260.0).selected_text(shown).show_ui(ui, |ui| {
+                for (ty, label) in kinds {
+                    if ui.selectable_label(ty == kind, label).clicked() && ty != kind {
+                        let mut cleared = 0;
+                        h.apply(model::update_scene(p, &sid, |s| cleared = model::set_kind(s, ty)), None);
+                        if cleared > 0 {
+                            st.problem = Some(format!(
+                                "{cleared} one-way and ladder cell(s) became open: they work in platformers only. Undo brings them back."
+                            ));
+                        }
                     }
                 }
             }).response.labelled_by(lk);
@@ -793,6 +897,12 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 count("triggers"),
                 count("touchRegions")
             ));
+            if kind != "pointclick" {
+                let groups = &script_ui::GROUP_NAMES[1..];
+                if let Some(v) = script_ui::groups_form(ui, "The player's \"When the player is hit\" runs when it is touched by:", &scene["playerHitBy"], &["1", "2", "3"], groups) {
+                    h.apply(model::update_scene(p, &sid, |s| s["playerHitBy"] = v.clone()), None);
+                }
+            }
             ui.separator();
             variables::locals(ui, h, su, &Owner::Scene(sid.clone()), &scene["variables"], "scene");
             ui.separator();

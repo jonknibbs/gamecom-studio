@@ -1,0 +1,34 @@
+{
+  "$schema": "../../schemas/project.schema.json",
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "PLATFORM",
+    "programId": "0000",
+    "icon": {
+      "source": "icon.png"
+    }
+  },
+  "start": {
+    "scene": "sc_hills",
+    "x": 24,
+    "y": 144,
+    "direction": "right"
+  },
+  "player": {
+    "sprite": "sp_hero",
+    "speed": 1.25,
+    "platform": {
+      "jumpHeight": 30,
+      "gravity": 0.25,
+      "maxFall": 4
+    }
+  },
+  "variables": {
+    "v_talks": {
+      "name": "talks",
+      "kind": "number",
+      "description": "Times the old man was talked to."
+    }
+  }
+}

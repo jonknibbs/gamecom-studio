@@ -64,6 +64,8 @@ pub struct Gen<'a> {
     pub sprite_anims: HashMap<String, Vec<String>>,
     pub actor_sprites: HashMap<String, String>,
     pub player_sprite: String,
+    /// The engine's sprite numbers of the sprites `actor.launch` launches.
+    pub launch_sprites: HashMap<String, usize>,
 }
 
 enum Item {
@@ -96,6 +98,7 @@ impl<'a> Gen<'a> {
             sprite_anims: HashMap::new(),
             actor_sprites: HashMap::new(),
             player_sprite: String::new(),
+            launch_sprites: HashMap::new(),
         }
     }
 
@@ -508,6 +511,47 @@ impl Sc<'_, '_, '_> {
                 let a = self.actor(&e.req("actor")?)?;
                 self.op("ARELEASE", 0);
                 self.b(a);
+            }
+            "actor.set_speed" => {
+                let a = self.actor(&e.req("actor")?)?;
+                let s = crate::project::speed(&e.req("speed")?)?;
+                self.op("ASPEED", 0);
+                self.b(a);
+                self.w(format!("${s:04X}"));
+            }
+            "actor.remove" => {
+                let an = e.req("actor")?;
+                let a = self.actor(&an)?;
+                if a == "0" || (a == "SELF" && self.cx.actor.is_none() && self.cx.custom.is_none()) {
+                    return Err(an.err("the player can't be removed; hide it"));
+                }
+                self.op("AREMOVE", 0);
+                self.b(a);
+            }
+            "actor.launch" => {
+                let a = self.actor(&e.req("actor")?)?;
+                let sn = e.req("sprite")?;
+                let id = sn.str()?;
+                let Some(&sprite) = self.g.launch_sprites.get(id) else {
+                    return Err(sn.err(format!("there is no sprite \"{id}\"")));
+                };
+                let dir = match e.get("direction") {
+                    Some(d) => dir_name(d.str()?).ok_or_else(|| d.err("not a direction"))?,
+                    None => "$FF",
+                };
+                let s = crate::project::speed(&e.req("speed")?)?;
+                let group = match e.get("group") {
+                    Some(g) => crate::project::group_bit(&g)?,
+                    None => 2,
+                };
+                let life = e.opt_int_in("lifetime", 1, 255)?.unwrap_or(0);
+                self.op("ALAUNCH", 0);
+                self.b(a);
+                self.b(sprite.to_string());
+                self.b(dir);
+                self.w(format!("${s:04X}"));
+                self.b(group.to_string());
+                self.b(life.to_string());
             }
             "actor.set_palette" => {
                 let a = self.actor(&e.req("actor")?)?;

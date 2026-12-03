@@ -12,6 +12,13 @@
         .include "engine.s"
 
 PLAYER_SPEED = $0100
+; Platformer physics (engine.s, move_platform): not used here, which has no platformer
+GRAVITY = $0040
+JUMP_VY = $FC00
+MAX_FALL = $0400
+ANIM_JUMP = 0
+ANIM_FALL = 0
+ANIM_CLIMB = 0
 var_init:
         .dw 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         .dw 0, 0, 0, 0, 0, 0, 0

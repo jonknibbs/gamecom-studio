@@ -230,6 +230,7 @@
             "actor.move_to", "actor.move_by", "actor.set_position", "actor.face",
             "actor.set_animation", "actor.release_animation", "actor.show", "actor.hide",
             "actor.set_palette", "actor.set_speed", "actor.wait_signal",
+            "actor.launch", "actor.remove",
             "text.show", "text.choice", "text.number",
             "scene.change", "scene.shake",
             "input.wait", "input.attach", "input.detach",
@@ -269,6 +270,8 @@
         { "if": { "properties": { "type": { "enum": ["actor.release_animation", "actor.show", "actor.hide"] } } }, "then": { "$ref": "#/$defs/ev_actor" } },
         { "if": { "properties": { "type": { "const": "actor.set_palette" } } }, "then": { "$ref": "#/$defs/ev_actor_palette" } },
         { "if": { "properties": { "type": { "const": "actor.set_speed" } } }, "then": { "$ref": "#/$defs/ev_actor_speed" } },
+        { "if": { "properties": { "type": { "const": "actor.launch" } } }, "then": { "$ref": "#/$defs/ev_actor_launch" } },
+        { "if": { "properties": { "type": { "const": "actor.remove" } } }, "then": { "$ref": "#/$defs/ev_actor" } },
         { "if": { "properties": { "type": { "const": "actor.wait_signal" } } }, "then": { "$ref": "#/$defs/ev_actor_signal" } },
         { "if": { "properties": { "type": { "const": "text.show" } } }, "then": { "$ref": "#/$defs/ev_text_show" } },
         { "if": { "properties": { "type": { "const": "text.choice" } } }, "then": { "$ref": "#/$defs/ev_text_choice" } },
@@ -413,11 +416,24 @@
       "required": ["actor", "effect"]
     },
     "ev_actor_speed": {
+      "description": "The speed of the actor's movement and scripted walks, or of the player's walking.",
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
         "speed": { "$ref": "#/$defs/speed" }
       },
       "required": ["actor", "speed"]
+    },
+    "ev_actor_launch": {
+      "description": "A projectile from the actor's centre, flying straight until it hits something whose hitBy has its group, a wall or the screen's edge, or its lifetime ends. It takes a free actor slot (none free: nothing happens).",
+      "properties": {
+        "actor": { "$ref": "#/$defs/actorRef" },
+        "sprite": { "$ref": "#/$defs/id" },
+        "direction": { "description": "Left out: the way the actor faces.", "$ref": "#/$defs/direction" },
+        "speed": { "$ref": "#/$defs/speed" },
+        "group": { "enum": ["player", "1", "2", "3"], "default": "1" },
+        "lifetime": { "description": "Ticks before it disappears (left out: no limit).", "type": "integer", "minimum": 1, "maximum": 255 }
+      },
+      "required": ["actor", "sprite", "speed"]
     },
     "ev_actor_signal": {
       "description": "Wait until the actor's animation reaches a frame with this signal.",

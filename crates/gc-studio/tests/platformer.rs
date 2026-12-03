@@ -1,0 +1,473 @@
+//! Platformer scenes (phase 7, milestone 1): gravity, jumping, one-way cells, ladders, the
+//! jump, fall and climb animations, and talking with B. Runs under the real BIOS (skipped
+//! without it).
+
+use gc_core::button;
+use gc_studio::image::{Pens, encode_png};
+use gc_studio::project::Platform;
+use gc_studio::{Build, MemFiles, build};
+
+const PLAYER: u16 = 0xE100;
+const X: u16 = PLAYER + 2;
+const Y: u16 = PLAYER + 4;
+const ANIM: u16 = PLAYER + 14;
+const DIR: u16 = PLAYER + 15;
+const VY: u16 = PLAYER + 0x808;
+const GROUND: u16 = PLAYER + 0x80A;
+const CLIMB: u16 = PLAYER + 0x80B;
+
+/// The level, 8x8 cells. The player is an 8x8 box whose origin is its top-left, so standing
+/// on the floor (row 19, from y 152) puts it at y 144.
+/// - a one-way platform on row 16 (y 128), columns 2-8 (x 16-71);
+/// - a ladder in column 15 (x 120-127), rows 10-18 (y 80-151);
+/// - a solid ceiling on row 14 (y 112-119), columns 19-22 (x 152-183).
+fn level() -> Vec<String> {
+    let mut rows = vec![vec![b'.'; 25]; 20];
+    rows[19].fill(b'#');
+    rows[16][2..=8].fill(b'-');
+    for r in &mut rows[10..=18] {
+        r[15] = b'H';
+    }
+    rows[14][19..=22].fill(b'#');
+    rows.into_iter().map(|r| String::from_utf8(r).unwrap()).collect()
+}
+
+fn project(start_x: i32, extra_actors: &str) -> MemFiles {
+    let mut f = MemFiles::default();
+    let mut put = |path: &str, data: &[u8]| {
+        f.0.insert(path.to_owned(), data.to_vec());
+    };
+    put(
+        "project.json",
+        format!(
+            r#"{{
+  "format": "gcs-project", "version": 1,
+  "cart": {{ "name": "PLATFORM", "programId": "0000" }},
+  "start": {{ "scene": "sc_level", "x": {start_x}, "y": 144, "direction": "right" }},
+  "player": {{ "sprite": "sp_box", "speed": 1, "platform": {{ "jumpHeight": 32, "gravity": 0.25, "maxFall": 4 }} }},
+  "variables": {{ "v_talks": {{ "name": "talks", "kind": "number" }} }}
+}}"#
+        )
+        .as_bytes(),
+    );
+    let collision = level().iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",\n    ");
+    put(
+        "scenes/level.json",
+        format!(
+            r#"{{ "format": "gcs-scene", "version": 1, "id": "sc_level", "name": "Level", "type": "platformer",
+  "background": "bg_plain",
+  "collision": [
+    {collision}
+  ],
+  "actors": {{ {extra_actors} }}
+}}"#
+        )
+        .as_bytes(),
+    );
+    put(
+        "backgrounds/plain.json",
+        br#"{ "format": "gcs-background", "version": 1, "id": "bg_plain", "name": "Plain", "source": "backgrounds/plain.png" }"#,
+    );
+    put("backgrounds/plain.png", &encode_png(&Pens { w: 200, h: 160, px: vec![0; 200 * 160] }, false));
+    // Five 8x8 frames side by side, one per animation.
+    let mut px = vec![0u8; 40 * 8];
+    for (i, p) in px.iter_mut().enumerate() {
+        *p = 1 + ((i % 40) / 8 % 3) as u8;
+    }
+    put("sprites/box.png", &encode_png(&Pens { w: 40, h: 8, px }, true));
+    let frame = |n: i32| format!(r#"{{ "all": [{{ "rect": {{ "x": {}, "y": 0, "w": 8, "h": 8 }}, "origin": {{ "x": 0, "y": 0 }}, "duration": 10 }}] }}"#, n * 8);
+    put(
+        "sprites/box.json",
+        format!(
+            r#"{{ "format": "gcs-sprite", "version": 1, "id": "sp_box", "name": "Box", "source": "sprites/box.png",
+  "hitbox": {{ "x": 0, "y": 0, "w": 8, "h": 8 }},
+  "animations": {{ "idle": {{ "facings": {} }}, "walk": {{ "facings": {} }}, "jump": {{ "facings": {} }},
+                  "fall": {{ "facings": {} }}, "climb": {{ "facings": {} }} }} }}"#,
+            frame(0),
+            frame(1),
+            frame(2),
+            frame(3),
+            frame(4)
+        )
+        .as_bytes(),
+    );
+    f
+}
+
+fn compiled(files: &MemFiles) -> Build {
+    build(files).unwrap_or_else(|f| panic!("{}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")))
+}
+
+fn errors(files: &MemFiles) -> String {
+    build(files).err().map(|f| f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")).unwrap_or_default()
+}
+
+/// The value of a constant in the generated assembly.
+fn constant(b: &Build, name: &str) -> i64 {
+    let l = b.source.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap_or_else(|| panic!("no {name}"));
+    let v = l.split(" = ").nth(1).unwrap().trim();
+    match v.strip_prefix('$') {
+        Some(h) => i64::from_str_radix(h, 16).unwrap(),
+        None => v.parse().unwrap(),
+    }
+}
+
+struct Console {
+    sys: gc_core::System,
+    map: gc_studio::json::Value,
+}
+
+impl Console {
+    fn launch(b: &Build) -> Option<Console> {
+        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
+        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
+        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+        let mut c = Console { sys, map: gc_studio::json::parse(&b.map).unwrap() };
+        c.frames(700);
+        c.sys.input_mut().set_stylus_pixel(30, 40);
+        c.frames(30);
+        c.sys.input_mut().stylus = None;
+        c.frames(500);
+        Some(c)
+    }
+
+    fn frames(&mut self, n: u32) {
+        for _ in 0..n {
+            self.sys.run_frame();
+        }
+    }
+
+    fn hold(&mut self, buttons: u16, n: u32) {
+        self.sys.input_mut().buttons = buttons;
+        self.frames(n);
+        self.sys.input_mut().buttons = 0;
+    }
+
+    /// Frames until the player stands still on the ground again; the highest point (lowest y)
+    /// on the way.
+    fn until_landed(&mut self) -> u8 {
+        let mut top = self.y();
+        for _ in 0..200 {
+            self.frames(1);
+            top = top.min(self.y());
+            if self.peek(GROUND) != 0 {
+                return top;
+            }
+        }
+        panic!("never landed (y {})", self.y());
+    }
+
+    fn peek(&self, a: u16) -> u8 {
+        self.sys.peek(a)
+    }
+    fn x(&self) -> u8 {
+        self.peek(X)
+    }
+    fn y(&self) -> u8 {
+        self.peek(Y)
+    }
+
+    fn var(&self, id: &str) -> i16 {
+        let v = self.map.get("variables").and_then(|v| v.get(id)).unwrap();
+        let Some(gc_studio::json::Value::Str(a)) = v.get("address") else { panic!() };
+        let a = u16::from_str_radix(a, 16).unwrap();
+        i16::from_be_bytes([self.sys.peek(a), self.sys.peek(a + 1)])
+    }
+}
+
+#[test]
+fn the_jump_speed_rises_the_jump_height() {
+    for (h, g, max) in [(32, 0x40, 0x400), (8, 0x40, 0x400), (48, 0x30, 0x300), (100, 0x80, 0x800), (1, 0x100, 0x100)] {
+        let p = Platform { jump_height: h, gravity: g, max_fall: max };
+        let v = p.jump_speed();
+        assert!(p.rise(v) >= h && p.rise(v - 1) < h, "height {h}: speed {v:#x} rises {}", p.rise(v));
+    }
+}
+
+#[test]
+fn the_player_stands_walks_and_jumps_its_height() {
+    // Between the one-way platform and the ladder, which it walks past.
+    let b = compiled(&project(80, ""));
+    let Some(mut c) = Console::launch(&b) else { return };
+    let anim = |n: &str| constant(&b, &format!("ANIM_{n}")) as u8;
+    assert!(anim("JUMP") >= 2 && anim("FALL") >= 2 && anim("CLIMB") >= 2);
+
+    assert_eq!((c.x(), c.y(), c.peek(GROUND)), (80, 144, 1), "standing on the floor");
+    assert_eq!((c.peek(VY), c.peek(VY + 1)), (0, 0), "no speed while standing");
+    assert_eq!((c.peek(ANIM), c.peek(DIR)), (0, 2), "idle, facing right");
+    c.frames(60);
+    assert_eq!(c.y(), 144, "it stays on the floor");
+
+    c.sys.input_mut().buttons = button::RIGHT;
+    c.frames(30);
+    assert_eq!(c.peek(ANIM), 1, "walking");
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    assert!((108..=112).contains(&c.x()), "a pixel a tick: {}", c.x());
+    assert_eq!((c.y(), c.peek(ANIM)), (144, 0));
+    c.hold(button::LEFT, 2);
+    assert_eq!(c.peek(DIR), 3, "facing left");
+
+    // Hold A: up 32 pixels and back down.
+    c.sys.input_mut().buttons = button::A;
+    c.frames(3);
+    assert_eq!((c.peek(GROUND), c.peek(ANIM)), (0, anim("JUMP")), "rising with the jump animation");
+    let top = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert_eq!((top, c.y()), (144 - 32, 144), "the jump height, then the floor");
+
+    // Holding A after landing doesn't jump again; a tap jumps lower.
+    c.frames(5);
+    c.hold(button::A, 2);
+    let short = c.until_landed();
+    assert!(short > 144 - 32 + 8 && short < 144, "a tap jumps lower: top {short}");
+
+    // The fall animation on the way down.
+    c.sys.input_mut().buttons = button::A;
+    c.frames(25);
+    c.sys.input_mut().buttons = 0;
+    let mut fell = false;
+    for _ in 0..60 {
+        c.frames(1);
+        fell |= c.peek(ANIM) == anim("FALL");
+    }
+    assert!(fell && c.y() == 144, "fell with the fall animation and landed");
+}
+
+#[test]
+fn one_way_platforms_are_jumped_through_and_stood_on() {
+    let b = compiled(&project(40, ""));
+    let Some(mut c) = Console::launch(&b) else { return };
+    // Under the platform (y 128-135): jump up through it and land on top.
+    c.sys.input_mut().buttons = button::A;
+    let top = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert!(top < 128 - 8, "the head went through: top {top}");
+    assert_eq!(c.y(), 120, "standing on the platform");
+    c.frames(30);
+    assert_eq!((c.y(), c.peek(GROUND)), (120, 1), "and stays there");
+
+    // Off its end (x 71): down to the floor.
+    c.sys.input_mut().buttons = button::RIGHT;
+    for _ in 0..60 {
+        c.frames(1);
+        if c.x() >= 75 {
+            break;
+        }
+    }
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    let _ = c.until_landed();
+    assert_eq!(c.y(), 144, "fell off the end onto the floor");
+
+    // Falling onto it from above (a jump from beside it, drifting over it).
+    c.hold(button::LEFT, 1);
+    c.sys.input_mut().buttons = button::A | button::LEFT;
+    c.frames(20);
+    c.sys.input_mut().buttons = button::LEFT;
+    let _ = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert_eq!(c.y(), 120, "landed on it from above, at x {}", c.x());
+}
+
+#[test]
+fn ladders_are_climbed_and_stood_on() {
+    let b = compiled(&project(120, ""));
+    let Some(mut c) = Console::launch(&b) else { return };
+    let climb_anim = constant(&b, "ANIM_CLIMB") as u8;
+    assert_eq!((c.y(), c.peek(CLIMB)), (144, 0), "standing in front of the ladder");
+
+    c.sys.input_mut().buttons = button::UP;
+    c.frames(20);
+    assert_eq!(c.peek(CLIMB), 1, "climbing");
+    assert_eq!((c.peek(ANIM), c.peek(DIR)), (climb_anim, 1), "the climb animation, facing up");
+    assert!((122..=126).contains(&c.y()), "a pixel a tick: {}", c.y());
+    c.sys.input_mut().buttons = 0;
+    c.frames(30);
+    let y = c.y();
+    assert_eq!((c.peek(CLIMB), y), (1, y), "hanging on: no gravity on a ladder");
+
+    // Up to the top (y 80): it stands on the ladder's top.
+    c.hold(button::UP, 90);
+    c.frames(10);
+    assert_eq!((c.y(), c.peek(CLIMB), c.peek(GROUND)), (72, 0, 1), "standing on the ladder's top");
+    c.frames(30);
+    assert_eq!(c.y(), 72);
+
+    // Down from the top, back to the floor.
+    c.hold(button::DOWN, 10);
+    assert_eq!(c.peek(CLIMB), 1, "climbing down");
+    assert!(c.y() > 72);
+    c.hold(button::DOWN, 90);
+    c.frames(5);
+    assert_eq!((c.y(), c.peek(CLIMB), c.peek(GROUND)), (144, 0, 1), "off the ladder at the bottom");
+
+    // Jumping off it halfway up.
+    c.hold(button::UP, 30);
+    assert_eq!(c.peek(CLIMB), 1);
+    c.hold(button::A, 2);
+    assert_eq!(c.peek(CLIMB), 0, "A jumps off");
+    let _ = c.until_landed();
+    assert_eq!(c.y(), 144);
+
+    // Walking past the ladder without Up doesn't climb it.
+    c.hold(button::RIGHT, 20);
+    assert_eq!((c.peek(CLIMB), c.y()), (0, 144));
+}
+
+#[test]
+fn ceilings_stop_a_jump() {
+    let b = compiled(&project(160, ""));
+    let Some(mut c) = Console::launch(&b) else { return };
+    c.sys.input_mut().buttons = button::A;
+    c.frames(4);
+    let top = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert_eq!((top, c.y()), (120, 144), "the head stops under the ceiling (y 112-119)");
+}
+
+#[test]
+fn b_talks_and_a_jumps() {
+    let man = r#""a_man": { "name": "Man", "sprite": "sp_box", "x": 52, "y": 144,
+      "scripts": { "interact": [{ "id": "m1", "type": "var.add", "var": "v_talks", "value": 1 }] } }"#;
+    let b = compiled(&project(40, man));
+    let Some(mut c) = Console::launch(&b) else { return };
+    c.hold(button::RIGHT, 6);
+    c.frames(2);
+    assert_eq!(c.x(), 44, "walked up to the man, who is solid");
+    c.hold(button::A, 2);
+    assert_eq!(c.var("v_talks"), 0, "A jumps");
+    assert_eq!(c.peek(GROUND), 0);
+    let _ = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    c.hold(button::B, 3);
+    c.frames(5);
+    assert_eq!(c.var("v_talks"), 1, "B talks");
+}
+
+#[test]
+fn one_way_and_ladder_cells_need_a_platformer() {
+    let mut f = project(40, "");
+    let s = String::from_utf8(f.0["scenes/level.json"].clone()).unwrap().replace("platformer", "topdown");
+    f.0.insert("scenes/level.json".into(), s.into_bytes());
+    let e = errors(&f);
+    assert!(e.contains("'H' (ladder) cells work in platformer scenes only"), "{e}");
+
+    let mut f = project(40, "");
+    let p = String::from_utf8(f.0["project.json"].clone()).unwrap().replace(r#""jumpHeight": 32"#, r#""jumpHeight": 0"#);
+    f.0.insert("project.json".into(), p.into_bytes());
+    assert!(errors(&f).contains("jumpHeight"), "{}", errors(&f));
+}
+
+/// The address of a label in the build's symbol file.
+fn symbol(b: &Build, name: &str) -> u16 {
+    let l = b.sym.lines().find(|l| l.ends_with(&format!(" {name}"))).unwrap_or_else(|| panic!("no {name}"));
+    u16::from_str_radix(&l[3..7], 16).unwrap()
+}
+
+/// Save the screen as a PNG in the temp folder, to look at.
+fn shot(c: &Console, name: &str) {
+    let pal = gc_core::system::lcd_palette(c.sys.peek(gc_core::regs::LCDC));
+    let px = c.sys.framebuffer().iter().map(|p| (0..4).find(|&i| pal[i as usize] == *p).unwrap_or(0)).collect();
+    let png = encode_png(&Pens { w: 200, h: 160, px }, false);
+    let _ = std::fs::write(std::env::temp_dir().join(format!("gcs-platformer-{name}.png")), png);
+}
+
+#[test]
+fn the_example_plays() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/platformer");
+    let b = compiled_dir(&dir);
+    let Some(mut c) = Console::launch(&b) else { return };
+    let text_open = symbol(&b, "text_open");
+    let bg = symbol(&b, "bg_bank");
+    let hills = c.peek(bg);
+    shot(&c, "1-start");
+    // The hero's hitbox is 10x15, 5 left of and 15 above its feet.
+    assert_eq!((c.x(), c.y(), c.peek(GROUND)), (24 - 5, 144 - 15, 1));
+
+    // Run right into the step (x 88-111, top y 120) and jump up onto it.
+    c.hold(button::RIGHT, 60);
+    assert_eq!(c.x(), 88 - 10, "stopped by the step");
+    c.sys.input_mut().buttons = button::A | button::RIGHT;
+    c.frames(12);
+    c.sys.input_mut().buttons = button::RIGHT;
+    let _ = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    shot(&c, "2-step");
+    // Over the step and on to the ladder (column 20, x 160-167): its centre column.
+    c.sys.input_mut().buttons = button::RIGHT;
+    for _ in 0..200 {
+        c.frames(1);
+        if c.x() >= 157 && c.peek(GROUND) != 0 {
+            break;
+        }
+    }
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    assert_eq!(c.y(), 144 - 15, "back on the floor at x {}", c.x());
+
+    // Up the ladder onto the ledge (y 64).
+    c.hold(button::UP, 30);
+    assert_eq!(c.peek(CLIMB), 1, "climbing");
+    shot(&c, "3-climbing");
+    c.hold(button::UP, 80);
+    c.frames(4);
+    assert_eq!((c.y(), c.peek(CLIMB), c.peek(GROUND)), (64 - 15, 0, 1), "on the ledge");
+
+    // Right to the old man, then B: he talks (two pages).
+    c.hold(button::RIGHT, 30);
+    assert_eq!(c.x(), 178 - 10, "the old man stops the hero");
+    c.hold(button::B, 3);
+    c.frames(10);
+    assert_ne!(c.peek(text_open), 0, "B talks");
+    shot(&c, "4-talk");
+    for _ in 0..2 {
+        c.hold(button::A, 3);
+        c.frames(10);
+    }
+    assert_eq!((c.peek(text_open), c.var("v_talks"), c.y()), (0, 1, 64 - 15), "the box closed; A didn't jump while it was open");
+
+    // Back down the ladder and right, into the cave.
+    c.sys.input_mut().buttons = button::LEFT;
+    for _ in 0..60 {
+        c.frames(1);
+        if c.x() <= 162 {
+            break;
+        }
+    }
+    c.sys.input_mut().buttons = 0;
+    c.hold(button::DOWN, 100);
+    c.frames(4);
+    assert_eq!((c.y(), c.peek(CLIMB)), (144 - 15, 0), "down the ladder");
+    c.sys.input_mut().buttons = button::RIGHT;
+    for _ in 0..60 {
+        c.frames(1);
+        if c.peek(bg) != hills {
+            break;
+        }
+    }
+    c.sys.input_mut().buttons = 0;
+    assert_ne!(c.peek(bg), hills, "in the cave");
+    assert_eq!((c.x(), c.y()), (16 - 5, 144 - 15), "arrived at the cave's entrance");
+    c.frames(30);
+    assert_eq!(c.peek(GROUND), 1, "on the cave's floor");
+    shot(&c, "5-cave");
+
+    // The slug patrols the floor between the rock pile and the wall (its hitbox x 104 to 159).
+    const SLUG: u16 = PLAYER + 32;
+    let (mut lo, mut hi) = (255u8, 0u8);
+    for _ in 0..600 {
+        c.frames(1);
+        assert_eq!(c.peek(SLUG + 4), 144 - 7, "on the floor");
+        lo = lo.min(c.peek(SLUG + 2));
+        hi = hi.max(c.peek(SLUG + 2));
+    }
+    assert_eq!((lo, hi), (104, 160 - 14), "from the rocks to the wall");
+    shot(&c, "6-slug");
+}
+
+fn compiled_dir(dir: &std::path::Path) -> Build {
+    build(&gc_studio::DirFiles(dir.to_owned()))
+        .unwrap_or_else(|f| panic!("{}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")))
+}

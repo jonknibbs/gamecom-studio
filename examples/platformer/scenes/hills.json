@@ -1,0 +1,108 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_hills",
+  "name": "Hills",
+  "type": "platformer",
+  "world": {
+    "x": 0,
+    "y": 0
+  },
+  "background": "bg_hills",
+  "collision": [
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".................---H----",
+    "....................H....",
+    "....................H....",
+    ".......-----........H....",
+    "....................H....",
+    "....................H....",
+    "...------...........H....",
+    "...........###......H....",
+    "...........###......H....",
+    "...........###......H....",
+    "#########################",
+    "#########################"
+  ],
+  "actors": {
+    "a_old_man": {
+      "name": "Old man",
+      "sprite": "sp_old_man",
+      "x": 184,
+      "y": 64,
+      "scripts": {
+        "interact": [
+          {
+            "id": "e_m1",
+            "type": "var.add",
+            "var": "v_talks",
+            "value": 1
+          },
+          {
+            "id": "e_m2",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "var": "v_talks"
+                },
+                1
+              ]
+            },
+            "then": [
+              {
+                "id": "e_m3",
+                "type": "text.show",
+                "pages": [
+                  "You climbed all the way up!\nA jumps: hold it to jump\nhigher. B talks.",
+                  "The cave is through the\nhills to the east."
+                ]
+              }
+            ],
+            "else": [
+              {
+                "id": "e_m4",
+                "type": "text.show",
+                "pages": [
+                  "Mind the gap on your\nway down."
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "t_to_cave": {
+      "name": "Into the cave",
+      "rect": {
+        "x": 192,
+        "y": 72,
+        "w": 8,
+        "h": 72
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_h1",
+            "type": "scene.change",
+            "scene": "sc_cave",
+            "x": 16,
+            "y": 144,
+            "transition": "none"
+          }
+        ]
+      }
+    }
+  }
+}

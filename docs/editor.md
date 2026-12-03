@@ -88,6 +88,8 @@ crates/gc-editor
 | 7 | Music and sounds (phase 6): the tracker, instruments, recordings, Preview through the speakers, the playhead, Preview from a row | done |
 | 8 | Animations (phase 6): once and hold with Then, frame events (a sound, a signal, shades), an actor's shades and "when an animation ends", the animation events | done |
 | 9 | The pixel editor (phase 6, `editor-plan.md` §5.3): Draw on a sprite's frame or a background | done |
+| 10 | Platformers (phase 7): the Platformer scene kind, Wall, One-way and Ladder brushes, the jump in Game settings | done |
+| 11 | Actors that move themselves (phase 7): Moves and Speed, the actor's group and Hit by, "when hit" and "when the player is hit", and the launch, remove and set speed events | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -113,25 +115,36 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 - **Touch** (a scene's tools): drag over the cells of the 13x10 touch grid (drawn in purple
   while touch regions are being worked on, and always in a point-and-click scene) for a touch
   region; its inspector has its cells and a "when tapped" script. Drag it to move it, cell
-  by cell. The scene's **Kind** is "walk around" (a player with the D-pad) or "point and
-  click" (no player: the start and arrival markers aren't drawn); every scene has a "when
+  by cell. The scene's **Kind** is "walk around" (a player with the D-pad), "platformer"
+  or "point and click" (no player: the start and arrival markers aren't drawn); every scene has a "when
   tapped elsewhere" script. In Play, clicking the screen taps it. **Wait for a button** has
   "a tap on the screen counts too", and expressions can read `engine.touch_col`,
   `engine.touch_row` and `engine.tick`.
+- **Platformers**: in a platformer scene **Walls** offers three brushes: Wall, One-way
+  (drawn as an orange plank) and Ladder (green rails). Clicking a cell of the brush's kind
+  rubs it out, and a stroke that starts that way rubs out only that kind. Changing the kind
+  to another one turns one-way and ladder cells back into open ones, and says so (Undo
+  brings them back). Game settings show the jump height, gravity and fastest fall once the
+  game has a platformer scene.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
-  or a flash), and what it says when talked to, in boxes split
+  or a flash), how it moves (stays put, wanders, follows the player, patrols) and its speed,
+  its group and what runs its "when hit" (checkboxes: the player, groups 1-3), and what it says
+  when talked to, in boxes split
   at blank lines, each checked against the text box), a trigger (position, size, the scene
   it leads to and the arrival point), the start (position, facing). The plain "it says" box
   and "leads to" stay for the simple cases; anything more is in the scripts below them.
-- **Scripts**, in the inspector of an actor (when talked to, at the start, every tick, when an
-  animation ends), a
-  trigger (on entering, on leaving) and the scene (on entering, every tick): one line per
+- **Scripts**, in the inspector of an actor (when talked to, at the start, every tick, when
+  hit, when an animation ends), a
+  trigger (on entering, on leaving) and the scene (on entering, every tick, when the player is
+  hit, with the groups that hit it above): one line per
   event, indented under If, Else and Repeat. Click a line to open its form; "..." moves,
   duplicates, copies, pastes after, disables or deletes it; **+ Event** adds one from a menu
   (Text, Control, Variables, Actors, Scene, Input, Sound, Save, Other). Actors: besides
   moving, facing, showing and hiding, play an animation (optionally waiting for it to end),
-  back to idle and walk, wait for an animation's signal, change shades. Sound: play music,
+  back to idle and walk, wait for an animation's signal, change shades, set speed, launch a
+  projectile (a sprite, a direction or the way it faces, speed, its group, optionally
+  disappearing after some ticks), remove. Sound: play music,
   stop the music, play a sound effect (from `music/` and `sounds/`). Save: save the game, load
   the save, if there's a save (then and else), erase the save, show the password, enter a
   password (then if it's right, else). Variable dropdowns end with
@@ -296,7 +309,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   makes walk play once and go on to idle, and builds. Another draws: a pencil stroke on the
   hero's frame undone in one step, key 4 for the darkest shade, a rectangle, a fill inside
   it, Pick, a selection moved and Ctrl-dragged back as a copy, a flip and a shift of it (and
-  the game still builds), then a line across the garden background.
+  the game still builds), then a line across the garden background. Another makes the room a
+  platformer, paints a one-way cell, a ladder (one rubbed out) and a wall with the brushes,
+  finds the jump in Game settings, and turns the room back to walking around (the one-way
+  and ladder cells go, the wall stays) and undoes that.
 - `src/paint.rs`: lines, rectangles, fills (kept inside the area), mirroring, shifting round
   the edges and moving a selection; saving into the hero's PNG converts back to exactly what
   was drawn with the picture's own colours and pen 0 see-through, and a background of many

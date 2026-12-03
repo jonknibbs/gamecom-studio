@@ -88,7 +88,7 @@ Actor layout, offsets in `ram.s`:
 
 | Off | Size | Field |
 |---|---|---|
-| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script |
+| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script, 5 gravity (a platformer's player, and its actors that move themselves) |
 | 1 | 1 | sprite id |
 | 2 | 2 | x of the hitbox's top-left, 8.8 fixed point (pixel in the high byte) |
 | 4 | 2 | y, 8.8 |
@@ -115,6 +115,19 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 4 | 1 | ticks of flash left |
 | 5 | 1 | DMPL while flashing |
 | 6 | 2 | its animation-end script (0: none) |
+| 8 | 2 | gravity: its speed down, 8.8 signed (the fraction of its y is the y field's low byte) |
+| 10 | 1 | gravity: non-zero while it stands on something |
+| 11 | 1 | gravity: non-zero while it is on a ladder |
+| 12 | 1 | its movement type (`MOVE_*`; 0: only scripts move it) |
+| 13 | 2 | its speed, 8.8 pixels a tick, for its movement and scripted walks (0: walks go a pixel a tick) |
+| 15 | 1 | the fraction of a pixel it has yet to move |
+| 16 | 1 | its collision group (`GROUP_*`, one bit; 0: none) |
+| 17 | 1 | the groups whose touch starts its hit script |
+| 18 | 2 | its hit script (0: none) |
+| 20 | 2 | bit *n*: actor *n* of those groups touched it last tick |
+| 22 | 1 | a projectile's ticks left (0: no limit) |
+| 23 | 1 | wander: ticks until it chooses again |
+| 24 | 1 | the way it walks by itself (`$FF`: it stands) |
 
 ## Data (ROM)
 
@@ -125,7 +138,9 @@ data is hand-written in `engine/demo.s`, with images and grids made by
 A game file includes `engine.s` and provides `start_scene`, `sprites` (a word table),
 `frames`, `var_init` with `VAR_INIT_LEN` (bytes copied over `vars` and on into `flags` at
 boot: the initial values) and `PLAYER_SPEED` (pixels a tick, 8.8 fixed point; the fraction
-carries over from tick to tick).
+carries over from tick to tick), and for platformers `GRAVITY`, `JUMP_VY`, `MAX_FALL` and
+`ANIM_JUMP`, `ANIM_FALL`, `ANIM_CLIMB` (Platformers, below; a game without platformers gives
+them any value).
 
 - **Scene:** background image bank (DMBR); collision grid (word); init script (word, 0:
   none); triggers (count, at most 16, then 8 bytes each: x, y, w, h, enter script word, leave
@@ -137,8 +152,8 @@ draws, talks or steps on triggers as the player. When the player's hitbox comes 
   enter script starts (owned by the scene); when it stops overlapping, its leave script
   does. The triggers the player is in when a scene starts don't fire. A door is a trigger
   whose enter script changes scene.
-- **Collision grid:** 25x20 cells of 8x8 pixels, one byte each, row by row (500 bytes). 0 is
-  open and anything else is solid; there is room for other cell types (one-way, ladder).
+- **Collision grid:** 25x20 cells of 8x8 pixels, one byte each, row by row (500 bytes): 0
+  open, 1 solid, 2 one-way and 3 ladder (both open except to a platformer's player).
 - **Sprite:** hitbox width and height, the hitbox's offset from the actor's origin (x, y,
   signed), animation count (at most 32), then for each animation four animation pointers:
   down, up, right, left. Animation 0 is the one the actor stands with and 1 the one it walks
@@ -181,8 +196,8 @@ after the actors have moved, each thread whose wait is over runs until it yields
 scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 
 - **Starting scripts.** A scene's init script starts when the scene does (owner: none).
-  Pressing A while facing an actor with a talk script starts that script, owned by the actor,
-  unless it is already running. Triggers start their scripts (above). A scene change ends
+  Pressing A (B in a platformer, where A jumps) while facing an actor with a talk script
+  starts that script, owned by the actor, unless it is already running. Triggers start their scripts (above). A scene change ends
   every thread and unlocks the player.
 - **The stack** holds 16 words. PICK and PUT reach entries below the top, which is how the
   compiler keeps script parameters and loop counters there.
@@ -190,8 +205,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
   player is unlocked.
 - **Actor operands** are scene actor indexes (0 = the player) or `SELF` ($FF): the owner,
   or the player for scene scripts. Scene scripts' actor variables are the player's.
-- **Scripted walks** move one pixel per tick, x first, with the walk animation, ignoring
-  collision. A walk for an inactive actor (the absent player of a point-and-click scene) does
+- **Scripted walks** move at the actor's speed (ASPEED, AMOVET), or a pixel a tick if it
+  has none, x first, with the walk animation, ignoring collision. A walk for an inactive actor (the absent player of a point-and-click scene) does
   nothing and doesn't wait, and without a player, A talks to no one.
 
 | Op | Name | Operands | Effect |
@@ -238,6 +253,11 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 51 | APAL | actor, DMPL, ticks | draw it with that pen map: from now on (ticks 0), or as a flash for that many ticks |
 | 52 | AWAITSIG | actor, signal | wait until its animation shows a frame that sends the signal |
 | 53 | AEND | actor, script (word) | its animation-end script (the compiler's scene init sets it) |
+| 54 | AMOVET | actor, type, speed (word) | how it moves itself (`MOVE_*`) and how fast, 8.8 (Actors that move themselves, below) |
+| 55 | ASPEED | actor, speed (word) | its speed, 8.8; for the player, how fast the D-pad walks it (kept across scenes) |
+| 56 | AHIT | actor, group, hit-by, script (word) | its collision group, the groups whose touch starts its hit script, and the script (Hits, below) |
+| 57 | ALAUNCH | actor, sprite, facing, speed (word), group, lifetime | a projectile from the actor's centre, the way it faces (facing `$FF`) or the given way |
+| 58 | AREMOVE | actor | it stops being active and its threads end (not the player) |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
@@ -278,6 +298,100 @@ script catches the first signal in the tick it is sent and the pose's signal 12 
 the screen shows each frame and the flash for 3 ticks, the chip plays the effect, the
 animation-end script runs as each ends, waiting for the attack lasts its 12 ticks, a release
 goes back to idle, and a remapped and a silhouetted actor are drawn in their pens.
+
+## Platformers (phase 7, `engine/engine.s`)
+
+A platformer scene's player has the gravity flag, and `move_platform` moves it in place of
+the top-down walk. Everything counts in ticks, as the rest of the engine does.
+
+- **Running.** Left and Right walk at `PLAYER_SPEED`; Up and Down do nothing off a ladder.
+  The player faces right or left (it turns to the right if it came in facing up or down).
+- **Jumping.** A on the ground sets the speed down to `JUMP_VY` (8.8, negative). Each tick the
+  speed gains `GRAVITY`, up to `MAX_FALL`, then the y (8.8, the fraction in the y field's low
+  byte) gains the speed, and the player moves a pixel at a time towards the new row, stopped
+  by solid cells, solid actors and the screen's edges. Letting go of A while rising halves the
+  speed up each tick, so a tap jumps lower. The compiler works out `JUMP_VY` from the jump
+  height in pixels by running the same sums (`Platform::jump_speed`).
+- **Landing.** Falling onto the top of a one-way cell or of a ladder (a ladder cell with no
+  ladder above it) stops the player there; from below and from the sides it passes through
+  them. While it stands on something (any of these, or the bottom of the screen) its speed
+  and fraction stay 0.
+- **Ladders.** Up with a ladder cell in the player's centre column, anywhere over its hitbox,
+  or Down with one there or right below its feet, starts climbing: no gravity, Up and Down
+  move it at `PLAYER_SPEED`, and Left and Right still walk. It stops climbing when no ladder
+  is left beside it or just below its feet (at the top it then lands on the ladder's top),
+  when it reaches solid ground going down, or when A jumps it off.
+- **Animations.** Climbing plays `ANIM_CLIMB` facing up (a sprite can draw the player's
+  back), in the air `ANIM_JUMP` while rising and `ANIM_FALL` after, on the ground idle or
+  walk; all through `auto_anim`, so a script's animation still wins. The compiler numbers
+  `jump`, `fall` and `climb` with the scripts' animations when a project has a platformer; a
+  sprite without `fall` falls with its `jump`, and one without either uses idle.
+- **Locked.** While the player is locked or the text box is open the buttons count as up:
+  it doesn't walk or jump, and a jump in progress is cut short, but gravity goes on. B talks,
+  as A does in top-down scenes.
+
+Actors that move themselves fall the same way (`fall`), below. Not yet: dropping through a
+one-way cell (Down and A), running faster with a button, and scrolling.
+
+`crates/gc-studio/tests/platformer.rs` plays a level under the BIOS: standing still on the
+floor, walking, a held jump rising exactly its height and a tap jumping lower, the jump and
+fall animations, jumping up through a one-way platform and landing on it, walking off its
+end and dropping onto it from above, a ladder climbed (hanging still with no gravity), stood
+on at the top, climbed down to the floor and jumped off halfway, a ceiling stopping a jump,
+and B talking while A jumps. `the_example_plays` runs `examples/platformer` through: up a step,
+up the ladder, talking to the old man on the ledge (A closes the box without jumping), and
+into the cave.
+
+## Actors that move themselves (phase 7, `engine/engine.s`)
+
+The scene's init script gives an actor a movement type and a speed (AMOVET); `move_actor`
+moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried
+over in its own field), a pixel at a time through `try_move`, so walls, solid actors and the
+screen's edges stop it. Nothing moves by itself while the text box is open. Walking picks the
+walk animation and standing the idle one, through `auto_anim`, so a script's animation wins.
+
+| Type | Moves |
+|---|---|
+| wander (1) | every 32-95 ticks it chooses: stand (half the time) or walk one of the four ways; stopped by something, it stands until it chooses again |
+| follow (2) | a pixel towards the player each step, across and up or down (hitbox centres), facing the way the player is further; it stands while it touches the player, or with no player |
+| patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick |
+| projectile (4) | the way it faces, through actors; removed when its lifetime (ticks) runs out or anything else stops it |
+
+In a platformer the compiler gives actors that move themselves `F_GRAVITY`: they fall as the
+player does (`fall`, without jumps or ladders), walk only right and left, and show `ANIM_FALL`
+in the air. A patrol standing on a cell's top also turns back where the cell under its leading
+edge after the step is open: at a ledge.
+
+**Speed.** ASPEED sets an actor's speed, used by its movement and its scripted walks. For the
+player it sets `player_speed`, which the D-pad walk uses: `PLAYER_SPEED` at power-on, kept
+across scenes.
+
+## Hits
+
+Each actor has a collision group (one bit: `GROUP_PLAYER`, which scene start gives the player,
+or `GROUP_1`-`GROUP_3`), the groups that hit it, and a hit script (AHIT). After the actors move
+each tick, `check_hits` takes every active, visible actor with groups to be hit by, and finds
+the active, visible actors of those groups that touch it: overlap its hitbox grown by a pixel
+each way, so a solid actor the player walks into touches it too. Those that touch it now but
+didn't last tick (a bit per actor) start its hit script once, owned by it, and every projectile
+among them is removed. Touching for a while is one hit; a hidden or removed actor starts again.
+
+**Projectiles** (ALAUNCH) take the first inactive actor slot after the player (none free:
+nothing happens), cleared but for the rectangles it last drew, which are restored as usual.
+They start with their hitbox centred on the launcher's, standing (idle) in their facing, and
+no actor counts as already touching them. **AREMOVE** makes an actor inactive and ends the
+threads it owns, closing the text box if one of them has it open and unlocking the player if
+one locked it; a thread that removes its own actor ends there. The player is never removed.
+
+`crates/gc-studio/tests/actors.rs` plays them under the BIOS: a patrol going edge to edge at two
+pixels a tick and turning at walls, a follower that walks up to the player and stops touching
+it, then follows again, a wanderer that roams a walled pen, a ghost passing through the player
+(a hit per pass) and a solid crate the player walks onto (a hit per touch), bullets launched with
+B that fly through an actor not hit by their group, hit a target that removes itself, and stop
+at a wall, a turret whose bullets hit the player's hit script every 40 ticks, a lifetime, a
+platformer patrol that falls onto a platform and walks it end to end without falling off, and
+`set_speed` for the player and for a scripted walk. `examples/platformer`'s cave has a slug
+that patrols the floor and sends the hero back to the entrance.
 
 ## Saves (`engine/save.s`)
 

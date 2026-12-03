@@ -7,8 +7,8 @@ a flash cart, on real hardware.
 
 ## Status (2026-12-03)
 
-Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person, and
-phases 7-8 are left. Hardware runs for 0-2 are waiting for a game.flash cart.
+Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
+Phase 7 has started (platformer scenes and moving, hitting actors are done), and phase 8 is left. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -19,7 +19,7 @@ phases 7-8 are left. Hardware runs for 0-2 are waiting for a game.flash cart.
 | 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. PNG and Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |
 | 5 | Editor MVP | Built (`docs/editor.md`): the native editor `gcstudio` (egui), milestones 1-6: Play, Play from here, live watch, Export, the world view, the scene editor, events and variables, assets, the budget bar. Left: someone new making a two-room game without docs |
 | 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
-| 7 | Platformer, shmup, scrolling | |
+| 7 | Platformer, shmup, scrolling | Started (milestones in §4): platformer scenes and actors that move themselves and hit things done (`docs/engine.md`; `examples/platformer`) |
 | 8 | Open BIOS, desktop app, docs | |
 
 ## 1. What exists today
@@ -204,6 +204,23 @@ before the editor exists.
 
 Phases 1-2 are worth releasing separately: an open assembler plus calibration
 data are the two things the Game.com scene lacks most.
+
+### Phase 7 milestones (started 2026-12-03)
+
+Scrolling comes last: it depends on the DMA budget phase 2 measures on hardware, and it needs
+16-bit actor coordinates throughout the engine. Platformer and shmup scenes work on single
+screens first, with flip-screen exits through triggers as top-down scenes have.
+
+| # | What | State |
+|---|---|---|
+| 1 | Platformer scenes: gravity, jumping (higher while A is held), one-way cells and ladders in the collision grid, the `jump`, `fall` and `climb` animations, physics settings; in the editor, the scene type, the cell brushes and the settings | Done (2026-12-03): `docs/engine.md`, Platformers; `examples/platformer` |
+| 2 | Actors that move themselves and hit things: movement types, the On Hit script, spawning and removing actors (projectiles) | Done (2026-12-03): wander, follow, patrol (falling and turning at ledges in platformers), speeds, collision groups and hit scripts, `actor.launch` and `actor.remove`; `docs/engine.md`, Actors that move themselves and Hits |
+| 3 | Shmup scenes: eight-way movement, a fire button, enemies with patterns; single-screen | |
+| 4 | Scrolling: scenes larger than the screen, a camera, 16-bit actor coordinates, collision grids copied to RAM, measured against the emulator's DMA model until hardware numbers exist | |
+
+The engine and the game's data share banks `$20`-`$21` (16 KB, the engine 10.4 KB after milestone 2). Each
+milestone adds engine code, so by milestone 4 the game's data or scripts likely have to move
+to other banks.
 
 ## 5. Testing
 

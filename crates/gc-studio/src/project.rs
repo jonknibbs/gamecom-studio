@@ -155,6 +155,7 @@ pub struct Project {
     pub player_sprite: String,
     /// Pixels per tick, 8.8 fixed point.
     pub player_speed: u16,
+    pub platform: Platform,
     pub vars: Vec<Var>,
     /// Written into the save record; old saves with another version read as no save.
     pub save_version: u8,
@@ -180,11 +181,110 @@ pub struct Scene {
     pub areas: Vec<Area>,
     pub init: Option<Script>,
     pub update: Option<Script>,
-    /// A point-and-click scene: no player; taps and menus drive it.
-    pub pointclick: bool,
+    pub kind: SceneKind,
     pub touch_regions: Vec<TouchRegion>,
     /// Runs on a tap outside every touch region.
     pub touch: Option<Script>,
+    /// Runs when an actor of a group in `player_hit_by` starts to touch the player.
+    pub player_hit: Option<Script>,
+    /// GROUP_* bits.
+    pub player_hit_by: u8,
+}
+
+/// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
+pub const GROUP_PLAYER: u8 = 1;
+
+/// A group name in the project files ("player", "1", "2", "3") as its GROUP_* bit.
+pub fn group_bit(n: &N) -> Result<u8, String> {
+    match n.str()? {
+        "player" => Ok(GROUP_PLAYER),
+        "1" => Ok(2),
+        "2" => Ok(4),
+        "3" => Ok(8),
+        s => Err(n.err(format!("unknown collision group \"{s}\" (player, 1, 2 or 3)"))),
+    }
+}
+
+/// A list of group names as GROUP_* bits; `default` when it is left out.
+fn group_mask(n: Option<N>, default: u8) -> Result<u8, String> {
+    match n {
+        None => Ok(default),
+        Some(n) => n.arr()?.iter().try_fold(0, |m, g| Ok(m | group_bit(g)?)),
+    }
+}
+
+/// A speed in pixels a tick (1/16 to 8, in sixteenths) as 8.8 fixed point.
+pub fn speed(n: &N) -> Result<u16, String> {
+    let s = n.num()?;
+    if !(0.0625..=8.0).contains(&s) || (s * 16.0).fract() != 0.0 {
+        return Err(n.err("a speed is 1/16 to 8 pixels a tick, in sixteenths"));
+    }
+    Ok((s * 256.0) as u16)
+}
+
+/// How an actor moves itself (engine/ram.s, MOVE_*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveKind {
+    Static = 0,
+    Wander = 1,
+    Follow = 2,
+    Patrol = 3,
+}
+
+/// The speed an actor's movement has when the project doesn't give one: half a pixel a tick.
+pub const DEFAULT_MOVE_SPEED: u16 = 0x80;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneKind {
+    /// The player walks on the collision grid.
+    TopDown,
+    /// No player: taps and menus drive it.
+    PointClick,
+    /// The player runs, jumps and climbs, pulled down by gravity.
+    Platformer,
+}
+
+/// Collision cells (engine/ram.s, CELL_*).
+pub const CELL_SOLID: u8 = 1;
+pub const CELL_ONEWAY: u8 = 2;
+pub const CELL_LADDER: u8 = 3;
+
+/// A platformer's physics (project.json `player.platform`), in pixels and ticks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Platform {
+    /// Pixels the player rises holding A.
+    pub jump_height: i32,
+    /// Added to the speed down each tick, 8.8 fixed point.
+    pub gravity: u16,
+    /// The fastest fall, 8.8.
+    pub max_fall: u16,
+}
+
+impl Default for Platform {
+    fn default() -> Self {
+        Platform { jump_height: 32, gravity: 0x40, max_fall: 0x400 }
+    }
+}
+
+impl Platform {
+    /// The pixels the engine rises with a jump that starts at speed `v` (8.8, up), A held:
+    /// each tick the speed gains gravity (at most `max_fall`), then y (8.8) gains the speed.
+    pub fn rise(&self, v: u16) -> i32 {
+        let (mut vy, mut y, mut top) = (-(v as i32), 0i32, 0i32);
+        loop {
+            vy = (vy + self.gravity as i32).min(self.max_fall as i32);
+            y += vy;
+            top = top.min(y >> 8);
+            if vy >= 0 {
+                return -top;
+            }
+        }
+    }
+
+    /// The jump's starting speed (8.8, up): the slowest that rises `jump_height` pixels.
+    pub fn jump_speed(&self) -> u16 {
+        (1..=0x7FFF).find(|&v| self.rise(v) >= self.jump_height).unwrap_or(0x7FFF)
+    }
 }
 
 /// A block of cells on the 13x10 touch grid, and what a tap on it runs.
@@ -217,6 +317,15 @@ pub struct Actor {
     pub update: Option<Script>,
     /// A once or hold animation ends.
     pub anim_end: Option<Script>,
+    /// An actor of a group in `hit_by` starts to touch it.
+    pub hit: Option<Script>,
+    pub movement: MoveKind,
+    /// 8.8 pixels a tick, for its movement and scripted walks.
+    pub speed: u16,
+    /// Its GROUP_* bit (0: none).
+    pub group: u8,
+    /// GROUP_* bits that set off `hit`.
+    pub hit_by: u8,
 }
 
 pub struct Trigger {
@@ -430,16 +539,6 @@ fn script(file: &str, n: Option<N>) -> Option<Script> {
     n.map(|n| Script { file: file.to_owned(), path: n.path.clone(), events: n.v.clone() })
 }
 
-/// Reject keys this version of the engine can't do yet.
-fn unsupported(n: &N, key: &str, what: &str) -> Result<(), String> {
-    match n.get(key) {
-        Some(k) if !matches!(k.v, Value::Obj(f) if f.is_empty()) && !matches!(k.v, Value::Arr(a) if a.is_empty()) => {
-            Err(k.err(format!("{what}: {LATER}")))
-        }
-        _ => Ok(()),
-    }
-}
-
 pub const LATER: &str = "not supported by engine v0 yet (docs/studio.md lists what is)";
 
 /// The json files in a folder, sorted.
@@ -555,11 +654,27 @@ fn load_project(n: &N) -> Result<Project, String> {
     };
     let start = n.req("start")?;
     let player = n.req("player")?;
-    let speed = player.req("speed")?;
-    let s = speed.num()?;
-    if !(0.0625..=8.0).contains(&s) || (s * 16.0).fract() != 0.0 {
-        return Err(speed.err("a speed is 1/16 to 8 pixels a tick, in sixteenths"));
-    }
+    let player_speed = speed(&player.req("speed")?)?;
+    let platform = match player.get("platform") {
+        None => Platform::default(),
+        Some(pl) => {
+            let d = Platform::default();
+            // 8.8 fixed point from pixels (a tick), in steps of 1/256.
+            let fixed = |key: &str, lo: f64, hi: f64, default: u16| -> Result<u16, String> {
+                let Some(v) = pl.get(key) else { return Ok(default) };
+                let x = v.num()?;
+                if !(lo..=hi).contains(&x) {
+                    return Err(v.err(format!("{x} is outside {lo}..{hi}")));
+                }
+                Ok((x * 256.0).round().max(1.0) as u16)
+            };
+            Platform {
+                jump_height: pl.opt_int_in("jumpHeight", 1, 150)?.map_or(d.jump_height, |h| h as i32),
+                gravity: fixed("gravity", 0.01, 2.0, d.gravity)?,
+                max_fall: fixed("maxFall", 0.25, 8.0, d.max_fall)?,
+            }
+        }
+    };
     let mut vars = vec![];
     if let Some(vs) = n.get("variables") {
         for (id, v) in vs.obj()? {
@@ -600,7 +715,8 @@ fn load_project(n: &N) -> Result<Project, String> {
         start: (start.req("x")?.int_in(-32768, 32767)? as i32, start.req("y")?.int_in(-32768, 32767)? as i32),
         start_dir: start.get("direction").map(|d| dir(&d)).transpose()?.unwrap_or(Dir::Down),
         player_sprite: player.req("sprite")?.str()?.to_owned(),
-        player_speed: (s * 256.0) as u16,
+        player_speed,
+        platform,
         vars,
         save_version: match n.get("save") {
             Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
@@ -633,9 +749,10 @@ fn local_vars(n: &N, max: usize) -> Result<Vec<(String, i32)>, String> {
 fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     check_header(n, "gcs-scene")?;
     let t = n.req("type")?;
-    let pointclick = match t.str()? {
-        "topdown" => false,
-        "pointclick" => true,
+    let kind = match t.str()? {
+        "topdown" => SceneKind::TopDown,
+        "pointclick" => SceneKind::PointClick,
+        "platformer" => SceneKind::Platformer,
         other => return Err(t.err(format!("\"{other}\" scenes: {LATER}"))),
     };
     let mut touch_regions = vec![];
@@ -670,7 +787,16 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
             for (x, ch) in s.bytes().enumerate() {
                 grid[y * GRID_W + x] = match ch {
                     b'.' => 0,
-                    b'#' => 1,
+                    b'#' => CELL_SOLID,
+                    b'-' | b'H' if kind != SceneKind::Platformer => {
+                        return Err(row.err(format!(
+                            "'{}' ({}) cells work in platformer scenes only",
+                            ch as char,
+                            if ch == b'-' { "one-way" } else { "ladder" }
+                        )));
+                    }
+                    b'-' => CELL_ONEWAY,
+                    b'H' => CELL_LADDER,
                     _ => return Err(row.err(format!("unknown cell '{}'", ch as char))),
                 };
             }
@@ -679,16 +805,22 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let mut actors = vec![];
     if let Some(a) = n.get("actors") {
         for (id, a) in a.obj()? {
-            if let Some(m) = a.get("movement") {
-                let t = m.req("type")?;
-                if t.str()? != "static" {
-                    return Err(t.err(format!("\"{}\" movement: {LATER}", t.str()?)));
+            let (movement, speed) = match a.get("movement") {
+                None => (MoveKind::Static, 0),
+                Some(m) => {
+                    let t = m.req("type")?;
+                    let kind = match t.str()? {
+                        "static" => MoveKind::Static,
+                        "wander" => MoveKind::Wander,
+                        "follow" => MoveKind::Follow,
+                        "patrol" => MoveKind::Patrol,
+                        s => return Err(t.err(format!("unknown movement \"{s}\""))),
+                    };
+                    let sp = m.get("speed").map(|s| speed(&s)).transpose()?;
+                    (kind, sp.unwrap_or(if kind == MoveKind::Static { 0 } else { DEFAULT_MOVE_SPEED }))
                 }
-            }
+            };
             let scripts = a.get("scripts");
-            if let Some(s) = &scripts {
-                unsupported(s, "hit", "hit scripts")?;
-            }
             let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
             actors.push(Actor {
                 id: id.to_owned(),
@@ -705,6 +837,11 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 interact: slot("interact"),
                 update: slot("update"),
                 anim_end: slot("animationEnd"),
+                hit: slot("hit"),
+                movement,
+                speed,
+                group: a.get("collisionGroup").map(|g| group_bit(&g)).transpose()?.unwrap_or(0),
+                hit_by: group_mask(a.get("hitBy"), GROUP_PLAYER)?,
             });
         }
     }
@@ -745,9 +882,11 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         areas,
         init: slot("init"),
         update: slot("update"),
-        pointclick,
+        kind,
         touch_regions,
         touch: slot("touch"),
+        player_hit: slot("playerHit"),
+        player_hit_by: group_mask(n.get("playerHitBy"), 2 | 4 | 8)?,
     })
 }
 

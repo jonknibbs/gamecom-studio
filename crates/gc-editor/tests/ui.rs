@@ -56,6 +56,32 @@ fn old_man_x(h: &Harness<App>) -> i64 {
 }
 
 #[test]
+fn an_actor_is_set_to_patrol_and_be_hit() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h, 146.0, 60.0);
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(Sel::Actor("a_old_man".into())));
+    let man = |h: &Harness<App>| scene_by_id(h.state().project(), "sc_room").unwrap().scene["actors"]["a_old_man"].clone();
+    h.get_by_label("Moves").click();
+    h.run();
+    h.get_by_label("Patrols: walks, turns back at walls").click();
+    h.run();
+    assert_eq!(man(&h)["movement"], json!({ "type": "patrol", "speed": 0.5 }));
+    // Hit by the player (the default) and group 2.
+    h.get_by_label("group 2").click();
+    h.run();
+    assert_eq!(man(&h)["hitBy"], json!(["player", "2"]));
+    h.get_by_label("Its group (for what it hits)").click();
+    h.run();
+    h.get_all_by_label("group 3").next().unwrap().click(); // the dropdown's, not the checkbox
+    h.run();
+    assert_eq!(man(&h)["collisionGroup"], "3");
+    shot(&mut h, "patrol");
+}
+
+#[test]
 fn edits_a_scene_with_the_mouse_and_undoes() {
     let mut h = harness();
     h.run();
@@ -95,6 +121,62 @@ fn edits_a_scene_with_the_mouse_and_undoes() {
     let room = scene_by_id(h.state().project(), "sc_room").unwrap().scene;
     assert!(is_solid(&room, 100 / 8, 100 / 8), "a wall");
     shot(&mut h, "5-wall");
+}
+
+#[test]
+fn a_platformer_scene_gets_one_way_and_ladder_cells() {
+    use gc_editor::model::{LADDER, ONE_WAY, WALL, cell};
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    let room = |h: &Harness<App>| scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+
+    // The scene's kind, in the inspector.
+    h.get_by_label("Kind").click();
+    h.run();
+    h.get_by_label("Platformer: the player runs, jumps with A and climbs").click();
+    h.run();
+    assert_eq!(room(&h)["type"], "platformer");
+
+    // Walls offers the three cells; paint a one-way cell and a ladder, and rub one out.
+    h.get_by_label("Walls").click();
+    h.run();
+    h.get_by_label("One-way").click();
+    h.run();
+    click(&mut h, 100.0, 100.0);
+    h.get_by_label("Ladder").click();
+    h.run();
+    click(&mut h, 60.0, 100.0);
+    click(&mut h, 60.0, 108.0);
+    click(&mut h, 60.0, 108.0);
+    let r = room(&h);
+    assert_eq!((cell(&r, 12, 12), cell(&r, 7, 12), cell(&r, 7, 13)), (ONE_WAY, LADDER, b'.'));
+    shot(&mut h, "platformer-cells");
+    h.get_by_label("Wall").click();
+    h.run();
+    click(&mut h, 140.0, 100.0);
+    assert_eq!(cell(&room(&h), 17, 12), WALL);
+
+    // Game settings show the jump.
+    h.get_by_label("Game settings").click();
+    h.run();
+    assert!(h.query_by_label("Jump height (pixels, A held)").is_some());
+    shot(&mut h, "platformer-settings");
+
+    // Back to walking around: the one-way and ladder cells go (undo brings them back).
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    h.get_by_label("Kind").click();
+    h.run();
+    h.get_by_label("Walk around: the player moves with the D-pad").click();
+    h.run();
+    let r = room(&h);
+    assert_eq!((r["type"].as_str(), cell(&r, 12, 12), cell(&r, 7, 12), cell(&r, 17, 12)), (Some("topdown"), b'.', b'.', WALL));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    let r = room(&h);
+    assert_eq!((r["type"].as_str(), cell(&r, 12, 12), cell(&r, 7, 12)), (Some("platformer"), ONE_WAY, LADDER));
 }
 
 #[test]

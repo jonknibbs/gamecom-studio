@@ -60,6 +60,41 @@ fn pen_box(ui: &mut Ui, salt: &str, label: &str, pen: u64) -> Option<u64> {
     out
 }
 
+/// A speed in pixels a tick (1/16 to 8, in sixteenths). Returns it when it changed.
+pub fn speed_form(ui: &mut Ui, label: &str, v: f64) -> Option<f64> {
+    let mut s = v;
+    let l = ui.label(label).id;
+    let r = ui.add(DragValue::new(&mut s).range(0.0625..=8.0).speed(0.0625).max_decimals(4)).labelled_by(l);
+    let s = ((s * 16.0).round() / 16.0).clamp(0.0625, 8.0);
+    (r.changed() && s != v).then_some(s)
+}
+
+/// The collision groups a list holds ("player", "1", "2", "3"), as a row of checkboxes over
+/// `options` (value, label). `cur` is the list, or `default` when left out. Returns the new
+/// list when it changed.
+pub fn groups_form(ui: &mut Ui, label: &str, cur: &Value, default: &[&str], options: &[(&str, &str)]) -> Option<Value> {
+    let have: Vec<String> = match cur.as_array() {
+        Some(a) => a.iter().filter_map(|g| g.as_str().map(str::to_owned)).collect(),
+        None => default.iter().map(|s| s.to_string()).collect(),
+    };
+    let mut out = None;
+    ui.label(label);
+    ui.horizontal_wrapped(|ui| {
+        for (v, name) in options {
+            let mut on = have.iter().any(|h| h == v);
+            if ui.checkbox(&mut on, *name).changed() {
+                // Kept in the options' order.
+                let list: Vec<&str> = options.iter().map(|o| o.0).filter(|o| if o == v { on } else { have.iter().any(|h| h == o) }).collect();
+                out = Some(json!(list));
+            }
+        }
+    });
+    out
+}
+
+/// Collision groups, for the forms: what each is called.
+pub const GROUP_NAMES: [(&str, &str); 4] = [("player", "the player"), ("1", "group 1"), ("2", "group 2"), ("3", "group 3")];
+
 /// A palette effect's form (`common.schema.json#/$defs/paletteEffect`). Returns the new
 /// effect when it changed. Pen 0 stays see-through in sprites whatever the effect.
 pub fn palette_form(ui: &mut Ui, salt: &str, v: &Value) -> Option<Value> {
@@ -605,6 +640,75 @@ impl Cx<'_> {
             "actor.release_animation" => {
                 self.actor(ui, e, id, "actor", "Actor");
                 ui.weak("Ends an animation a script played: the actor stands and walks with idle and walk again.");
+            }
+            "actor.set_speed" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                if let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
+                    self.set(id, "speed", |e| e["speed"] = s.into());
+                }
+                ui.weak("How fast it moves by itself and walks for scripts; for the player, how fast it walks.");
+            }
+            "actor.remove" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                if e["actor"] == "$player" {
+                    ui.colored_label(ui.visuals().error_fg_color, "The player can't be removed: hide it instead.");
+                }
+                ui.weak("It disappears for the rest of the scene and its scripts stop.");
+            }
+            "actor.launch" => {
+                self.actor(ui, e, id, "actor", "From");
+                let sprites = model::sprites(self.p);
+                let opts: Vec<(String, String)> = sprites
+                    .iter()
+                    .map(|s| {
+                        let sid = s["id"].as_str().unwrap_or("").to_owned();
+                        let name = s["name"].as_str().unwrap_or(&sid).to_owned();
+                        (sid, name)
+                    })
+                    .collect();
+                let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                self.choose(ui, e, id, "sprite", "Sprite", &o);
+                let l = ui.label("Direction").id;
+                let cur = e["direction"].as_str().map(str::to_owned);
+                ComboBox::from_id_salt("launch-dir")
+                    .selected_text(cur.clone().unwrap_or_else(|| "the way it faces".into()))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_none(), "the way it faces").clicked() {
+                            self.set(id, "direction", |e| {
+                                e.as_object_mut().unwrap().remove("direction");
+                            });
+                        }
+                        for d in DIRS {
+                            if ui.selectable_label(cur.as_deref() == Some(d), d).clicked() {
+                                self.set(id, "direction", |e| e["direction"] = d.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                if let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(2.0)) {
+                    self.set(id, "speed", |e| e["speed"] = s.into());
+                }
+                let groups: Vec<(&str, &str)> = GROUP_NAMES.to_vec();
+                self.choose(ui, e, id, "group", "Its group (what it can hit: their Hit by lists it)", &groups);
+                let mut limited = e["lifetime"].is_number();
+                if ui.checkbox(&mut limited, "Disappears after a while").changed() {
+                    self.set(id, "lifetime", |e| {
+                        if limited {
+                            e["lifetime"] = 60.into();
+                        } else {
+                            e.as_object_mut().unwrap().remove("lifetime");
+                        }
+                    });
+                }
+                if limited {
+                    let mut t = e["lifetime"].as_i64().unwrap_or(60);
+                    let l = ui.label("Ticks").id;
+                    if ui.add(DragValue::new(&mut t).range(1..=255)).labelled_by(l).changed() {
+                        self.set(id, "lifetime", |e| e["lifetime"] = t.into());
+                    }
+                }
+                ui.weak("It flies straight from the actor's middle. It goes when it hits something that is hit by its group, a wall or the edge of the screen.");
             }
             "actor.set_palette" => {
                 self.actor(ui, e, id, "actor", "Actor");

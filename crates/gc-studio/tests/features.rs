@@ -365,7 +365,7 @@ fn reports_errors() {
         ("scenes/main.json", r#""type": "comment""#, r#""type": "scene.shake""#, "not supported by engine v0"),
         ("scenes/main.json", "Sum {$g_sum}, count {$sv_count}.", r"1\n2\n3\n4", "4 lines"),
         ("scenes/main.json", r#""args": [3, 4]"#, r#""args": [3, 4, 5]"#, "takes 2 arguments"),
-        ("scenes/main.json", r#""type": "topdown""#, r#""type": "platformer""#, "not supported"),
+        ("scenes/main.json", r#""type": "topdown""#, r#""type": "shmup""#, "not supported"),
         ("scenes/main.json", r#""var": "g_choice""#, r#""var": "f_s""#, "is a flag"),
         ("scripts/sum.json", r#""var": "g_loop""#, r#""var": "av_hp""#, "can only be used in the scripts of actor \"a_npc\""),
         (

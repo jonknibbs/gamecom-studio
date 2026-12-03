@@ -21,7 +21,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use image::{Pens, Sheet};
-use project::{Dir, FrameEvent, Loop, Project, Report, SCREEN_H, SCREEN_W, Sprite};
+use project::{Dir, FrameEvent, Loop, MoveKind, Project, Report, SCREEN_H, SCREEN_W, SceneKind, Sprite};
 use script::{Body, Ctx, End, Gen, Sym};
 
 /// Where the compiler reads a project from (a folder, or memory in the web editor).
@@ -177,6 +177,8 @@ const AF_EVENTS: u8 = 8;
 const MAX_STEPS: usize = 126;
 /// Named animations scripts can play (the engine's sprite records hold 32 in all).
 const MAX_NAMED_ANIMS: usize = 30;
+/// The animations a platformer's player plays by itself, besides idle and walk.
+pub const PLATFORM_ANIMS: [&str; 3] = ["jump", "fall", "climb"];
 
 /// Project-wide numbers for what the engine names with bytes.
 #[derive(Default)]
@@ -300,7 +302,9 @@ fn sprite_variant(
     let walk_anim = find("walk").unwrap_or(idle_anim);
     let mut slots = vec![anim_records(t, sheets, s, idle_anim, names)?, anim_records(t, sheets, s, walk_anim, names)?];
     for name in names.anims.keys() {
-        slots.push(anim_records(t, sheets, s, find(name).unwrap_or(idle_anim), names)?);
+        // A platformer's player without a fall animation falls with its jump one.
+        let anim = find(name).or_else(|| if name == "fall" { find("jump") } else { None }).unwrap_or(idle_anim);
+        slots.push(anim_records(t, sheets, s, anim, names)?);
     }
     t.sprites.push((hw, hh, hx, hy, slots));
     t.sprite_ids.insert(key, t.sprites.len() - 1);
@@ -393,9 +397,9 @@ fn anim_records(
 fn all_scripts(p: &Project) -> Vec<&project::Script> {
     let mut v: Vec<&project::Script> = vec![];
     for s in &p.scenes {
-        v.extend(s.init.iter().chain(&s.update).chain(&s.touch));
+        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.player_hit));
         for a in &s.actors {
-            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end));
+            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit));
         }
         for t in &s.triggers {
             v.extend(t.enter.iter().chain(&t.leave));
@@ -432,6 +436,10 @@ fn names(p: &Project, r: &mut Report) -> Names {
                 anims.insert(a.clone());
             }
         }
+    }
+    // A platformer's player jumps, falls and climbs with these.
+    if p.scenes.iter().any(|s| s.kind == SceneKind::Platformer) {
+        anims.extend(PLATFORM_ANIMS.map(str::to_owned));
     }
     // What a once animation goes on to, for every animation that can play.
     let mut standing: BTreeSet<String> = ["idle", "walk"].map(str::to_owned).into();
@@ -671,8 +679,27 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         sprite_variant(&mut t, &sheets, s, idle, &names).map_err(|e| r.error(&s.file, e)).ok()
     };
     let player_sprite = variant(r, "project.json", &p.player_sprite, "idle");
+    // Sprites scripts launch as projectiles, standing (their idle animation).
+    let mut launched: BTreeSet<String> = BTreeSet::new();
+    for sc in all_scripts(p) {
+        let mut evs = vec![];
+        events_of(&sc.events, "actor.launch", &mut evs);
+        for e in evs {
+            if let Some(json::Value::Str(s)) = e.get("sprite") {
+                launched.insert(s.clone());
+            }
+        }
+    }
+    let mut launch_sprites: HashMap<String, usize> = HashMap::new();
+    for id in &launched {
+        if sprite(id).is_some()
+            && let Some(v) = variant(r, "", id, "idle")
+        {
+            launch_sprites.insert(id.clone(), v);
+        }
+    }
     struct ActorRec {
-        flags: &'static str,
+        flags: String,
         sprite: usize,
         x: i32,
         y: i32,
@@ -688,7 +715,12 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         let (x, y) = if s.id == p.start_scene { (p.start.0 + hx, p.start.1 + hy) } else { (0, 0) };
         recs.push(ActorRec {
             // A point-and-click scene has no player: its record stays inactive.
-            flags: if s.pointclick { "0" } else { "F_ACTIVE | F_VISIBLE | F_PLAYER" },
+            flags: match s.kind {
+                SceneKind::PointClick => "0",
+                SceneKind::TopDown => "F_ACTIVE | F_VISIBLE | F_PLAYER",
+                SceneKind::Platformer => "F_ACTIVE | F_VISIBLE | F_PLAYER | F_GRAVITY",
+            }
+            .to_owned(),
             sprite: player_sprite.unwrap_or(0),
             x,
             y,
@@ -699,19 +731,28 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             let idle = a.animation.as_deref().unwrap_or("idle");
             let Some(v) = variant(r, &s.file, &a.sprite, idle) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
-            let flags = match (a.visible, a.solid) {
-                (true, true) => "F_ACTIVE | F_VISIBLE | F_SOLID",
-                (true, false) => "F_ACTIVE | F_VISIBLE",
-                (false, true) => "F_ACTIVE | F_SOLID",
-                (false, false) => "F_ACTIVE",
-            };
+            let mut flags = "F_ACTIVE".to_owned();
+            if a.visible {
+                flags += " | F_VISIBLE";
+            }
+            if a.solid {
+                flags += " | F_SOLID";
+            }
+            // In a platformer, actors that move themselves fall, and walk across.
+            let mut dir = a.dir;
+            if s.kind == SceneKind::Platformer && a.movement != MoveKind::Static {
+                flags += " | F_GRAVITY";
+                if matches!(dir, Dir::Down | Dir::Up) {
+                    dir = Dir::Right;
+                }
+            }
             let talk = a.interact.as_ref().map(|_| format!("g_talk_{}", a.id));
-            recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir: a.dir, talk });
+            recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir, talk });
         }
         for a in &s.areas {
             let Some(v) = variant(r, &s.file, &a.sprite, &a.animation) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
-            recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE", sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None });
+            recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None });
         }
         for (i, a) in recs.iter().enumerate() {
             if !(0..=255).contains(&a.x) || !(0..=255).contains(&a.y) {
@@ -820,6 +861,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             g.actor_sprites.insert(a.id.clone(), a.sprite.clone());
         }
     }
+    g.launch_sprites = launch_sprites;
     g.saves = !save.is_empty();
     g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
     let mut bodies: Vec<(String, Body)> = vec![];
@@ -894,8 +936,38 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
                 }
                 entries.push((s.file.clone(), label));
             }
+            if a.movement != MoveKind::Static {
+                pro.push(format!("OP_AMOVET, {index}, {}, w:{}", a.movement as u8, hex_word(a.speed as i32)));
+            } else if a.speed != 0 {
+                pro.push(format!("OP_ASPEED, {index}, w:{}", hex_word(a.speed as i32)));
+            }
+            let hit = match &a.hit {
+                Some(h) => {
+                    let label = format!("g_hit_{}", a.id);
+                    match g.compile(&cx, &label, &[], Some(h), End::Stop) {
+                        Ok(b) => bodies.push((label.clone(), b)),
+                        Err(e) => fail(r, e),
+                    }
+                    entries.push((s.file.clone(), label.clone()));
+                    Some(label)
+                }
+                None => None,
+            };
+            if hit.is_some() || a.group != 0 {
+                let mask = if hit.is_some() { a.hit_by } else { 0 };
+                pro.push(format!("OP_AHIT, {index}, {}, {mask}, w:{}", a.group, hit.as_deref().unwrap_or("0")));
+            }
         }
         let cx = Ctx { scene: Some(&s.id), actor: None, custom: None };
+        if let Some(h) = &s.player_hit {
+            let label = format!("g_ph_{}", s.id);
+            match g.compile(&cx, &label, &[], Some(h), End::Stop) {
+                Ok(b) => bodies.push((label.clone(), b)),
+                Err(e) => fail(r, e),
+            }
+            entries.push((s.file.clone(), label.clone()));
+            pro.push(format!("OP_AHIT, 0, {}, {}, w:{label}", project::GROUP_PLAYER, s.player_hit_by));
+        }
         if let Some(u) = &s.update {
             let label = format!("g_su_{}", s.id);
             match g.compile(&cx, &label, &[], Some(u), End::EveryTick) {
@@ -993,6 +1065,14 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     line("        .include \"engine.s\"");
     line("");
     line(&format!("PLAYER_SPEED = ${:04X}", p.player_speed));
+    // Platformer physics (engine.s, move_platform) and the animations it plays (0: idle).
+    let pf = &p.platform;
+    line(&format!("GRAVITY = ${:04X}", pf.gravity));
+    line(&format!("JUMP_VY = ${:04X}", pf.jump_speed().wrapping_neg()));
+    line(&format!("MAX_FALL = ${:04X}", pf.max_fall));
+    for name in PLATFORM_ANIMS {
+        line(&format!("ANIM_{} = {}", name.to_uppercase(), names.anims.get(name).copied().unwrap_or(0)));
+    }
     line(&format!("start_scene = g_sc_{}", p.start_scene));
     // Initial values: the variables (words), then the flags (bits), up to the last non-zero byte.
     let mut init = vec![0u8; 2 * engine::ram::MAX_VARS + engine::ram::MAX_FLAGS / 8];

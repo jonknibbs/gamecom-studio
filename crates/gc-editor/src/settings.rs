@@ -1,5 +1,5 @@
 //! Game settings (project.json): the cart's name and id, where the game starts, the player's
-//! speed.
+//! speed, and how a platformer's player jumps and falls.
 
 use egui::{ComboBox, DragValue, RichText, TextEdit, Ui};
 
@@ -94,5 +94,30 @@ pub fn show(ui: &mut Ui, h: &mut History) {
             }
         }).response.labelled_by(lc3);
         ui.end_row();
+
+        // A platformer's jump (player.platform; defaults as gc_studio::project::Platform).
+        if scenes(&p).iter().any(|s| s.scene["type"] == "platformer") {
+            let pf = &j["player"]["platform"];
+            let fields: [(&str, &str, f64, f64, f64, f64); 3] = [
+                ("jumpHeight", "Jump height (pixels, A held)", 32.0, 1.0, 150.0, 1.0),
+                ("gravity", "Gravity (pixels a tick, each tick)", 0.25, 0.01, 2.0, 0.01),
+                ("maxFall", "Fastest fall (pixels a tick)", 4.0, 0.25, 8.0, 0.05),
+            ];
+            for (key, label, default, lo, hi, step) in fields {
+                let l = ui.label(label).id;
+                let mut v = pf[key].as_f64().unwrap_or(default);
+                let mut drag = DragValue::new(&mut v).range(lo..=hi).speed(step);
+                if key == "jumpHeight" {
+                    drag = drag.fixed_decimals(0);
+                } else {
+                    drag = drag.max_decimals(2);
+                }
+                if ui.add(drag).labelled_by(l).changed() {
+                    let v = if key == "jumpHeight" { serde_json::json!(v.round() as i64) } else { serde_json::json!((v * 100.0).round() / 100.0) };
+                    h.apply(update_project_json(&p, |j| j["player"]["platform"][key] = v), Some(&format!("settings:{key}")));
+                }
+                ui.end_row();
+            }
+        }
     });
 }

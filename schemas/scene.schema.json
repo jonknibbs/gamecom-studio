@@ -11,8 +11,8 @@
     "id": { "$ref": "common.schema.json#/$defs/id" },
     "name": { "$ref": "common.schema.json#/$defs/name" },
     "type": {
-      "description": "topdown: the player walks on a collision grid. pointclick: no player; touch regions and menus drive it.",
-      "enum": ["topdown", "pointclick"]
+      "description": "topdown: the player walks on a collision grid. pointclick: no player; touch regions and menus drive it. platformer: the player runs, jumps (A) and climbs, pulled down by gravity; B talks.",
+      "enum": ["topdown", "pointclick", "platformer"]
     },
     "world": {
       "description": "Where the editor's World view draws this scene. No effect on the game.",
@@ -20,9 +20,9 @@
     },
     "background": { "$ref": "common.schema.json#/$defs/id" },
     "collision": {
-      "description": "Solid cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid. Other characters are reserved (one-way, ladder). A 200x160 scene has 20 rows of 25.",
+      "description": "Cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid; in platformer scenes also '-' one-way (stood on from above, passed through from below and the sides) and 'H' ladder (climbed; its top is stood on). A 200x160 scene has 20 rows of 25.",
       "type": "array",
-      "items": { "type": "string", "pattern": "^[.#]{1,128}$" },
+      "items": { "type": "string", "pattern": "^[.#H-]{1,128}$" },
       "minItems": 1,
       "maxItems": 128
     },
@@ -59,9 +59,17 @@
       "properties": {
         "init": { "$ref": "common.schema.json#/$defs/script" },
         "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
-        "touch": { "description": "A tap outside every touch region.", "$ref": "common.schema.json#/$defs/script" }
+        "touch": { "description": "A tap outside every touch region.", "$ref": "common.schema.json#/$defs/script" },
+        "playerHit": { "description": "An actor or projectile of a group in playerHitBy starts to touch the player.", "$ref": "common.schema.json#/$defs/script" }
       },
       "additionalProperties": false
+    },
+    "playerHitBy": {
+      "description": "The collision groups whose touch runs the playerHit script.",
+      "type": "array",
+      "items": { "enum": ["1", "2", "3"] },
+      "uniqueItems": true,
+      "default": ["1", "2", "3"]
     }
   },
   "required": ["format", "version", "id", "name", "type", "background"],
@@ -94,14 +102,28 @@
           "type": "object",
           "properties": {
             "type": {
-              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player.",
-              "enum": ["static", "wander", "follow"],
+              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer). In a platformer, actors that move themselves fall and walk left and right.",
+              "enum": ["static", "wander", "follow", "patrol"],
               "default": "static"
             },
-            "speed": { "$ref": "common.schema.json#/$defs/speed" }
+            "speed": {
+              "description": "Its movement's speed and its scripted walks' (left out: half a pixel a tick, and a pixel a tick for a static actor's walks).",
+              "$ref": "common.schema.json#/$defs/speed"
+            }
           },
           "required": ["type"],
           "additionalProperties": false
+        },
+        "collisionGroup": {
+          "description": "The group it belongs to, for other actors' hitBy and the scene's playerHitBy.",
+          "enum": ["1", "2", "3"]
+        },
+        "hitBy": {
+          "description": "What runs its hit script when it starts to touch it: the player or actors and projectiles of a group.",
+          "type": "array",
+          "items": { "enum": ["player", "1", "2", "3"] },
+          "uniqueItems": true,
+          "default": ["player"]
         },
         "solid": { "description": "Blocks the player and other actors.", "type": "boolean", "default": true },
         "visible": { "type": "boolean", "default": true },
@@ -118,7 +140,7 @@
           "properties": {
             "init": { "$ref": "common.schema.json#/$defs/script" },
             "interact": { "description": "The player presses A while facing this actor.", "$ref": "common.schema.json#/$defs/script" },
-            "hit": { "description": "The player touches this actor.", "$ref": "common.schema.json#/$defs/script" },
+            "hit": { "description": "Something in hitBy starts to touch it (overlaps it or meets its edge). A projectile that hits it is removed.", "$ref": "common.schema.json#/$defs/script" },
             "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
             "animationEnd": { "description": "A once or hold animation ends.", "$ref": "common.schema.json#/$defs/script" }
           },

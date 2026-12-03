@@ -31,12 +31,43 @@ A_PAL = A_EXT + 3               ; DMPL it is drawn with (0: PALETTE)
 A_FLASH = A_EXT + 4             ; ticks of flash left
 A_FPAL = A_EXT + 5              ; DMPL while flashing
 A_ENDSCR = A_EXT + 6            ; its animation-end script (word, 0: none)
+A_VY = A_EXT + 8                ; F_GRAVITY: speed down (word, 8.8, signed; the fraction of
+                                ; its y is A_Y+1)
+A_GROUND = A_EXT + 10           ; F_GRAVITY: non-zero while it stands on something
+A_CLIMB = A_EXT + 11            ; F_GRAVITY: non-zero while it is on a ladder
+A_MOVE = A_EXT + 12             ; how it moves itself (MOVE_*; 0: only scripts move it)
+A_SPEED = A_EXT + 13            ; pixels a tick (word, 8.8) for its movement and scripted
+                                ; walks (0: walks go a pixel a tick)
+A_ACC = A_EXT + 15              ; the fraction of a pixel it has yet to move
+A_GROUP = A_EXT + 16            ; the collision group it belongs to (GROUP_*, 0: none)
+A_HITBY = A_EXT + 17            ; the groups whose touch starts its hit script
+A_HITSCR = A_EXT + 18           ; its hit script (word, 0: none)
+A_TOUCH = A_EXT + 20            ; word: bit n = actor n of those groups touched it last tick
+A_LIFE = A_EXT + 22             ; MOVE_PROJECTILE: ticks left (0: no limit)
+A_MTIMER = A_EXT + 23           ; MOVE_WANDER: ticks until it chooses again
+A_MDIR = A_EXT + 24             ; the way it walks by itself ($FF: it stands)
+
+MOVE_WANDER = 1                 ; random steps
+MOVE_FOLLOW = 2                 ; walks towards the player
+MOVE_PATROL = 3                 ; walks the way it faces, turning back when stopped
+MOVE_PROJECTILE = 4             ; flies the way it faces; removed at walls and the edges
+
+GROUP_PLAYER = 1                ; collision groups (A_GROUP, A_HITBY)
+GROUP_1 = 2
+GROUP_2 = 4
+GROUP_3 = 8
 
 F_ACTIVE = 1
 F_VISIBLE = 2
 F_PLAYER = 4                    ; moved by the D-pad
 F_SOLID = 8                     ; blocks other actors
 F_MOVING = 16                   ; walking to A_TX, A_TY for a script
+F_GRAVITY = 32                  ; falls (and the player jumps and climbs): platformers
+
+; Collision grid cells
+CELL_SOLID = 1
+CELL_ONEWAY = 2                 ; platformers: stood on from above, passed through otherwise
+CELL_LADDER = 3                 ; platformers: climbed; its top is stood on as a one-way cell
 
 ANIM_IDLE = 0
 ANIM_WALK = 1
@@ -136,6 +167,13 @@ smp_level:  .ds 1               ; the DAC's level
 smp_bank:   .ds 1               ; the memory bank in MMU4
 smp_ptr:    .ds 2               ; the next byte, $8000-$9FFF
 smp_count:  .ds 2               ; bytes left
+plat_pad:   .ds 1               ; move_platform: the buttons held (none while locked)
+plat_new:   .ds 1               ; and newly pressed
+plat_dirs:  .ds 1               ; the directions it walks or climbs this tick
+plat_y:     .ds 1               ; its y before a pixel's move
+player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
+hit_now:    .ds 2               ; check_hits: the actors touching this one now
+hit_new:    .ds 2               ; and those that weren't last tick
 players:    .ds 16 * 6          ; music on channels 0-2, then an effect per channel
 
         .org $E100

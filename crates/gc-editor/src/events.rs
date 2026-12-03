@@ -46,6 +46,9 @@ pub const KINDS: &[Kind] = &[
     k("actor.release_animation", "Back to idle and walk", "Actors"),
     k("actor.wait_signal", "Wait for an animation's signal", "Actors"),
     k("actor.set_palette", "Change shades", "Actors"),
+    k("actor.set_speed", "Set speed", "Actors"),
+    k("actor.launch", "Launch a projectile", "Actors"),
+    k("actor.remove", "Remove", "Actors"),
     k("scene.change", "Go to a scene", "Scene"),
     k("input.wait", "Wait for a button", "Input"),
     k("sound.music", "Play music", "Sound"),
@@ -105,6 +108,18 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "actor.move_by" => json!({ "actor": actor, "dx": 16, "dy": 0 }),
         "actor.face" => json!({ "actor": actor, "direction": "down" }),
         "actor.show" | "actor.hide" | "actor.release_animation" => json!({ "actor": actor }),
+        "actor.remove" => {
+            let a = scope.actors.iter().map(|a| a.1.as_str()).find(|a| *a != "$player").unwrap_or("$self");
+            json!({ "actor": a })
+        }
+        "actor.set_speed" => json!({ "actor": actor, "speed": 1 }),
+        "actor.launch" => {
+            // A sprite that looks like a projectile: the smallest one.
+            let sprites = model::sprites(p);
+            let size = |s: &&Value| s["hitbox"]["w"].as_i64().unwrap_or(99) * s["hitbox"]["h"].as_i64().unwrap_or(99);
+            let s = sprites.iter().min_by_key(size).and_then(|s| s["id"].as_str()).unwrap_or("").to_owned();
+            json!({ "actor": "$self", "sprite": s, "speed": 2, "group": "1" })
+        }
         "actor.set_animation" => {
             let names = model::animation_names(p);
             let a = names.iter().find(|n| *n != "idle" && *n != "walk").or(names.first()).cloned().unwrap_or_default();
@@ -213,6 +228,14 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "actor.wait_signal" => format!("Wait for {}'s signal {}", actor(), e["signal"].as_str().unwrap_or("?")),
         "actor.set_palette" => format!("{}: {}", cap(&actor()), palette_summary(&e["effect"])),
         "actor.hide" => format!("Hide {}", actor()),
+        "actor.remove" => format!("Remove {}", actor()),
+        "actor.set_speed" => format!("{}'s speed: {} pixels a tick", cap(&actor()), e["speed"].as_f64().map_or("?".into(), |s| s.to_string())),
+        "actor.launch" => {
+            let id = e["sprite"].as_str().unwrap_or("");
+            let name = model::sprites(p).iter().find(|s| s["id"] == id).and_then(|s| s["name"].as_str()).map_or_else(|| format!("?{id}"), str::to_owned);
+            let way = e["direction"].as_str().map_or_else(|| "the way it faces".to_owned(), |d| d.to_owned());
+            format!("{} launches {name} {way}", cap(&actor()))
+        }
         "text.show" => {
             let pages: Vec<&str> = e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();
             let more = if pages.len() > 1 { format!(" (+{} more)", pages.len() - 1) } else { String::new() };
@@ -429,11 +452,20 @@ pub struct Slot {
     pub at: expr::Place,
 }
 
-pub const ACTOR_SLOTS: [(&str, &str); 4] =
-    [("interact", "when talked to"), ("init", "at the start"), ("update", "every tick"), ("animationEnd", "when an animation ends")];
+pub const ACTOR_SLOTS: [(&str, &str); 5] = [
+    ("interact", "when talked to"),
+    ("init", "at the start"),
+    ("update", "every tick"),
+    ("hit", "when hit"),
+    ("animationEnd", "when an animation ends"),
+];
 pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
-pub const SCENE_SLOTS: [(&str, &str); 3] =
-    [("init", "on entering the scene"), ("update", "every tick"), ("touch", "when tapped elsewhere")];
+pub const SCENE_SLOTS: [(&str, &str); 4] = [
+    ("init", "on entering the scene"),
+    ("update", "every tick"),
+    ("touch", "when tapped elsewhere"),
+    ("playerHit", "when the player is hit"),
+];
 pub const TOUCH_SLOTS: [(&str, &str); 1] = [("tap", "when tapped")];
 
 pub fn slots(p: &Project) -> Vec<Slot> {

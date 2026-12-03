@@ -61,5 +61,5 @@ music ones, which come with those features.
 
 ## Not yet covered
 
-Fonts, music and sound-effect files, scrolling scenes, platformer and shmup scene types, and
-the assembly-routine event. Each will bump only the schema it changes.
+Fonts, scrolling scenes, shmup scenes, and the assembly-routine event. Each will bump only
+the schema it changes.

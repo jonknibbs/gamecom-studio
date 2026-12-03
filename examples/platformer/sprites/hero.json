@@ -1,0 +1,137 @@
+{
+  "$schema": "../../../schemas/sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_hero",
+  "name": "Hero",
+  "source": "sprites/hero.png",
+  "hitbox": {
+    "x": -5,
+    "y": -15,
+    "w": 10,
+    "h": 15
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 96,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 112,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 128,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          }
+        ]
+      }
+    },
+    "jump": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 112,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ]
+      }
+    },
+    "fall": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 128,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ]
+      }
+    },
+    "climb": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 64,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 10
+          },
+          {
+            "rect": {
+              "x": 80,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 10
+          }
+        ]
+      }
+    }
+  }
+}

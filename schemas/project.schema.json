@@ -52,11 +52,21 @@
       "additionalProperties": false
     },
     "player": {
-      "description": "The player actor, present in every top-down scene.",
+      "description": "The player actor, present in every top-down and platformer scene.",
       "type": "object",
       "properties": {
         "sprite": { "$ref": "common.schema.json#/$defs/id" },
-        "speed": { "$ref": "common.schema.json#/$defs/speed" }
+        "speed": { "$ref": "common.schema.json#/$defs/speed" },
+        "platform": {
+          "description": "Platformer scenes: how the player jumps and falls. A tick is 1/60 s.",
+          "type": "object",
+          "properties": {
+            "jumpHeight": { "description": "Pixels a jump rises with A held.", "type": "integer", "minimum": 1, "maximum": 150, "default": 32 },
+            "gravity": { "description": "Pixels a tick added to the speed down each tick.", "type": "number", "minimum": 0.01, "maximum": 2, "default": 0.25 },
+            "maxFall": { "description": "The fastest fall, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 4 }
+          },
+          "additionalProperties": false
+        }
       },
       "required": ["sprite", "speed"],
       "additionalProperties": false

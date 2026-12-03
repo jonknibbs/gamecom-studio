@@ -17,6 +17,13 @@ V_VISITS = 1                    ; times the room was entered
 V_ANSWER = 2                    ; the last answer to the old man (0 yes, 1 no)
 FL_MET = 0                      ; the old man has been talked to
 PLAYER_SPEED = $0100            ; a pixel a tick
+; Platformer physics (engine.s, move_platform): not used here, which has no platformer
+GRAVITY = $0040
+JUMP_VY = $FC00
+MAX_FALL = $0400
+ANIM_JUMP = 0
+ANIM_FALL = 0
+ANIM_CLIMB = 0
 var_init:                       ; every variable starts at 0
 VAR_INIT_LEN = 0
 
