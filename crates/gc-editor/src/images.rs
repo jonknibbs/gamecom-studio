@@ -80,6 +80,21 @@ impl Images {
     }
 }
 
+/// The import settings of a background's or sprite's JSON, as the compiler reads them.
+pub fn import_of(owner: &Value) -> gc_studio::image::Import {
+    gc_studio::json::parse(&owner.to_string())
+        .ok()
+        .and_then(|v| gc_studio::project::import(&gc_studio::project::N::root(&v)).ok())
+        .unwrap_or_default()
+}
+
+/// A background's or sprite's picture as pens.
+pub fn convert_pens(p: &Project, owner: &Value) -> Result<Pens, String> {
+    let path = owner["source"].as_str().unwrap_or("");
+    let data = p.files.get(path).ok_or_else(|| format!("{path} is missing"))?;
+    convert(path, data, owner).map(|x| x.pens)
+}
+
 fn convert(path: &str, data: &[u8], owner: &Value) -> Result<Picture, String> {
     let v = gc_studio::json::parse(&owner.to_string()).map_err(|e| e.to_string())?;
     let import = gc_studio::project::import(&gc_studio::project::N::root(&v))?;

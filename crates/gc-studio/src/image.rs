@@ -116,6 +116,19 @@ pub fn encode_png(p: &Pens, transparent: bool) -> Vec<u8> {
     out
 }
 
+/// Encode an RGBA image as a PNG.
+pub fn encode_rgba(img: &Rgba) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, img.w as u32, img.h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().expect("PNG header");
+        w.write_image_data(img.px.as_flattened()).expect("PNG data");
+    }
+    out
+}
+
 /// The grey each pen is drawn as in exported images.
 pub const GREYS: [u8; 4] = [255, 170, 85, 0];
 

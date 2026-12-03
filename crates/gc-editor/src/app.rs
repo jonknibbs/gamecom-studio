@@ -199,6 +199,10 @@ impl App {
         self.sprite_ui.as_ref()
     }
 
+    pub fn background_ui(&self) -> Option<&BackgroundUi> {
+        self.background_ui.as_ref()
+    }
+
     /// Import a picture as a sprite or background, as if picked in the file dialog: a
     /// background or an Aseprite sprite is added and opened; a PNG sprite first asks for the
     /// size of its frames.

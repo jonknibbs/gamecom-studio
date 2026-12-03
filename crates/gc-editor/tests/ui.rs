@@ -532,3 +532,113 @@ fn frame_events_and_what_a_once_animation_goes_on_to() {
     assert_eq!(gc_editor::model::signal_names(h.state().project()), ["swing"]);
     gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 }
+
+/// The hero's picture as pens, as the editor converts it.
+fn hero_pens(h: &Harness<App>) -> gc_studio::image::Pens {
+    gc_editor::images::convert_pens(h.state().project(), &hero(h)).unwrap()
+}
+
+/// A point on the drawing canvas, in picture pixels.
+fn on_paint(h: &Harness<App>, x: i64, y: i64) -> Pos2 {
+    let st = if h.state().view().starts_with("sprite:") { &h.state().sprite_ui().unwrap().paint } else { &h.state().background_ui().unwrap().paint };
+    let (r, z, (ax, ay)) = st.canvas.expect("the canvas is showing");
+    r.min + egui::vec2(((x - ax) as f32 + 0.5) * z, ((y - ay) as f32 + 0.5) * z)
+}
+
+/// Press at a, move through to b, release: a drag on the canvas.
+fn paint_drag(h: &mut Harness<App>, a: (i64, i64), b: (i64, i64), ctrl: bool) {
+    let mods = if ctrl { Modifiers::COMMAND } else { Modifiers::NONE };
+    let pa = on_paint(h, a.0, a.1);
+    h.event(Event::PointerMoved(pa));
+    h.event(Event::PointerButton { pos: pa, button: PointerButton::Primary, pressed: true, modifiers: mods });
+    h.run();
+    for k in 1..=4 {
+        let t = k as f32 / 4.0;
+        let pb = on_paint(h, a.0, a.1).lerp(on_paint(h, b.0, b.1), t);
+        h.event(Event::PointerMoved(pb));
+        h.run();
+    }
+    let pb = on_paint(h, b.0, b.1);
+    h.event(Event::PointerButton { pos: pb, button: PointerButton::Primary, pressed: false, modifiers: mods });
+    h.run();
+}
+
+#[test]
+fn draws_on_a_frame_and_a_background() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Hero").next().unwrap().click();
+    h.run();
+    h.get_by_label("Draw").click();
+    h.run();
+    let px = |h: &Harness<App>, x: usize, y: usize| hero_pens(h).at(x, y);
+    let before = hero_pens(&h);
+
+    // A pencil stroke across the top row of the frame (picture 0,0-15,15): one undo step.
+    h.get_by_label("Shade 2").click();
+    h.run();
+    paint_drag(&mut h, (0, 0), (15, 0), false);
+    assert!((0..16).all(|x| px(&h, x, 0) == 2), "the stroke covers the row");
+    shot(&mut h, "40-paint-stroke");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(hero_pens(&h), before, "undone in one step");
+
+    // Key 4 picks shade 3; a rectangle; a fill inside it; Pick takes a shade back.
+    h.key_press(Key::Num4);
+    h.get_by_label("Rectangle").click();
+    h.run();
+    paint_drag(&mut h, (0, 0), (5, 4), false);
+    assert_eq!((px(&h, 0, 0), px(&h, 5, 4), px(&h, 5, 0)), (3, 3, 3));
+    h.get_by_label("Shade 1").click();
+    h.get_by_label("Fill").click();
+    h.run();
+    let at = on_paint(&h, 2, 2);
+    click_at(&mut h, at);
+    assert_eq!(px(&h, 2, 2), 1, "filled inside the rectangle");
+    assert_eq!(px(&h, 0, 2), 3, "the outline stays");
+    h.get_by_label("Pick a shade").click();
+    h.run();
+    let at = on_paint(&h, 0, 0);
+    click_at(&mut h, at);
+    assert_eq!(h.state().sprite_ui().unwrap().paint.pen, 3);
+
+    // Select the rectangle and move it 6 right; Ctrl-drag copies it back.
+    let rect_px: Vec<u8> = (0..5).flat_map(|y| (0..6).map(move |x| (x, y))).map(|(x, y)| px(&h, x, y)).collect();
+    h.get_by_label("Select").click();
+    h.run();
+    paint_drag(&mut h, (0, 0), (5, 4), false);
+    assert_eq!(h.state().sprite_ui().unwrap().paint.sel, Some((0, 0, 6, 5)));
+    paint_drag(&mut h, (2, 2), (8, 2), false);
+    let moved: Vec<u8> = (0..5).flat_map(|y| (6..12).map(move |x| (x, y))).map(|(x, y)| px(&h, x, y)).collect();
+    assert_eq!(moved, rect_px, "moved 6 to the right");
+    assert_eq!(px(&h, 0, 0), 0, "the hole it left is shade 0");
+    paint_drag(&mut h, (8, 2), (2, 2), true);
+    assert_eq!(px(&h, 0, 0), 3, "a Ctrl-drag copied it back");
+    assert_eq!(px(&h, 6, 0), 3, "and left the original");
+    shot(&mut h, "41-paint-select");
+
+    // Flip and shift act on the selection.
+    h.get_by_label("Flip left-right").click();
+    h.run();
+    h.get_by_label("Shift down").click();
+    h.run();
+    assert_eq!(h.state().sprite_ui().unwrap().paint.sel, Some((0, 0, 6, 5)));
+    assert_eq!(px(&h, 3, 0), rect_px[2 + 4 * 6], "the bottom row came round to the top, mirrored");
+    gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+
+    // A background: a line across it.
+    h.get_all_by_label("Garden").last().unwrap().click(); // the background, listed after the scene
+    h.run();
+    assert_eq!(h.state().view(), "background:bg_garden");
+    h.get_by_label("Draw").click();
+    h.run();
+    h.get_by_label("Line").click();
+    h.run();
+    paint_drag(&mut h, (10, 150), (190, 150), false);
+    shot(&mut h, "42-paint-background");
+    let bg = gc_editor::assets::find(h.state().project(), gc_editor::assets::Kind::Background, "bg_garden").unwrap().v;
+    let pens = gc_editor::images::convert_pens(h.state().project(), &bg).unwrap();
+    let pen = h.state().background_ui().unwrap().paint.pen;
+    assert!((10..=190).all(|x| pens.at(x, 150) == pen), "the line is drawn in shade {pen}");
+}

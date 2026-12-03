@@ -15,6 +15,8 @@ pub mod images;
 pub mod model;
 pub mod music;
 pub mod music_ui;
+pub mod paint;
+pub mod paint_ui;
 pub mod play;
 pub mod preview;
 pub mod project;

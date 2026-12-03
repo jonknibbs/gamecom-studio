@@ -234,11 +234,12 @@ fn before_after(ui: &mut Ui, p: &Project, images: &mut Images, v: &Value, pic: &
 pub struct BackgroundUi {
     pub id: String,
     problem: Option<String>,
+    pub paint: crate::paint_ui::PaintUi,
 }
 
 impl BackgroundUi {
     pub fn new(id: &str) -> Self {
-        BackgroundUi { id: id.to_owned(), problem: None }
+        BackgroundUi { id: id.to_owned(), problem: None, paint: Default::default() }
     }
 }
 
@@ -254,8 +255,12 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
         ui.heading("Background");
         common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem);
         ui.add_space(6.0);
+        ui.toggle_value(&mut st.paint.on, "Draw").on_hover_text("Draw on the picture: it's saved as you go, in the console's four shades");
         let pic = images.picture(&p, a.source(), &a.v);
         match pic.as_ref() {
+            Ok(_) if st.paint.on => {
+                crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Background, &a.v, (0, 0, 200, 160), &[]);
+            }
             Ok(pic) => before_after(ui, &p, images, &a.v, pic, 2.0, false),
             Err(e) => {
                 ui.colored_label(ui.visuals().error_fg_color, e);
@@ -298,6 +303,7 @@ pub struct SpriteUi {
     pub sheet: Option<(Rect, f32)>,
     /// Where the selected frame was drawn in the frame view, and its zoom (for tests).
     pub frame_view: Option<(Rect, f32)>,
+    pub paint: crate::paint_ui::PaintUi,
 }
 
 impl SpriteUi {
@@ -314,6 +320,7 @@ impl SpriteUi {
             problem: None,
             sheet: None,
             frame_view: None,
+            paint: Default::default(),
         }
     }
 
@@ -491,6 +498,7 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
     }
 
     let sets = assets::sets_of(&anim);
+    let drawable = crate::paint::can_draw(s["source"].as_str().unwrap_or(""));
     ui.horizontal(|ui| {
         for set in &sets {
             if ui.selectable_label(&st.set == set, set_label(set, left)).clicked() {
@@ -498,19 +506,56 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
                 st.frame = 0;
             }
         }
+        ui.separator();
+        let r = ui.add_enabled(drawable, egui::Button::selectable(st.paint.on, "Draw"));
+        let r = if drawable {
+            r.on_hover_text("Draw on this frame: the picture is saved as you go")
+        } else {
+            r.on_disabled_hover_text("Its picture is an Aseprite file: draw in Aseprite")
+        };
+        if r.clicked() {
+            st.paint.on = !st.paint.on;
+        }
     });
     let fr = assets::frames(s, &an, &st.set);
     if fr.is_empty() {
         return;
     }
     ui.add_space(4.0);
-    ui.horizontal_top(|ui| {
-        frame_view(ui, h, p, images, s, pic, st, &fr);
-        ui.add_space(12.0);
-        ui.vertical(|ui| {
-            preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
+    if st.paint.on && drawable {
+        let f = &fr[st.frame];
+        let r = crate::images::frame_rect(f, pic);
+        let area = (r.0 as i64, r.1 as i64, r.2 as i64, r.3 as i64);
+        let (ox, oy) = origin(f);
+        let n = fr.len();
+        let mut onions = vec![];
+        for k in [(st.frame + n - 1) % n, (st.frame + 1) % n] {
+            if k != st.frame && !(n == 2 && !onions.is_empty()) {
+                let g = &fr[k];
+                let r = crate::images::frame_rect(g, pic);
+                let (gx, gy) = origin(g);
+                onions.push(((r.0 as i64, r.1 as i64, r.2 as i64, r.3 as i64), (ox - gx, oy - gy)));
+            }
+        }
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_max_width((ui.available_width() - 200.0).max(300.0));
+                crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Sprite, s, area, &onions);
+            });
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
+            });
         });
-    });
+    } else {
+        ui.horizontal_top(|ui| {
+            frame_view(ui, h, p, images, s, pic, st, &fr);
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
+            });
+        });
+    }
     ui.add_space(4.0);
     timeline(ui, p, images, s, pic, st, &fr);
     ui.add_space(8.0);

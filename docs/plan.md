@@ -5,10 +5,10 @@ scenes, placing actors and wiring up events, then press Play to run it in an
 embedded emulator and Export to get a `.tgc` that runs in emulators and, through
 a flash cart, on real hardware.
 
-## Status (2026-12-02)
+## Status (2026-12-03)
 
-Phases 0-4 are done in the emulator; four phases (5-8) are left. Hardware runs for 0-2
-are waiting for a game.flash cart.
+Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person, and
+phases 7-8 are left. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -18,7 +18,7 @@ are waiting for a game.flash cart.
 | 3 | Engine v0 | Done in the emulator: `gcs demo` walks, talks (text box, choices) and changes room (`docs/engine.md`) |
 | 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. PNG and Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |
 | 5 | Editor MVP | Built (`docs/editor.md`): the native editor `gcstudio` (egui), milestones 1-6: Play, Play from here, live watch, Export, the world view, the scene editor, events and variables, assets, the budget bar. Left: someone new making a two-room game without docs |
-| 6 | Sound, touch scenes, save/load | In progress: save/load done (`docs/engine.md`, Saves: BIOS service `4C`, packed saved variables, the save events, the editor's saved ticks and Save data meter). Touch done (`docs/engine.md`, Input: the 13x10 grid scanned each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool). Sound under way: the music driver, its file formats, the sound events and samples through the DAC (`docs/engine.md`, Sound); the music editor (`docs/editor.md`, milestone 7: tracker, instruments, recordings, Preview through cpal with a playhead and Preview from a row); passwords done (`docs/engine.md`, Passwords: show and enter on a D-pad keyboard) |
+| 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
 | 7 | Platformer, shmup, scrolling | |
 | 8 | Open BIOS, desktop app, docs | |
 

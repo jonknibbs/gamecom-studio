@@ -87,10 +87,10 @@ crates/gc-editor
 | 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | done; left for later: chosen values before Play from here, scene and actor variables in the watch |
 | 7 | Music and sounds (phase 6): the tracker, instruments, recordings, Preview through the speakers, the playhead, Preview from a row | done |
 | 8 | Animations (phase 6): once and hold with Then, frame events (a sound, a signal, shades), an actor's shades and "when an animation ends", the animation events | done |
+| 9 | The pixel editor (phase 6, `editor-plan.md` §5.3): Draw on a sprite's frame or a background | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
-outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3)
-and the image bank map in Settings.
+outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
 
 ## Using it
 
@@ -167,6 +167,18 @@ and the image bank map in Settings.
   happens when it shows (+ Sound, + Signal, + Shades: a sound effect, a signal scripts can
   wait for, a flash or other shades), move, duplicate and delete. Renaming an animation
   updates actors that start in it and animations that go on to it.
+- **Draw** (a sprite's view, by the facing tabs, and a background's): the pixel editor. Pencil,
+  Line, Rectangle, Fill, Pick a shade and Select (keys B, L, R, F, I, S), the four shades
+  (keys 1-4; shade 0 is see-through in sprites), Zoom (fits unless set), a pixel grid and a
+  tile grid every so many pixels, and for a sprite the frames before and after as an onion
+  skin (red before, blue after). Select drags out a rectangle; dragging inside it moves what
+  it holds (Ctrl-drag copies it); Flip left-right, Flip top-bottom and Shift (a pixel, round
+  the edge) work on the selection or the whole frame. A sprite draws on its selected frame's
+  rectangle of the picture. Every change is saved into the PNG as it happens, so other tools
+  still open it: each shade keeps the colour the picture had for it (or a grey), and the
+  import settings pin the four colours to their shades (a picture of more colours becomes
+  one of four). A stroke, a shape or a move is one undo step. An Aseprite sprite is drawn in
+  Aseprite.
 - **Backgrounds** (left, **+ Background**): a 200x160 PNG, shown as the file has it beside how
   the cart shows it. **Shades**: a picture of up to 4 colours maps each colour to a shade,
   which can be changed (the colours swap); a picture of more colours has dithering,
@@ -281,7 +293,14 @@ and the image bank map in Settings.
   gives it a script through + Event, makes the room point-and-click, then plays and clicks
   the region on the game's screen: the script runs. Another adds a signal and a flash to the
   hero's frame with the frame inspector's buttons, renames the signal, removes the flash,
-  makes walk play once and go on to idle, and builds.
+  makes walk play once and go on to idle, and builds. Another draws: a pencil stroke on the
+  hero's frame undone in one step, key 4 for the darkest shade, a rectangle, a fill inside
+  it, Pick, a selection moved and Ctrl-dragged back as a copy, a flip and a shift of it (and
+  the game still builds), then a line across the garden background.
+- `src/paint.rs`: lines, rectangles, fills (kept inside the area), mirroring, shifting round
+  the edges and moving a selection; saving into the hero's PNG converts back to exactly what
+  was drawn with the picture's own colours and pen 0 see-through, and a background of many
+  colours becomes one of four.
 
 Things the first-time-user pass found and fixed: the canvas opened at 3x, which hid the
 room's right wall and its doorway behind the inspector (now it fits); a new door's arrival
