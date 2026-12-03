@@ -65,7 +65,15 @@ OP_SFX = 46                     ; effect (word): play it on its channel, over th
 OP_PWSHOW = 47                  ; table (word), bytes, chars: show the password; wait for A
 OP_PWENTER = 48                 ; table, bytes, chars: the entry screen; push 1 if a password
                                 ; was entered (its variables loaded), else 0
-VM_OP_COUNT = 49
+OP_AANIM = 49                   ; actor, animation, wait: play it from the start; idle and
+                                ; walk leave it alone until it ends (once) or ARELEASE.
+                                ; wait = 1: until it ends
+OP_ARELEASE = 50                ; actor: back to idle and walk
+OP_APAL = 51                    ; actor, DMPL, ticks: draw it with that pen map (ticks 0:
+                                ; from now on; else a flash for that many ticks)
+OP_AWAITSIG = 52                ; actor, signal: wait until its animation sends the signal
+OP_AEND = 53                    ; actor, script (word): its animation-end script (0: none)
+VM_OP_COUNT = 54
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -181,15 +189,51 @@ run_threads:
         dbnz r5, .t
         ret
 
-; A thread (rr14) in state r0 waiting on a screen of the text box: a choice or the password
-; entry. r4 = 1 when it goes on; any other state goes on at once.
+; A thread (rr14) in state r0 waiting on a screen of the text box (a choice or the password
+; entry) or on an actor's animation. r4 = 1 when it goes on; any other state goes on at once.
 ui_tick:
         cmp r0, #TS_CHOICE
         jmp z, choice_tick
         cmp r0, #TS_PASSWORD
         jmp z, pw_tick
+        cmp r0, #TS_ANIM
+        br z, .anim
+        cmp r0, #TS_SIGNAL
+        br z, .sig
         mov r4, #1
         ret
+.anim:  mov r4, T_ARG(rr14)
+        call actor_ptr
+        jmp anim_over
+.sig:   mov r4, T_ARG(rr14)
+        call actor_ptr
+        jmp sig_sent
+
+; r4 = 1 if the animation (T_WAIT) the thread at rr14 waits for is over for the actor at
+; rr10: it has ended, or the actor plays another, or is back to idle and walk.
+anim_over:
+        mov r0, A_ANIM(rr10)
+        cmp r0, T_WAIT(rr14)
+        br nz, .yes
+        mov r0, A_END(rr10)
+        cmp r0, #0
+        br nz, .yes
+        mov r0, A_LOCKED(rr10)
+        cmp r0, #0
+        br z, .yes
+        clr r4
+        ret
+.yes:   mov r4, #1
+        ret
+
+; r4 = 1 if the actor at rr10 sent the signal (T_WAIT) the thread at rr14 waits for.
+sig_sent:
+        clr r4
+        mov r0, A_SIG(rr10)
+        cmp r0, T_WAIT(rr14)
+        br nz, .no
+        mov r4, #1
+.no:    ret
 
 ; Run the thread at rr14 until it yields.
 vm_run: movw rr12, T_PC(rr14)
@@ -216,7 +260,8 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_aface, op_ashow, op_ahide, op_scene, op_rnd, op_dup, op_drop, op_start
         .dw op_text, op_choice, op_pick, op_put, op_aget, op_amovev, op_aposv, op_afacea
         .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
-        .dw op_music, op_sfx, op_pwshow, op_pwenter
+        .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
+        .dw op_awaitsig, op_aend
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -891,3 +936,65 @@ op_scenev:
         mov r0, (rr12)+
         mov next_dir, r0
         jmp vm_yield
+
+op_aanim:
+        call vm_actor
+        mov r0, (rr12)+
+        mov r4, #1
+        mov A_LOCKED(rr10), r4
+        mov A_ANIM(rr10), r0
+        push r0
+        call restart_anim
+        pop r0
+        mov r1, (rr12)+
+        cmp r1, #0
+        br z, .go
+        mov r1, A_FLAGS(rr10)
+        bbc r1, #0, .go         ; not active: it doesn't animate, so don't wait
+        mov T_WAIT(rr14), r0
+        call actor_index
+        mov T_ARG(rr14), r2
+        mov r0, #TS_ANIM
+        mov T_STATE(rr14), r0
+        jmp vm_yield
+.go:    jmp vm_next
+
+op_arelease:
+        call vm_actor
+        mov r0, A_LOCKED(rr10)
+        cmp r0, #0
+        br z, .go
+        clr r0
+        mov A_LOCKED(rr10), r0
+        mov A_ANIM(rr10), r0
+        call restart_anim
+.go:    jmp vm_next
+
+op_apal:
+        call vm_actor
+        mov r0, (rr12)+
+        mov r1, (rr12)+
+        call set_palette
+        jmp vm_next
+
+op_awaitsig:
+        call vm_actor
+        mov r0, (rr12)+
+        mov T_WAIT(rr14), r0
+        call sig_sent           ; sent already this tick (by a step this thread started)
+        cmp r4, #0
+        br nz, .go
+        mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .go         ; not active: it sends nothing, so don't wait
+        call actor_index
+        mov T_ARG(rr14), r2
+        mov r0, #TS_SIGNAL
+        mov T_STATE(rr14), r0
+        jmp vm_yield
+.go:    jmp vm_next
+
+op_aend:
+        call vm_actor
+        call vm_word
+        movw A_ENDSCR(rr10), rr0
+        jmp vm_next

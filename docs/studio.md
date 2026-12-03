@@ -43,8 +43,12 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
    direction; `side` faces right and is mirrored by the DMA for left, unless the sprite has a
    `left` set; down and up use `down` and `up` when given, else `side`. A mirrored frame is
    reflected about the origin, so asymmetric art stays in place. Ping-pong animations are
-   unrolled into a loop. The engine knows two animations per actor: the one it stands with
-   (`idle`, or the actor's `animation`) and `walk` (or the standing one if there is none).
+   unrolled into a loop. Each actor's sprite record holds the animation it stands with
+   (`idle`, or the actor's `animation`), `walk` (or the standing one if there is none), then
+   every animation a script plays (`actor.set_animation`) or a once animation goes on to
+   (`then`), numbered by name across the project; a sprite without one stands in. Animations
+   nothing can play aren't compiled. Frame events become lists the steps point at, stored
+   once each.
 5. **Image banks.** Each background starts a 256x256 bank; frames are packed into the space
    left (a guillotine packer), then into new banks. The bank pair holding a security check 2
    byte is skipped (`docs/engine.md`, "Packing constraint").
@@ -66,6 +70,7 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 | animated areas | actors after them: visible, not solid, playing their animation |
 | actor `interact` | its talk script: locks the player, which is unlocked when the script ends |
 | actor `init`, `update`; scene `update` | threads the scene's init script starts (`update` runs its events, waits a tick and repeats) |
+| actor `palette`, `animationEnd` | set by the scene's init script (APAL, AEND) |
 | actor variables with initial values | set by the actor's init thread |
 | scene variables | reset by the scene's init script |
 | global variables and flags | `var_init`, copied into RAM at boot |
@@ -78,15 +83,18 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 
 Scenes: `topdown`, a background, collision, scene variables, actors, triggers, animated
 areas, and `init` and `update` scripts. Actors: `static` movement, `solid`, `visible`,
-`direction`, a starting `animation`, up to 4 variables, and `init`, `interact` and `update`
-scripts. Sprites: PNG sheets with `rect` frames or Aseprite files with `sourceFrame`, all
-facing sets, loop and ping-pong. The cart icon.
+`direction`, a starting `animation`, a `palette` effect, up to 4 variables, and `init`,
+`interact`, `update` and `animationEnd` scripts. Sprites: PNG sheets with `rect` frames or
+Aseprite files with `sourceFrame`, all facing sets, every loop mode (loop, ping-pong, once
+with `then`, hold) and frame events (a sound effect, a signal, a palette effect). The cart
+icon.
 
 Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.while`,
 `control.wait`, `control.wait_until`, `control.call`, `control.stop`, `var.set`, `var.add`,
 `var.random`, `flag.set`, `flag.toggle`, `actor.move_to`, `actor.move_by`,
 `actor.set_position`, `actor.face` (a direction or towards an actor), `actor.show`,
-`actor.hide`, `text.show`, `text.choice` (2 options, with an optional B cancel),
+`actor.hide`, `actor.set_animation` (optionally waiting for it to end),
+`actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `text.show`, `text.choice` (2 options, with an optional B cancel),
 `scene.change`, `input.wait` (buttons), `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `raw.bytecode`. Disabled events are left out.
 
@@ -124,13 +132,13 @@ compile time with the engine's 16-bit rules.
 | What | When |
 |---|---|
 | engine values `scene` and `choice`; touch picking a `text.choice` option | with the engine features they need |
-| frame sound events | with frame events |
-| `wander` and `follow` movement, `hit` and `animationEnd` scripts, `set_animation`, palette effects, `set_speed`, `wait_signal`, `scene.shake`, `text.number`, `input.attach`, engine values (`scene`, `tick`, ...) | with the engine features they need |
+| `wander` and `follow` movement, `hit` scripts, `set_speed`, `scene.shake`, `text.number`, `input.attach` | with the engine features they need |
 | 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
 
 Scripted moves ignore collision in v0; an event that asks for `"collide": true` gets a
-warning. Once/hold animations and `then` loop (a warning says so), and frame events are
-ignored with a warning.
+warning. A script that plays an animation the actor's sprite doesn't have, waits for a
+signal no frame sends, or a frame event that plays something other than a sound effect, is
+an error; so is `then` on an animation that isn't `once`.
 
 ## Limits
 
@@ -148,6 +156,9 @@ ignored with a warning.
 | threads at a scene's start (init, actor init and update threads, scene update) | 8 |
 | stack per thread | 16 words |
 | distinct sprite frames | 256 |
+| animations scripts play (by name, project-wide) | 30 |
+| steps in an animation (ping-pong unrolled) | 126 |
+| signals | 255 |
 | image banks | up to `$7F` (a 2 MiB cart); the cart size is the smallest that fits unless `romSize` says |
 
 A collision grid takes 500 bytes and identical grids are shared, so the first limit to hit is
@@ -157,6 +168,8 @@ likely the 16 KB: far data banks come later.
 
 - `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text
   layout.
+- `crates/gc-studio/tests/animation.rs`: scripts' animations, frame events, signals and
+  palettes, under the BIOS (`docs/engine.md`, Animations), and their errors.
 - `crates/gc-studio/tests/features.rs`: a feature project built in memory and run under the
   BIOS (calls with parameters, loops, expressions, initial values, flags, actor and scene
   variables and threads, text, choice cancel, waiting for a button, moves, facing, visibility,

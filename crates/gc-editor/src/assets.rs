@@ -549,6 +549,21 @@ pub fn delete_animation(p: &Project, sprite: &str, name: &str) -> Result<Project
 pub const LOOPS: [(&str, &str); 4] =
     [("loop", "Loop"), ("pingpong", "Ping-pong (forwards, then back)"), ("once", "Once"), ("hold", "Once, then hold the last frame")];
 
+/// What a once animation goes on to (None: back to idle and walk).
+pub fn set_then(p: &Project, sprite: &str, anim: &str, then: Option<&str>) -> Project {
+    update(p, Kind::Sprite, sprite, |s| {
+        let Some(a) = s["animations"][anim].as_object_mut() else { return };
+        match then {
+            Some(t) => {
+                a.insert("then".into(), t.into());
+            }
+            None => {
+                a.remove("then");
+            }
+        }
+    })
+}
+
 /// Set how an animation repeats ("loop" is the default, so it's left out of the file).
 pub fn set_loop(p: &Project, sprite: &str, anim: &str, mode: &str) -> Project {
     update(p, Kind::Sprite, sprite, |s| {

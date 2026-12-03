@@ -210,9 +210,13 @@ pub struct Actor {
     pub solid: bool,
     pub visible: bool,
     pub vars: Vec<(String, i32)>,
+    /// DMPL and flash ticks to draw it with, when not 1:1 (`palette`).
+    pub palette: Option<(u8, u8)>,
     pub init: Option<Script>,
     pub interact: Option<Script>,
     pub update: Option<Script>,
+    /// A once or hold animation ends.
+    pub anim_end: Option<Script>,
 }
 
 pub struct Trigger {
@@ -250,6 +254,8 @@ pub enum Loop {
 pub struct Anim {
     pub name: String,
     pub mode: Loop,
+    /// The animation a once animation goes on to.
+    pub then: Option<String>,
     /// Frames per facing set: all, down, up, side, left.
     pub facings: BTreeMap<String, Vec<Frame>>,
 }
@@ -260,6 +266,66 @@ pub struct Frame {
     pub source_frame: Option<usize>,
     pub origin: (i32, i32),
     pub duration: u8,
+    pub events: Vec<FrameEvent>,
+}
+
+/// Something that happens when an animation frame is shown.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FrameEvent {
+    /// A sound effect, by id.
+    Sound(String),
+    /// Wakes scripts waiting in actor.wait_signal.
+    Signal(String),
+    /// DMPL and flash ticks, as `palette`.
+    Palette(u8, u8),
+}
+
+/// The DMA pen map that draws source pen i as `map[i]` (pen 0 stays transparent in sprites).
+pub fn dmpl(map: [u8; 4]) -> u8 {
+    map.iter().enumerate().fold(0, |acc, (i, &p)| acc | (p & 3) << (2 * i))
+}
+
+/// A paletteEffect: the DMPL to draw with and, for a flash, its ticks (0: from now on).
+pub fn palette(n: &N) -> Result<(u8, u8), String> {
+    let e = n.req("effect")?;
+    let pen = || -> Result<u8, String> { Ok(n.req("pen")?.int_in(0, 3)? as u8) };
+    Ok(match e.str()? {
+        "none" => (dmpl([0, 1, 2, 3]), 0),
+        "flash" => {
+            let p = pen()?;
+            (dmpl([0, p, p, p]), n.req("ticks")?.int_in(1, 255)? as u8)
+        }
+        "silhouette" => {
+            let p = pen()?;
+            (dmpl([0, p, p, p]), 0)
+        }
+        "remap" => {
+            let m = n.req("map")?;
+            let pens = m.arr()?;
+            if pens.len() != 4 {
+                return Err(m.err("a map has 4 pens"));
+            }
+            let mut map = [0; 4];
+            for (i, p) in pens.iter().enumerate() {
+                map[i] = p.int_in(0, 3)? as u8;
+            }
+            (dmpl(map), 0)
+        }
+        s => return Err(e.err(format!("unknown effect \"{s}\""))),
+    })
+}
+
+fn frame_event(n: &N) -> Result<FrameEvent, String> {
+    let t = n.req("type")?;
+    Ok(match t.str()? {
+        "sound" => FrameEvent::Sound(n.req("sound")?.str()?.to_owned()),
+        "signal" => FrameEvent::Signal(n.req("name")?.str()?.to_owned()),
+        "palette" => {
+            let (d, ticks) = palette(&n.req("effect")?)?;
+            FrameEvent::Palette(d, ticks)
+        }
+        s => return Err(t.err(format!("unknown frame event \"{s}\""))),
+    })
 }
 
 pub struct Background {
@@ -412,7 +478,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "sprites") {
         let Some(v) = read_json(files, &path, r) else { continue };
-        match load_sprite(&path, &N::root(&v), r) {
+        match load_sprite(&path, &N::root(&v)) {
             Ok(s) => project.sprites.push(s),
             Err(e) => r.error(&path, e),
         }
@@ -619,11 +685,9 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                     return Err(t.err(format!("\"{}\" movement: {LATER}", t.str()?)));
                 }
             }
-            unsupported(&a, "palette", "palette effects")?;
             let scripts = a.get("scripts");
             if let Some(s) = &scripts {
                 unsupported(s, "hit", "hit scripts")?;
-                unsupported(s, "animationEnd", "animation-end scripts")?;
             }
             let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
             actors.push(Actor {
@@ -636,9 +700,11 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 solid: a.opt_bool("solid", true)?,
                 visible: a.opt_bool("visible", true)?,
                 vars: local_vars(&a, 4)?,
+                palette: a.get("palette").map(|p| palette(&p)).transpose()?.filter(|&p| p != (dmpl([0, 1, 2, 3]), 0)),
                 init: slot("init"),
                 interact: slot("interact"),
                 update: slot("update"),
+                anim_end: slot("animationEnd"),
             });
         }
     }
@@ -685,7 +751,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     })
 }
 
-fn load_sprite(file: &str, n: &N, r: &mut Report) -> Result<Sprite, String> {
+fn load_sprite(file: &str, n: &N) -> Result<Sprite, String> {
     check_header(n, "gcs-sprite")?;
     let source = n.req("source")?.str()?.to_owned();
     let aseprite = source.ends_with(".aseprite") || source.ends_with(".ase");
@@ -714,17 +780,17 @@ fn load_sprite(file: &str, n: &N, r: &mut Report) -> Result<Sprite, String> {
                 if source_frame.is_some() != aseprite {
                     return Err(fr.err("use \"sourceFrame\" with an Aseprite source and \"rect\" with a PNG"));
                 }
-                if let Some(ev) = fr.get("events")
-                    && !ev.arr()?.is_empty()
-                {
-                    r.warn(file, ev.err("frame events are ignored by engine v0"));
-                }
+                let events = match fr.get("events") {
+                    Some(ev) => ev.arr()?.iter().map(frame_event).collect::<Result<_, _>>()?,
+                    None => vec![],
+                };
                 let o = fr.req("origin")?;
                 out.push(Frame {
                     rect: frame_rect,
                     source_frame,
                     origin: (o.req("x")?.int_in(-32768, 32767)? as i32, o.req("y")?.int_in(-32768, 32767)? as i32),
                     duration: fr.req("duration")?.int_in(1, 255)? as u8,
+                    events,
                 });
             }
             if out.is_empty() {
@@ -739,10 +805,11 @@ fn load_sprite(file: &str, n: &N, r: &mut Report) -> Result<Sprite, String> {
         if has("down") != has("up") {
             return Err(f.err("\"down\" and \"up\" go together"));
         }
-        if mode == Loop::Once && a.get("then").is_some() {
-            r.warn(file, a.err("\"then\" is ignored by engine v0: animations loop"));
+        let then = a.opt_str("then")?.map(str::to_owned);
+        if then.is_some() && mode != Loop::Once {
+            return Err(a.req("then")?.err("only a once animation goes on to another"));
         }
-        anims.push(Anim { name: name.to_owned(), mode, facings });
+        anims.push(Anim { name: name.to_owned(), mode, then, facings });
     }
     Ok(Sprite {
         file: file.to_owned(),

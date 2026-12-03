@@ -558,6 +558,18 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
             if ui.checkbox(&mut visible, "Visible").changed() {
                 set(h, "visible", &|a| a["visible"] = visible.into());
             }
+            let none = serde_json::json!({ "effect": "none" });
+            if let Some(v) = script_ui::palette_form(ui, "actor-pal", if a["palette"].is_object() { &a["palette"] } else { &none }) {
+                set(h, "palette", &|a| {
+                    if v["effect"] == "none" {
+                        if let Some(o) = a.as_object_mut() {
+                            o.remove("palette");
+                        }
+                    } else {
+                        a["palette"] = v.clone();
+                    }
+                });
+            }
             ui.separator();
             match model::speech_of(a) {
                 Speech::Script(n) => {

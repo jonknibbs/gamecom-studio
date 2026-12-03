@@ -277,6 +277,11 @@ op_music:
 ; SFX effect: play it on its channel, over the music (a sample: through the DAC).
 op_sfx:
         call vm_word
+        call sfx_play
+        jmp vm_next
+
+; Play effect rr0 (frame events call this too). Uses rr0, rr8, rr10, r4, r7.
+sfx_play:
         movw rr8, rr0
         mov r4, @rr8            ; ticks per row (0: a sample)
         cmp r4, #0
@@ -286,8 +291,7 @@ op_sfx:
         call player_at
         movw rr0, rr8
         addw rr0, #2
-        call player_start
-        jmp vm_next
+        jmp player_start
 
 ; ---------------------------------------------------------------- samples
 ; A sample plays through the DAC (SGDA), which works only with SGC = $88: every channel off.
@@ -328,7 +332,7 @@ smp_start:
         mov smp_state, r0
         mov TM0D, #SMP_LIMIT    ; the limit first: writing TM0C restarts the count
         mov TM0C, #SMP_SELECT
-        jmp vm_next
+        ret
 
 ; Timer0, through the BIOS stub: one step of the sample. The stub calls it on the running
 ; register bank (unlike Timer1's, which switches bank and keeps MMU2 in that bank's r14 for

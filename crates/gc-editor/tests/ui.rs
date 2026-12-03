@@ -488,3 +488,47 @@ fn a_touch_region_made_with_the_mouse_runs_when_tapped() {
     assert_eq!(value(&h), before + 1, "the tap ran the region's script");
     shot(&mut h, "touch-4-tapped");
 }
+
+#[test]
+fn frame_events_and_what_a_once_animation_goes_on_to() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Hero").next().unwrap().click();
+    h.run();
+    let events = |h: &Harness<App>| hero(h)["animations"]["idle"]["facings"]["down"][0]["events"].clone();
+
+    // Each kind of frame event, from the frame inspector's buttons.
+    h.get_by_label("+ Signal").click();
+    h.run();
+    h.get_by_label("+ Shades").click();
+    h.run();
+    assert_eq!(
+        events(&h),
+        json!([{ "type": "signal", "name": "hit" }, { "type": "palette", "effect": { "effect": "flash", "pen": 0, "ticks": 8 } }])
+    );
+    retype(&mut h, "Send the signal", "swing");
+    assert_eq!(events(&h)[0]["name"], "swing");
+    shot(&mut h, "30-frame-events");
+    h.get_all_by_label("Remove").last().unwrap().click();
+    h.run();
+    assert_eq!(events(&h), json!([{ "type": "signal", "name": "swing" }]));
+
+    // Walk plays once, then goes on to idle.
+    h.get_by_label("walk").click();
+    h.run();
+    h.get_by_label("Plays").click();
+    h.run();
+    h.get_by_label("Once").click();
+    h.run();
+    h.get_by_label("Then").click();
+    h.run();
+    h.get_all_by_label("idle").last().unwrap().click();
+    h.run();
+    let walk = &hero(&h)["animations"]["walk"];
+    assert_eq!((walk["loop"].as_str(), walk["then"].as_str()), (Some("once"), Some("idle")));
+    shot(&mut h, "31-then");
+
+    // A script that waits for the signal builds.
+    assert_eq!(gc_editor::model::signal_names(h.state().project()), ["swing"]);
+    gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+}

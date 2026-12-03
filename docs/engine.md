@@ -82,7 +82,7 @@ script (owned by the scene). Holding the stylus down is one tap.
 | `E300-E43F` | 8 script threads x 40 bytes |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
-| later | scene variables |
+| `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
 
 Actor layout, offsets in `ram.s`:
 
@@ -103,6 +103,18 @@ Actor layout, offsets in `ram.s`:
 | 20 | 2 | talk script (0: none) |
 | 22 | 2 | target of a scripted walk: x, y |
 | 24 | 8 | 4 actor variables (words) |
+
+The other fields (`A_EXT` + offset, so the same register reaches them):
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | non-zero: a script set the animation; idle and walk leave it alone |
+| 1 | 1 | non-zero: the once or hold animation has ended |
+| 2 | 1 | the signal its animation sent this tick (0: none) |
+| 3 | 1 | DMPL it is drawn with (0: 1:1) |
+| 4 | 1 | ticks of flash left |
+| 5 | 1 | DMPL while flashing |
+| 6 | 2 | its animation-end script (0: none) |
 
 ## Data (ROM)
 
@@ -128,13 +140,20 @@ draws, talks or steps on triggers as the player. When the player's hitbox comes 
 - **Collision grid:** 25x20 cells of 8x8 pixels, one byte each, row by row (500 bytes). 0 is
   open and anything else is solid; there is room for other cell types (one-way, ladder).
 - **Sprite:** hitbox width and height, the hitbox's offset from the actor's origin (x, y,
-  signed), animation count, then for each animation four animation pointers: down, up,
-  right, left. Actors are stored by their hitbox's top-left; scripts place and read them by
-  their origin (the opcodes ending in V, and AGET), using that offset. The demo's sprites
-  have offset 0, 0.
-- **Animation:** flags (bit 0: mirrored), step count, then frame index and duration in ticks
-  per step. Animations loop. A left-facing animation is the right-facing one with the mirror
-  flag, drawn with DMC bit 4 (source lines read backwards).
+  signed), animation count (at most 32), then for each animation four animation pointers:
+  down, up, right, left. Animation 0 is the one the actor stands with and 1 the one it walks
+  with; the compiler numbers the ones scripts play from 2, the same in every sprite (a sprite
+  without one points at its standing animation there). Actors are stored by their hitbox's
+  top-left; scripts place and read them by their origin (the opcodes ending in V, and AGET),
+  using that offset. The demo's sprites have offset 0, 0.
+- **Animation:** flags (`AF_MIRROR` 1, `AF_ONCE` 2, `AF_HOLD` 4, `AF_EVENTS` 8), step count
+  (at most 126), the animation a once animation goes on to (`$FF`: none), then frame index
+  and duration in ticks per step; with `AF_EVENTS`, a byte per step after the steps: its
+  frame events (0: none, *n*: entry *n* - 1 of the game's `frame_events` word table). A
+  left-facing animation is the right-facing one with the mirror flag, drawn with DMC bit 4
+  (source lines read backwards).
+- **Frame events:** a list of `FE_SOUND` + effect (word), `FE_SIGNAL` + signal (byte) and
+  `FE_PALETTE` + DMPL + ticks, ending with `FE_END` (0).
 - **Frame (8 bytes):** image bank, sheet x, sheet y, w, h, dx, dy (signed offset from the
   hitbox's top-left to the frame's top-left), padding. A frame's drawn position is kept on
   screen.
@@ -214,10 +233,51 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 46 | SFX | effect (word) | play it on its channel, over the music |
 | 47 | PWSHOW | table (word), bytes, chars | show the password in the text box; wait for A (Passwords, below) |
 | 48 | PWENTER | table, bytes, chars | the entry screen; push 1 if a password was entered (its variables loaded), else 0 |
+| 49 | AANIM | actor, animation, wait | play it from its first step; idle and walk leave it alone until it ends or ARELEASE. wait = 1: until it is over (Animations, below) |
+| 50 | ARELEASE | actor | back to idle and walk |
+| 51 | APAL | actor, DMPL, ticks | draw it with that pen map: from now on (ticks 0), or as a flash for that many ticks |
+| 52 | AWAITSIG | actor, signal | wait until its animation shows a frame that sends the signal |
+| 53 | AEND | actor, script (word) | its animation-end script (the compiler's scene init sets it) |
 
 Scripts and data live in bank `$20` and run on into `$21` (both always mapped). Far scripts
 in other banks come later. `engine/vmtest.s` runs every opcode, and `vm_ops_compute`
 checks the results.
+
+## Animations (`engine/engine.s`)
+
+Every tick each active actor clears its signal, counts down its flash, moves, then steps its
+animation. A step's frame events happen when the step starts: as an animation starts or
+restarts (a new animation, a new facing, a scene's start), as it moves on a step, and as a
+loop comes round. `FE_SOUND` plays the effect as SFX does, `FE_SIGNAL` sets the actor's
+signal for the rest of the tick, and `FE_PALETTE` does what APAL does.
+
+- **Loop modes.** A loop animation goes round. When a once or hold animation's last step is
+  over, the actor stays on that step (its "ended" field) and its animation-end script starts,
+  owned by the actor. Then a once animation a script set goes on to its next animation (still
+  set by the script), or with none back to idle and walk. As the standing or walking
+  animation, once acts as hold.
+- **Scripts' animations.** AANIM sets the animation and the "set by a script" field, so the
+  player's D-pad and scripted walks change neither the animation nor the facing while it
+  plays (the player still moves). AFACE still turns it, from its first step. ARELEASE clears
+  the field and goes back to animation 0. A thread waiting in AANIM (`TS_ANIM`) goes on when
+  the actor plays another animation, its animation ends, or it is released. AANIM and
+  AWAITSIG don't wait for an inactive actor (the absent player of a point-and-click scene).
+- **Signals.** AWAITSIG first checks the signal sent this tick, so a script that plays an
+  animation whose first frame sends a signal and then waits for it goes straight on. Otherwise
+  it waits (`TS_SIGNAL`): actors animate before threads run, so a waiting thread sees the
+  signal in the tick its frame starts.
+- **Palettes.** The DMA maps each source pen through DMPL (2 bits a pen, pen 0 lowest), and
+  a transparent blit skips source pen 0 before the map, so sprites stay see-through whatever
+  the effect. Flash and silhouette draw pens 1-3 in one pen; remap draws each as another.
+  `render` draws an actor with its flash DMPL while the flash lasts, else its own, else
+  `PALETTE`.
+
+`crates/gc-studio/tests/animation.rs` plays an attack (once, going on to a hold pose)
+whose first frame sends a signal and plays a sound effect and whose second flashes: the
+script catches the first signal in the tick it is sent and the pose's signal 12 ticks later,
+the screen shows each frame and the flash for 3 ticks, the chip plays the effect, the
+animation-end script runs as each ends, waiting for the attack lasts its 12 ticks, a release
+goes back to idle, and a remapped and a silhouetted actor are drawn in their pens.
 
 ## Saves (`engine/save.s`)
 

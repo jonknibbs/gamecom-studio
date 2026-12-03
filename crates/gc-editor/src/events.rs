@@ -42,6 +42,10 @@ pub const KINDS: &[Kind] = &[
     k("actor.face", "Face", "Actors"),
     k("actor.show", "Show", "Actors"),
     k("actor.hide", "Hide", "Actors"),
+    k("actor.set_animation", "Play an animation", "Actors"),
+    k("actor.release_animation", "Back to idle and walk", "Actors"),
+    k("actor.wait_signal", "Wait for an animation's signal", "Actors"),
+    k("actor.set_palette", "Change shades", "Actors"),
     k("scene.change", "Go to a scene", "Scene"),
     k("input.wait", "Wait for a button", "Input"),
     k("sound.music", "Play music", "Sound"),
@@ -100,7 +104,14 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "actor.move_to" | "actor.set_position" => json!({ "actor": actor, "x": 100, "y": 80 }),
         "actor.move_by" => json!({ "actor": actor, "dx": 16, "dy": 0 }),
         "actor.face" => json!({ "actor": actor, "direction": "down" }),
-        "actor.show" | "actor.hide" => json!({ "actor": actor }),
+        "actor.show" | "actor.hide" | "actor.release_animation" => json!({ "actor": actor }),
+        "actor.set_animation" => {
+            let names = model::animation_names(p);
+            let a = names.iter().find(|n| *n != "idle" && *n != "walk").or(names.first()).cloned().unwrap_or_default();
+            json!({ "actor": actor, "animation": a })
+        }
+        "actor.wait_signal" => json!({ "actor": actor, "signal": model::signal_names(p).first().cloned().unwrap_or_default() }),
+        "actor.set_palette" => json!({ "actor": actor, "effect": { "effect": "flash", "pen": 0, "ticks": 8 } }),
         "text.show" => json!({ "pages": ["Hello!"] }),
         "text.choice" => json!({ "var": number, "prompt": "Are you sure?", "options": ["Yes", "No"] }),
         "scene.change" => {
@@ -117,6 +128,26 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
     out.insert("type".into(), ty.into());
     out.append(o);
     Value::Object(out)
+}
+
+/// With a capital first letter.
+fn cap(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// A palette effect in a few words.
+pub fn palette_summary(v: &Value) -> String {
+    let pen = v["pen"].as_u64().unwrap_or(0);
+    match v["effect"].as_str().unwrap_or("none") {
+        "flash" => format!("flash pen {pen} for {} ticks", v["ticks"].as_u64().unwrap_or(0)),
+        "silhouette" => format!("all pen {pen}"),
+        "remap" => {
+            let m: Vec<String> = (1..4).map(|i| v["map"][i].as_u64().unwrap_or(i as u64).to_string()).collect();
+            format!("pens 1, 2, 3 drawn as {}", m.join(", "))
+        }
+        _ => "shades as drawn".into(),
+    }
 }
 
 fn quote(s: &str, n: usize) -> String {
@@ -165,15 +196,22 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "actor.set_position" => format!("Put {} at {}, {}", actor(), x("x"), x("y")),
         "actor.face" => {
             // At the start of the line: "This actor faces down".
-            let who = actor();
-            let mut c = who.chars();
-            let who: String = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
+            let who = cap(&actor());
             match e["towards"].as_str() {
                 Some(t) => format!("{who} faces {}", scope.actor_label(t)),
                 None => format!("{who} faces {}", e["direction"].as_str().unwrap_or("?")),
             }
         }
         "actor.show" => format!("Show {}", actor()),
+        "actor.set_animation" => format!(
+            "{} plays {}{}",
+            cap(&actor()),
+            e["animation"].as_str().unwrap_or("?"),
+            if e["wait"] == true { " and waits for it" } else { "" }
+        ),
+        "actor.release_animation" => format!("{} goes back to idle and walk", cap(&actor())),
+        "actor.wait_signal" => format!("Wait for {}'s signal {}", actor(), e["signal"].as_str().unwrap_or("?")),
+        "actor.set_palette" => format!("{}: {}", cap(&actor()), palette_summary(&e["effect"])),
         "actor.hide" => format!("Hide {}", actor()),
         "text.show" => {
             let pages: Vec<&str> = e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();
@@ -391,7 +429,8 @@ pub struct Slot {
     pub at: expr::Place,
 }
 
-pub const ACTOR_SLOTS: [(&str, &str); 3] = [("interact", "when talked to"), ("init", "at the start"), ("update", "every tick")];
+pub const ACTOR_SLOTS: [(&str, &str); 4] =
+    [("interact", "when talked to"), ("init", "at the start"), ("update", "every tick"), ("animationEnd", "when an animation ends")];
 pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
 pub const SCENE_SLOTS: [(&str, &str); 3] =
     [("init", "on entering the scene"), ("update", "every tick"), ("touch", "when tapped elsewhere")];
@@ -527,6 +566,10 @@ mod tests {
         let q = q
             .with_json("music/tune.json", &json!({ "format": "gcs-music", "version": 1, "id": "mu_tune", "name": "Tune", "instruments": inst, "channels": [["C4 beep"]] }))
             .with_json("sounds/beep.json", &json!({ "format": "gcs-sound", "version": 1, "id": "sf_beep", "name": "Beep", "instruments": inst, "rows": ["C5 beep"] }));
+        // ...and waiting for a signal, a frame that sends one.
+        let q = crate::assets::update(&q, crate::assets::Kind::Sprite, "sp_old_man", |s| {
+            s["animations"]["idle"]["facings"]["all"][0]["events"] = json!([{ "type": "signal", "name": "blink" }]);
+        });
         let mut q = q;
         for k in KINDS {
             let e = new_event(&q, k.ty, &sc);

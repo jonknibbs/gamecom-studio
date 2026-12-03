@@ -50,6 +50,37 @@ pub fn sprites(p: &Project) -> Vec<Value> {
     objects(p, "sprites")
 }
 
+/// Every animation name the project's sprites have, sorted.
+pub fn animation_names(p: &Project) -> Vec<String> {
+    let mut v: Vec<String> = sprites(p).iter().flat_map(|s| s["animations"].as_object().into_iter().flatten().map(|(k, _)| k.clone())).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Every signal an animation frame sends, sorted.
+pub fn signal_names(p: &Project) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for s in sprites(p) {
+        for a in s["animations"].as_object().into_iter().flatten().map(|(_, a)| a) {
+            for set in a["facings"].as_object().into_iter().flatten().map(|(_, f)| f) {
+                for f in set.as_array().into_iter().flatten() {
+                    for e in f["events"].as_array().into_iter().flatten() {
+                        if e["type"] == "signal"
+                            && let Some(n) = e["name"].as_str()
+                        {
+                            v.push(n.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    v.sort();
+    v.dedup();
+    v
+}
+
 pub fn backgrounds(p: &Project) -> Vec<Value> {
     objects(p, "backgrounds")
 }

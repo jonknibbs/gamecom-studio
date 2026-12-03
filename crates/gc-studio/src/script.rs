@@ -3,7 +3,7 @@
 //! The compiler tracks the thread's stack depth at every point, so script parameters and
 //! loop counters live on the stack and are reached with PICK and PUT.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Diag;
 use crate::engine::{TEXT_COLS, TEXT_LINES};
@@ -55,6 +55,15 @@ pub struct Gen<'a> {
     pub saves: bool,
     /// Some variable is in the password: its length in bytes and characters (`g_pass`).
     pub password: Option<(usize, usize)>,
+    /// The engine's numbers for the animations scripts play (`Names::anims`).
+    pub anims: BTreeMap<String, u8>,
+    /// The signals frame events send, numbered.
+    pub signals: BTreeMap<String, u8>,
+    /// Each sprite's animation names, each scene actor's sprite and the player's, to check
+    /// that an actor has the animation a script plays.
+    pub sprite_anims: HashMap<String, Vec<String>>,
+    pub actor_sprites: HashMap<String, String>,
+    pub player_sprite: String,
 }
 
 enum Item {
@@ -74,7 +83,20 @@ pub enum End {
 
 impl<'a> Gen<'a> {
     pub fn new(syms: &'a HashMap<String, Sym>) -> Self {
-        Gen { syms, labels: 0, data: vec![], warnings: vec![], event_ids: HashSet::new(), saves: false, password: None }
+        Gen {
+            syms,
+            labels: 0,
+            data: vec![],
+            warnings: vec![],
+            event_ids: HashSet::new(),
+            saves: false,
+            password: None,
+            anims: BTreeMap::new(),
+            signals: BTreeMap::new(),
+            sprite_anims: HashMap::new(),
+            actor_sprites: HashMap::new(),
+            player_sprite: String::new(),
+        }
     }
 
     fn label(&mut self) -> String {
@@ -466,6 +488,46 @@ impl Sc<'_, '_, '_> {
                 self.op(if t == "actor.show" { "ASHOW" } else { "AHIDE" }, 0);
                 self.b(a);
             }
+            "actor.set_animation" => {
+                let an = e.req("actor")?;
+                let a = self.actor(&an)?;
+                let name_n = e.req("animation")?;
+                let name = name_n.str()?;
+                if let Some(sprite) = self.sprite_of(&an)?
+                    && !self.g.sprite_anims.get(&sprite).is_some_and(|l| l.iter().any(|x| x == name))
+                {
+                    return Err(name_n.err(format!("sprite \"{sprite}\" has no animation \"{name}\"")));
+                }
+                let id = self.g.anims[name];
+                self.op("AANIM", 0);
+                self.b(a);
+                self.b(id.to_string());
+                self.b(if e.opt_bool("wait", false)? { "1" } else { "0" });
+            }
+            "actor.release_animation" => {
+                let a = self.actor(&e.req("actor")?)?;
+                self.op("ARELEASE", 0);
+                self.b(a);
+            }
+            "actor.set_palette" => {
+                let a = self.actor(&e.req("actor")?)?;
+                let (d, ticks) = crate::project::palette(&e.req("effect")?)?;
+                self.op("APAL", 0);
+                self.b(a);
+                self.b(format!("${d:02X}"));
+                self.b(ticks.to_string());
+            }
+            "actor.wait_signal" => {
+                let a = self.actor(&e.req("actor")?)?;
+                let sn = e.req("signal")?;
+                let name = sn.str()?;
+                let Some(&id) = self.g.signals.get(name) else {
+                    return Err(sn.err(format!("no animation frame sends the signal \"{name}\"")));
+                };
+                self.op("AWAITSIG", 0);
+                self.b(a);
+                self.b(id.to_string());
+            }
             "text.show" => {
                 if e.opt_str("position")? == Some("top") {
                     self.g.warnings.push(Diag {
@@ -650,6 +712,20 @@ impl Sc<'_, '_, '_> {
                 Sym::Actor { .. } => return Err(n.err(format!("actor \"{id}\" is in another scene"))),
                 _ => return Err(n.err(format!("\"{id}\" is not an actor"))),
             },
+        })
+    }
+
+    /// The sprite of the actor an actorRef names, when the compiler can tell (not `$self`
+    /// in a custom script, which any actor may call).
+    fn sprite_of(&self, n: &N) -> Result<Option<String>, String> {
+        Ok(match n.str()? {
+            "$player" => Some(self.g.player_sprite.clone()),
+            "$self" if self.cx.custom.is_some() => None,
+            "$self" => match self.cx.actor {
+                Some(a) => self.g.actor_sprites.get(a).cloned(),
+                None => Some(self.g.player_sprite.clone()),
+            },
+            id => self.g.actor_sprites.get(id).cloned(),
         })
     }
 

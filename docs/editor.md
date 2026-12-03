@@ -86,10 +86,11 @@ crates/gc-editor
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
 | 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | done; left for later: chosen values before Play from here, scene and actor variables in the watch |
 | 7 | Music and sounds (phase 6): the tracker, instruments, recordings, Preview through the speakers, the playhead, Preview from a row | done |
+| 8 | Animations (phase 6): once and hold with Then, frame events (a sound, a signal, shades), an actor's shades and "when an animation ends", the animation events | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
-outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3),
-frame events (they wait for the engine), and the image bank map in Settings.
+outside the editor (until then, **Replace picture...**), the built-in pixel editor (§5.3)
+and the image bank map in Settings.
 
 ## Using it
 
@@ -118,15 +119,19 @@ frame events (they wait for the engine), and the image bank map in Settings.
   "a tap on the screen counts too", and expressions can read `engine.touch_col`,
   `engine.touch_row` and `engine.tick`.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
-  sprite, position, facing, solid, visible, and what it says when talked to, in boxes split
+  sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
+  or a flash), and what it says when talked to, in boxes split
   at blank lines, each checked against the text box), a trigger (position, size, the scene
   it leads to and the arrival point), the start (position, facing). The plain "it says" box
   and "leads to" stay for the simple cases; anything more is in the scripts below them.
-- **Scripts**, in the inspector of an actor (when talked to, at the start, every tick), a
+- **Scripts**, in the inspector of an actor (when talked to, at the start, every tick, when an
+  animation ends), a
   trigger (on entering, on leaving) and the scene (on entering, every tick): one line per
   event, indented under If, Else and Repeat. Click a line to open its form; "..." moves,
   duplicates, copies, pastes after, disables or deletes it; **+ Event** adds one from a menu
-  (Text, Control, Variables, Actors, Scene, Input, Sound, Save, Other). Sound: play music,
+  (Text, Control, Variables, Actors, Scene, Input, Sound, Save, Other). Actors: besides
+  moving, facing, showing and hiding, play an animation (optionally waiting for it to end),
+  back to idle and walk, wait for an animation's signal, change shades. Sound: play music,
   stop the music, play a sound effect (from `music/` and `sounds/`). Save: save the game, load
   the save, if there's a save (then and else), erase the save, show the password, enter a
   password (then if it's right, else). Variable dropdowns end with
@@ -149,7 +154,8 @@ frame events (they wait for the engine), and the image bank map in Settings.
 - **Sprites** (left, **+ Sprite**): import a PNG sheet (asked for the frame size; every cell
   with something drawn becomes a frame of `idle`) or an Aseprite file (tags become animations;
   `walk_down`, `walk_up` and `walk_side` make one `walk` with three facings; durations are
-  kept, in ticks). A sprite's view: its animations (+ Animation, rename, how it plays, delete),
+  kept, in ticks). A sprite's view: its animations (+ Animation, rename, how it plays: loop,
+  ping-pong, once with what it goes on to (Then), or once holding the last frame; delete),
   the facing layout (one set, right mirrored for left, or down, up and right, with an optional
   left set of its own) and a tab per set; the selected frame large, with the origin (red
   cross, set by clicking) and the hitbox (yellow), and the frame before it as an onion skin;
@@ -157,8 +163,10 @@ frame events (they wait for the engine), and the image bank map in Settings.
   each frame as wide as it lasts; and the picture, where clicking a cell (or an Aseprite
   frame) adds it after the selected frame. The inspector has the name, the picture (Replace
   picture... keeps the frames), the shades, the hitbox, the ROM cost and where the sprite is
-  used, and the selected frame's duration (ticks and ms), origin, place in the picture, move,
-  duplicate and delete. Renaming an animation updates actors that start in it.
+  used, and the selected frame's duration (ticks and ms), origin, place in the picture, what
+  happens when it shows (+ Sound, + Signal, + Shades: a sound effect, a signal scripts can
+  wait for, a flash or other shades), move, duplicate and delete. Renaming an animation
+  updates actors that start in it and animations that go on to it.
 - **Backgrounds** (left, **+ Background**): a 200x160 PNG, shown as the file has it beside how
   the cart shows it. **Shades**: a picture of up to 4 colours maps each colour to a shade,
   which can be changed (the colours swap); a picture of more colours has dithering,
@@ -271,7 +279,9 @@ frame events (they wait for the engine), and the image bank map in Settings.
   step is saved as `gcstudio-ui-*.png` in the temp folder. kittest also checks that every
   widget has an accessible name. A fifth draws a touch region with the Touch tool,
   gives it a script through + Event, makes the room point-and-click, then plays and clicks
-  the region on the game's screen: the script runs.
+  the region on the game's screen: the script runs. Another adds a signal and a flash to the
+  hero's frame with the frame inspector's buttons, renames the signal, removes the flash,
+  makes walk play once and go on to idle, and builds.
 
 Things the first-time-user pass found and fixed: the canvas opened at 3x, which hid the
 room's right wall and its doorway behind the inspector (now it fits); a new door's arrival

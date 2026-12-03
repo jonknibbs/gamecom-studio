@@ -32,6 +32,99 @@ pub struct ScriptUi {
 
 const BUTTONS: [&str; 9] = ["a", "b", "c", "d", "pause", "up", "down", "left", "right"];
 
+/// The four pens, for people.
+pub const PENS: [&str; 4] = ["pen 0 (lightest)", "pen 1", "pen 2", "pen 3 (darkest)"];
+
+const EFFECTS: [(&str, &str); 4] = [
+    ("none", "As drawn"),
+    ("flash", "Flash (every pen one shade, for a while)"),
+    ("silhouette", "Silhouette (every pen one shade)"),
+    ("remap", "Other shades (each pen drawn as another)"),
+];
+
+/// A pen chooser. Returns the new pen when it changed.
+fn pen_box(ui: &mut Ui, salt: &str, label: &str, pen: u64) -> Option<u64> {
+    let mut out = None;
+    let l = ui.label(label).id;
+    ComboBox::from_id_salt(salt)
+        .selected_text(PENS[pen.min(3) as usize])
+        .show_ui(ui, |ui| {
+            for (i, name) in PENS.iter().enumerate() {
+                if ui.selectable_label(i as u64 == pen, *name).clicked() {
+                    out = Some(i as u64);
+                }
+            }
+        })
+        .response
+        .labelled_by(l);
+    out
+}
+
+/// A palette effect's form (`common.schema.json#/$defs/paletteEffect`). Returns the new
+/// effect when it changed. Pen 0 stays see-through in sprites whatever the effect.
+pub fn palette_form(ui: &mut Ui, salt: &str, v: &Value) -> Option<Value> {
+    let kind = v["effect"].as_str().unwrap_or("none").to_owned();
+    let pen = v["pen"].as_u64().unwrap_or(3);
+    let mut out = None;
+    ui.push_id(salt, |ui| {
+        let l = ui.label("Shades").id;
+        ComboBox::from_id_salt("effect")
+            .selected_text(EFFECTS.iter().find(|e| e.0 == kind).map_or("?", |e| e.1))
+            .width(260.0)
+            .show_ui(ui, |ui| {
+                for (k, name) in EFFECTS {
+                    if ui.selectable_label(k == kind, name).clicked() && k != kind {
+                        out = Some(match k {
+                            "flash" => json!({ "effect": "flash", "pen": 0, "ticks": 8 }),
+                            "silhouette" => json!({ "effect": "silhouette", "pen": 3 }),
+                            "remap" => json!({ "effect": "remap", "map": [0, 3, 2, 1] }),
+                            _ => json!({ "effect": "none" }),
+                        });
+                    }
+                }
+            })
+            .response
+            .labelled_by(l);
+        match kind.as_str() {
+            "flash" | "silhouette" => {
+                ui.horizontal(|ui| {
+                    if let Some(p) = pen_box(ui, "pen", "Drawn in", pen) {
+                        let mut n = v.clone();
+                        n["pen"] = p.into();
+                        out = Some(n);
+                    }
+                });
+                if kind == "flash" {
+                    ui.horizontal(|ui| {
+                        let mut t = v["ticks"].as_i64().unwrap_or(8);
+                        let l = ui.label("For (ticks)").id;
+                        if ui.add(DragValue::new(&mut t).range(1..=255)).labelled_by(l).changed() {
+                            let mut n = v.clone();
+                            n["ticks"] = t.into();
+                            out = Some(n);
+                        }
+                    });
+                }
+            }
+            "remap" => {
+                let map: Vec<u64> = (0..4).map(|i| v["map"][i].as_u64().unwrap_or(i as u64)).collect();
+                for i in 1..4 {
+                    ui.horizontal(|ui| {
+                        if let Some(p) = pen_box(ui, &format!("map{i}"), &format!("{} drawn as", PENS[i]), map[i]) {
+                            let mut n = v.clone();
+                            n["map"] = json!(map);
+                            n["map"][i] = p.into();
+                            out = Some(n);
+                        }
+                    });
+                }
+            }
+            _ => {}
+        }
+    });
+    out
+}
+
 /// A text field that keeps what is typed while it has the focus. Returns the response and
 /// the new text when it changed.
 pub fn buffered(ui: &mut Ui, su: &mut ScriptUi, key: &str, shown: &str, edit: impl FnOnce(&mut String) -> TextEdit<'_>) -> (egui::Response, Option<String>) {
@@ -492,6 +585,43 @@ impl Cx<'_> {
                 }
             }
             "actor.show" | "actor.hide" => self.actor(ui, e, id, "actor", "Actor"),
+            "actor.set_animation" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                let names = model::animation_names(self.p);
+                let o: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), n.as_str())).collect();
+                self.choose(ui, e, id, "animation", "Animation", &o);
+                let mut wait = e["wait"] == true;
+                if ui.checkbox(&mut wait, "Wait until it ends").changed() {
+                    self.set(id, "wait", |e| {
+                        if wait {
+                            e["wait"] = true.into();
+                        } else {
+                            e.as_object_mut().unwrap().remove("wait");
+                        }
+                    });
+                }
+                ui.weak("It plays from its first frame. Standing and walking leave it alone until it ends (a once animation) or Back to idle and walk.");
+            }
+            "actor.release_animation" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                ui.weak("Ends an animation a script played: the actor stands and walks with idle and walk again.");
+            }
+            "actor.set_palette" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                if let Some(v) = palette_form(ui, "pal", &e["effect"]) {
+                    self.set(id, "effect", |e| e["effect"] = v);
+                }
+            }
+            "actor.wait_signal" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                let names = model::signal_names(self.p);
+                if names.is_empty() {
+                    ui.weak("No animation frame sends a signal yet: add one to a frame, in Sprites.");
+                }
+                let o: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), n.as_str())).collect();
+                self.choose(ui, e, id, "signal", "Signal", &o);
+                ui.weak("Waits until the actor's animation shows a frame that sends this signal.");
+            }
             "text.show" => {
                 let key = format!("{id}:pages");
                 let shown = e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect::<Vec<_>>().join("\n\n");

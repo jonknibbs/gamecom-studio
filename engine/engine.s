@@ -131,6 +131,10 @@ scene_start:
 .clr:   mov (rr0)+, r4
         cmpw rr0, #threads_end
         br nz, .clr
+        movw rr0, #actor_ext    ; and the actors' other fields
+.clrx:  mov (rr0)+, r4
+        cmpw rr0, #actor_ext_end
+        br nz, .clrx
         mov lock, r4
         mov text_open, r4
         mov r0, (rr2)+
@@ -169,7 +173,7 @@ scene_start:
         mov r0, (rr2)+
         mov A_SCRIPT+1(rr10), r0
         pushw rr2
-        call load_step          ; idle, step 0
+        call restart_anim       ; idle, step 0
         popw rr2
         addw rr10, #ACTOR_SIZE
         dbnz r5, .a
@@ -215,7 +219,14 @@ update: call read_input
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
         bbc r0, #0, .next       ; F_ACTIVE
-        bbc r0, #4, .own        ; F_MOVING: a script walks it
+        clr r1                  ; a signal lasts the tick it is sent in
+        mov A_SIG(rr10), r1
+        mov r1, A_FLASH(rr10)
+        cmp r1, #0
+        br z, .move
+        dec r1
+        mov A_FLASH(rr10), r1
+.move:  bbc r0, #4, .own        ; F_MOVING: a script walks it
         call step_move
         br .anim
 .own:   bbc r0, #2, .anim       ; F_PLAYER
@@ -259,13 +270,13 @@ step_move:
         mov A_Y(rr10), r1
         mov r1, r4
         mov r0, #ANIM_WALK
-        jmp set_anim
+        jmp auto_anim
 .there: mov r0, A_FLAGS(rr10)
         and r0, #~F_MOVING & $FF
         mov A_FLAGS(rr10), r0
         mov r0, #ANIM_IDLE
         mov r1, A_DIR(rr10)
-        jmp set_anim
+        jmp auto_anim
 
 ; When A is pressed and the player isn't locked, start the talk script of the actor the
 ; player faces (its hitbox overlaps the player's moved 4 pixels that way), unless that
@@ -374,7 +385,7 @@ move_player:
         br nz, .walk
 .idle:  mov r0, #ANIM_IDLE
         mov r1, A_DIR(rr10)
-        jmp set_anim
+        jmp auto_anim
 .walk:  mov r1, A_DIR(rr10)
         bbc r4, #PAD_UP, .f1
         mov r1, #DIR_UP
@@ -385,7 +396,7 @@ move_player:
 .f3:    bbc r4, #PAD_RIGHT, .f4
         mov r1, #DIR_RIGHT
 .f4:    mov r0, #ANIM_WALK
-        call set_anim
+        call auto_anim
         clr r4
         mov r0, speed_acc
         add r0, #lo(PLAYER_SPEED)
@@ -639,8 +650,20 @@ trig_mask:
 ; ---------------------------------------------------------------- animation
 ; A sprite is: hitbox w, h, the hitbox's offset from the actor's origin x, y (signed;
 ; scripts place actors by their origin), animation count, then one animation pointer per
-; animation and facing (down, up, right, left). An animation is: flags (bit 0: mirrored), step
-; count, then frame index and duration in ticks for each step. Animations loop.
+; animation and facing (down, up, right, left). Animation 0 is the one the actor stands
+; with and 1 the one it walks with; the compiler numbers the rest. An animation is: flags
+; (AF_*), step count, the animation a once animation goes on to ($FF: back to idle), then
+; frame index and duration in ticks for each step; with AF_EVENTS, then a byte per step: its
+; frame events (0: none, n: frame_events entry n - 1).
+AF_MIRROR = 1                   ; drawn mirrored
+AF_ONCE = 2                     ; play once, then go on (a script's) or stay (idle/walk)
+AF_HOLD = 4                     ; play once and stay on the last step
+AF_EVENTS = 8                   ; its steps have frame events
+; Frame events (frame_events entries): a list of these, then FE_END.
+FE_END = 0
+FE_SOUND = 1                    ; effect (word): play it
+FE_SIGNAL = 2                   ; signal: wakes scripts waiting for it in AWAITSIG
+FE_PALETTE = 3                  ; DMPL, ticks: as APAL
 
 ; Set the actor at rr10 to animation r0 facing r1, from its first step if that changes.
 set_anim:
@@ -650,13 +673,30 @@ set_anim:
         br z, .same
 .set:   mov A_ANIM(rr10), r0
         mov A_DIR(rr10), r1
+        br restart_anim
+.same:  ret
+; Start the actor's animation over: its first step, and that step's frame events.
+restart_anim:
         clr r4
         mov A_STEP(rr10), r4
-        jmp load_step
-.same:  ret
+        mov A_END(rr10), r4
+        call load_step
+        jmp step_events
 
-; Count down the actor's step timer and move to the next step when it runs out.
+; The idle and walk states (r0) and facing (r1) the engine gives an actor as it moves:
+; not while a script's animation plays.
+auto_anim:
+        mov r4, A_LOCKED(rr10)
+        cmp r4, #0
+        br z, set_anim
+        ret
+
+; Count down the actor's step timer and move to the next step when it runs out. A once or
+; hold animation stops at its end (anim_end); others loop.
 animate:
+        mov r4, A_END(rr10)
+        cmp r4, #0
+        br nz, .done            ; ended: it stays on its last step
         mov r4, A_TIMER(rr10)
         dec r4
         mov A_TIMER(rr10), r4
@@ -667,20 +707,70 @@ animate:
         inc r4
         cmp r4, 1(rr8)
         br c, .ok
+        mov r4, @rr8
+        and r4, #AF_ONCE | AF_HOLD
+        br nz, anim_end
         clr r4
 .ok:    mov A_STEP(rr10), r4
-        jmp load_step
+        call load_step
+        jmp step_events
 .done:  ret
+
+; The once or hold animation (at rr8) of the actor at rr10 has played its last step. It
+; stays on that step (A_END) and its animation-end script starts. A once animation a script
+; set then goes on to its next animation or, if none, back to idle and walk.
+anim_end:
+        mov r4, #1
+        mov A_END(rr10), r4
+        movw rr0, A_ENDSCR(rr10)
+        cmpw rr0, #0
+        br z, .then
+        pushw rr8
+        call actor_index
+        call thread_start
+        popw rr8
+.then:  mov r4, @rr8
+        bbc r4, #1, .done       ; AF_ONCE
+        mov r4, A_LOCKED(rr10)
+        cmp r4, #0
+        br z, .done             ; the idle or walk state's own: it holds
+        mov r0, 2(rr8)
+        cmp r0, #$FF
+        br nz, .next
+        clr r4                  ; back to idle and walk
+        mov A_LOCKED(rr10), r4
+        clr r0
+.next:  mov A_ANIM(rr10), r0
+        jmp restart_anim
+.done:  ret
+
+; r2 = the index of the actor at rr10.
+actor_index:
+        pushw rr0
+        movw rr0, rr10
+        subw rr0, #actors
+        srl r1                  ; (rr10 - actors) / 32: r0 (0 or 1) * 8 + r1 / 32
+        srl r1
+        srl r1
+        srl r1
+        srl r1
+        sll r0
+        sll r0
+        sll r0
+        or r0, r1
+        mov r2, r0
+        popw rr0
+        ret
 
 ; Load the frame, duration and mirroring for the actor's current step.
 load_step:
         call anim_ptr
         mov r4, @rr8
-        and r4, #1
+        and r4, #AF_MIRROR
         mov A_MIRROR(rr10), r4
         mov r4, A_STEP(rr10)
         sll r4
-        add r4, #2
+        add r4, #3
         add r9, r4
         adc r8, #0
         mov r4, (rr8)+
@@ -689,18 +779,85 @@ load_step:
         mov A_TIMER(rr10), r4
         ret
 
-; rr8 = the animation record for the actor's animation and facing.
+; Do what the frame events of the actor's current step say: play a sound effect, send a
+; signal, set a palette effect. Keeps r5, r6 and rr10-rr14.
+step_events:
+        call anim_ptr
+        mov r4, @rr8
+        bbc r4, #3, .none       ; AF_EVENTS
+        mov r4, 1(rr8)          ; past the steps, to this step's byte
+        add r9, r4
+        adc r8, #0
+        add r9, r4
+        adc r8, #0
+        mov r4, A_STEP(rr10)
+        add r9, r4
+        adc r8, #0
+        mov r4, 3(rr8)
+        cmp r4, #0
+        br z, .none
+        dec r4
+        clr r8
+        mov r9, r4
+        sll r9
+        rlc r8
+        addw rr8, #frame_events
+        movw rr8, @rr8
+.ev:    mov r4, (rr8)+
+        cmp r4, #FE_SOUND
+        br nz, .sig
+        mov r0, (rr8)+
+        mov r1, (rr8)+
+        pushw rr8
+        pushw rr10
+        call sfx_play
+        popw rr10
+        popw rr8
+        br .ev
+.sig:   cmp r4, #FE_SIGNAL
+        br nz, .pal
+        mov r4, (rr8)+
+        mov A_SIG(rr10), r4
+        br .ev
+.pal:   cmp r4, #FE_PALETTE
+        br nz, .none
+        mov r0, (rr8)+
+        mov r1, (rr8)+
+        call set_palette
+        br .ev
+.none:  ret
+
+; Draw the actor at rr10 with DMPL r0 from now on (r1 = 0), or with DMPL r0 for the next r1
+; ticks (a flash).
+set_palette:
+        cmp r1, #0
+        br nz, .flash
+        mov A_PAL(rr10), r0
+        mov A_FLASH(rr10), r1   ; and a flash ends
+        ret
+.flash: mov A_FPAL(rr10), r0
+        mov A_FLASH(rr10), r1
+        ret
+
+; rr8 = the animation record for the actor's animation and facing (animation 0 if the
+; sprite has no animation with that number).
 anim_ptr:
         mov r4, A_SPRITE(rr10)
         call sprite_addr
         mov r4, A_ANIM(rr10)
-        sll r4
+        cmp r4, 4(rr8)
+        br c, .ok
+        clr r4
+.ok:    sll r4
         sll r4
         add r4, A_DIR(rr10)
+        clr r7
         sll r4
+        rlc r7
         add r4, #5              ; past hitbox w, h, its offset and the animation count
+        adc r7, #0
         add r9, r4
-        adc r8, #0
+        adc r8, r7
         movw rr8, @rr8
         ret
 
@@ -838,9 +995,24 @@ render: movw rr10, #actors
         cmp r4, #0
         br z, .plain
         or r7, #DMC_MIRROR
-.plain: call draw_frame
+.plain: call actor_pal
+        call draw_frame
 .dnext: addw rr10, #ACTOR_SIZE
         dbnz r5, .d
+        ret
+
+; r8 = the DMPL to draw the actor at rr10 with: a flash's, else its own, else 1:1. Uses r4.
+actor_pal:
+        mov r4, A_FLASH(rr10)
+        cmp r4, #0
+        br z, .own
+        mov r4, A_FPAL(rr10)
+        br .set
+.own:   mov r4, A_PAL(rr10)
+        cmp r4, #0
+        br nz, .set
+        mov r4, #PALETTE
+.set:   mov r8, r4
         ret
 
 ; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
@@ -935,7 +1107,8 @@ restore_rect:
         jmp dma_go
 
 ; Draw frame rr2 at screen r0, r1 on the back page with DMC r7 (transparent, and
-; DMC_MIRROR to mirror it: the source lines are then read from the last one back).
+; DMC_MIRROR to mirror it: the source lines are then read from the last one back) and DMPL
+; r8.
 draw_frame:
         mov r4, 0(rr2)
         mov DMBR, r4
@@ -954,7 +1127,7 @@ draw_frame:
         mov DMDX, r4
         mov DMY2, r0
         mov DMX2, r1
-        mov DMPL, #PALETTE
+        mov DMPL, r8
         call dest_page
         mov DMVP, r4
 ; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the

@@ -16,12 +16,12 @@ pub mod project;
 pub mod script;
 pub mod sound;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 
 use image::{Pens, Sheet};
-use project::{Dir, Project, Report, SCREEN_H, SCREEN_W, Sprite};
+use project::{Dir, FrameEvent, Loop, Project, Report, SCREEN_H, SCREEN_W, Sprite};
 use script::{Body, Ctx, End, Gen, Sym};
 
 /// Where the compiler reads a project from (a folder, or memory in the web editor).
@@ -154,12 +154,40 @@ struct Tables {
     /// image, dx, dy
     frames: Vec<(usize, i32, i32)>,
     frame_ids: HashMap<(usize, i32, i32), usize>,
-    /// mirrored, steps (frame, ticks)
-    anims: Vec<(bool, Vec<(usize, u8)>)>,
-    anim_ids: HashMap<(bool, Vec<(usize, u8)>), usize>,
-    /// hitbox w, h, its offset x, y; the 8 animation records (idle, walk x 4 facings)
-    sprites: Vec<(i32, i32, i32, i32, [usize; 8])>,
+    anims: Vec<AnimRec>,
+    anim_ids: HashMap<AnimRec, usize>,
+    /// Frame event lists, as assembly lines.
+    fevents: Vec<Vec<String>>,
+    fevent_ids: HashMap<Vec<String>, usize>,
+    /// hitbox w, h, its offset x, y; per animation (standing, walking, then the named ones
+    /// in `Names::anims` order) its records facing down, up, right and left
+    sprites: Vec<(i32, i32, i32, i32, Vec<[usize; 4]>)>,
     sprite_ids: HashMap<(String, String), usize>,
+}
+
+/// An animation record (engine.s): flags (AF_*), the next animation ($FF: none), and steps:
+/// frame, ticks, frame events (0: none, n: list n - 1).
+type AnimRec = (u8, u8, Vec<(usize, u8, usize)>);
+
+const AF_MIRROR: u8 = 1;
+const AF_ONCE: u8 = 2;
+const AF_HOLD: u8 = 4;
+const AF_EVENTS: u8 = 8;
+/// Steps an animation record can hold (the engine reaches them with byte offsets).
+const MAX_STEPS: usize = 126;
+/// Named animations scripts can play (the engine's sprite records hold 32 in all).
+const MAX_NAMED_ANIMS: usize = 30;
+
+/// Project-wide numbers for what the engine names with bytes.
+#[derive(Default)]
+pub struct Names {
+    /// The animations scripts play (actor.set_animation) or once animations go on to, by
+    /// name: the engine's animation numbers from 2 (0 and 1 are standing and walking).
+    pub anims: BTreeMap<String, u8>,
+    /// Signals frame events send, from 1.
+    pub signals: BTreeMap<String, u8>,
+    /// The sound effects' ids.
+    pub effects: HashSet<String>,
 }
 
 impl Tables {
@@ -177,13 +205,38 @@ impl Tables {
             self.frames.len() - 1
         })
     }
-    fn anim(&mut self, a: (bool, Vec<(usize, u8)>)) -> usize {
+    fn anim(&mut self, a: AnimRec) -> usize {
         if let Some(&i) = self.anim_ids.get(&a) {
             return i;
         }
         self.anims.push(a.clone());
         self.anim_ids.insert(a, self.anims.len() - 1);
         self.anims.len() - 1
+    }
+    /// The number of a frame's event list (0: none).
+    fn fevent(&mut self, events: &[FrameEvent], names: &Names) -> Result<usize, String> {
+        if events.is_empty() {
+            return Ok(0);
+        }
+        let mut l = vec![];
+        for e in events {
+            match e {
+                FrameEvent::Sound(id) if names.effects.contains(id) => {
+                    l.push("        .db FE_SOUND".to_owned());
+                    l.push(format!("        .dw g_sf_{id}"));
+                }
+                FrameEvent::Sound(id) => return Err(format!("a frame event plays \"{id}\", which is not a sound effect")),
+                FrameEvent::Signal(n) => l.push(format!("        .db FE_SIGNAL, {}", names.signals[n])),
+                FrameEvent::Palette(d, t) => l.push(format!("        .db FE_PALETTE, ${d:02X}, {t}")),
+            }
+        }
+        l.push("        .db FE_END".to_owned());
+        if let Some(&i) = self.fevent_ids.get(&l) {
+            return Ok(i + 1);
+        }
+        self.fevents.push(l.clone());
+        self.fevent_ids.insert(l, self.fevents.len() - 1);
+        Ok(self.fevents.len())
     }
 }
 
@@ -232,12 +285,12 @@ fn sprite_variant(
     sheets: &HashMap<String, SpriteSheet>,
     s: &Sprite,
     idle: &str,
+    names: &Names,
 ) -> Result<usize, String> {
     let key = (s.id.clone(), idle.to_owned());
     if let Some(&i) = t.sprite_ids.get(&key) {
         return Ok(i);
     }
-    let SpriteSheet { px: sheet, frame_size } = &sheets[&s.id];
     let (hx, hy, hw, hh) = s.hitbox;
     if hw > 255 || hh > 255 || !(-128..128).contains(&hx) || !(-128..128).contains(&hy) {
         return Err("the hitbox must be at most 255x255, within 128 pixels of the origin".into());
@@ -245,69 +298,193 @@ fn sprite_variant(
     let find = |name: &str| s.anims.iter().find(|a| a.name == name);
     let idle_anim = find(idle).ok_or_else(|| format!("sprite \"{}\" has no animation \"{idle}\"", s.id))?;
     let walk_anim = find("walk").unwrap_or(idle_anim);
-    let mut recs = [0; 8];
-    for (ai, anim) in [idle_anim, walk_anim].into_iter().enumerate() {
-        for (di, d) in [Dir::Down, Dir::Up, Dir::Right, Dir::Left].into_iter().enumerate() {
-            let f = &anim.facings;
-            let (set, mirror) = if f.contains_key("all") {
-                ("all", false)
-            } else {
-                match d {
-                    Dir::Right => ("side", false),
-                    Dir::Left if f.contains_key("left") => ("left", false),
-                    Dir::Left => ("side", true),
-                    Dir::Down if f.contains_key("down") => ("down", false),
-                    Dir::Up if f.contains_key("up") => ("up", false),
-                    _ => ("side", false),
-                }
-            };
-            let frames = &f[set];
-            let mut order: Vec<usize> = (0..frames.len()).collect();
-            if anim.mode == project::Loop::PingPong && frames.len() > 2 {
-                order.extend((1..frames.len() - 1).rev());
-            }
-            let mut steps = vec![];
-            for i in order {
-                let fr = &frames[i];
-                let (rx, ry, rw, rh) = match (fr.rect, fr.source_frame, frame_size) {
-                    (Some(r), ..) => r,
-                    (None, Some(n), Some((w, h, count))) if n < *count => ((n * w) as i32, 0, *w as i32, *h as i32),
-                    (None, Some(n), _) => {
-                        return Err(format!("animation \"{}\" {set} frame {i}: {} has no frame {n}", anim.name, s.source));
-                    }
-                    _ => unreachable!("checked when loading"),
-                };
-                if rx < 0 || ry < 0 || (rx + rw) as usize > sheet.w || (ry + rh) as usize > sheet.h {
-                    return Err(format!(
-                        "animation \"{}\" {set} frame {i}: rect is outside the {}x{} image",
-                        anim.name, sheet.w, sheet.h
-                    ));
-                }
-                let cut = sheet.crop(rx as usize, ry as usize, rw as usize, rh as usize);
-                let (tx, ty, tw, th) = cut.bounds().unwrap_or((0, 0, 1, 1));
-                if tw > SCREEN_W as usize || th > SCREEN_H as usize {
-                    return Err(format!("animation \"{}\": a frame is larger than the screen", anim.name));
-                }
-                let img = t.image(cut.crop(tx, ty, tw, th));
-                let (ox, oy) = fr.origin;
-                let (tx, ty, tw) = (tx as i32, ty as i32, tw as i32);
-                // Mirrored frames are drawn reversed, about the origin.
-                let dx = if mirror { ox - tw - tx - hx } else { tx - ox - hx };
-                let dy = ty - oy - hy;
-                if !(-128..128).contains(&dx) || !(-128..128).contains(&dy) {
-                    return Err(format!("animation \"{}\": a frame is more than 128 pixels from the hitbox", anim.name));
-                }
-                steps.push((t.frame((img, dx, dy)), fr.duration));
-            }
-            if steps.len() > 255 {
-                return Err(format!("animation \"{}\" has too many frames", anim.name));
-            }
-            recs[ai * 4 + di] = t.anim((mirror, steps));
-        }
+    let mut slots = vec![anim_records(t, sheets, s, idle_anim, names)?, anim_records(t, sheets, s, walk_anim, names)?];
+    for name in names.anims.keys() {
+        slots.push(anim_records(t, sheets, s, find(name).unwrap_or(idle_anim), names)?);
     }
-    t.sprites.push((hw, hh, hx, hy, recs));
+    t.sprites.push((hw, hh, hx, hy, slots));
     t.sprite_ids.insert(key, t.sprites.len() - 1);
     Ok(t.sprites.len() - 1)
+}
+
+/// An animation's records facing down, up, right and left.
+fn anim_records(
+    t: &mut Tables,
+    sheets: &HashMap<String, SpriteSheet>,
+    s: &Sprite,
+    anim: &project::Anim,
+    names: &Names,
+) -> Result<[usize; 4], String> {
+    let SpriteSheet { px: sheet, frame_size } = &sheets[&s.id];
+    let (hx, hy, ..) = s.hitbox;
+    let mut recs = [0; 4];
+    for (di, d) in [Dir::Down, Dir::Up, Dir::Right, Dir::Left].into_iter().enumerate() {
+        let f = &anim.facings;
+        let (set, mirror) = if f.contains_key("all") {
+            ("all", false)
+        } else {
+            match d {
+                Dir::Right => ("side", false),
+                Dir::Left if f.contains_key("left") => ("left", false),
+                Dir::Left => ("side", true),
+                Dir::Down if f.contains_key("down") => ("down", false),
+                Dir::Up if f.contains_key("up") => ("up", false),
+                _ => ("side", false),
+            }
+        };
+        let frames = &f[set];
+        let mut order: Vec<usize> = (0..frames.len()).collect();
+        if anim.mode == Loop::PingPong && frames.len() > 2 {
+            order.extend((1..frames.len() - 1).rev());
+        }
+        let mut steps = vec![];
+        for i in order {
+            let fr = &frames[i];
+            let (rx, ry, rw, rh) = match (fr.rect, fr.source_frame, frame_size) {
+                (Some(r), ..) => r,
+                (None, Some(n), Some((w, h, count))) if n < *count => ((n * w) as i32, 0, *w as i32, *h as i32),
+                (None, Some(n), _) => {
+                    return Err(format!("animation \"{}\" {set} frame {i}: {} has no frame {n}", anim.name, s.source));
+                }
+                _ => unreachable!("checked when loading"),
+            };
+            if rx < 0 || ry < 0 || (rx + rw) as usize > sheet.w || (ry + rh) as usize > sheet.h {
+                return Err(format!(
+                    "animation \"{}\" {set} frame {i}: rect is outside the {}x{} image",
+                    anim.name, sheet.w, sheet.h
+                ));
+            }
+            let cut = sheet.crop(rx as usize, ry as usize, rw as usize, rh as usize);
+            let (tx, ty, tw, th) = cut.bounds().unwrap_or((0, 0, 1, 1));
+            if tw > SCREEN_W as usize || th > SCREEN_H as usize {
+                return Err(format!("animation \"{}\": a frame is larger than the screen", anim.name));
+            }
+            let img = t.image(cut.crop(tx, ty, tw, th));
+            let (ox, oy) = fr.origin;
+            let (tx, ty, tw) = (tx as i32, ty as i32, tw as i32);
+            // Mirrored frames are drawn reversed, about the origin.
+            let dx = if mirror { ox - tw - tx - hx } else { tx - ox - hx };
+            let dy = ty - oy - hy;
+            if !(-128..128).contains(&dx) || !(-128..128).contains(&dy) {
+                return Err(format!("animation \"{}\": a frame is more than 128 pixels from the hitbox", anim.name));
+            }
+            let ev = t.fevent(&fr.events, names).map_err(|e| format!("animation \"{}\" {set} frame {i}: {e}", anim.name))?;
+            steps.push((t.frame((img, dx, dy)), fr.duration, ev));
+        }
+        if steps.len() > MAX_STEPS {
+            return Err(format!("animation \"{}\" has more than {MAX_STEPS} steps", anim.name));
+        }
+        let mut flags = if mirror { AF_MIRROR } else { 0 };
+        flags |= match anim.mode {
+            Loop::Once => AF_ONCE,
+            Loop::Hold => AF_HOLD,
+            _ => 0,
+        };
+        if steps.iter().any(|st| st.2 != 0) {
+            flags |= AF_EVENTS;
+        }
+        let then = anim.then.as_ref().map_or(0xFF, |n| names.anims[n]);
+        recs[di] = t.anim((flags, then, steps));
+    }
+    Ok(recs)
+}
+
+/// Every script in the project.
+fn all_scripts(p: &Project) -> Vec<&project::Script> {
+    let mut v: Vec<&project::Script> = vec![];
+    for s in &p.scenes {
+        v.extend(s.init.iter().chain(&s.update).chain(&s.touch));
+        for a in &s.actors {
+            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end));
+        }
+        for t in &s.triggers {
+            v.extend(t.enter.iter().chain(&t.leave));
+        }
+        v.extend(s.touch_regions.iter().filter_map(|t| t.tap.as_ref()));
+    }
+    v.extend(p.customs.iter().map(|c| &c.body));
+    v
+}
+
+/// Every event object of type `ty` in a script, nested ones too.
+fn events_of<'v>(v: &'v json::Value, ty: &str, out: &mut Vec<&'v json::Value>) {
+    match v {
+        json::Value::Arr(items) => items.iter().for_each(|i| events_of(i, ty, out)),
+        json::Value::Obj(fields) => {
+            if v.get("type").is_some_and(|t| matches!(t, json::Value::Str(s) if s == ty)) {
+                out.push(v);
+            }
+            fields.iter().for_each(|(_, f)| events_of(f, ty, out));
+        }
+        _ => {}
+    }
+}
+
+/// The animations scripts play and once animations go on to, and the signals frame events
+/// send, numbered.
+fn names(p: &Project, r: &mut Report) -> Names {
+    let mut anims: BTreeSet<String> = BTreeSet::new();
+    for sc in all_scripts(p) {
+        let mut evs = vec![];
+        events_of(&sc.events, "actor.set_animation", &mut evs);
+        for e in evs {
+            if let Some(json::Value::Str(a)) = e.get("animation") {
+                anims.insert(a.clone());
+            }
+        }
+    }
+    // What a once animation goes on to, for every animation that can play.
+    let mut standing: BTreeSet<String> = ["idle", "walk"].map(str::to_owned).into();
+    for s in &p.scenes {
+        standing.extend(s.actors.iter().filter_map(|a| a.animation.clone()));
+        standing.extend(s.areas.iter().map(|a| a.animation.clone()));
+    }
+    loop {
+        let before = anims.len();
+        for sp in &p.sprites {
+            for a in &sp.anims {
+                if let Some(then) = &a.then
+                    && (anims.contains(&a.name) || standing.contains(&a.name))
+                {
+                    anims.insert(then.clone());
+                }
+            }
+        }
+        if anims.len() == before {
+            break;
+        }
+    }
+    if anims.len() > MAX_NAMED_ANIMS {
+        r.error("", format!("scripts play {} different animations; the engine has room for {MAX_NAMED_ANIMS}", anims.len()));
+    }
+    let effects: HashSet<String> = p.sounds.iter().filter(|s| s.effect.is_some()).map(|s| s.id.clone()).collect();
+    let mut signals: BTreeSet<String> = BTreeSet::new();
+    for sp in &p.sprites {
+        for a in &sp.anims {
+            for fr in a.facings.values().flatten() {
+                for e in &fr.events {
+                    match e {
+                        FrameEvent::Signal(n) => {
+                            signals.insert(n.clone());
+                        }
+                        FrameEvent::Sound(id) if !effects.contains(id) => r.error(
+                            &sp.file,
+                            format!("animation \"{}\": a frame event plays \"{id}\", which is not a sound effect", a.name),
+                        ),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    if signals.len() > 255 {
+        r.error("", "more than 255 different signals".into());
+    }
+    Names {
+        anims: anims.into_iter().enumerate().map(|(i, n)| (n, (i + 2).min(255) as u8)).collect(),
+        signals: signals.into_iter().enumerate().map(|(i, n)| (n, (i + 1).min(255) as u8)).collect(),
+        effects,
+    }
 }
 
 fn load_pens(files: &dyn Files, path: &str, import: &image::Import) -> Result<Pens, String> {
@@ -484,13 +661,14 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     }
 
     // ---------------------------------------------------------------- sprites
+    let names = names(p, r);
     let mut t = Tables::default();
     let mut variant = |r: &mut Report, file: &str, id: &str, idle: &str| -> Option<usize> {
         let Some(s) = sprite(id) else {
             r.error(file, format!("there is no sprite \"{id}\""));
             return None;
         };
-        sprite_variant(&mut t, &sheets, s, idle).map_err(|e| r.error(&s.file, e)).ok()
+        sprite_variant(&mut t, &sheets, s, idle, &names).map_err(|e| r.error(&s.file, e)).ok()
     };
     let player_sprite = variant(r, "project.json", &p.player_sprite, "idle");
     struct ActorRec {
@@ -631,6 +809,17 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
 
     // ---------------------------------------------------------------- scripts
     let mut g = Gen::new(&syms);
+    g.anims = names.anims.clone();
+    g.signals = names.signals.clone();
+    g.player_sprite = p.player_sprite.clone();
+    for s in &p.sprites {
+        g.sprite_anims.insert(s.id.clone(), s.anims.iter().map(|a| a.name.clone()).collect());
+    }
+    for s in &p.scenes {
+        for a in &s.actors {
+            g.actor_sprites.insert(a.id.clone(), a.sprite.clone());
+        }
+    }
     g.saves = !save.is_empty();
     g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
     let mut bodies: Vec<(String, Body)> = vec![];
@@ -684,6 +873,18 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
                 pro.push(format!("OP_STARTA, {index}, w:{label}"));
                 entries.push((s.file.clone(), label));
                 threads += 1;
+            }
+            if let Some((d, ticks)) = a.palette {
+                pro.push(format!("OP_APAL, {index}, ${d:02X}, {ticks}"));
+            }
+            if let Some(e) = &a.anim_end {
+                let label = format!("g_ae_{}", a.id);
+                match g.compile(&cx, &label, &[], Some(e), End::Stop) {
+                    Ok(b) => bodies.push((label.clone(), b)),
+                    Err(e) => fail(r, e),
+                }
+                pro.push(format!("OP_AEND, {index}, w:{label}"));
+                entries.push((s.file.clone(), label));
             }
             if let Some(i) = &a.interact {
                 let label = format!("g_talk_{}", a.id);
@@ -870,13 +1071,32 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         "sprites: .dw {}",
         (0..t.sprites.len()).map(|i| format!("g_spr_{i}")).collect::<Vec<_>>().join(", ")
     ));
-    for (i, (w, h, ox, oy, recs)) in t.sprites.iter().enumerate() {
-        line(&format!("g_spr_{i}: .db {w}, {h}, {ox}, {oy}, 2"));
-        line(&format!("        .dw {}", recs.iter().map(|a| format!("g_anim_{a}")).collect::<Vec<_>>().join(", ")));
+    for (i, (w, h, ox, oy, slots)) in t.sprites.iter().enumerate() {
+        line(&format!("g_spr_{i}: .db {w}, {h}, {ox}, {oy}, {}", slots.len()));
+        for recs in slots {
+            line(&format!("        .dw {}", recs.iter().map(|a| format!("g_anim_{a}")).collect::<Vec<_>>().join(", ")));
+        }
     }
-    for (i, (mirror, steps)) in t.anims.iter().enumerate() {
-        let st: Vec<String> = steps.iter().map(|(f, d)| format!("{f}, {d}")).collect();
-        line(&format!("g_anim_{i}: .db {}, {}, {}", *mirror as u8, steps.len(), st.join(", ")));
+    for (i, (flags, then, steps)) in t.anims.iter().enumerate() {
+        let st: Vec<String> = steps.iter().map(|(f, d, _)| format!("{f}, {d}")).collect();
+        line(&format!("g_anim_{i}: .db {flags}, {}, ${then:02X}, {}", steps.len(), st.join(", ")));
+        if flags & AF_EVENTS != 0 {
+            line(&format!("        .db {}", steps.iter().map(|s| s.2.to_string()).collect::<Vec<_>>().join(", ")));
+        }
+    }
+    line(&format!(
+        "frame_events: {}",
+        if t.fevents.is_empty() {
+            String::new()
+        } else {
+            format!(".dw {}", (0..t.fevents.len()).map(|i| format!("g_fe_{i}")).collect::<Vec<_>>().join(", "))
+        }
+    ));
+    for (i, l) in t.fevents.iter().enumerate() {
+        line(&format!("g_fe_{i}:"));
+        for x in l {
+            line(x);
+        }
     }
     for s in &p.sounds {
         for l in s.asm(sample_at.get(&s.id).copied()) {

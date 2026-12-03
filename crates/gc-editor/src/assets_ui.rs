@@ -460,8 +460,28 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
             }
         }
     });
-    if mode == "once" || mode == "hold" {
-        ui.weak("For now the engine plays every animation as a loop.");
+    if mode == "once" {
+        ui.horizontal(|ui| {
+            let then = anim["then"].as_str().unwrap_or("").to_owned();
+            let l = ui.label("Then").id;
+            let _ = ComboBox::from_id_salt("anim-then")
+                .selected_text(if then.is_empty() { "back to idle and walk" } else { then.as_str() })
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(then.is_empty(), "back to idle and walk").clicked() {
+                        h.apply(assets::set_then(p, &sid, &an, None), None);
+                    }
+                    for n in assets::anim_names(s).into_iter().filter(|n| *n != an) {
+                        if ui.selectable_label(n == then, &n).clicked() {
+                            h.apply(assets::set_then(p, &sid, &an, Some(&n)), None);
+                        }
+                    }
+                })
+                .response
+                .labelled_by(l);
+        });
+        ui.weak("Played by a script, it goes on to Then when it ends. As an actor's idle or walk, it stops on its last frame.");
+    } else if mode == "hold" {
+        ui.weak("It stops on its last frame until a script plays another, or Back to idle and walk.");
     }
     if an == "idle" || an == "walk" {
         ui.weak("Actors use \"idle\" standing still and \"walk\" while moving, by themselves.");
@@ -808,6 +828,9 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
             edit(h, tag("source"), &|fr| fr[i]["sourceFrame"] = v.into());
         }
     }
+    frame_events(ui, h, p, f, &|h: &mut History, tag: Option<String>, g: &dyn Fn(&mut Value)| {
+        edit(h, tag, &|fr| g(&mut fr[i]))
+    }, &tag("events").unwrap());
     ui.horizontal_wrapped(|ui| {
         if ui.add_enabled(i > 0, egui::Button::new("Move earlier")).clicked() {
             edit(h, None, &|fr| fr.swap(i, i - 1));
@@ -828,4 +851,95 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
         }
     });
     out
+}
+
+/// What happens when this frame shows: play a sound effect, send a signal scripts can wait
+/// for, or change the actor's shades.
+fn frame_events(ui: &mut Ui, h: &mut History, p: &Project, f: &Value, edit: &dyn Fn(&mut History, Option<String>, &dyn Fn(&mut Value)), tag: &str) {
+    ui.add_space(4.0);
+    ui.label("When this frame shows");
+    let evs = f["events"].as_array().cloned().unwrap_or_default();
+    let set_events = |h: &mut History, t: Option<String>, list: Vec<Value>| {
+        edit(h, t, &|fr| {
+            if list.is_empty() {
+                if let Some(o) = fr.as_object_mut() {
+                    o.remove("events");
+                }
+            } else {
+                fr["events"] = Value::Array(list.clone());
+            }
+        })
+    };
+    let effects = crate::model::sound_effects(p);
+    for (k, e) in evs.iter().enumerate() {
+        ui.push_id(("fev", k), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    match e["type"].as_str().unwrap_or("") {
+                        "sound" => {
+                            let cur = e["sound"].as_str().unwrap_or("").to_owned();
+                            let name = effects.iter().find(|m| m["id"] == cur).and_then(|m| m["name"].as_str()).unwrap_or("(choose)").to_owned();
+                            let l = ui.label("Play").id;
+                            let _ = ComboBox::from_id_salt("sound")
+                                .selected_text(name)
+                                .show_ui(ui, |ui| {
+                                    for m in &effects {
+                                        let id = m["id"].as_str().unwrap_or("");
+                                        if ui.selectable_label(id == cur, m["name"].as_str().unwrap_or(id)).clicked() {
+                                            let mut l = evs.clone();
+                                            l[k]["sound"] = id.into();
+                                            set_events(h, None, l);
+                                        }
+                                    }
+                                })
+                                .response
+                                .labelled_by(l);
+                        }
+                        "signal" => {
+                            let mut name = e["name"].as_str().unwrap_or("").to_owned();
+                            let l = ui.label("Send the signal").id;
+                            if ui.add(TextEdit::singleline(&mut name).desired_width(120.0)).labelled_by(l).changed() {
+                                let mut l = evs.clone();
+                                l[k]["name"] = assets::identifier(&name).into();
+                                set_events(h, Some(format!("{tag}:{k}")), l);
+                            }
+                        }
+                        _ => {
+                            ui.label("Change shades:");
+                            ui.weak(crate::events::palette_summary(&e["effect"]));
+                        }
+                    }
+                    if ui.small_button("Remove").clicked() {
+                        let mut l = evs.clone();
+                        l.remove(k);
+                        set_events(h, None, l);
+                    }
+                });
+                if e["type"] == "palette"
+                    && let Some(v) = script_ui::palette_form(ui, "pal", &e["effect"])
+                {
+                    let mut l = evs.clone();
+                    l[k]["effect"] = v;
+                    set_events(h, Some(format!("{tag}:{k}:pal")), l);
+                }
+            });
+        });
+    }
+    ui.horizontal_wrapped(|ui| {
+        let add = |h: &mut History, e: Value| {
+            let mut l = evs.clone();
+            l.push(e);
+            set_events(h, None, l);
+        };
+        if ui.button("+ Sound").on_hover_text("Play a sound effect when this frame shows").clicked() {
+            let first = effects.first().and_then(|m| m["id"].as_str()).unwrap_or("").to_owned();
+            add(h, serde_json::json!({ "type": "sound", "sound": first }));
+        }
+        if ui.button("+ Signal").on_hover_text("Scripts waiting for this signal (Wait for an animation's signal) go on").clicked() {
+            add(h, serde_json::json!({ "type": "signal", "name": "hit" }));
+        }
+        if ui.button("+ Shades").on_hover_text("Flash, a silhouette or other shades, from this frame").clicked() {
+            add(h, serde_json::json!({ "type": "palette", "effect": { "effect": "flash", "pen": 0, "ticks": 8 } }));
+        }
+    });
 }
