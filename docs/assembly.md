@@ -99,6 +99,12 @@ start:  movw rr0, #SCREEN_W     ; a global label
         .align 64, 0            ; pad to a multiple of 64
         .include "more.s"       ; more source
         .incbin "art.bin"       ; raw bytes
+        .macro wait n, reg      ; a macro: `\n` is an argument, and `\@` a number unique
+.w\@:   dbnz \reg, .w\@        ;   to each expansion, for labels
+        .endm
+        wait 3, r0              ; used like an instruction
+        farcall label           ; call code in another bank (see Banks and the MMU)
+        farmap label            ; map a data label's bank
 ```
 
 - **Expressions:** `$1F` (hex), `%0101` (binary), `'A'`, `$` (this address), `+ - * / %`,
@@ -107,6 +113,9 @@ start:  movw rr0, #SCREEN_W     ; a global label
   `.bank $20` at `$4000` continues as bank `$21` at `$6000`. Bytes can only be emitted at
   `2000-9FFF`. Under `.org $E000`, labels just name RAM addresses, as Starfall's RAM block
   does with `.ds`.
+- **Macros** are expanded as the source is read, so define one before its first use. A
+  macro can't have an instruction's name, macros can use other macros, and an error inside
+  one gives the line that used it and the macro's line.
 - **Zero page:** a value written with 2 hex digits (`$A6`) or a register name is a register
   file address, and gets the short encodings. `$00A6` and plain numbers are 16-bit
   addresses.
@@ -317,6 +326,20 @@ A bigger game swaps banks in MMU3 or MMU4 as it goes. Keep interrupt handlers an
 that does the swapping in a bank that stays mapped. The BIOS's interrupt code may change
 MMU4, so read MMU4 data with interrupts off, or map it again before each read, as the
 engine's sample player does.
+
+Two instructions in the assembler do the mapping for you, and check that it's safe:
+
+- **`farcall label`** calls code assembled at `6000-7FFF` in any bank. It expands to
+  `push MMU3`, `mov MMU3, #bank(label)`, `call label` and `pop MMU3`, so the caller's own
+  MMU3 bank comes back afterwards. The caller must not itself run at `6000-7FFF` (it would
+  unmap itself), and the target can't be at `8000-9FFF`, because the BIOS's interrupt code
+  changes MMU4.
+- **`farmap label`** maps a data label's bank in the MMU of its window: MMU3 for
+  `6000-7FFF`, MMU4 for `8000-9FFF`. It's `mov MMU3, #bank(label)` that can't use the
+  wrong MMU.
+
+`crates/gcs/tests/far.rs` runs both under the BIOS, with two routines at the same address
+in two banks.
 
 ### The security check
 

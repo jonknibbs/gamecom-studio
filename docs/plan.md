@@ -13,7 +13,7 @@ phases 7-8 are left. Hardware runs for 0-2 are waiting for a game.flash cart.
 | # | Phase | State |
 |---|---|---|
 | 0 | Header tools, hello ROM | Done: `gc-pack` checks pass on all 24 cart files; `gcs hello` boots from the BIOS menu. Left: a hardware run |
-| 1 | `gc-asm` | Done: `gcs asm`; round trip over the whole encoding space, the reachable code and the 62,667 instructions the carts execute. Left: macros, a hardware run |
+| 1 | `gc-asm` | Done: `gcs asm`; round trip over the whole encoding space, the reachable code and the 62,667 instructions the carts execute. Macros, `farcall` and `farmap`. Left: a hardware run |
 | 2 | Calibration ROM | Built: `gcs calib` (`docs/calibration.md`). Left: the hardware photo, which sets the DMA budget |
 | 3 | Engine v0 | Done in the emulator: `gcs demo` walks, talks (text box, choices) and changes room (`docs/engine.md`) |
 | 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. PNG and Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |

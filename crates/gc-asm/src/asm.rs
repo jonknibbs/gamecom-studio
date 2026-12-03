@@ -14,7 +14,23 @@
 //!         .ds 16[, fill]          ; reserve (emits bytes only with a fill)
 //!         .align 256[, fill]      ; pad to a multiple
 //!         .include "file.s"       ; source     .incbin "file.bin" ; raw bytes
+//!
+//!         .macro wait n, reg      ; a macro: `\n` is an argument, `\@` a number unique
+//! .w\@:   dbnz \reg, .w\@        ;   to each expansion (for labels)
+//!         .endm
+//!         wait 3, r0              ; used like an instruction
+//!
+//!         farcall label           ; call code in another bank, mapped at 6000-7FFF:
+//!                                 ;   push MMU3 / mov MMU3, #bank(label) / call / pop MMU3
+//!         farmap label            ; map a data label's bank in the MMU of its window
+//!                                 ;   (6000-7FFF: MMU3, 8000-9FFF: MMU4)
 //! ```
+//!
+//! Macros are expanded as the source is read, so a macro must be defined before its first
+//! use. A macro can't be named like an instruction, and macros may call other macros.
+//! `farcall` must be called from code outside 6000-7FFF (switching MMU3 would unmap the
+//! caller), and its target must be in 6000-7FFF: MMU4 is out, because the BIOS's interrupt
+//! code maps its own banks there.
 //!
 //! Code runs on from one 8 KiB window into the next, and its bank with it, so bank
 //! `$20` at `$4000` followed by bank `$21` at `$6000` is one continuous block. Bytes may
@@ -35,6 +51,24 @@ pub const FIRST_CART_BANK: u8 = 0x20;
 const BANK_SIZE: usize = 0x2000;
 const MAX_PASSES: usize = 16;
 const MAX_INCLUDE_DEPTH: usize = 16;
+/// Macro expansions nested inside each other (and includes), which also stops recursion.
+const MAX_NEST_DEPTH: usize = 32;
+
+/// Instruction mnemonics, which macros may not shadow (`farcall` and `farmap` included).
+const MNEMONICS: &[&str] = &[
+    "band", "bbc", "bbs", "bclr", "bcmp", "bmov", "bor", "br", "bset", "btst", "bxor", "call",
+    "cals", "clrc", "comc", "dbnz", "decw", "di", "div", "ei", "exts", "halt", "incw", "iret",
+    "jmp", "mov", "movm", "movw", "mult", "nop", "popw", "pushw", "ret", "setc", "stop",
+    "farcall", "farmap",
+];
+
+fn is_mnemonic(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    MNEMONICS.contains(&n.as_str())
+        || encode::UNARY.contains(&n.as_str())
+        || encode::ALU.contains(&n.as_str())
+        || n.strip_suffix('w').is_some_and(|b| encode::ALU.contains(&b))
+}
 
 /// Reads `.include` and `.incbin` files by the name written in the source.
 pub type Loader<'a> = dyn Fn(&str) -> Result<Vec<u8>, String> + 'a;
@@ -71,9 +105,17 @@ pub struct Output {
 
 #[derive(Debug, Clone)]
 struct Line {
-    file: String,
-    num: usize,
+    /// `file:line`, plus the macros it came through.
+    location: String,
     stmts: Vec<Stmt>,
+}
+
+#[derive(Debug, Clone)]
+struct Macro {
+    name: String,
+    params: Vec<String>,
+    /// Body lines: where each is defined, and its text.
+    body: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -191,52 +233,172 @@ fn reserved(name: &str) -> bool {
     }) || names::addr(name).is_some()
 }
 
-/// Load the source and its includes into parsed lines.
-fn load(
-    file: &str,
-    text: &str,
-    loader: &Loader,
-    depth: usize,
-    lines: &mut Vec<Line>,
-    errors: &mut Vec<AsmError>,
-) {
-    for (i, raw) in text.lines().enumerate() {
-        let num = i + 1;
-        let err = |m: String| AsmError(format!("{file}:{num}: {m}"));
+/// Replace `\param` with its argument and `\@` with `id`. Other backslashes stay.
+fn substitute(text: &str, params: &[String], args: &[String], id: usize) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('\\') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        if let Some(a) = after.strip_prefix('@') {
+            out.push_str(&id.to_string());
+            rest = a;
+        } else if let Some((name, a)) = ident(after)
+            && let Some(k) = params.iter().position(|p| p == name)
+        {
+            out.push_str(&args[k]);
+            rest = a;
+        } else {
+            out.push('\\');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Reads the source, its includes and macro expansions into parsed lines.
+struct Reader<'a> {
+    loader: &'a Loader<'a>,
+    macros: HashMap<String, Macro>,
+    /// The macro being defined, and where its `.macro` is. A macro whose `.macro` line
+    /// had an error is read to its `.endm` too, then dropped (its name is empty).
+    defining: Option<(Macro, String)>,
+    expansions: usize,
+    lines: Vec<Line>,
+    errors: Vec<AsmError>,
+}
+
+impl Reader<'_> {
+    fn error(&mut self, location: &str, m: impl std::fmt::Display) {
+        self.errors.push(AsmError(format!("{location}: {m}")));
+    }
+
+    fn source(&mut self, file: &str, text: &str, depth: usize) {
+        for (i, raw) in text.lines().enumerate() {
+            self.line(format!("{file}:{}", i + 1), raw, depth);
+        }
+        if let Some((m, at)) = self.defining.take() {
+            let name = if m.name.is_empty() { String::new() } else { format!(" {}", m.name) };
+            self.error(&at, format!(".macro{name} has no .endm"));
+        }
+    }
+
+    fn line(&mut self, location: String, raw: &str, depth: usize) {
+        let parsed = parse_line(raw);
+        if let Some((m, _)) = &mut self.defining {
+            match parsed.as_slice() {
+                [Stmt::Dir(d, _)] if d == "endm" => {
+                    let (m, _) = self.defining.take().unwrap();
+                    if !m.name.is_empty() {
+                        self.macros.insert(m.name.to_ascii_lowercase(), m);
+                    }
+                }
+                [.., Stmt::Dir(d, _)] if d == "macro" => {
+                    self.error(&location, "a .macro inside a .macro");
+                }
+                _ => m.body.push((location, raw.to_owned())),
+            }
+            return;
+        }
         let mut stmts = Vec::new();
-        for st in parse_line(raw) {
+        for st in parsed {
             match st {
+                Stmt::Dir(d, args) if d == "macro" => self.define(&location, &args),
+                Stmt::Dir(d, _) if d == "endm" => self.error(&location, ".endm without .macro"),
                 Stmt::Dir(d, args) if d == "include" || d == "incbin" => {
                     let name = match args.as_slice() {
                         [a] => string(a).and_then(Result::ok),
                         _ => None,
                     };
                     let Some(name) = name.map(|n| String::from_utf8_lossy(&n).into_owned()) else {
-                        errors.push(err(format!(".{d} takes one quoted file name")));
+                        self.error(&location, format!(".{d} takes one quoted file name"));
                         continue;
                     };
-                    let data = match loader(&name) {
+                    let data = match (self.loader)(&name) {
                         Ok(d) => d,
                         Err(e) => {
-                            errors.push(err(format!("{name}: {e}")));
+                            self.error(&location, format!("{name}: {e}"));
                             continue;
                         }
                     };
                     if d == "incbin" {
                         stmts.push(Stmt::Incbin(data));
                     } else if depth >= MAX_INCLUDE_DEPTH {
-                        errors.push(err("includes nested too deeply".into()));
+                        self.error(&location, "includes nested too deeply");
                     } else {
                         // Flush this line's earlier statements before the included lines.
-                        lines.push(Line { file: file.to_owned(), num, stmts: std::mem::take(&mut stmts) });
+                        self.lines.push(Line { location: location.clone(), stmts: std::mem::take(&mut stmts) });
                         let text = String::from_utf8_lossy(&data).into_owned();
-                        load(&name, &text, loader, depth + 1, lines, errors);
+                        self.source(&name, &text, depth + 1);
                     }
+                }
+                Stmt::Instr(m, args) if self.macros.contains_key(&m.to_ascii_lowercase()) => {
+                    self.lines.push(Line { location: location.clone(), stmts: std::mem::take(&mut stmts) });
+                    let mac = self.macros[&m.to_ascii_lowercase()].clone();
+                    self.expand(&location, &mac, &args, depth);
                 }
                 st => stmts.push(st),
             }
         }
-        lines.push(Line { file: file.to_owned(), num, stmts });
+        self.lines.push(Line { location, stmts });
+    }
+
+    /// `.macro NAME [PARAM, ...]`: `args` is split on commas, so the name and the first
+    /// parameter share `args[0]`.
+    fn define(&mut self, location: &str, args: &[String]) {
+        let m = match self.check_macro(args) {
+            Ok(m) => m,
+            Err(e) => {
+                self.error(location, e);
+                Macro { name: String::new(), params: Vec::new(), body: Vec::new() }
+            }
+        };
+        self.defining = Some((m, location.to_owned()));
+    }
+
+    fn check_macro(&self, args: &[String]) -> Result<Macro, String> {
+        let usage = "usage: .macro NAME [PARAM, ...]";
+        let Some(first) = args.first() else { return Err(usage.into()) };
+        let (name, p0) = first.split_once(char::is_whitespace).unwrap_or((first, ""));
+        let mut params: Vec<String> = Vec::new();
+        if !p0.trim().is_empty() || args.len() > 1 {
+            params.push(p0.trim().to_owned());
+        }
+        params.extend(args[1..].iter().cloned());
+        let whole = |s: &str| ident(s).is_some_and(|(_, rest)| rest.is_empty());
+        if !whole(name) {
+            return Err(usage.into());
+        }
+        if let Some(p) = params.iter().find(|p| !whole(p)) {
+            return Err(format!("bad macro parameter `{p}`"));
+        }
+        if let Some(p) = params.iter().enumerate().find(|(i, p)| params[..*i].contains(p)).map(|(_, p)| p) {
+            return Err(format!("macro parameter `{p}` named twice"));
+        }
+        if is_mnemonic(name) || reserved(name) {
+            return Err(format!("`{name}` is an instruction or register name"));
+        }
+        if self.macros.contains_key(&name.to_ascii_lowercase()) {
+            return Err(format!("macro `{name}` defined twice"));
+        }
+        Ok(Macro { name: name.to_owned(), params, body: Vec::new() })
+    }
+
+    fn expand(&mut self, location: &str, mac: &Macro, args: &[String], depth: usize) {
+        if args.len() != mac.params.len() {
+            let want = mac.params.len();
+            return self.error(location, format!("macro `{}` takes {want} argument(s), got {}", mac.name, args.len()));
+        }
+        if depth >= MAX_NEST_DEPTH {
+            return self.error(location, format!("macros nested too deeply (in `{}`)", mac.name));
+        }
+        self.expansions += 1;
+        let id = self.expansions;
+        for (at, raw) in &mac.body {
+            let text = substitute(raw, &mac.params, args, id);
+            self.line(format!("{location} (macro {}, {at})", mac.name), &text, depth + 1);
+        }
     }
 }
 
@@ -425,6 +587,10 @@ impl<'a> Pass<'a> {
     }
 
     fn instr(&mut self, mnemonic: &str, args: &[String]) {
+        let m = mnemonic.to_ascii_lowercase();
+        if m == "farcall" || m == "farmap" {
+            return self.far(&m, args);
+        }
         let placeholder = self.pc as i64;
         let mut ops = Vec::new();
         for a in args {
@@ -447,6 +613,57 @@ impl<'a> Pass<'a> {
             )),
             None => self.error(format!("no encoding for `{mnemonic} {}`", args.join(", "))),
         }
+    }
+
+    /// `farcall LABEL` and `farmap LABEL`.
+    fn far(&mut self, m: &str, args: &[String]) {
+        let [target] = args else { return self.error(format!("usage: {m} LABEL")) };
+        let target = target.trim();
+        if !ident(target.trim_start_matches('.')).is_some_and(|(_, rest)| rest.is_empty()) {
+            return self.error(format!("usage: {m} LABEL"));
+        }
+        let sym = self.lookup(target).cloned();
+        // The MMU for the target's window; until the label is known (lenient passes), MMU3.
+        let mmu = match &sym {
+            None if self.strict => return self.error(format!("undefined symbol `{target}`")),
+            None => "MMU3",
+            Some(Symbol { bank: None, .. }) => {
+                return self.error(format!("{m}: `{target}` is not a label in a cart bank"));
+            }
+            Some(s) => match (s.value, m) {
+                (0x6000..=0x7FFF, _) => "MMU3",
+                (0x8000..=0x9FFF, "farmap") => "MMU4",
+                (0x8000..=0x9FFF, _) => {
+                    return self.error(format!(
+                        "farcall: `{target}` is at ${:04X}; far code must sit at 6000-7FFF (MMU3): \
+                         the BIOS's interrupt code changes MMU4",
+                        s.value
+                    ));
+                }
+                (v, _) => {
+                    return self.error(format!(
+                        "{m}: `{target}` is at ${v:04X}, which is always mapped; far labels sit at {}",
+                        if m == "farcall" { "6000-7FFF" } else { "6000-9FFF" }
+                    ));
+                }
+            },
+        };
+        let window = if mmu == "MMU3" { 0x6000..0x8000 } else { 0x8000..0xA000 };
+        if window.contains(&self.pc) {
+            return self.error(format!(
+                "{m} at ${:04X} would switch {mmu}, the window this code runs in",
+                self.pc
+            ));
+        }
+        let s = |v: &str| v.to_owned();
+        let bank = format!("#bank({target})");
+        if m == "farmap" {
+            return self.instr("mov", &[s(mmu), bank]);
+        }
+        self.instr("push", &[s(mmu)]);
+        self.instr("mov", &[s(mmu), bank]);
+        self.instr("call", &[s(target)]);
+        self.instr("pop", &[s(mmu)]);
     }
 
     /// Whether a relative branch only fails because its target is too far away.
@@ -571,7 +788,7 @@ impl<'a> Pass<'a> {
 fn run<'a>(lines: &[Line], strict: bool, prev: &'a HashMap<String, Symbol>) -> Pass<'a> {
     let mut p = Pass::new(strict, prev);
     for line in lines {
-        p.location = format!("{}:{}", line.file, line.num);
+        p.location.clone_from(&line.location);
         for st in &line.stmts {
             p.stmt(st);
         }
@@ -581,12 +798,19 @@ fn run<'a>(lines: &[Line], strict: bool, prev: &'a HashMap<String, Symbol>) -> P
 
 /// Assemble `source` (named `file` in messages). `loader` reads `.include` / `.incbin` files.
 pub fn assemble(file: &str, source: &str, loader: &Loader) -> Result<Output, Vec<AsmError>> {
-    let mut lines = Vec::new();
-    let mut errors = Vec::new();
-    load(file, source, loader, 0, &mut lines, &mut errors);
-    if !errors.is_empty() {
-        return Err(errors);
+    let mut reader = Reader {
+        loader,
+        macros: HashMap::new(),
+        defining: None,
+        expansions: 0,
+        lines: Vec::new(),
+        errors: Vec::new(),
+    };
+    reader.source(file, source, 0);
+    if !reader.errors.is_empty() {
+        return Err(reader.errors);
     }
+    let lines = reader.lines;
 
     let mut prev = HashMap::new();
     for _ in 0..MAX_PASSES {
@@ -741,6 +965,103 @@ ret
                 "t.s:7: overlaps the cart header (bank $20, 4000-401F)",
             ]
         );
+    }
+
+    /// Bytes from `cpu` up to the end of the output in bank $20.
+    fn code(out: &Output, cpu: u16) -> Vec<u8> {
+        out.image[cpu as usize - 0x4000..].to_vec()
+    }
+
+    #[test]
+    fn macros_expand_with_arguments_and_unique_labels() {
+        let out = asm(
+            r"
+        .macro wait n, reg
+        mov \reg, #\n
+.w\@:   dbnz \reg, .w\@
+        .endm
+        .macro twice reg
+        WAIT 1, \reg            ; macros call macros, by any case
+        wait 2, \reg
+        .endm
+start:  twice r3
+done:   ret
+",
+        )
+        .unwrap();
+        let plain = asm("mov r3, #1\na: dbnz r3, a\nmov r3, #2\nb: dbnz r3, b\nret\n").unwrap();
+        assert_eq!(code(&out, 0x4020), code(&plain, 0x4020));
+        assert_eq!(sym(&out, "start").value, 0x4020);
+        assert_eq!(sym(&out, "done").value, 0x4028);
+        // Each expansion got its own `\@`.
+        let locals: Vec<_> = out.symbols.iter().filter(|(n, _)| n.starts_with("start.w")).collect();
+        assert_eq!(locals.len(), 2);
+    }
+
+    #[test]
+    fn macro_errors() {
+        let e = |src: &str| asm(src).unwrap_err().into_iter().map(|e| e.0).collect::<Vec<_>>();
+        assert_eq!(e(".macro m a\nnop\n"), ["t.s:1: .macro m has no .endm"]);
+        assert_eq!(e(".endm\n"), ["t.s:1: .endm without .macro"]);
+        assert_eq!(e(".macro nop\n.endm\n"), ["t.s:1: `nop` is an instruction or register name"]);
+        assert_eq!(e(".macro addw\n.endm\n"), ["t.s:1: `addw` is an instruction or register name"]);
+        assert_eq!(e(".macro m a, a\n.endm\n"), ["t.s:1: macro parameter `a` named twice"]);
+        assert_eq!(e(".macro m\n.endm\n.macro M\n.endm\n"), ["t.s:3: macro `M` defined twice"]);
+        assert_eq!(e(".macro m a\n.endm\nm 1, 2\n"), ["t.s:3: macro `m` takes 1 argument(s), got 2"]);
+        assert_eq!(e(".macro m\n.macro n\n.endm\n"), ["t.s:2: a .macro inside a .macro"]);
+        // Errors inside an expansion name the call and the macro's line.
+        assert_eq!(
+            e(".macro m x\nnop\nmov r0, \\x\n.endm\nm nowhere\n"),
+            ["t.s:5 (macro m, t.s:3): undefined symbol `nowhere`"]
+        );
+        let rec = e(".macro m\nm\n.endm\nm\n");
+        assert_eq!(rec.len(), 1);
+        assert!(rec[0].contains("macros nested too deeply (in `m`)"), "{rec:?}");
+    }
+
+    #[test]
+    fn farcall_and_farmap() {
+        let out = asm(
+            "start: farcall far\n\
+             farmap data\n\
+             farmap low\n\
+             .bank $26\n.org $6000\nfar: ret\n\
+             .bank $28\n.org $8000\ndata: .db 1\n\
+             .bank $29\n.org $6100\nlow: .db 2\n",
+        )
+        .unwrap();
+        let plain = asm(
+            "push MMU3\nmov MMU3, #$26\ncall $6000\npop MMU3\n\
+             mov MMU4, #$28\nmov MMU3, #$29\n",
+        )
+        .unwrap();
+        assert_eq!(code(&out, 0x4020)[..16], code(&plain, 0x4020)[..16]);
+        assert_eq!(code(&plain, 0x4020).len(), 16);
+    }
+
+    #[test]
+    fn farcall_errors() {
+        let e = |src: &str| asm(src).unwrap_err().into_iter().map(|e| e.0).collect::<Vec<_>>();
+        let far = ".bank $26\n.org $6000\nfar: ret\n.bank $28\n.org $8000\nhigh: ret\n";
+        assert_eq!(
+            e(&format!("farcall high\n{far}")),
+            ["t.s:1: farcall: `high` is at $8000; far code must sit at 6000-7FFF (MMU3): \
+              the BIOS's interrupt code changes MMU4"]
+        );
+        assert_eq!(
+            e(&format!(".bank $21\n.org $6100\nfarcall far\n{far}")),
+            ["t.s:3: farcall at $6100 would switch MMU3, the window this code runs in"]
+        );
+        assert_eq!(
+            e("start: farcall start\n"),
+            ["t.s:1: farcall: `start` is at $4020, which is always mapped; far labels sit at 6000-7FFF"]
+        );
+        assert_eq!(
+            e("farmap ram\n.org $E000\nram: .ds 1\n"),
+            ["t.s:1: farmap: `ram` is not a label in a cart bank"]
+        );
+        assert_eq!(e("farcall 1 + 2\n"), ["t.s:1: usage: farcall LABEL"]);
+        assert_eq!(e("farcall nowhere\n"), ["t.s:1: undefined symbol `nowhere`"]);
     }
 
     #[test]
