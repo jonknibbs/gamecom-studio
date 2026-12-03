@@ -241,7 +241,7 @@ impl App {
     fn pick_import(&mut self, kind: Kind) {
         let (title, exts): (&str, &[&str]) = match kind {
             Kind::Sprite => ("Import a sprite (PNG or Aseprite)", &["png", "aseprite", "ase"]),
-            Kind::Background => ("Import a background (a 200x160 PNG)", &["png"]),
+            Kind::Background => ("Import a background (a PNG: 200x160, or bigger to scroll)", &["png"]),
         };
         match assets_ui::pick_file(title, exts) {
             Some(Ok((name, data))) => self.import(kind, &name, data),
@@ -567,7 +567,7 @@ impl App {
         }
         for (kind, title, button, hint) in [
             (Kind::Sprite, "SPRITES", "+ Sprite", "Import a PNG sheet or an Aseprite file"),
-            (Kind::Background, "BACKGROUNDS", "+ Background", "Import a 200x160 PNG"),
+            (Kind::Background, "BACKGROUNDS", "+ Background", "Import a PNG: 200x160 for one screen, or bigger for a scene that scrolls"),
         ] {
             ui.add_space(8.0);
             ui.horizontal(|ui| {

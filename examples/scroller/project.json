@@ -1,0 +1,31 @@
+{
+  "$schema": "../../schemas/project.schema.json",
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "LONG WALK",
+    "programId": "0000"
+  },
+  "start": {
+    "scene": "sc_trail",
+    "x": 24,
+    "y": 144,
+    "direction": "right"
+  },
+  "player": {
+    "sprite": "sp_hero",
+    "speed": 1.25,
+    "platform": {
+      "jumpHeight": 30,
+      "gravity": 0.25,
+      "maxFall": 4
+    }
+  },
+  "variables": {
+    "v_falls": {
+      "name": "falls",
+      "kind": "number",
+      "description": "Times a slug sent the hero back."
+    }
+  }
+}

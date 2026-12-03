@@ -14,8 +14,8 @@ ACTOR_SIZE = 32
 ; Actor fields (offsets into an actor record)
 A_FLAGS = 0                     ; F_* bits
 A_SPRITE = 1                    ; sprite id (index into `sprites`)
-A_X = 2                         ; hitbox top-left, 8.8 fixed point, big-endian:
-A_Y = 4                         ;   pixel at A_X, fraction at A_X+1
+A_X = 2                         ; hitbox top-left: the pixel's low byte, then a fraction
+A_Y = 4                         ;   (the high bytes are A_XH, A_YH: 16-bit world pixels)
 A_RECT0 = 6                     ; x, y, w, h last drawn on page 0 (w = 0: nothing drawn)
 A_RECT1 = 10                    ; the same for page 1
 A_ANIM = 14                     ; animation id (ANIM_*)
@@ -25,7 +25,7 @@ A_TIMER = 17                    ; ticks left on this step
 A_FRAME = 18                    ; frame index (into `frames`) being shown
 A_MIRROR = 19                   ; 1: draw mirrored left-right
 A_SCRIPT = 20                   ; script run when the player talks to it (word, 0: none)
-A_TX = 22                       ; where a scripted move is going
+A_TX = 22                       ; where a scripted move is going (low bytes; A_TXH, A_TYH)
 A_TY = 23
 A_VARS = 24                     ; 4 actor variables (words)
 ; More of each actor's fields, in a second table with the same stride, A_EXT bytes on
@@ -57,6 +57,10 @@ A_MTIMER = A_EXT + 23           ; MOVE_WANDER: ticks until it chooses again
 A_MDIR = A_EXT + 24             ; the way it walks by itself ($FF: it stands); a projectile:
                                 ; the way it flies (DIR_*, the diagonals too); zigzag: bit 0
                                 ; set while it sways the negative way
+A_XH = A_EXT + 25               ; the high bytes of its position (A_X, A_Y) and of where a
+A_YH = A_EXT + 26               ;   scripted walk goes (A_TX, A_TY)
+A_TXH = A_EXT + 27
+A_TYH = A_EXT + 28
 
 MOVE_WANDER = 1                 ; random steps
 MOVE_FOLLOW = 2                 ; walks towards the player
@@ -147,8 +151,8 @@ pad2_new:   .ds 1
 scene_grid: .ds 2               ; the scene's collision grid (GRID_W x GRID_H bytes)
 scene_trigs: .ds 2              ; the scene's triggers (count, then TRIG_SIZE bytes each)
 next_scene: .ds 2               ; scene to change to after this tick (0: none)
-next_x:     .ds 1               ; where the player arrives in it
-next_y:     .ds 1
+next_x:     .ds 2               ; where the player arrives in it (its hitbox, words)
+next_y:     .ds 2
 grid_cx0:   .ds 1               ; grid_hit's cell range
 grid_cx1:   .ds 1
 grid_cy1:   .ds 1
@@ -193,6 +197,40 @@ plat_y:     .ds 1               ; its y before a pixel's move
 player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
 hit_now:    .ds 2               ; check_hits: the actors touching this one now
 hit_new:    .ds 2               ; and those that weren't last tick
+box_x:      .ds 2               ; the box: a rectangle in the world, 16-bit x and y
+box_y:      .ds 2               ;   (big-endian), then its width and height (bytes)
+box_w:      .ds 1
+box_h:      .ds 1
+rect_x:     .ds 2               ; box_vs's other rectangle: x, y, w, h, all words
+rect_y:     .ds 2
+rect_w:     .ds 2
+rect_h:     .ds 2
+cam_x:      .ds 2               ; the camera: the world pixel at the screen's top-left
+cam_y:      .ds 2
+page_cam:   .ds 8               ; the camera each VRAM page was last drawn with (x, y)
+scene_w:    .ds 2               ; the scene's size in pixels
+scene_h:    .ds 2
+grid_w:     .ds 1               ; and in collision cells
+grid_h:     .ds 1
+grid_bank:  .ds 1               ; the memory bank of its collision grid (at scene_grid)
+bg_cols:    .ds 1               ; its background's 256x256 blocks across
+bg_blocks:  .ds 2               ; the blocks' image banks, row by row (in scene_ram)
+bl_x:       .ds 1               ; bg_blit: the screen rectangle left to copy,
+bl_w:       .ds 1
+bl_y:       .ds 1
+bl_h:       .ds 1
+bl_y0:      .ds 1               ;   its top and height,
+bl_h0:      .ds 1
+bl_pw:      .ds 1               ;   this piece's width,
+bl_lx:      .ds 1               ;   its x in its block,
+bl_bx:      .ds 1               ;   and its block column,
+bl_page:    .ds 1               ;   and the page (DMVP)
+dr_sx:      .ds 1               ; render: the frame's visible part: first source line,
+dr_sy:      .ds 1               ;   first source row,
+dr_w:       .ds 1               ;   width and height,
+dr_h:       .ds 1
+dr_x:       .ds 1               ;   and screen position
+dr_y:       .ds 1
 shot_wait:  .ds 1               ; ticks until a shmup's player can fire again
 launch_spr: .ds 1               ; launch: the projectile's sprite,
 launch_dir: .ds 1               ;   its way ($FF: the launcher's facing),
@@ -222,8 +260,6 @@ ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)
 actor_ext_end:
-SCENE_MAX = 512                 ; the most bytes a scene's data takes
+SCENE_MAX = 1024                ; the most bytes a scene's data takes
         .org $EB00
-grid_ram:   .ds 25 * 20         ; the scene's collision grid (GRID_W x GRID_H), copied at its start
-        .org $ED00
 scene_ram:  .ds SCENE_MAX       ; the scene's data, copied at its start

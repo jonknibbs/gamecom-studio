@@ -91,7 +91,8 @@ fn a_script_made_with_events_runs() {
             c.frame();
         }
     };
-    let text_open = |c: &Console| c.sys.peek(0xE019) != 0;
+    let open_at = b.label("text_open").unwrap();
+    let text_open = |c: &Console| c.sys.peek(open_at) != 0;
     // Close the text box: A until it's gone.
     let close = |c: &mut Console| {
         for _ in 0..10 {

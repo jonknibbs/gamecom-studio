@@ -44,15 +44,28 @@ they swap. All drawing is DMA from ROM image banks.
 - **Coordinates.** VRAM line *n* is screen column *n*, so a DMA rectangle's "x" is screen y
   and its "y" is screen x. `gfx.s` takes screen coordinates and swaps them.
 - **Image banks.** A 16 KiB image bank (DMBR *n* = cart memory banks 2*n* and 2*n*+1) is 256
-  lines of 64 bytes. A background takes lines 0-199 and bytes 0-39 (screen 200x160). The
-  remaining 96x200 strip and lines 200-255 hold sprite frames.
-- **Each frame**, on the back page: first restore every rectangle an actor covered the last
-  time this page was drawn (two frames ago) from the background, with an opaque blit. Then
-  draw every visible actor with a transparent blit (pen 0 is transparent). Each actor keeps
-  its last drawn rectangle per page.
+  lines of 64 bytes: 256x256 pixels. A background is in **blocks** of 256x256, an image bank
+  each, row by row (the scene's data lists their banks); a one-screen background is one
+  block, lines 0-199 and bytes 0-39, and the rest of a block's bank holds sprite frames.
+- **The camera** (`cam_x`, `cam_y`: the world pixel at the screen's top-left) centres the
+  player's hitbox, kept inside the scene; it stays put while the text box is open or with no
+  player (a one-screen scene's camera is always 0, 0).
+- **Each frame**, on the back page: if the page was last drawn with another camera, the whole
+  background is drawn again (`bg_blit`: a block's column is the world x's high byte and the
+  x in it the low byte, the same down, so a screen takes at most four blits) and what the
+  actors drew there is forgotten; else every rectangle an actor covered the last time this
+  page was drawn (two frames ago) is restored, with an opaque blit. Then every visible actor
+  is drawn with a transparent blit (pen 0 is transparent), **cut at the screen's edges** (a
+  mirrored frame's source is cut from its far end). Each actor keeps its last drawn
+  rectangle per page. While the camera moves, every frame redraws the screen: in the
+  emulator's DMA model that still takes under a frame (`tests/scrolling.rs`: 300 pictures in
+  300 frames, scrolling a 2040-pixel scene); hardware numbers wait for the calibration ROM.
 - **DMA call.** As the BIOS blit routine does: mask every interrupt but DMA, write DMC,
   `halt`, clear the DMA request, restore the masks.
-- Actors are kept fully on screen; flip-screen scenes never scroll.
+- **Positions** are 16-bit world pixels: an actor's low bytes stay at `A_X` and `A_Y` (with a
+  fraction after each) and the high bytes are `A_XH`, `A_YH`. Collision, talking, hits,
+  triggers and moves test rectangles through the **box** (`box_x`, `box_y`, `box_w`,
+  `box_h` in RAM; `box_vs`, `box_grid`, `box_overlaps`).
 
 ## Input
 
@@ -83,8 +96,7 @@ script (owned by the scene). Holding the stylus down is one tap.
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
-| `EB00-ECF3` | the scene's collision grid, copied from its bank as the scene starts |
-| `ED00-EEFF` | the scene's data, copied the same way (at most `SCENE_MAX`, 512 bytes) |
+| `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -92,8 +104,8 @@ Actor layout, offsets in `ram.s`:
 |---|---|---|
 | 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script, 5 gravity (a platformer's player, and its actors that walk by themselves), 6 a shmup's player |
 | 1 | 1 | sprite id |
-| 2 | 2 | x of the hitbox's top-left, 8.8 fixed point (pixel in the high byte) |
-| 4 | 2 | y, 8.8 |
+| 2 | 2 | x of the hitbox's top-left: the pixel's low byte (the high byte is `A_XH`), then a fraction |
+| 4 | 2 | y, the same (`A_YH`) |
 | 6 | 4 | rectangle last drawn on page 0: x, y, w, h (w=0: none) |
 | 10 | 4 | rectangle last drawn on page 1 |
 | 14 | 1 | animation id (0 idle, 1 walk) |
@@ -103,7 +115,7 @@ Actor layout, offsets in `ram.s`:
 | 18 | 1 | frame being shown |
 | 19 | 1 | 1: drawn mirrored |
 | 20 | 2 | talk script (0: none) |
-| 22 | 2 | target of a scripted walk: x, y |
+| 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`) |
 | 24 | 8 | 4 actor variables (words) |
 
 The other fields (`A_EXT` + offset, so the same register reaches them):
@@ -130,6 +142,8 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels |
 | 23 | 1 | wander: ticks until it chooses again |
 | 24 | 1 | the way it walks by itself (`$FF`: it stands); a projectile's way (`DIR_*`, the diagonals 4-7 too); a zigzag's sway (bit 0: the negative way) |
+| 25, 26 | 1 each | the high bytes of its x and y (16-bit world pixels) |
+| 27, 28 | 1 each | the high bytes of a scripted walk's target |
 
 ## Data (ROM)
 
@@ -144,8 +158,9 @@ MMU2 and MMU3. Scripts, their strings, scene data and collision grids are in **d
 referred to by its **far pointer**, three bytes in the engine's banks (the memory bank, then
 the address; `farptr` in `ram.s`), so every script reference in the formats below is the
 address of a far pointer. A thread keeps its script's bank and `vm_run` maps it; CALL takes
-a far pointer and saves the caller's bank with the return address. A scene's data and grid
-are copied into RAM as it starts, so collision, triggers and taps read RAM. In the emulator
+a far pointer and saves the caller's bank with the return address. A scene's data is copied
+into RAM as it starts; its collision grid stays in its bank, mapped at MMU4 at the start of
+each tick's logic (scripts run after, each mapping its own bank). In the emulator
 nothing but the sample interrupt (which puts it back) changes MMU4 while a game runs: a
 probe set it and ran 600 frames, through ten clock-timer interrupts, and it kept its value
 (2026-12-03). The engine maps it again before every read regardless.
@@ -158,18 +173,21 @@ carries over from tick to tick), and for platformers `GRAVITY`, `JUMP_VY`, `MAX_
 them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHOT_COOLDOWN`
 (Shmups, below; `SHOT_SPRITE` `$FF`: no shot).
 
-- **Scene** (in a data bank): its size (word: the bytes after it), background image bank
-  (DMBR); collision grid (far pointer); init script (word, 0: none); triggers (count, at most 16, then 8 bytes each: x, y, w, h, enter script word, leave
-  script word, 0: none); actors (count, then flags, sprite, x, y, facing and talk script word
-  each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
+- **Scene** (in a data bank): its size (word: the bytes after it); its width and height in
+  pixels (words, multiples of 8, from 200x160 up to 2040x2040); its background's blocks across
+  (byte), then their image banks (DMBR) row by row; collision grid (far pointer); init script
+  (word, 0: none); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
+  script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
+  facing and talk script word each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
 most 32, then 6 bytes each: column, row, columns, rows, tap script word). Actor 0 is the
 player; a point-and-click scene's player record is inactive (flags 0), so nothing moves,
 draws, talks or steps on triggers as the player. When the player's hitbox comes to overlap a trigger, its
   enter script starts (owned by the scene); when it stops overlapping, its leave script
   does. The triggers the player is in when a scene starts don't fire. A door is a trigger
   whose enter script changes scene.
-- **Collision grid:** 25x20 cells of 8x8 pixels, one byte each, row by row (500 bytes): 0
-  open, 1 solid, 2 one-way and 3 ladder (both open except to a platformer's player).
+- **Collision grid:** a cell for each 8x8 pixels of the scene (25x20 for one screen), one byte
+  each, row by row, at most 8 KiB: 0 open, 1 solid, 2 one-way and 3 ladder (both open except
+  to a platformer's player).
 - **Sprite:** hitbox width and height, the hitbox's offset from the actor's origin (x, y,
   signed), animation count (at most 32), then for each animation four animation pointers:
   down, up, right, left. Animation 0 is the one the actor stands with and 1 the one it walks
@@ -186,8 +204,7 @@ draws, talks or steps on triggers as the player. When the player's hitbox comes 
 - **Frame events:** a list of `FE_SOUND` + effect (word), `FE_SIGNAL` + signal (byte) and
   `FE_PALETTE` + DMPL + ticks, ending with `FE_END` (0).
 - **Frame (8 bytes):** image bank, sheet x, sheet y, w, h, dx, dy (signed offset from the
-  hitbox's top-left to the frame's top-left), padding. A frame's drawn position is kept on
-  screen.
+  hitbox's top-left to the frame's top-left), padding. What falls off the screen is cut.
 
 **Packing constraint:** the security check 2 byte has to stay unused. For program id *p*, row
 `checksum(p) & 15` of the table names three file offsets (all below `0x8C00`). At least one
@@ -434,6 +451,20 @@ hitting an enemy in their group and not a hidden one, a zigzag swaying 16 pixels
 and back in at the top, a fly crossing the screen through a wall and wrapping, a diagonal
 projectile, and the compiler's checks. `examples/shmup` (Saucers) has zigzagging saucers and a
 dart that drop bombs, a score and lives.
+
+## Scrolling (phase 7)
+
+Any scene can be larger than the screen: it takes its background's size (Drawing, above), and
+everything in it lives in 16-bit world pixels: actors, triggers, walls, scripted moves,
+projectiles (which leave at the scene's edges), and fly and zigzag actors (which wrap round
+them). Touch stays in screen cells. Scripts give and get world positions (APOSV, AMOVEV,
+SCENEV, AGET; APOS, AMOVE and SCENE take bytes, for the first 256 pixels).
+
+`crates/gc-studio/tests/scrolling.rs` compares the whole screen with the background at the
+camera plus the actors: the camera following the player across a 600x160 scene and stopping
+at its ends, a wall at x 480, the view across the corner of four blocks in a 520x520 scene,
+an actor cut at the screen's left edge, talking to an actor and a trigger past x 512, and how
+fast it draws while scrolling. `examples/scroller` is an 800x160 platformer trail.
 
 ## Saves (`engine/save.s`)
 

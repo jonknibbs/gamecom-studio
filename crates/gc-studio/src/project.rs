@@ -11,6 +11,11 @@ pub const SCREEN_W: i32 = 200;
 pub const SCREEN_H: i32 = 160;
 pub const GRID_W: usize = 25;
 pub const GRID_H: usize = 20;
+/// The most collision cells across or down (2040 pixels: the engine keeps a cell's column and
+/// row in a byte).
+pub const MAX_CELLS: usize = 255;
+/// The most bytes of collision (one data bank).
+pub const MAX_GRID: usize = 0x2000;
 
 /// A JSON value and where it is, for error messages.
 #[derive(Clone)]
@@ -175,8 +180,11 @@ pub struct Scene {
     pub file: String,
     pub id: String,
     pub background: String,
-    /// GRID_W x GRID_H cells, row by row, 1 = solid.
+    /// `grid_cols` x `grid_rows` cells, row by row (CELL_*). Empty when the scene has no
+    /// collision: open cells the size of its background.
     pub grid: Vec<u8>,
+    pub grid_cols: usize,
+    pub grid_rows: usize,
     pub vars: Vec<(String, i32)>,
     pub actors: Vec<Actor>,
     pub triggers: Vec<Trigger>,
@@ -838,19 +846,25 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     if touch_regions.len() > 32 {
         return Err(n.err("a scene has at most 32 touch regions"));
     }
-    let mut grid = vec![0u8; GRID_W * GRID_H];
+    let (mut grid, mut grid_cols, mut grid_rows) = (vec![], 0, 0);
     if let Some(c) = n.get("collision") {
         let rows = c.arr()?;
-        if rows.len() != GRID_H {
-            return Err(c.err(format!("a 200x160 scene has {GRID_H} rows of collision, not {}", rows.len())));
+        if rows.is_empty() || rows.len() > MAX_CELLS {
+            return Err(c.err(format!("the collision has 1 to {MAX_CELLS} rows, one per 8 pixels of the background's height")));
         }
+        grid_rows = rows.len();
         for (y, row) in rows.iter().enumerate() {
             let s = row.str()?;
-            if s.len() != GRID_W {
-                return Err(row.err(format!("a row has {GRID_W} cells, not {}", s.len())));
+            if y == 0 {
+                grid_cols = s.len();
+                if !(1..=MAX_CELLS).contains(&grid_cols) {
+                    return Err(row.err(format!("a row has 1 to {MAX_CELLS} cells, one per 8 pixels of the background's width")));
+                }
+            } else if s.len() != grid_cols {
+                return Err(row.err(format!("every row has the same number of cells: the first has {grid_cols}, this one {}", s.len())));
             }
-            for (x, ch) in s.bytes().enumerate() {
-                grid[y * GRID_W + x] = match ch {
+            for ch in s.bytes() {
+                grid.push(match ch {
                     b'.' => 0,
                     b'#' => CELL_SOLID,
                     b'-' | b'H' if kind != SceneKind::Platformer => {
@@ -863,7 +877,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                     b'-' => CELL_ONEWAY,
                     b'H' => CELL_LADDER,
                     _ => return Err(row.err(format!("unknown cell '{}'", ch as char))),
-                };
+                });
             }
         }
     }
@@ -948,6 +962,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         id: n.req("id")?.str()?.to_owned(),
         background: n.req("background")?.str()?.to_owned(),
         grid,
+        grid_cols,
+        grid_rows,
         vars: local_vars(n, 32)?,
         actors,
         triggers,

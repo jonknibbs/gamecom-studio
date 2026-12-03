@@ -62,8 +62,9 @@ pub fn show(ui: &mut Ui, h: &mut History) {
         ui.end_row();
 
         ui.label("Starting point");
+        let (sw, sh) = crate::model::scene_by_id(&p, &start).map_or((200, 160), |s| crate::model::scene_size(&p, &s.scene));
         ui.horizontal(|ui| {
-            for (k, max) in [("x", 199), ("y", 159)] {
+            for (k, max) in [("x", sw as i64 - 1), ("y", sh as i64 - 1)] {
                 let mut v = j["start"][k].as_i64().unwrap_or(0);
                 let l = ui.label(k).id;
                 if ui.add(DragValue::new(&mut v).range(0..=max)).labelled_by(l).changed() {

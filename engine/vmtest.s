@@ -43,14 +43,19 @@ fp_locker:   farptr t_locker
 
 scene:
         .dw scene_end - scene - 2
-        .db ROOM
+        .dw SCREEN_W, SCREEN_H
+        .db 1, ROOM
         farptr room_grid
         .dw fp_init
         .db 0                   ; no triggers
         .db 2
-        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 110, DIR_DOWN    ; drawn at y 100-115: under the box's top edge
+        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO
+        .dw 40, 110             ; drawn at y 100-115: under the box's top edge
+        .db DIR_DOWN
         .dw 0
-        .db F_ACTIVE | F_VISIBLE, SPR_MAN, 100, 20, DIR_DOWN
+        .db F_ACTIVE | F_VISIBLE, SPR_MAN
+        .dw 100, 20
+        .db DIR_DOWN
         .dw 0
         .dw 0                   ; touch: none
         .db 0

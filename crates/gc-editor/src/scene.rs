@@ -8,7 +8,7 @@ use crate::history::History;
 use crate::images::{Images, color_image, frame_rect, standing_frame};
 use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, TOUCH_SLOTS, TRIGGER_SLOTS};
 use crate::expr::Place;
-use crate::model::{self, DIRS, Door, GRID_H, GRID_W, Owner, Speech};
+use crate::model::{self, DIRS, Door, Owner, Speech};
 use crate::project::Project;
 use crate::script_ui::{self, ScriptUi};
 use crate::variables;
@@ -183,7 +183,8 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         });
         // Fit leaves room for the help line and a problem under the canvas.
         let room = ui.available_size() - vec2(0.0, 48.0);
-        let fit = (room.x / 200.0).min(room.y / 160.0).floor().clamp(1.0, 6.0);
+        let (sw, sh) = model::scene_size(&p, &scene);
+        let fit = (room.x / sw as f32).min(room.y / sh as f32).floor().clamp(1.0, 6.0);
         let z = st.zoom.unwrap_or(fit);
         egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z));
         ui.weak(if st.tool == Tool::Walls && scene["type"] == "platformer" { PLATFORM_WALLS_HELP } else { help(st.tool) });
@@ -254,7 +255,9 @@ fn canvas(
     z: f32,
 ) {
     // A fixed id, so the canvas keeps its click and drag state from frame to frame.
-    let (area, _) = ui.allocate_exact_size(vec2(200.0 * z, 160.0 * z), Sense::hover());
+    let (sw, sh) = model::scene_size(p, scene);
+    let (cols, rows) = (sw / 8, sh / 8);
+    let (area, _) = ui.allocate_exact_size(vec2(sw as f32 * z, sh as f32 * z), Sense::hover());
     let resp = ui.interact(area, egui::Id::unique(("scene-canvas", &st.scene)), Sense::click_and_drag());
     let painter = ui.painter_at(area);
     let o = resp.rect.min;
@@ -284,8 +287,8 @@ fn canvas(
     if st.show_walls {
         let platform = Color32::from_rgb(240, 160, 30);
         let ladder = Stroke::new(z.max(1.0), Color32::from_rgb(60, 200, 90));
-        for cy in 0..GRID_H {
-            for cx in 0..GRID_W {
+        for cy in 0..rows {
+            for cx in 0..cols {
                 let (x, y) = (cx as i64 * 8, cy as i64 * 8);
                 match model::cell(scene, cx, cy) {
                     model::WALL => {
@@ -386,7 +389,9 @@ fn canvas(
     }
 
     // The pointer, in scene pixels.
-    let at = |pos: Pos2| (((pos.x - o.x) / z).floor().clamp(0.0, 199.0) as i64, ((pos.y - o.y) / z).floor().clamp(0.0, 159.0) as i64);
+    let at = |pos: Pos2| {
+        (((pos.x - o.x) / z).floor().clamp(0.0, sw as f32 - 1.0) as i64, ((pos.y - o.y) / z).floor().clamp(0.0, sh as f32 - 1.0) as i64)
+    };
     if st.tool == Tool::PlayHere
         && let Some(pos) = resp.hover_pos()
     {
@@ -410,7 +415,10 @@ fn canvas(
             Tool::Walls => {
                 let (cx, cy) = (x as usize / 8, y as usize / 8);
                 let paint = if model::cell(scene, cx, cy) == st.brush { model::OPEN } else { st.brush };
-                h.apply(model::update_scene(p, &sid, |s| model::set_cell_to(s, cx, cy, paint)), Some(&format!("walls:{}", st.strokes)));
+                h.apply(model::update_scene(p, &sid, |s| {
+                    model::fit_collision(s, cols, rows);
+                    model::set_cell_to(s, cx, cy, paint)
+                }), Some(&format!("walls:{}", st.strokes)));
                 st.drag = Some(Drag::Walls(paint));
             }
             Tool::Trigger => {
@@ -469,7 +477,10 @@ fn canvas(
                 // Rubbing out takes only the brush's kind of cell.
                 let cur = model::cell(scene, cx, cy);
                 if cur != *paint && (*paint != model::OPEN || cur == st.brush) {
-                    h.apply(model::update_scene(p, &sid, |s| model::set_cell_to(s, cx, cy, *paint)), Some(&format!("walls:{}", st.strokes)));
+                    h.apply(model::update_scene(p, &sid, |s| {
+                        model::fit_collision(s, cols, rows);
+                        model::set_cell_to(s, cx, cy, *paint)
+                    }), Some(&format!("walls:{}", st.strokes)));
                 }
             }
             Drag::Trigger(x0, y0) => st.preview = Some(((*x0).min(x), (*y0).min(y), (x - x0).abs() + 1, (y - y0).abs() + 1)),
@@ -501,7 +512,7 @@ fn canvas(
                         s["triggers"][id]["rect"]["x"] = nx.max(0).into();
                         s["triggers"][id]["rect"]["y"] = ny.max(0).into();
                     }),
-                    Sel::Arrival { from, trigger } => model::set_door(p, from, trigger, Some((&sid, nx.clamp(0, 199), ny.clamp(0, 159)))),
+                    Sel::Arrival { from, trigger } => model::set_door(p, from, trigger, Some((&sid, nx.clamp(0, sw as i64 - 1), ny.clamp(0, sh as i64 - 1)))),
                     Sel::Touch(id) => {
                         // The cell nearest the dragged top-left corner.
                         let (c, r) = model::touch_cell(nx + 7, ny + 8);
@@ -566,6 +577,8 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
     let sid = st.scene.clone();
     let at = |actor: Option<&str>| Place { scene: Some(sid.clone()), actor: actor.map(str::to_owned), custom: None };
     let err = ui.visuals().error_fg_color;
+    let (sw, sh) = model::scene_size(p, scene);
+    let (sw, sh) = (sw as i64, sh as i64);
     match st.sel.clone() {
         Some(Sel::Actor(id)) if scene["actors"].get(&id).is_some() => {
             let a = &scene["actors"][&id];
@@ -590,10 +603,10 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 }
             }).response.labelled_by(lc2);
             ui.horizontal(|ui| {
-                if let Some(v) = num(ui, "x", a["x"].as_i64().unwrap_or(0), -64..=263) {
+                if let Some(v) = num(ui, "x", a["x"].as_i64().unwrap_or(0), -64..=sw + 63) {
                     set(h, "x", &|a| a["x"] = v.into());
                 }
-                if let Some(v) = num(ui, "y", a["y"].as_i64().unwrap_or(0), -64..=223) {
+                if let Some(v) = num(ui, "y", a["y"].as_i64().unwrap_or(0), -64..=sh + 63) {
                     set(h, "y", &|a| a["y"] = v.into());
                 }
             });
@@ -726,14 +739,14 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
             }
             let g = |k: &str| t["rect"][k].as_i64().unwrap_or(0);
             ui.horizontal(|ui| {
-                for (k, r) in [("x", 0..=199), ("y", 0..=159)] {
+                for (k, r) in [("x", 0..=sw - 1), ("y", 0..=sh - 1)] {
                     if let Some(v) = num(ui, k, g(k), r) {
                         set(h, k, &|t| t["rect"][k] = v.into());
                     }
                 }
             });
             ui.horizontal(|ui| {
-                for (k, r) in [("w", 1..=200), ("h", 1..=160)] {
+                for (k, r) in [("w", 1..=sw), ("h", 1..=sh)] {
                     if let Some(v) = num(ui, k, g(k), r) {
                         set(h, k, &|t| t["rect"][k] = v.into());
                     }
@@ -764,12 +777,13 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                         }
                     }).response.labelled_by(lc4);
                     if let Some(to) = &to {
+                        let (tw, th) = model::scene_by_id(p, to).map_or((200, 160), |t| model::scene_size(p, &t.scene));
                         ui.horizontal(|ui| {
                             ui.label("arriving at");
-                            if let Some(v) = num(ui, "x", ax, 0..=199) {
+                            if let Some(v) = num(ui, "x", ax, 0..=tw as i64 - 1) {
                                 h.apply(model::set_door(p, &sid, &id, Some((to, v, ay))), Some(&format!("door:{id}:x")));
                             }
-                            if let Some(v) = num(ui, "y", ay, 0..=159) {
+                            if let Some(v) = num(ui, "y", ay, 0..=th as i64 - 1) {
                                 h.apply(model::set_door(p, &sid, &id, Some((to, ax, v))), Some(&format!("door:{id}:y")));
                             }
                         });
@@ -832,10 +846,10 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
             let door = model::scene_by_id(p, &from).and_then(|s| s.scene["triggers"][&trigger]["name"].as_str().map(str::to_owned)).unwrap_or_default();
             ui.weak(format!("The player arrives here through {door} in {}. Drag it to move it.", a.from_name));
             ui.horizontal(|ui| {
-                if let Some(v) = num(ui, "x", a.x, 0..=199) {
+                if let Some(v) = num(ui, "x", a.x, 0..=sw - 1) {
                     h.apply(model::set_door(p, &from, &trigger, Some((&sid, v, a.y))), Some(&format!("door:{trigger}:x")));
                 }
-                if let Some(v) = num(ui, "y", a.y, 0..=159) {
+                if let Some(v) = num(ui, "y", a.y, 0..=sh - 1) {
                     h.apply(model::set_door(p, &from, &trigger, Some((&sid, a.x, v))), Some(&format!("door:{trigger}:y")));
                 }
             });
@@ -845,7 +859,7 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
             ui.weak("The player starts the game here. Drag it to move it.");
             let j = model::project_json(p);
             ui.horizontal(|ui| {
-                for (k, r) in [("x", 0..=199), ("y", 0..=159)] {
+                for (k, r) in [("x", 0..=sw - 1), ("y", 0..=sh - 1)] {
                     if let Some(v) = num(ui, k, j["start"][k].as_i64().unwrap_or(0), r) {
                         h.apply(model::update_project_json(p, |j| j["start"][k] = v.into()), Some(&format!("start:{k}")));
                     }
@@ -876,7 +890,14 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 for b in &bgs {
                     let id = b["id"].as_str().unwrap_or("").to_owned();
                     if ui.selectable_label(id == cur, b["name"].as_str().unwrap_or(&id)).clicked() {
-                        h.apply(model::update_scene(p, &sid, |s| s["background"] = id.clone().into()), None);
+                                let (w, h2) = model::background_size(p, &id);
+                        h.apply(
+                            model::update_scene(p, &sid, |s| {
+                                s["background"] = id.clone().into();
+                                model::fit_collision(s, w / 8, h2 / 8);
+                            }),
+                            None,
+                        );
                     }
                 }
             }).response.labelled_by(lc6);

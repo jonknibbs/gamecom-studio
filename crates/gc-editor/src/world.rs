@@ -5,7 +5,7 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, V
 
 use crate::history::History;
 use crate::images::{Images, color_image};
-use crate::model::{Door, backgrounds, door_of, project_json, scenes, update_scene};
+use crate::model::{Door, backgrounds, door_of, project_json, scene_size, scenes, update_scene};
 
 const SCALE: f32 = 0.5;
 
@@ -36,7 +36,13 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
     let pos = |s: &serde_json::Value| vec2(s["world"]["x"].as_f64().unwrap_or(0.0) as f32, s["world"]["y"].as_f64().unwrap_or(0.0) as f32);
     let min = all.iter().map(|s| pos(&s.scene)).fold(Vec2::ZERO, |a, b| a.min(b));
     let max = all.iter().map(|s| pos(&s.scene)).fold(Vec2::ZERO, |a, b| a.max(b));
-    let size = (max - min + vec2(200.0, 180.0)) * SCALE + vec2(40.0, 40.0);
+    // Room for the biggest scene past the furthest one.
+    let biggest = all.iter().map(|s| {
+        let (w, h) = scene_size(&p, &s.scene);
+        vec2(w as f32, h as f32 + 20.0)
+    });
+    let biggest = biggest.fold(vec2(200.0, 180.0), |a, b| a.max(b));
+    let size = (max - min + biggest) * SCALE + vec2(40.0, 40.0);
     egui::ScrollArea::both().show(ui, |ui| {
         let (resp, painter) = ui.allocate_painter(size, Sense::hover());
         let origin = resp.rect.min + vec2(20.0, 20.0);
@@ -44,7 +50,8 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
         let bgs = backgrounds(&p);
         let mut tiles: Vec<(String, Rect)> = vec![];
         for s in &all {
-            let r = Rect::from_min_size(at(pos(&s.scene)), vec2(200.0, 160.0) * SCALE);
+            let (w, h) = scene_size(&p, &s.scene);
+            let r = Rect::from_min_size(at(pos(&s.scene)), vec2(w as f32, h as f32) * SCALE);
             tiles.push((s.id().to_owned(), r));
             let bg = bgs.iter().find(|b| b["id"] == s.scene["background"]);
             let tex = bg.and_then(|b| {

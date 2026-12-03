@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.gcstudio.invalid/v1/scene.schema.json",
   "title": "Game.com Studio scene (scenes/*.json)",
-  "description": "One screen (or, once scrolling exists, one area). The scene's size is its background's size.",
+  "description": "One screen or a larger area that scrolls: the scene's size is its background's size.",
   "type": "object",
   "properties": {
     "$schema": { "type": "string" },
@@ -20,11 +20,11 @@
     },
     "background": { "$ref": "common.schema.json#/$defs/id" },
     "collision": {
-      "description": "Cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid; in platformer scenes also '-' one-way (stood on from above, passed through from below and the sides) and 'H' ladder (climbed; its top is stood on). A 200x160 scene has 20 rows of 25.",
+      "description": "Cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid; in platformer scenes also '-' one-way (stood on from above, passed through from below and the sides) and 'H' ladder (climbed; its top is stood on). A scene is its background's size: 200x160 (20 rows of 25) for one screen, up to 2040x2040 (255 rows of 255) for one that scrolls, at most 8 KiB of cells.",
       "type": "array",
-      "items": { "type": "string", "pattern": "^[.#H-]{1,128}$" },
+      "items": { "type": "string", "pattern": "^[.#H-]{1,255}$" },
       "minItems": 1,
-      "maxItems": 128
+      "maxItems": 255
     },
     "variables": {
       "description": "Scene variables, keyed by id. Reset to their initial values on entering the scene.",

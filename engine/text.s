@@ -185,20 +185,14 @@ close_text:
         ret
 
 restore_box:
-        mov r4, bg_bank
-        mov DMBR, r4
-        mov DMX1, #BOX_Y
-        mov DMX2, #BOX_Y
-        clr DMY1
-        clr DMY2
-        mov DMDX, #BOX_H - 1
-        mov DMDY, #SCREEN_W - 1
-        mov DMPL, #PALETTE
-        mov r4, r0
+        mov r4, r0              ; page r0, for the camera (engine.s, bg_blit)
         sll r4
-        mov DMVP, r4
-        mov r7, #DMC_OPAQUE
-        jmp dma_go
+        mov bl_page, r4
+        clr r0
+        mov r1, #BOX_Y
+        mov r2, #SCREEN_W
+        mov r3, #BOX_H
+        jmp bg_blit
 
 ; ---------------------------------------------------------------- choices
 ; A choice is a string whose first line is the prompt and whose next lines (1 or 2) are

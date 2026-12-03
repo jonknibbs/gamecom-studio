@@ -48,9 +48,9 @@ fn a_two_room_game_made_in_the_editor_builds_and_plays() {
     assert!(through, "through the door");
     assert_eq!(x(&c), 25, "arrived at 30 (origin), hitbox 5 to the left");
     hold(&mut c, gc_core::button::RIGHT, 120); // on, into the NPC
-    assert_eq!(c.sys.peek(0xE019), 0, "no text yet");
+    assert_eq!(c.sys.peek(b.label("text_open").unwrap()), 0, "no text yet");
     hold(&mut c, gc_core::button::A, 2);
-    assert_ne!(c.sys.peek(0xE019), 0, "the text box is open");
+    assert_ne!(c.sys.peek(b.label("text_open").unwrap()), 0, "the text box is open");
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn play_from_here_starts_in_the_scene_being_edited() {
     for _ in 0..4 {
         c.frame();
     }
-    assert_ne!(c.sys.peek(0xE019), 0, "the garden's text box is open");
+    assert_ne!(c.sys.peek(b.label("text_open").unwrap()), 0, "the garden's text box is open");
 }
 
 /// Walk right until the player is back at the far side (through a door), or give up.

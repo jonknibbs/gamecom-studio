@@ -258,8 +258,9 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
         ui.toggle_value(&mut st.paint.on, "Draw").on_hover_text("Draw on the picture: it's saved as you go, in the console's four shades");
         let pic = images.picture(&p, a.source(), &a.v);
         match pic.as_ref() {
-            Ok(_) if st.paint.on => {
-                crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Background, &a.v, (0, 0, 200, 160), &[]);
+            Ok(pic) if st.paint.on => {
+                let area = (0, 0, pic.pens.w as i64, pic.pens.h as i64);
+                crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Background, &a.v, area, &[]);
             }
             Ok(pic) => before_after(ui, &p, images, &a.v, pic, 2.0, false),
             Err(e) => {

@@ -194,7 +194,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   import settings pin the four colours to their shades (a picture of more colours becomes
   one of four). A stroke, a shape or a move is one undo step. An Aseprite sprite is drawn in
   Aseprite.
-- **Backgrounds** (left, **+ Background**): a 200x160 PNG, shown as the file has it beside how
+- **Backgrounds** (left, **+ Background**): a PNG of 200x160, or larger (in multiples of 8, up to 2040 each way) for a scene that scrolls; the scene canvas, its walls and the world view take the background's size, and changing a scene's background fits its collision to it. Shown as the file has it beside how
   the cart shows it. **Shades**: a picture of up to 4 colours maps each colour to a shade,
   which can be changed (the colours swap); a picture of more colours has dithering,
   brightness and contrast. Sprites have the same settings. A sprite or background that's used

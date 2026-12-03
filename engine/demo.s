@@ -47,16 +47,21 @@ fp_man_talk:   farptr man_talk
 ; ---------------------------------------------------------------- scenes
 scene_room:
         .dw scene_room_end - scene_room - 2
-        .db ROOM
+        .dw SCREEN_W, SCREEN_H  ; one screen: one background block, its image bank
+        .db 1, ROOM
         farptr room_grid
         .dw fp_room_init
-        .db 1                   ; triggers: x, y, w, h, enter script, leave script
-        .db 196, 64, 4, 32
+        .db 1                   ; triggers: x, y, w, h (words), enter script, leave script
+        .dw 196, 64, 4, 32
         .dw fp_to_garden, 0
-        .db 2                   ; actors: flags, sprite, x, y, facing, talk script
-        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 40, 80, DIR_DOWN
+        .db 2                   ; actors: flags, sprite, x, y (words), facing, talk script
+        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO
+        .dw 40, 80
+        .db DIR_DOWN
         .dw 0
-        .db F_ACTIVE | F_VISIBLE | F_SOLID, SPR_MAN, 140, 60, DIR_DOWN
+        .db F_ACTIVE | F_VISIBLE | F_SOLID, SPR_MAN
+        .dw 140, 60
+        .db DIR_DOWN
         .dw fp_man_talk
         .dw 0                   ; touch: no script for a tap, no touch regions
         .db 0
@@ -64,14 +69,17 @@ scene_room_end:
 
 scene_garden:
         .dw scene_garden_end - scene_garden - 2
-        .db GARDEN
+        .dw SCREEN_W, SCREEN_H
+        .db 1, GARDEN
         farptr garden_grid
         .dw 0
         .db 1
-        .db 0, 64, 4, 32
+        .dw 0, 64, 4, 32
         .dw fp_to_room, 0
         .db 1
-        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO, 100, 130, DIR_DOWN
+        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO
+        .dw 100, 130
+        .db DIR_DOWN
         .dw 0
         .dw 0
         .db 0

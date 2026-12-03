@@ -238,6 +238,19 @@ pub fn vmtest_rom() -> Vec<u8> {
 }
 
 fn build(main: &str) -> Vec<u8> {
+    crate::build::cart(&assemble(main)).expect("demo ROM packs")
+}
+
+/// The address of a label in the assembled demo (RAM labels from engine/ram.s), so the tests
+/// follow the engine's layout.
+#[cfg(test)]
+fn label(name: &str) -> u16 {
+    static OUT: std::sync::OnceLock<gc_asm::Output> = std::sync::OnceLock::new();
+    let out = OUT.get_or_init(|| assemble("demo.s"));
+    out.symbols.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no label {name}")).1.value as u16
+}
+
+fn assemble(main: &str) -> gc_asm::Output {
     let mut room_sheet = Sheet::new(&room());
     for f in frames() {
         room_sheet.put(f.at, &f.art);
@@ -254,9 +267,8 @@ fn build(main: &str) -> Vec<u8> {
         None => files.iter().find(|(n, _)| *n == name).map(|(_, b)| b.clone()).ok_or_else(|| "not found".to_owned()),
     };
     let source = FILES.iter().find(|(n, _)| *n == main).expect("a game file").1;
-    let out = gc_asm::assemble(main, source, &load)
-        .unwrap_or_else(|e| panic!("{main}: {}", e.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")));
-    crate::build::cart(&out).expect("demo ROM packs")
+    gc_asm::assemble(main, source, &load)
+        .unwrap_or_else(|e| panic!("{main}: {}", e.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")))
 }
 
 #[cfg(test)]
@@ -267,10 +279,8 @@ mod tests {
     const ACTORS: u16 = 0xE100;
     const ACTOR_SIZE: u16 = 32;
     const BG_BANK: u16 = 0xE003;
-    const LOCK: u16 = 0xE015;
     const VARS: u16 = 0xE500;
     const FLAGS: u16 = 0xE700;
-    const TEXT_OPEN: u16 = 0xE019;
     const HERO_HITBOX: (usize, usize) = (10, 6);
 
     struct Run {
@@ -355,7 +365,7 @@ mod tests {
 
         fn check_screen_with(&mut self, text: Option<(&str, Option<usize>)>) {
             self.frames(6, 0); // let both pages catch up
-            assert_eq!(self.sys.peek(TEXT_OPEN) != 0, text.is_some(), "text box open");
+            assert_eq!(self.sys.peek(label("text_open")) != 0, text.is_some(), "text box open");
             let mut want = if self.scene() == ROOM_BANK { room() } else { garden() };
             let frames = frames();
             for i in 0..16 {
@@ -365,13 +375,14 @@ mod tests {
                 let f = &frames[self.actor(i, 18) as usize];
                 let mirror = self.actor(i, 19) != 0;
                 let (x, y) = self.pos(i);
-                let place = |p: usize, d: i32, limit: usize| (p as i32 + d).clamp(0, limit as i32 - 16) as usize;
-                let (sx, sy) = (place(x, f.dx, SCREEN_W), place(y, f.dy, SCREEN_H));
+                // Frames are cut at the screen's edges (the camera is at 0, 0 in one screen).
+                let (sx, sy) = (x as i32 + f.dx, y as i32 + f.dy);
                 for (dy, row) in f.art.iter().enumerate() {
                     for (dx, c) in row.bytes().enumerate() {
                         let dx = if mirror { 15 - dx } else { dx };
-                        if c != b'.' {
-                            want[sx + dx][sy + dy] = c - b'0';
+                        let (px, py) = (sx + dx as i32, sy + dy as i32);
+                        if c != b'.' && (0..SCREEN_W as i32).contains(&px) && (0..SCREEN_H as i32).contains(&py) {
+                            want[px as usize][py as usize] = c - b'0';
                         }
                     }
                 }
@@ -496,7 +507,7 @@ mod tests {
         assert_eq!(run.pos(1), (160, 20));
         let man_var0 = u16::from_be_bytes([run.actor(1, 24), run.actor(1, 25)]);
         assert_eq!(man_var0, 33, "a thread started for the old man");
-        assert_eq!(run.sys.peek(LOCK), 0, "a thread that stops unlocks the player");
+        assert_eq!(run.sys.peek(label("lock")), 0, "a thread that stops unlocks the player");
     }
 
     #[test]
@@ -504,7 +515,7 @@ mod tests {
         let Some(mut run) = Run::start() else { return };
         walk_up_to_the_old_man(&mut run);
         run.press(button::A);
-        assert_ne!(run.sys.peek(LOCK), 0, "the script locks the player");
+        assert_ne!(run.sys.peek(label("lock")), 0, "the script locks the player");
         run.check_text(HELLO, None);
         run.frames(30, button::LEFT);
         assert_eq!(run.pos(0).0, 130, "the pad does nothing while he talks");
@@ -531,7 +542,7 @@ mod tests {
         assert_eq!(run.pos(1), (140, 60), "and back");
         assert_eq!(run.var(0), 1, "V_TALKS");
         assert_eq!(run.sys.peek(FLAGS) & 1, 1, "FL_MET");
-        assert_eq!(run.sys.peek(LOCK), 0, "unlocked");
+        assert_eq!(run.sys.peek(label("lock")), 0, "unlocked");
         run.frames(30, button::LEFT);
         assert!(run.pos(0).0 < 130, "the player moves again");
         run.check_screen();
@@ -560,7 +571,7 @@ mod tests {
         run.press(button::A);
         run.frames(30, 0);
         assert_eq!(run.pos(1), (140, 60), "he stays");
-        assert_eq!(run.sys.peek(LOCK), 0);
+        assert_eq!(run.sys.peek(label("lock")), 0);
         run.check_screen();
         // Talking again starts his script again.
         run.press(button::A);

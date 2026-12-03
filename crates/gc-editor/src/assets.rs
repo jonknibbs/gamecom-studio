@@ -154,14 +154,20 @@ fn pens_of(file: &str, data: &[u8]) -> Result<(Pens, Option<gc_studio::FrameSize
     gc_studio::source_pens(file, data, &Import::default())
 }
 
-/// Check a picture can be a background: a PNG, the size of the screen.
+/// Check a picture can be a background: a PNG at least the size of the screen (200x160),
+/// at most 2040 pixels each way, in multiples of 8 (the collision cells). A bigger one
+/// scrolls.
 fn check_background(file: &str, data: &[u8]) -> Result<(), String> {
     if extension(file) != "png" {
         return Err("A background is a PNG picture.".into());
     }
     let (pens, _) = pens_of(file, data)?;
-    if (pens.w, pens.h) != (200, 160) {
-        return Err(format!("A background is 200x160 pixels, the size of the screen; this picture is {}x{}.", pens.w, pens.h));
+    let max = gc_studio::MAX_SCENE;
+    if !(200..=max).contains(&pens.w) || !(160..=max).contains(&pens.h) || pens.w % 8 != 0 || pens.h % 8 != 0 {
+        return Err(format!(
+            "A background is 200x160 pixels (the screen) or bigger, up to {max}x{max}, in multiples of 8; this picture is {}x{}.",
+            pens.w, pens.h
+        ));
     }
     Ok(())
 }

@@ -191,6 +191,7 @@ fn a_new_user_makes_a_two_room_game() {
     for _ in 0..6 {
         h.step();
     }
-    assert_ne!(h.state().console().unwrap().sys.peek(0xE019), 0, "the text box is open");
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert_ne!(h.state().console().unwrap().sys.peek(b.label("text_open").unwrap()), 0, "the text box is open");
     shot(&mut h, "12-talking");
 }

@@ -8,7 +8,7 @@ a flash cart, on real hardware.
 ## Status (2026-12-03)
 
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
-Phase 7 has started (platformer scenes, moving and hitting actors, and shmups are done; scrolling is left), and phase 8 is left. Hardware runs for 0-2 are waiting for a game.flash cart.
+Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers), and phase 8 is left. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -19,7 +19,7 @@ Phase 7 has started (platformer scenes, moving and hitting actors, and shmups ar
 | 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. PNG and Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |
 | 5 | Editor MVP | Built (`docs/editor.md`): the native editor `gcstudio` (egui), milestones 1-6: Play, Play from here, live watch, Export, the world view, the scene editor, events and variables, assets, the budget bar. Left: someone new making a two-room game without docs |
 | 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
-| 7 | Platformer, shmup, scrolling | Started (milestones in §4): platformer scenes, actors that move themselves and hit things, and shmup scenes done (`docs/engine.md`; `examples/platformer`) |
+| 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
 | 8 | Open BIOS, desktop app, docs | |
 
 ## 1. What exists today
@@ -57,7 +57,9 @@ design:
   pixel (fitted to Batman and Robin). A full-screen redraw is about 32,000
   pixels, roughly a third to a half of a frame. Flip-screen scenes plus
   dirty rectangles are safe. Smooth full-screen scrolling at 30 fps needs a
-  hardware measurement before we promise it (see phase 2).
+  hardware measurement before we promise it (see phase 2). In the emulator's model the
+  engine redraws the whole screen every frame while scrolling (2026-12-03,
+  `tests/scrolling.rs`).
 - **RAM is tiny.** On-chip RAM is 1 KiB (registers, I/O and the BIOS's state
   at `0080-03FF`). Extended RAM is 8 KiB at `E000-FFFF`, and the BIOS keeps
   battery-backed data at `F800-FFFF`. That leaves the engine about 6 KiB for
@@ -216,7 +218,7 @@ screens first, with flip-screen exits through triggers as top-down scenes have.
 | 1 | Platformer scenes: gravity, jumping (higher while A is held), one-way cells and ladders in the collision grid, the `jump`, `fall` and `climb` animations, physics settings; in the editor, the scene type, the cell brushes and the settings | Done (2026-12-03): `docs/engine.md`, Platformers; `examples/platformer` |
 | 2 | Actors that move themselves and hit things: movement types, the On Hit script, spawning and removing actors (projectiles) | Done (2026-12-03): wander, follow, patrol (falling and turning at ledges in platformers), speeds, collision groups and hit scripts, `actor.launch` and `actor.remove`; `docs/engine.md`, Actors that move themselves and Hits |
 | 3 | Shmup scenes: eight-way movement, a fire button, enemies with patterns; single-screen | Done (2026-12-03): the shmup player and its shot, the fly and zigzag patterns, diagonal projectiles; `docs/engine.md`, Shmups; `examples/shmup` |
-| 4 | Scrolling: scenes larger than the screen, a camera, 16-bit actor coordinates, collision grids copied to RAM, measured against the emulator's DMA model until hardware numbers exist | |
+| 4 | Scrolling: scenes larger than the screen, a camera, 16-bit actor coordinates, collision grids copied to RAM, measured against the emulator's DMA model until hardware numbers exist | Done (2026-12-03): scenes up to 2040x2040, backgrounds in 256x256 blocks, the camera, 16-bit positions, actors cut at the screen's edges; grids are read in their data bank rather than copied (so they can be 8 KiB). A full redraw every frame fits the emulator's DMA model; hardware numbers wait for phase 2. `docs/engine.md`, Scrolling; `examples/scroller` |
 
 The engine and the game's tables share banks `$20`-`$21` (16 KB, the engine 10.8 KB). Scripts,
 scene data and collision grids moved to data banks read through MMU4 on 2026-12-03

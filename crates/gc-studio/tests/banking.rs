@@ -1,7 +1,7 @@
 //! Scripts, scenes and collision grids in data banks (read through MMU4): a game with far more
 //! script than the engine's 16 KiB holds runs every script, far calls with parameters come
-//! back to the caller's bank, text shows from a far bank, and each scene's grid is copied to
-//! RAM. Runs under the real BIOS (skipped without it).
+//! back to the caller's bank, text shows from a far bank, and each scene reads its own grid
+//! in its bank. Runs under the real BIOS (skipped without it).
 
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::{Build, MemFiles, build};
@@ -118,7 +118,7 @@ fn far_more_script_than_the_engine_banks_hold_runs() {
     assert!(banks.iter().all(|&bk| bk >= 0x22), "{banks:?}");
     let (_, at) = label(&b, "g_scr_s_big0__b");
     assert!((0x8000..0xA000).contains(&at), "read through MMU4: {at:04X}");
-    assert!(b.usage.code < 12 * 1024, "the engine's banks stay small: {}", b.usage.code);
+    assert!(b.usage.code < 14 * 1024, "the engine's banks hold only the engine and tables: {}", b.usage.code);
     assert!(b.summary.contains("data banks"), "{}", b.summary);
 
     let Some(dir) = gc_core::bios::default_rom_dir().filter(|d| d.is_dir()) else { return };
@@ -153,9 +153,12 @@ fn far_more_script_than_the_engine_banks_hold_runs() {
     for _ in 0..30 {
         sys.run_frame();
     }
-    let (_, grid_ram) = label(&b, "grid_ram");
-    let cell = |x: u16, y: u16| sys.peek(grid_ram + y * 25 + x);
-    assert_eq!((cell(3, 10), cell(10, 3)), (1, 0), "scene two's wall is column 3");
+    // The engine reads scene two's grid in its bank (mapped for each tick's logic).
+    let (gbank, gaddr) = label(&b, "g_grid_1");
+    let (_, grid_bank) = label(&b, "grid_bank");
+    let (_, scene_grid) = label(&b, "scene_grid");
+    let at = u16::from_be_bytes([sys.peek(scene_grid), sys.peek(scene_grid + 1)]);
+    assert_eq!((sys.peek(grid_bank), at), (gbank, gaddr), "scene two's grid");
     let (_, text_open) = label(&b, "text_open");
     assert_ne!(sys.peek(text_open), 0, "the text from a far bank shows");
 }

@@ -427,19 +427,22 @@ origin_off:
         mov r4, 2(rr8)
         ret
 
-; Pop y, then x: an origin for the actor at rr10. r0, r1 = its hitbox position there.
+; Pop y, then x: an origin for the actor at rr10. box_x, box_y = its hitbox position there
+; (16-bit).
 pop_xy: call vm_pop
-        mov r2, r1
+        movw box_y, rr0
         call vm_pop
-        mov r3, r1
+        movw box_x, rr0
         clr r7
         call origin_off
-        add r3, r4
+        movw rr0, box_x
+        call add_signed
+        movw box_x, rr0
         mov r7, #1
         call origin_off
-        add r2, r4
-        mov r0, r3
-        mov r1, r2
+        movw rr0, box_y
+        call add_signed
+        movw box_y, rr0
         ret
 
 ; ---------------------------------------------------------------- opcodes
@@ -727,6 +730,9 @@ op_amove:
         mov A_TX(rr10), r0
         mov r0, (rr12)+
         mov A_TY(rr10), r0
+        clr r0
+        mov A_TXH(rr10), r0
+        mov A_TYH(rr10), r0
         mov r0, A_FLAGS(rr10)
         bbc r0, #0, .gone       ; not active (no player in a point-and-click scene): it
                                 ; would never arrive, so don't wait for it
@@ -735,17 +741,8 @@ op_amove:
         br amove_wait
 .gone:  jmp vm_next
 amove_wait:
-        movw rr0, rr10          ; T_ARG = actor index = (rr10 - actors) / 32
-        subw rr0, #actors
-        srl r1
-        srl r1
-        srl r1
-        srl r1
-        srl r1
-        swap r0                 ; r0 is 0 or 1: bit 3 of the index
-        srl r0
-        or r1, r0
-        mov T_ARG(rr14), r1
+        call actor_index
+        mov T_ARG(rr14), r2
         mov r0, #TS_MOVE
         mov T_STATE(rr14), r0
         jmp vm_yield
@@ -757,6 +754,8 @@ op_apos:
         mov r0, (rr12)+
         mov A_Y(rr10), r0
         clr r0
+        mov A_XH(rr10), r0
+        mov A_YH(rr10), r0
         mov A_X+1(rr10), r0
         mov A_Y+1(rr10), r0
         jmp vm_next
@@ -783,10 +782,11 @@ aflags: mov A_FLAGS(rr10), r0
 op_scene:
         call vm_word
         movw next_scene, rr0
-        mov r0, (rr12)+
-        mov next_x, r0
-        mov r0, (rr12)+
-        mov next_y, r0
+        clr r0
+        mov r1, (rr12)+
+        movw next_x, rr0
+        mov r1, (rr12)+
+        movw next_y, rr0
         mov r0, #$FF
         mov next_dir, r0
         jmp vm_yield
@@ -857,18 +857,15 @@ op_aget:
         cmp r7, #2
         br nc, .dir
         call origin_off         ; origin = hitbox position - offset
-        clr r2
-        mov r3, r4
-        bbc r3, #7, .pos
-        mov r2, #$FF
-.pos:   movw rr8, rr10
-        add r9, r7
-        adc r8, #0
-        add r9, r7
-        adc r8, #0
-        clr r0
-        mov r1, A_X(rr8)
-        subw rr0, rr2
+        neg r4
+        cmp r7, #0
+        br nz, .y
+        mov r0, A_XH(rr10)
+        mov r1, A_X(rr10)
+        br .o
+.y:     mov r0, A_YH(rr10)
+        mov r1, A_Y(rr10)
+.o:     call add_signed
         jmp push_next
 .dir:   clr r0
         cmp r7, #2
@@ -883,8 +880,14 @@ op_aget:
 op_amovev:
         call vm_actor
         call pop_xy
+        mov r0, box_x
+        mov A_TXH(rr10), r0
+        mov r0, box_x+1
         mov A_TX(rr10), r0
-        mov A_TY(rr10), r1
+        mov r0, box_y
+        mov A_TYH(rr10), r0
+        mov r0, box_y+1
+        mov A_TY(rr10), r0
         mov r0, A_FLAGS(rr10)
         bbc r0, #0, .gone       ; not active: no walk, no wait
         or r0, #F_MOVING
@@ -899,42 +902,58 @@ op_amovev:
 op_aposv:
         call vm_actor
         call pop_xy
+        mov r0, box_x
+        mov A_XH(rr10), r0
+        mov r0, box_x+1
         mov A_X(rr10), r0
-        mov A_Y(rr10), r1
+        mov r0, box_y
+        mov A_YH(rr10), r0
+        mov r0, box_y+1
+        mov A_Y(rr10), r0
         clr r0
         mov A_X+1(rr10), r0
         mov A_Y+1(rr10), r0
         jmp vm_next
 
 ; Face right or left if the other actor is further away across than up or down, else
-; down or up (comparing hitbox positions).
+; down or up (comparing hitbox positions, 16-bit).
 op_afacea:
         call vm_actor
         movw rr2, rr10
-        call vm_actor
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
+        call vm_actor           ; the other: its position less this one's
+        mov r0, A_XH(rr10)
+        mov r1, A_X(rr10)
+        mov r4, A_YH(rr10)
+        mov r8, r4
+        mov r4, A_Y(rr10)
+        mov r9, r4
         movw rr10, rr2
+        mov r4, A_XH(rr10)
         mov r2, A_X(rr10)
-        mov r3, A_Y(rr10)
-        mov r7, #DIR_RIGHT      ; r4 = |dx|, r7 = the way across
-        mov r4, r0
-        sub r4, r2
-        br nc, .h
+        sub r1, r2
+        sbc r0, r4
+        mov r4, A_YH(rr10)
+        mov r2, A_Y(rr10)
+        sub r9, r2
+        sbc r8, r4
+        call step_of            ; r4 = the way across, rr2 = how far
+        mov r7, #DIR_RIGHT
+        bbc r4, #7, .h
         mov r7, #DIR_LEFT
-        mov r4, r2
-        sub r4, r0
-.h:     mov r8, #DIR_DOWN       ; r9 = |dy|, r8 = the way up or down
-        mov r9, r1
-        sub r9, r3
-        br nc, .v
-        mov r8, #DIR_UP
-        mov r9, r3
-        sub r9, r1
-.v:     mov r1, r7
-        cmp r4, r9
+.h:     push r7
+        push r3
+        push r2
+        movw rr0, rr8
+        call step_of            ; the way down, how far
+        movw rr8, rr2
+        pop r2
+        pop r3
+        pop r1
+        cmpw rr2, rr8
         br ugt, .set
-        mov r1, r8
+        mov r1, #DIR_DOWN
+        bbc r4, #7, .set
+        mov r1, #DIR_UP
 .set:   mov r0, A_ANIM(rr10)
         call set_anim
         jmp vm_next
@@ -968,8 +987,10 @@ op_scenev:
         clr r4
         call actor_ptr          ; the player
         call pop_xy
-        mov next_x, r0
-        mov next_y, r1
+        movw rr0, box_x
+        movw next_x, rr0
+        movw rr0, box_y
+        movw next_y, rr0
         call vm_word
         movw next_scene, rr0
         mov r0, (rr12)+

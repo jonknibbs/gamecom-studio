@@ -23,7 +23,7 @@ SCREEN_W = 200
 SCREEN_H = 160
 GRID_W = 25                     ; collision grid: 8x8-pixel cells, one byte each (0 = open)
 GRID_H = 20
-TRIG_SIZE = 8                   ; x, y, w, h, enter script (word), leave script (word)
+TRIG_SIZE = 12                  ; x, y, w, h (words), enter script (word), leave script (word)
 
 ; ---------------------------------------------------------------- entry
 ; The BIOS calls 4020 with a message in r2: 3 (init) at boot and at launch, 0 (run) once
@@ -125,11 +125,13 @@ wait_vblank:
 
 ; ---------------------------------------------------------------- scenes
 ; rr2 -> the scene's far pointer. Its data there: its size (word: the bytes after it, at most
-; SCENE_MAX), background image bank, collision grid (bank, address), init script (word, 0:
-; none), triggers (count, then TRIG_SIZE bytes each), actors (count, then flags, sprite, x,
-; y, facing, talk script word each), then touch. The data is copied into scene_ram and the
-; grid into grid_ram, so nothing is read from its bank while the scene runs. Every script
-; thread ends; the player is unlocked.
+; SCENE_MAX), its width and height in pixels (words, multiples of 8, at least the screen's),
+; its background's 256x256 blocks across (byte) then their image banks row by row, collision
+; grid (far pointer: width / 8 cells a row), init script (word, 0: none), triggers (count,
+; then TRIG_SIZE bytes each), actors (count, then flags, sprite, x and y (words), facing and
+; talk script word each), then touch. The data is copied into scene_ram; the grid is read
+; where it is, with its bank mapped at MMU4 for each tick's logic. Every script thread ends;
+; the player is unlocked; both pages are drawn afresh.
 scene_start:
         movw rr0, #actors       ; forget every actor, what it drew, and every thread
         clr r4
@@ -142,6 +144,11 @@ scene_start:
         br nz, .clrx
         mov lock, r4
         mov text_open, r4
+        mov r4, #$FF            ; no page shows this scene yet
+        movw rr0, #page_cam
+        mov r7, #8
+.pc:    mov (rr0)+, r4
+        dbnz r7, .pc
         mov r0, (rr2)+          ; the far pointer
         mov MMU4, r0
         movw rr2, @rr2
@@ -155,35 +162,41 @@ scene_start:
         decw rr0
         br .cp
 .cpd:   movw rr2, #scene_ram
-        mov r0, (rr2)+
-        mov bg_bank, r0
+        mov r0, (rr2)+          ; width
+        mov r1, (rr2)+
+        movw scene_w, rr0
+        call div8
+        mov grid_w, r1
+        mov r0, (rr2)+          ; height
+        mov r1, (rr2)+
+        movw scene_h, rr0
+        call div8
+        mov grid_h, r1
+        mov r0, (rr2)+          ; background blocks across, then their banks
+        mov bg_cols, r0
+        movw bg_blocks, rr2
+        mov r0, @rr2
+        mov bg_bank, r0         ; (the first block's: tests watch it for scene changes)
+        movw rr0, scene_h       ; rows of blocks: (height + 255) / 256
+        addw rr0, #255
+        clr r8
+        mov r9, r0
+        mov r0, bg_cols
+        mult rr8, r0
+        addw rr2, rr8
         mov r0, (rr2)+          ; the grid's far pointer
-        mov MMU4, r0
+        mov grid_bank, r0
         mov r0, (rr2)+
         mov r1, (rr2)+
-        movw rr8, #grid_ram
-        movw rr10, #GRID_W * GRID_H
-.gr:    mov r4, (rr0)+
-        mov (rr8)+, r4
-        decw rr10
-        cmpw rr10, #0
-        br nz, .gr
-        movw rr0, #grid_ram
         movw scene_grid, rr0
         mov r0, (rr2)+
         mov r1, (rr2)+
         movw scene_init, rr0
         movw scene_trigs, rr2
         mov r1, (rr2)+          ; skip the triggers
-        sll r1
-        sll r1
-        sll r1
         clr r0
+        mult rr0, #TRIG_SIZE
         addw rr2, rr0
-        clr r0
-        call draw_background
-        mov r0, #1
-        call draw_background
         mov r5, (rr2)+
         movw rr10, #actors
 .a:     mov r0, (rr2)+
@@ -191,7 +204,11 @@ scene_start:
         mov r0, (rr2)+
         mov A_SPRITE(rr10), r0
         mov r0, (rr2)+
+        mov A_XH(rr10), r0
+        mov r0, (rr2)+
         mov A_X(rr10), r0
+        mov r0, (rr2)+
+        mov A_YH(rr10), r0
         mov r0, (rr2)+
         mov A_Y(rr10), r0
         mov r0, (rr2)+
@@ -209,7 +226,7 @@ scene_start:
         movw rr10, #actors      ; the player is in the player's collision group
         mov r0, #GROUP_PLAYER
         mov A_GROUP(rr10), r0
-        call trig_mask         ; the triggers the player starts in don't fire
+        call trig_mask          ; the triggers the player starts in don't fire
         movw trig_in, rr10
         movw rr0, scene_init
         cmpw rr0, #0
@@ -217,6 +234,15 @@ scene_start:
         mov r2, #SELF
         call thread_start
 .done:  ret
+
+; r1 = rr0 / 8, for rr0 below 2048 (a world pixel to a cell). Keeps r2-r15.
+div8:   srl r0
+        rrc r1
+        srl r0
+        rrc r1
+        srl r0
+        rrc r1
+        ret
 
 ; Start the queued scene with the player (actor 0) at next_x, next_y, facing next_dir or,
 ; if that is $FF, the way it faced.
@@ -233,8 +259,12 @@ change_scene:
         br z, .keep
         mov r1, r0
 .keep:  mov r0, next_x
+        mov A_XH(rr10), r0
+        mov r0, next_x+1
         mov A_X(rr10), r0
         mov r0, next_y
+        mov A_YH(rr10), r0
+        mov r0, next_y+1
         mov A_Y(rr10), r0
         clr r0
         call set_anim
@@ -245,7 +275,9 @@ change_scene:
         ret
 
 ; ---------------------------------------------------------------- logic (one tick)
-update: call read_input
+update: mov r0, grid_bank       ; the collision grid, for the actors' moves
+        mov MMU4, r0
+        call read_input
         movw rr10, #actors
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
@@ -315,32 +347,38 @@ speed_steps:
         mov A_ACC(rr10), r0
         ret
 
-; One pixel of a scripted walk.
+; One pixel of a scripted walk: across first, then up or down (16-bit positions).
 step_one:
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
-        mov r2, A_TX(rr10)
-        mov r3, A_TY(rr10)
-        cmp r0, r2
+        mov r0, A_XH(rr10)
+        mov r1, A_X(rr10)
+        mov r2, A_TXH(rr10)
+        mov r3, A_TX(rr10)
+        cmpw rr0, rr2
         br z, .y
         br c, .right
-        dec r0
+        decw rr0
         mov r4, #DIR_LEFT
-        br .moved
-.right: inc r0
+        br .mx
+.right: incw rr0
         mov r4, #DIR_RIGHT
+.mx:    mov A_XH(rr10), r0
+        mov A_X(rr10), r1
         br .moved
-.y:     cmp r1, r3
+.y:     mov r0, A_YH(rr10)
+        mov r1, A_Y(rr10)
+        mov r2, A_TYH(rr10)
+        mov r3, A_TY(rr10)
+        cmpw rr0, rr2
         br z, .there
         br c, .down
-        dec r1
+        decw rr0
         mov r4, #DIR_UP
-        br .moved
-.down:  inc r1
+        br .my
+.down:  incw rr0
         mov r4, #DIR_DOWN
-.moved: mov A_X(rr10), r0
+.my:    mov A_YH(rr10), r0
         mov A_Y(rr10), r1
-        mov r1, r4
+.moved: mov r1, r4
         mov r0, #ANIM_WALK
         jmp auto_anim
 .there: mov r0, A_FLAGS(rr10)
@@ -356,11 +394,12 @@ step_one:
 check_talk:
         movw rr10, #actors      ; no player (a point-and-click scene): nobody to talk
         mov r0, A_FLAGS(rr10)
-        bbc r0, #0, .no
-        mov r1, lock
+        bbs r0, #0, .on
+        ret
+.on:    mov r1, lock
         or r1, text_open
         cmp r1, #0
-        br nz, .no
+        jmp nz, .no
         bbs r0, #5, .b          ; F_GRAVITY
         bbs r0, #6, .b          ; F_SHMUP
         mov r0, pad_new
@@ -368,31 +407,34 @@ check_talk:
         br .talk
 .b:     mov r0, pad2_new
         bbc r0, #PAD2_B, .no
-.talk:
-        call hitbox
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
+.talk:  call actor_box          ; the player's hitbox moved 4 pixels the way it faces
         mov r4, A_DIR(rr10)
+        mov r1, box_y+1
+        mov r0, box_y
         cmp r4, #DIR_DOWN
         br nz, .up
-        add r1, #4
+        addw rr0, #4
 .up:    cmp r4, #DIR_UP
-        br nz, .right
-        sub r1, #4
-.right: cmp r4, #DIR_RIGHT
+        br nz, .ys
+        subw rr0, #4
+.ys:    movw box_y, rr0
+        mov r1, box_x+1
+        mov r0, box_x
+        cmp r4, #DIR_RIGHT
         br nz, .left
-        add r0, #4
+        addw rr0, #4
 .left:  cmp r4, #DIR_LEFT
-        br nz, .probe
-        sub r0, #4
-.probe: movw rr12, #actors + ACTOR_SIZE
+        br nz, .xs
+        subw rr0, #4
+.xs:    movw box_x, rr0
+        movw rr12, #actors + ACTOR_SIZE
         mov r7, #MAX_ACTORS - 1
 .a:     mov r4, A_FLAGS(rr12)
         bbc r4, #0, .next
         movw rr8, A_SCRIPT(rr12)
         cmpw rr8, #0
         br z, .next
-        call overlaps
+        call box_overlaps
         cmp r4, #0
         br nz, .found
 .next:  addw rr12, #ACTOR_SIZE
@@ -556,22 +598,37 @@ player_steps:
         mov speed_acc, r0
         ret
 
-; Move the actor at rr10 by (r0, r1), each -1 ($FF), 0 or 1, if its hitbox there stays
-; on screen and clear of solid cells and other solid actors (a projectile passes through
-; actors). r4 = 0 if it moved, else 1.
+; Move the actor at rr10 by (r0, r1), each -1 ($FF), 0 or 1, if its hitbox there stays in
+; the scene and clear of solid cells and other solid actors (a projectile passes through
+; actors). r4 = 0 if it moved, else 1. Uses r0-r4, r7-r9 and rr12.
 try_move:
-        add r0, A_X(rr10)
-        add r1, A_Y(rr10)
-        call hitbox             ; r2, r3 = hitbox size
-        mov r4, #SCREEN_W       ; on screen? (unsigned: -1 wraps to 255)
-        sub r4, r2
-        cmp r0, r4
-        br ugt, .no
-        mov r4, #SCREEN_H
-        sub r4, r3
-        cmp r1, r4
-        br ugt, .no
-        call grid_hit
+        push r1
+        push r0
+        call actor_box
+        pop r0
+        clr r4                  ; box_x += r0 (signed)
+        bbc r0, #7, .xp
+        mov r4, #$FF
+.xp:    mov r3, box_x+1
+        mov r2, box_x
+        add r3, r0
+        adc r2, r4
+        mov box_x+1, r3
+        mov box_x, r2
+        pop r1                  ; box_y += r1
+        clr r4
+        bbc r1, #7, .yp
+        mov r4, #$FF
+.yp:    mov r3, box_y+1
+        mov r2, box_y
+        add r3, r1
+        adc r2, r4
+        mov box_y+1, r3
+        mov box_y, r2
+        call box_in_scene
+        cmp r4, #0
+        br nz, .no
+        call box_grid
         cmp r4, #0
         br nz, .no
         mov r4, A_MOVE(rr10)
@@ -580,14 +637,20 @@ try_move:
         call actor_hit
         cmp r4, #0
         br nz, .no
-.yes:   mov A_X(rr10), r0
-        mov A_Y(rr10), r1
+.yes:   mov r4, box_x           ; there
+        mov A_XH(rr10), r4
+        mov r4, box_x+1
+        mov A_X(rr10), r4
+        mov r4, box_y
+        mov A_YH(rr10), r4
+        mov r4, box_y+1
+        mov A_Y(rr10), r4
         clr r4
         ret
 .no:    mov r4, #1
         ret
 
-; r2, r3 = the hitbox size of the actor at rr10.
+; r2, r3 = the hitbox size of the actor at rr10. Uses r4, r8, r9.
 hitbox: mov r4, A_SPRITE(rr10)
         call sprite_addr
         movw rr8, @rr8          ; a sprite starts with its hitbox width and height
@@ -604,63 +667,117 @@ sprite_addr:
         movw rr8, @rr8
         ret
 
-; r4 = 1 if the rectangle r0 (x), r1 (y), r2 (w), r3 (h) touches a solid grid cell (one-way
-; and ladder cells are open here). Keeps r0-r3.
-grid_hit:
-        push r0
-        push r1
-        push r2
-        push r3
-        add r2, r0              ; last cell column = (x + w - 1) / 8
-        dec r2
-        srl r2
-        srl r2
-        srl r2
-        mov grid_cx1, r2
-        add r3, r1              ; last cell row
-        dec r3
-        srl r3
-        srl r3
-        srl r3
-        mov grid_cy1, r3
-        srl r0
-        srl r0
-        srl r0
-        mov grid_cx0, r0
-        srl r1                  ; r1 = cell row
-        srl r1
-        srl r1
-.row:   clr r8                  ; rr8 = grid + row * GRID_W + first column
-        mov r9, r1
-        mult rr8, #GRID_W
-        movw rr12, scene_grid
-        addw rr8, rr12
-        mov r0, grid_cx0
-        add r9, r0
-        adc r8, #0
-        mov r2, grid_cx1        ; cells in the row
-        sub r2, r0
-        inc r2
-.col:   mov r3, (rr8)+
-        cmp r3, #CELL_SOLID
+; ---------------------------------------------------------------- the box
+; The box (box_x, box_y, box_w, box_h) is a rectangle in the world, in 16-bit pixels, that
+; the collision tests below take.
+
+; box = the hitbox of the actor at rr10. Uses r2-r4, r8, r9.
+actor_box:
+        call hitbox
+        mov box_w, r2
+        mov box_h, r3
+        mov r4, A_XH(rr10)
+        mov box_x, r4
+        mov r4, A_X(rr10)
+        mov box_x+1, r4
+        mov r4, A_YH(rr10)
+        mov box_y, r4
+        mov r4, A_Y(rr10)
+        mov box_y+1, r4
+        ret
+
+; The box a pixel bigger each way (not past 0): what touches it overlaps this. Uses r0, r1, r4.
+box_grow:
+        mov r4, box_w
+        add r4, #2
+        mov box_w, r4
+        mov r1, box_x+1
+        mov r0, box_x
+        cmpw rr0, #0
+        br nz, .x
+        dec r4
+        mov box_w, r4
+        br .y
+.x:     decw rr0
+        movw box_x, rr0
+.y:     mov r4, box_h
+        add r4, #2
+        mov box_h, r4
+        mov r1, box_y+1
+        mov r0, box_y
+        cmpw rr0, #0
+        br nz, .y1
+        dec r4
+        mov box_h, r4
+        ret
+.y1:    decw rr0
+        movw box_y, rr0
+        ret
+
+; r4 = 1 unless the box lies inside the scene. Uses r2, r3.
+box_in_scene:
+        mov r3, scene_w+1       ; box_x <= scene_w - box_w (a negative box_x is huge)
+        mov r2, scene_w
+        sub r3, box_w
+        sbc r2, #0
+        sub r3, box_x+1
+        sbc r2, box_x
+        br c, .out
+        mov r3, scene_h+1
+        mov r2, scene_h
+        sub r3, box_h
+        sbc r2, #0
+        sub r3, box_y+1
+        sbc r2, box_y
+        br c, .out
+        clr r4
+        ret
+.out:   mov r4, #1
+        ret
+
+; r4 = 1 if the box (inside the scene) touches a solid grid cell (one-way and ladder cells
+; are open here). Uses r0-r3, r7-r9 and rr12.
+box_grid:
+        mov r0, box_x           ; its first and last columns and rows
+        mov r1, box_x+1
+        call div8
+        mov grid_cx0, r1
+        mov r0, box_x
+        mov r1, box_x+1
+        add r1, box_w
+        adc r0, #0
+        decw rr0
+        call div8
+        mov grid_cx1, r1
+        mov r0, box_y
+        mov r1, box_y+1
+        add r1, box_h
+        adc r0, #0
+        decw rr0
+        call div8
+        mov r7, r1
+        mov r0, box_y
+        mov r1, box_y+1
+        call div8
+.row:   mov r2, grid_cx0
+.col:   call cell_at
+        cmp r0, #CELL_SOLID
         br z, .hit
-        dbnz r2, .col
-        mov r3, grid_cy1
-        cmp r1, r3
+        cmp r2, grid_cx1
+        br z, .rend
+        inc r2
+        br .col
+.rend:  cmp r1, r7
         br z, .clear
         inc r1
         br .row
 .hit:   mov r4, #1
-        br .out
+        ret
 .clear: clr r4
-.out:   pop r3
-        pop r2
-        pop r1
-        pop r0
         ret
 
-; r4 = 1 if the rectangle r0-r3 overlaps the hitbox of another active, solid actor.
-; Keeps r0-r3.
+; r4 = 1 if the box overlaps the hitbox of another active, solid actor than the one at rr10.
+; Uses r0-r4, r7-r9 and rr12.
 actor_hit:
         movw rr12, #actors
         mov r7, #MAX_ACTORS
@@ -670,7 +787,7 @@ actor_hit:
         and r4, #F_ACTIVE | F_SOLID
         cmp r4, #F_ACTIVE | F_SOLID
         br nz, .next
-        call overlaps
+        call box_overlaps
         cmp r4, #0
         br nz, .hit
 .next:  addw rr12, #ACTOR_SIZE
@@ -678,27 +795,63 @@ actor_hit:
         clr r4
 .hit:   ret
 
-; r4 = 1 if the rectangle r0 (x), r1 (y), r2 (w), r3 (h) overlaps the hitbox of the actor
-; at rr12. Keeps r0-r3.
-overlaps:
+; r4 = 1 if the box overlaps the hitbox of the actor at rr12. Uses r0-r3, r8, r9.
+box_overlaps:
         mov r4, A_SPRITE(rr12)
         call sprite_addr
         movw rr8, @rr8          ; r8, r9 = its hitbox size
-        mov r4, A_X(rr12)       ; overlap if x < x2 + w2, x2 < x + w, and the same in y
-        add r8, r4
-        cmp r0, r8
+        movw rr2, rr8
+        clr r0
+        mov rect_w, r0
+        mov rect_h, r0
+        mov rect_w+1, r2
+        mov rect_h+1, r3
+        mov r0, A_XH(rr12)
+        mov rect_x, r0
+        mov r0, A_X(rr12)
+        mov rect_x+1, r0
+        mov r0, A_YH(rr12)
+        mov rect_y, r0
+        mov r0, A_Y(rr12)
+        mov rect_y+1, r0
+; r4 = 1 if the box overlaps rect (x, y, w, h, words): box_x < rect_x + rect_w and
+; rect_x < box_x + box_w, and the same down. Uses r0-r3.
+box_vs:
+        mov r1, rect_x+1
+        mov r0, rect_x
+        add r1, rect_w+1
+        adc r0, rect_w
+        mov r3, box_x+1
+        mov r2, box_x
+        sub r3, r1
+        sbc r2, r0
         br nc, .no
-        mov r8, r0
-        add r8, r2
-        cmp r4, r8
+        mov r3, box_x+1
+        mov r2, box_x
+        add r3, box_w
+        adc r2, #0
+        mov r1, rect_x+1
+        mov r0, rect_x
+        sub r1, r3
+        sbc r0, r2
         br nc, .no
-        mov r4, A_Y(rr12)
-        add r9, r4
-        cmp r1, r9
+        mov r1, rect_y+1
+        mov r0, rect_y
+        add r1, rect_h+1
+        adc r0, rect_h
+        mov r3, box_y+1
+        mov r2, box_y
+        sub r3, r1
+        sbc r2, r0
         br nc, .no
-        mov r9, r1
-        add r9, r3
-        cmp r4, r9
+        mov r3, box_y+1
+        mov r2, box_y
+        add r3, box_h
+        adc r2, #0
+        mov r1, rect_y+1
+        mov r0, rect_y
+        sub r1, r3
+        sbc r0, r2
         br nc, .no
         mov r4, #1
         ret
@@ -734,13 +887,10 @@ move_platform:
         br .jump
 .off:   and r2, #1 << PAD_UP | 1 << PAD_DOWN
         br z, .ground
-        call hitbox             ; Up: a ladder behind the player; Down: or below its feet
-        mov r1, A_Y(rr10)
-        mov r4, r1
-        add r4, r3
-        mov r0, plat_pad
-        bbs r0, #PAD_DOWN, .lad
-        dec r4
+        clr r0                  ; Up: a ladder behind the player; Down: or below its feet
+        mov r1, plat_pad
+        bbc r1, #PAD_DOWN, .lad
+        inc r0
 .lad:   call ladder_in
         cmp r4, #0
         br z, .ground
@@ -814,10 +964,7 @@ move_platform:
         mov r4, A_CLIMB(rr10)   ; still on the ladder?
         cmp r4, #0
         jmp z, .fall
-        call hitbox
-        mov r1, A_Y(rr10)
-        mov r4, r1
-        add r4, r3
+        mov r0, #1
         call ladder_in
         mov A_CLIMB(rr10), r4
 
@@ -932,25 +1079,25 @@ fall:   mov r4, A_CLIMB(rr10)
         ret
 
 ; r4 = 1 if the actor at rr10 stands on something: a solid cell or actor or the bottom of the
-; screen right below it, or a one-way cell or ladder top it would land on.
+; scene right below it, or a one-way cell or ladder top it would land on.
 on_ground:
         call land_hit
         cmp r4, #0
         br nz, .yes
-        call hitbox
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
-        inc r1
-        mov r4, #SCREEN_H
-        sub r4, r3
-        cmp r1, r4
-        br ugt, .edge
-        call grid_hit
+        call actor_box          ; a pixel lower
+        mov r1, box_y+1
+        mov r0, box_y
+        incw rr0
+        movw box_y, rr0
+        call box_in_scene
+        cmp r4, #0
+        br nz, .yes             ; the bottom of the scene
+        call box_grid
         cmp r4, #0
         br nz, .yes
         jmp actor_hit
-.edge:  mov r4, #1
-.yes:   ret
+.yes:   mov r4, #1
+        ret
 
 ; r4 = 1 if the actor at rr10, moving down a pixel, lands on a one-way cell or a ladder's top
 ; (a ladder cell with no ladder above it): its feet are just above such a cell. Not while it
@@ -959,27 +1106,20 @@ land_hit:
         mov r4, A_CLIMB(rr10)
         cmp r4, #0
         br nz, .no
-        call hitbox
-        mov r1, A_Y(rr10)       ; the pixel row below its feet
-        add r1, r3
+        call actor_box
+        mov r1, box_y+1         ; the pixel row below its feet
+        mov r0, box_y
+        add r1, box_h
+        adc r0, #0
         mov r4, r1
         and r4, #7
         br nz, .no              ; not the top of a cell
-        srl r1
-        srl r1
-        srl r1
-        cmp r1, #GRID_H
+        call div8
+        cmp r1, grid_h
         br nc, .no
-        mov r7, A_X(rr10)       ; r2 .. r7: its cell columns
-        add r7, r2
-        dec r7
-        srl r7
-        srl r7
-        srl r7
-        mov r2, A_X(rr10)
-        srl r2
-        srl r2
-        srl r2
+        push r1
+        call box_cols           ; r2 .. r7: its cell columns
+        pop r1
 .col:   call cell_at
         cmp r0, #CELL_ONEWAY
         br z, .yes
@@ -1001,23 +1141,51 @@ land_hit:
 .no:    clr r4
         ret
 
-; r4 = 1 if a ladder cell lies in the centre column of the actor at rr10, in the pixel rows
-; r1 to r4 (rows below the grid hold none). Uses r0-r3, r7-r9 and rr12.
+; r2, r7 = the first and last cell columns the box covers. Uses r0, r1.
+box_cols:
+        mov r0, box_x
+        mov r1, box_x+1
+        add r1, box_w
+        adc r0, #0
+        decw rr0
+        call div8
+        mov r7, r1
+        mov r0, box_x
+        mov r1, box_x+1
+        call div8
+        mov r2, r1
+        ret
+
+; r4 = 1 if a ladder cell lies in the centre column of the actor at rr10, in the cell rows its
+; hitbox covers, and with r0 = 1 the row below its feet too (rows past the grid hold none).
+; Uses r0-r3, r7-r9 and rr12.
 ladder_in:
-        mov r7, r4              ; r1 .. r7: the cell rows
-        srl r7
-        srl r7
-        srl r7
-        srl r1
-        srl r1
-        srl r1
-        call hitbox
-        srl r2                  ; the centre column
-        add r2, A_X(rr10)
-        srl r2
-        srl r2
-        srl r2
-.row:   cmp r1, #GRID_H
+        push r0
+        call actor_box
+        pop r4
+        mov r1, box_y+1         ; r1 .. r7: the cell rows
+        mov r0, box_y
+        add r1, box_h
+        adc r0, #0
+        cmp r4, #0
+        br nz, .below
+        decw rr0
+.below: call div8
+        mov r7, r1
+        mov r0, box_y
+        mov r1, box_y+1
+        call div8
+        push r1
+        mov r1, box_x+1         ; the centre column
+        mov r0, box_x
+        mov r4, box_w
+        srl r4
+        add r1, r4
+        adc r0, #0
+        call div8
+        mov r2, r1
+        pop r1
+.row:   cmp r1, grid_h
         br nc, .no
         call cell_at
         cmp r0, #CELL_LADDER
@@ -1033,9 +1201,10 @@ ladder_in:
 
 ; r0 = the collision cell at column r2, row r1. Keeps r1-r7; uses rr8 and rr12.
 cell_at:
+        mov r0, grid_w
         clr r8
         mov r9, r1
-        mult rr8, #GRID_W
+        mult rr8, r0
         add r9, r2
         adc r8, #0
         movw rr12, scene_grid
@@ -1182,69 +1351,76 @@ follow_step:
         movw rr12, #actors
         mov r4, A_FLAGS(rr12)
         bbc r4, #0, .none
-        call hitbox
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
-        call grow
-        call overlaps
+        call actor_box
+        call box_grow
+        call box_overlaps
         cmp r4, #0
         br z, .go
 .none:  jmp .stand
-.go:    call hitbox             ; r2, r3 = its centre
+.go:    call actor_box          ; its centre, kept in rect_x, rect_y for the moment
+        mov r1, box_x+1
+        mov r0, box_x
+        mov r4, box_w
+        srl r4
+        add r1, r4
+        adc r0, #0
+        movw rect_x, rr0
+        mov r1, box_y+1
+        mov r0, box_y
+        mov r4, box_h
+        srl r4
+        add r1, r4
+        adc r0, #0
+        movw rect_y, rr0
+        mov r4, A_SPRITE(rr12)  ; the player's centre, less its: rect_x, rect_y = dx, dy
+        call sprite_addr
+        movw rr2, @rr8
         srl r2
         srl r3
-        add r2, A_X(rr10)
-        add r3, A_Y(rr10)
-        mov r4, A_SPRITE(rr12)  ; r8, r9 = the player's
+        mov r0, A_XH(rr12)
+        mov r1, A_X(rr12)
+        add r1, r2
+        adc r0, #0
+        movw rr8, rect_x
+        subw rr0, rr8
+        movw rect_x, rr0
+        mov r0, A_YH(rr12)
+        mov r1, A_Y(rr12)
+        add r1, r3
+        adc r0, #0
+        movw rr8, rect_y
+        subw rr0, rr8
+        mov r4, A_FLAGS(rr10)
+        bbc r4, #5, .dy         ; F_GRAVITY: across only
+        movw rr0, #0
+.dy:    movw rect_y, rr0
+        movw rr0, rect_x        ; r7 = the step across, rr2 = how far
+        call step_of
+        mov r7, r4
+        movw rr0, rect_y        ; r4 = the step down, rr8 = how far
+        push r3
         push r2
-        call sprite_addr
+        call step_of
+        movw rr8, rr2
         pop r2
-        movw rr8, @rr8
-        srl r8
-        srl r9
-        mov r4, A_X(rr12)
-        add r8, r4
-        mov r4, A_Y(rr12)
-        add r9, r4
-        clr r0                  ; r0 = the step across, r7 = how far
-        mov r7, r8
-        sub r7, r2
-        br z, .y
-        br c, .xl
-        mov r0, #1
-        br .y
-.xl:    mov r0, #$FF
-        neg r7
-.y:     clr r1                  ; r1 = the step down, r4 = how far
-        clr r4
-        mov r2, A_FLAGS(rr10)
-        bbs r2, #5, .face       ; F_GRAVITY: across only
-        mov r4, r9
-        sub r4, r3
-        br z, .face
-        br c, .yl
-        mov r1, #1
-        br .face
-.yl:    mov r1, #$FF
-        neg r4
-.face:  mov r2, r0
-        or r2, r1
-        br z, .stand            ; there
-        push r0
-        push r1
-        cmp r7, r4              ; facing: across if it is further across
+        pop r3
+        mov r0, r7
+        or r0, r4
+        jmp z, .stand           ; there
+        push r7
+        push r4
+        mov r1, #DIR_DOWN       ; facing: across if it is further across
+        cmpw rr2, rr8
         br ugt, .side
-        mov r2, #DIR_DOWN
-        bbc r1, #7, .f
-        mov r2, #DIR_UP
+        bbc r4, #7, .f
+        mov r1, #DIR_UP
         br .f
-.side:  mov r2, #DIR_RIGHT
-        bbc r0, #7, .f
-        mov r2, #DIR_LEFT
-.f:     mov r1, r2
-        call face
-        pop r1
-        pop r0
+.side:  mov r1, #DIR_RIGHT
+        bbc r7, #7, .f
+        mov r1, #DIR_LEFT
+.f:     call face
+        pop r1                  ; the step down
+        pop r0                  ; the step across
         push r1
         clr r1
         clr r2                  ; r2 = 1 if any step moved it
@@ -1272,6 +1448,20 @@ follow_step:
         mov A_MDIR(rr10), r4
         clr r4
         ret
+
+; For a signed distance rr0: r4 = the step towards it (1, -1, or 0 for none) and rr2 = how
+; far (its size).
+step_of:
+        clr r4
+        movw rr2, rr0
+        cmpw rr0, #0
+        br z, .out
+        mov r4, #1
+        bbc r0, #7, .out
+        mov r4, #$FF
+        movw rr2, #0
+        subw rr2, rr0
+.out:   ret
 
 ; A projectile: its lifetime counts down, then it flies its speed's pixels its way (A_MDIR).
 ; It is removed when its lifetime ends or anything but an actor stops it.
@@ -1372,31 +1562,47 @@ sway:   mov r4, A_MTIMER(rr10)
 wrap_move:
         push r1
         push r0
-        call hitbox             ; r2, r3 = its size
+        call actor_box
         pop r0
-        pop r1
-        mov r4, #SCREEN_W       ; the last x it can have
-        sub r4, r2
-        mov r7, A_X(rr10)
-        add r7, r0
-        cmp r7, r4
+        mov r3, scene_w+1       ; rr2 = the last x it can have
+        mov r2, scene_w
+        sub r3, box_w
+        sbc r2, #0
+        movw rr8, box_x         ; rr8 = x + r0 (signed)
+        clr r4
+        bbc r0, #7, .xa
+        mov r4, #$FF
+.xa:    add r9, r0
+        adc r8, r4
+        cmpw rr8, rr2
         br ugt, .xw
         br .xok
-.xw:    clr r7                  ; going right: in at the left
+.xw:    movw rr8, #0            ; going right: in at the left
         bbc r0, #7, .xok
-        mov r7, r4              ; going left: in at the right
-.xok:   mov A_X(rr10), r7
-        mov r4, #SCREEN_H
-        sub r4, r3
-        mov r7, A_Y(rr10)
-        add r7, r1
-        cmp r7, r4
+        movw rr8, rr2           ; going left: in at the right
+.xok:   movw rr2, rr8
+        mov A_XH(rr10), r2
+        mov A_X(rr10), r3
+        pop r1
+        mov r3, scene_h+1       ; the same down
+        mov r2, scene_h
+        sub r3, box_h
+        sbc r2, #0
+        movw rr8, box_y
+        clr r4
+        bbc r1, #7, .ya
+        mov r4, #$FF
+.ya:    add r9, r1
+        adc r8, r4
+        cmpw rr8, rr2
         br ugt, .yw
         br .yok
-.yw:    clr r7
+.yw:    movw rr8, #0
         bbc r1, #7, .yok
-        mov r7, r4
-.yok:   mov A_Y(rr10), r7
+        movw rr8, rr2
+.yok:   movw rr2, rr8
+        mov A_YH(rr10), r2
+        mov A_Y(rr10), r3
         ret
 
 ; A projectile in a free actor slot (none free: nothing), its hitbox centred on the actor at
@@ -1407,11 +1613,21 @@ wrap_move:
 ; rr12, rr14, r5 and r6.
 launch:
         pushw rr10
-        call hitbox             ; r2, r3 = the launcher's centre
-        srl r2
-        srl r3
-        add r2, A_X(rr10)
-        add r3, A_Y(rr10)
+        call actor_box          ; rect_x, rect_y = the launcher's centre
+        mov r1, box_x+1
+        mov r0, box_x
+        mov r4, box_w
+        srl r4
+        add r1, r4
+        adc r0, #0
+        movw rect_x, rr0
+        mov r1, box_y+1
+        mov r0, box_y
+        mov r4, box_h
+        srl r4
+        add r1, r4
+        adc r0, #0
+        movw rect_y, rr0
         mov r1, launch_dir
         cmp r1, #$FF
         br nz, .find
@@ -1424,9 +1640,7 @@ launch:
         dbnz r7, .f
         popw rr10               ; no room
         ret
-.free:  push r2
-        push r3
-        clr r4
+.free:  clr r4
         movw rr8, rr10
         addw rr8, #A_ANIM
         mov r7, #ACTOR_SIZE - A_ANIM
@@ -1458,15 +1672,19 @@ launch:
         call hitbox             ; its hitbox's centre on the launcher's
         srl r2
         srl r3
-        pop r1
-        pop r0
-        sub r0, r2
+        movw rr0, rect_x
+        sub r1, r2
+        sbc r0, #0
         br nc, .x
-        clr r0
-.x:     sub r1, r3
+        movw rr0, #0
+.x:     mov A_XH(rr10), r0
+        mov A_X(rr10), r1
+        movw rr0, rect_y
+        sub r1, r3
+        sbc r0, #0
         br nc, .y
-        clr r1
-.y:     mov A_X(rr10), r0
+        movw rr0, #0
+.y:     mov A_YH(rr10), r0
         mov A_Y(rr10), r1
         clr r0
         mov A_X+1(rr10), r0
@@ -1495,53 +1713,43 @@ launch:
 ; left) off it: the cell below its leading edge after the step is open.
 ground_ahead:
         push r0
-        call hitbox
-        pop r0
-        mov r1, A_Y(rr10)       ; the row below its feet
-        add r1, r3
-        mov r4, r1
-        and r4, #7
+        call actor_box
+        pop r4
+        mov r1, box_y+1         ; the row below its feet
+        mov r0, box_y
+        add r1, box_h
+        adc r0, #0
+        mov r2, r1
+        and r2, #7
         br nz, .yes             ; not on a cell's top (on an actor): don't judge
-        cmp r1, #SCREEN_H
+        call div8
+        cmp r1, grid_h
         br nc, .yes
-        srl r1
-        srl r1
-        srl r1
-        mov r4, A_X(rr10)
-        cmp r0, #1
+        push r1
+        mov r1, box_x+1         ; the column its leading edge steps into
+        mov r0, box_x
+        cmp r4, #1
         br nz, .left
-        add r4, r2              ; its right edge after the step
+        add r1, box_w           ; its right edge after the step
+        adc r0, #0
         br .col
-.left:  cmp r4, #0
-        br z, .yes
-        dec r4
-.col:   cmp r4, #SCREEN_W
-        br nc, .yes
-        srl r4
-        srl r4
-        srl r4
-        mov r2, r4
+.left:  cmpw rr0, #0
+        br z, .edge
+        decw rr0
+.col:   movw rr2, scene_w       ; past the scene's edge: don't judge
+        cmpw rr0, rr2
+        br nc, .edge
+        call div8
+        mov r2, r1
+        pop r1
         call cell_at
         clr r4
         cmp r0, #0
         br z, .no
 .yes:   mov r4, #1
 .no:    ret
-
-; The rectangle r0 (x), r1 (y), r2 (w), r3 (h) a pixel bigger each way (not past 0): what
-; touches it overlaps this.
-grow:   add r2, #2
-        add r3, #2
-        cmp r0, #0
-        br nz, .x
-        dec r2
-        br .y
-.x:     dec r0
-.y:     cmp r1, #0
-        br nz, .y1
-        dec r3
-        ret
-.y1:    dec r1
+.edge:  pop r1
+        mov r4, #1
         ret
 
 ; ---------------------------------------------------------------- hits
@@ -1562,10 +1770,8 @@ check_hits:
         movw rr0, #0            ; gone or hidden: touching starts again
         movw A_TOUCH(rr10), rr0
         jmp .next
-.on:    call hitbox
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
-        call grow
+.on:    call actor_box
+        call box_grow
         movw rr8, #0
         movw hit_now, rr8
         movw rr14, #1           ; the bit of the actor at rr12
@@ -1582,7 +1788,7 @@ check_hits:
         mov r4, A_GROUP(rr12)
         and r4, r8
         br z, .onext
-        call overlaps
+        call box_overlaps
         cmp r4, #0
         br z, .onext
         movw rr8, hit_now
@@ -1688,11 +1894,11 @@ check_triggers:
         mov r5, (rr12)+
         cmp r5, #0
         br z, .none
-.t:     mov r4, #6              ; leave script
+.t:     mov r4, #10             ; leave script
         srl r10                 ; the next trigger's bits, lowest first
         rrc r11
         br nc, .chg
-        mov r4, #4              ; enter script
+        mov r4, #8              ; enter script
 .chg:   srl r2
         rrc r3
         br nc, .next
@@ -1715,29 +1921,33 @@ check_triggers:
 ; rr10 = one bit per trigger (bit n: trigger n, at most 16) the player's hitbox overlaps.
 trig_mask:
         movw rr10, #actors
-        call hitbox
-        mov r0, A_X(rr10)
-        mov r1, A_Y(rr10)
-        add r2, r0              ; r2, r3 = right and bottom edges (exclusive)
-        add r3, r1
+        call actor_box
         movw rr10, #0
         movw rr8, #1            ; this trigger's bit
         movw rr12, scene_trigs
         mov r7, (rr12)+
         cmp r7, #0
         br z, .none
-.t:     mov r4, @rr12           ; x, y, w, h
-        cmp r4, r2
-        br nc, .next
-        add r4, 2(rr12)
-        cmp r0, r4
-        br nc, .next
+.t:
+        mov r4, 0(rr12)
+        mov rect_x, r4
         mov r4, 1(rr12)
-        cmp r4, r3
-        br nc, .next
-        add r4, 3(rr12)
-        cmp r1, r4
-        br nc, .next
+        mov rect_x+1, r4
+        mov r4, 2(rr12)
+        mov rect_x+2, r4
+        mov r4, 3(rr12)
+        mov rect_x+3, r4
+        mov r4, 4(rr12)
+        mov rect_x+4, r4
+        mov r4, 5(rr12)
+        mov rect_x+5, r4
+        mov r4, 6(rr12)
+        mov rect_x+6, r4
+        mov r4, 7(rr12)
+        mov rect_x+7, r4
+        call box_vs             ; its x, y, w, h (words) against the player's hitbox
+        cmp r4, #0
+        br z, .next
         orw rr10, rr8
 .next:  sll r9
         rlc r8
@@ -2034,11 +2244,56 @@ touch_cols:                     ; P1, P2 for each column
         .db $FF, $FE, $FF, $FD, $FF, $FB, $FF, $F7, $FF, $EF, $FF, $DF, $FF, $BF
 
 ; ---------------------------------------------------------------- drawing
-; Draw one frame on the back page: restore what every actor covered the last time this
-; page was drawn, then draw every visible actor and remember its rectangle. While the text
-; box is open, an actor whose old or new rectangle reaches into it is left as it is (its
-; old rectangle is kept, to be restored once the box has closed).
-render: movw rr10, #actors
+; Draw one frame on the back page. The camera follows the player first. If the page was last
+; drawn with another camera, its whole background is drawn again (not under the open text
+; box) and what the actors drew there is forgotten; else every rectangle an actor covered the
+; last time this page was drawn is restored. Then every visible actor on the screen is drawn,
+; cut at the screen's edges, and its rectangle remembered. While the text box is open, an
+; actor whose old or new rectangle reaches into it is left as it is (its old rectangle kept,
+; to be restored once the box has closed).
+render: call camera_follow
+        call dest_page
+        mov bl_page, r4
+        movw rr12, #page_cam    ; this page's camera: (x, y) at page_cam + 4 * page
+        mov r4, back_page
+        sll r4
+        sll r4
+        add r13, r4
+        adc r12, #0
+        movw rr0, @rr12
+        movw rr2, cam_x
+        cmpw rr0, rr2
+        br nz, .full
+        addw rr12, #2
+        movw rr0, @rr12
+        movw rr2, cam_y
+        cmpw rr0, rr2
+        br z, .dirty
+        subw rr12, #2
+.full:  movw rr0, cam_x         ; the camera moved: everything again
+        movw @rr12, rr0
+        addw rr12, #2
+        movw rr0, cam_y
+        movw @rr12, rr0
+        movw rr10, #actors
+        mov r5, #MAX_ACTORS
+.fa:    call rect_ptr
+        clr r4
+        mov 2(rr12), r4
+        addw rr10, #ACTOR_SIZE
+        dbnz r5, .fa
+        clr r0
+        clr r1
+        mov r2, #SCREEN_W
+        mov r3, #SCREEN_H
+        mov r4, text_open
+        cmp r4, #0
+        br z, .all
+        mov r3, #BOX_Y          ; the box stays
+.all:   call bg_blit
+        jmp .draw
+
+.dirty: movw rr10, #actors
         mov r5, #MAX_ACTORS
 .r:     call rect_ptr
         mov r2, 2(rr12)
@@ -2053,40 +2308,73 @@ render: movw rr10, #actors
         br nz, .rnext
         clr r4
         mov 2(rr12), r4
-        call restore_rect
+        call bg_blit
 .rnext: addw rr10, #ACTOR_SIZE
         dbnz r5, .r
 
-        movw rr10, #actors
+.draw:  movw rr10, #actors
         mov r5, #MAX_ACTORS
 .d:     mov r0, A_FLAGS(rr10)
-        bbc r0, #0, .dnext      ; F_ACTIVE
-        bbc r0, #1, .dnext      ; F_VISIBLE
-        call frame_ptr          ; rr2
-        mov r7, #SCREEN_H       ; screen y = actor y + frame dy, kept on screen
-        sub r7, 4(rr2)
-        mov r0, A_Y(rr10)
-        mov r4, 6(rr2)
-        call place
-        mov r1, r0
-        mov r7, #SCREEN_W       ; screen x
-        sub r7, 3(rr2)
-        mov r0, A_X(rr10)
-        mov r4, 5(rr2)
-        call place
+        bbc r0, #0, .dnj        ; F_ACTIVE
+        bbc r0, #1, .dnj        ; F_VISIBLE
+        call frame_ptr
+        movw rr14, rr2          ; the frame: bank, sheet x, sheet y, w, h, dx, dy
+        mov r0, A_XH(rr10)      ; across: x + dx - the camera's x
+        mov r1, A_X(rr10)
+        mov r4, 5(rr14)
+        call add_signed
+        sub r1, cam_x+1
+        sbc r0, cam_x
+        mov r2, 3(rr14)
+        mov r3, #SCREEN_W
+        call clip
+        cmp r2, #0
+        br z, .dnj
+        mov dr_x, r0
+        mov dr_w, r2
+        mov r4, 1(rr14)         ; the first source line: sheet x + the cut, or mirrored (read
+        mov r3, A_MIRROR(rr10)  ; backwards from the last line), sheet x + w - 1 - the cut
+        cmp r3, #0
+        br z, .fwd
+        add r4, 3(rr14)
+        dec r4
+        sub r4, r1
+        br .sx
+.dnj:   jmp .dnext
+.fwd:   add r4, r1
+.sx:    mov dr_sx, r4
+        mov r0, A_YH(rr10)      ; down
+        mov r1, A_Y(rr10)
+        mov r4, 6(rr14)
+        call add_signed
+        sub r1, cam_y+1
+        sbc r0, cam_y
+        mov r2, 4(rr14)
+        mov r3, #SCREEN_H
+        call clip
+        cmp r2, #0
+        br z, .dnj
+        mov dr_y, r0
+        mov dr_h, r2
+        mov r4, 2(rr14)
+        add r4, r1
+        mov dr_sy, r4
         call rect_ptr
         mov r4, 2(rr12)         ; its old rectangle wasn't restored: leave it
         cmp r4, #0
-        br nz, .dnext
-        mov r4, 4(rr2)
+        br nz, .dnj
+        mov r1, dr_y
+        mov r4, dr_h
         call under_box
         cmp r4, #0
-        br nz, .dnext
-        mov 0(rr12), r0
-        mov 1(rr12), r1
-        mov r4, 3(rr2)
+        br nz, .dnj
+        mov r4, dr_x
+        mov 0(rr12), r4
+        mov r4, dr_y
+        mov 1(rr12), r4
+        mov r4, dr_w
         mov 2(rr12), r4
-        mov r4, 4(rr2)
+        mov r4, dr_h
         mov 3(rr12), r4
         mov r7, #DMC_TRANSPARENT
         mov r4, A_MIRROR(rr10)
@@ -2094,9 +2382,115 @@ render: movw rr10, #actors
         br z, .plain
         or r7, #DMC_MIRROR
 .plain: call actor_pal
-        call draw_frame
+        mov r4, 0(rr14)
+        mov DMBR, r4
+        mov r4, dr_sx
+        mov DMY1, r4
+        mov r4, dr_sy
+        mov DMX1, r4
+        mov r4, dr_w
+        dec r4
+        mov DMDY, r4
+        mov r4, dr_h
+        dec r4
+        mov DMDX, r4
+        mov r4, dr_x
+        mov DMY2, r4
+        mov r4, dr_y
+        mov DMX2, r4
+        mov DMPL, r8
+        mov r4, bl_page
+        mov DMVP, r4
+        call dma_go
 .dnext: addw rr10, #ACTOR_SIZE
-        dbnz r5, .d
+        dec r5
+        jmp nz, .d
+        ret
+
+; rr0 += r4, signed. Uses r3.
+add_signed:
+        clr r3
+        bbc r4, #7, .p
+        mov r3, #$FF
+.p:     add r1, r4
+        adc r0, r3
+        ret
+
+; Cut a span at signed screen position rr0, r2 long, to the screen's 0 .. r3 - 1: r0 = where
+; it starts on screen, r1 = how much of its start is cut, r2 = how much shows (0: none). Uses
+; r4, r8, r9.
+clip:   bbc r0, #7, .pos
+        movw rr8, #0            ; before the screen's start: cut what is before it
+        subw rr8, rr0
+        cmp r8, #0
+        br nz, .none
+        cmp r9, r2
+        br nc, .none
+        sub r2, r9
+        mov r1, r9
+        clr r0
+        br .end
+.pos:   cmp r0, #0
+        br nz, .none
+        cmp r1, r3
+        br nc, .none
+        mov r0, r1
+        clr r1
+.end:   mov r4, r3              ; and what is past its end
+        sub r4, r0
+        cmp r4, r2
+        br nc, .ok
+        mov r2, r4
+.ok:    ret
+.none:  clr r2
+        ret
+
+; The camera centres the player's hitbox, kept inside the scene: 0 .. scene_w - SCREEN_W
+; across and 0 .. scene_h - SCREEN_H down. It stays put while the text box is open or there
+; is no player.
+camera_follow:
+        mov r0, text_open
+        cmp r0, #0
+        br nz, .stay
+        movw rr10, #actors
+        mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .stay
+        call actor_box
+        mov r1, box_x+1         ; across: its centre less half the screen
+        mov r0, box_x
+        mov r4, box_w
+        srl r4
+        add r1, r4
+        adc r0, #0
+        movw rr8, #SCREEN_W / 2
+        movw rr2, scene_w
+        subw rr2, #SCREEN_W
+        call cam_clamp
+        movw cam_x, rr0
+        mov r1, box_y+1         ; down
+        mov r0, box_y
+        mov r4, box_h
+        srl r4
+        add r1, r4
+        adc r0, #0
+        movw rr8, #SCREEN_H / 2
+        movw rr2, scene_h
+        subw rr2, #SCREEN_H
+        call cam_clamp
+        movw cam_y, rr0
+.stay:  ret
+
+; rr0 = clamp(rr0 - rr8, 0, rr2), unsigned.
+cam_clamp:
+        cmpw rr0, rr8
+        br nc, .sub
+        movw rr0, #0
+        ret
+.sub:   subw rr0, rr8
+        cmpw rr0, rr2
+        br ugt, .max
+        ret
+.max:   movw rr0, rr2
         ret
 
 ; r8 = the DMPL to draw the actor at rr10 with: a flash's, else its own, else 1:1. Uses r4.
@@ -2134,23 +2528,6 @@ frame_ptr:
         addw rr2, #frames
         ret
 
-; r0 = clamp(r0 + signed r4, 0, r7).
-place:  bbc r4, #7, .plus
-        neg r4
-        cmp r0, r4
-        br nc, .minus
-        clr r0
-        ret
-.minus: sub r0, r4
-        br .upper
-.plus:  add r0, r4
-        br c, .max
-.upper: cmp r0, r7
-        br ugt, .max
-        ret
-.max:   mov r0, r7
-        ret
-
 ; rr12 = the rectangle of the actor at rr10 for the back page.
 rect_ptr:
         movw rr12, rr10
@@ -2167,67 +2544,99 @@ dest_page:
         sll r4
         ret
 
-; Copy the whole background to page r0.
-draw_background:
-        mov r4, bg_bank
+; Copy the background under screen rectangle r0 (x), r1 (y), r2 (w), r3 (h) to the page in
+; bl_page (DMVP), for the camera at cam_x, cam_y. The background is in 256x256 blocks, an
+; image bank each (bg_blocks, bg_cols across): a block's column is the world x's high byte,
+; and the x in it the low byte, the same down. So the rectangle goes in up to four pieces.
+; Uses r0-r4 and r7-r9.
+bg_blit:
+        mov bl_x, r0
+        mov bl_w, r2
+        mov bl_y0, r1
+        mov bl_h0, r3
+.xp:    mov r1, cam_x+1         ; the piece's world x
+        mov r0, cam_x
+        add r1, bl_x
+        adc r0, #0
+        mov bl_bx, r0
+        mov bl_lx, r1
+        mov r2, bl_w            ; its width: what is left, up to the block's edge
+        mov r4, r1
+        neg r4                  ; 256 - x (0: the whole block)
+        cmp r4, #0
+        br z, .wok
+        cmp r4, r2
+        br nc, .wok
+        mov r2, r4
+.wok:   mov bl_pw, r2
+        mov r0, bl_y0
+        mov bl_y, r0
+        mov r0, bl_h0
+        mov bl_h, r0
+.yp:    mov r1, cam_y+1         ; the piece's world y
+        mov r0, cam_y
+        add r1, bl_y
+        adc r0, #0
+        push r1
+        clr r8                  ; its block: bg_blocks[row * bg_cols + column]
+        mov r9, r0
+        mov r4, bg_cols
+        mult rr8, r4
+        mov r4, bl_bx
+        add r9, r4
+        adc r8, #0
+        movw rr2, bg_blocks
+        addw rr8, rr2
+        mov r4, @rr8
         mov DMBR, r4
-        clr DMX1
-        clr DMY1
-        clr DMX2
-        clr DMY2
-        mov DMDX, #SCREEN_H - 1
-        mov DMDY, #SCREEN_W - 1
-        mov DMPL, #PALETTE
-        mov r4, r0
-        sll r4
-        mov DMVP, r4
-        mov r7, #DMC_OPAQUE
-        jmp dma_go
-
-; Restore the background in screen rectangle r0 (x), r1 (y), r2 (w), r3 (h) on the back page.
-restore_rect:
-        mov r4, bg_bank
-        mov DMBR, r4
+        pop r1
         mov DMX1, r1            ; DMA x is screen y, DMA y is screen x
-        mov DMX2, r1
-        mov DMY1, r0
-        mov DMY2, r0
-        mov r4, r3
-        dec r4
-        mov DMDX, r4
-        mov r4, r2
+        mov r4, bl_lx
+        mov DMY1, r4
+        mov r2, bl_h            ; its height: what is left, up to the block's edge
+        mov r4, r1
+        neg r4
+        cmp r4, #0
+        br z, .hok
+        cmp r4, r2
+        br nc, .hok
+        mov r2, r4
+.hok:   mov r3, r2
+        dec r2
+        mov DMDX, r2
+        mov r4, bl_pw
         dec r4
         mov DMDY, r4
+        mov r4, bl_y
+        mov DMX2, r4
+        mov r4, bl_x
+        mov DMY2, r4
         mov DMPL, #PALETTE
-        call dest_page
+        mov r4, bl_page
         mov DMVP, r4
+        push r3
         mov r7, #DMC_OPAQUE
-        jmp dma_go
+        call dma_go
+        pop r3
+        mov r0, bl_y            ; the next piece down
+        add r0, r3
+        mov bl_y, r0
+        mov r0, bl_h
+        sub r0, r3
+        mov bl_h, r0
+        cmp r0, #0
+        jmp nz, .yp
+        mov r2, bl_pw           ; the next piece across
+        mov r0, bl_x
+        add r0, r2
+        mov bl_x, r0
+        mov r0, bl_w
+        sub r0, r2
+        mov bl_w, r0
+        cmp r0, #0
+        jmp nz, .xp
+        ret
 
-; Draw frame rr2 at screen r0, r1 on the back page with DMC r7 (transparent, and
-; DMC_MIRROR to mirror it: the source lines are then read from the last one back) and DMPL
-; r8.
-draw_frame:
-        mov r4, 0(rr2)
-        mov DMBR, r4
-        mov r4, 1(rr2)
-        bbc r7, #4, .fwd
-        add r4, 3(rr2)
-        dec r4
-.fwd:   mov DMY1, r4
-        mov r4, 2(rr2)
-        mov DMX1, r4
-        mov r4, 3(rr2)
-        dec r4
-        mov DMDY, r4
-        mov r4, 4(rr2)
-        dec r4
-        mov DMDX, r4
-        mov DMY2, r0
-        mov DMX2, r1
-        mov DMPL, r8
-        call dest_page
-        mov DMVP, r4
 ; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the
 ; DMA request may wake the halt.
 dma_go: di

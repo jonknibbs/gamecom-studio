@@ -30,7 +30,7 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 3. **Images.** PNGs are converted to the four pens (`image.rs`): up to 4 opaque colours map
    exactly (by `colourOrder`, or by brightness), anything else is quantised by luminance with
    brightness, contrast and optional ordered or error-diffusion dithering. Transparent pixels
-   are pen 0, which sprites don't draw. Backgrounds must be 200x160. Aseprite files
+   are pen 0, which sprites don't draw. Backgrounds are 200x160 (one screen) or larger, up to 2040x2040 in multiples of 8: the scene is its background's size and scrolls, its collision a cell per 8x8 pixels, and the background goes into 256x256 blocks, an image bank each (`docs/engine.md`, Scrolling). Aseprite files
    (`aseprite.rs`, from the published format) are flattened frame by frame: visible normal
    layers composited bottom to top, hidden layers, hidden groups and reference layers left
    out; RGBA, greyscale and indexed files; linked cels. Their frames are converted as one

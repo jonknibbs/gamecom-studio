@@ -377,7 +377,7 @@ fn reports_errors() {
         ("scenes/main.json", r#""id": "i2""#, r#""id": "i1""#, "used twice"),
         ("project.json", r#""programId": "7A01""#, r#""programId": "7A0""#, "4 hex digits"),
         ("project.json", r#""g_sum": {"#, r#""sc_main": {"#, "used for two things"),
-        ("scenes/main.json", r#""x": 100, "y": 40"#, r#""x": 100, "y": 400"#, "off the screen"),
+        ("scenes/main.json", r#""x": 100, "y": 40"#, r#""x": 100, "y": 400"#, "off the scene"),
         ("scenes/main.json", r#""background": "bg_plain""#, r#""background": "bg_none""#, "no background"),
         ("sprites/torch.json", r#""loop": "pingpong""#, r#""loop": "sometimes""#, "unknown loop mode"),
         ("scenes/main.json", r#""name": "Main""#, r#""name": "Main",,"#, "line 2"),

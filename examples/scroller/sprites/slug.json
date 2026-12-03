@@ -1,0 +1,67 @@
+{
+  "$schema": "../../../schemas/sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_slug",
+  "name": "Slug",
+  "source": "sprites/slug.png",
+  "hitbox": {
+    "x": -7,
+    "y": -7,
+    "w": 14,
+    "h": 7
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 8
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 30
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 8
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 16
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 8
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 16
+          }
+        ]
+      }
+    }
+  }
+}

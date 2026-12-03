@@ -154,13 +154,56 @@ fn scene_path(p: &Project, name: &str) -> String {
         .unwrap()
 }
 
+/// The width and height a PNG says it is, from its header.
+pub fn png_size(png: &[u8]) -> Option<(usize, usize)> {
+    if png.len() < 24 || &png[12..16] != b"IHDR" {
+        return None;
+    }
+    let be = |i: usize| u32::from_be_bytes([png[i], png[i + 1], png[i + 2], png[i + 3]]) as usize;
+    Some((be(16), be(20)))
+}
+
+/// The size of background `id` in pixels (one screen if it can't be read).
+pub fn background_size(p: &Project, id: &str) -> (usize, usize) {
+    backgrounds(p)
+        .iter()
+        .find(|b| b["id"] == id)
+        .and_then(|b| b["source"].as_str().and_then(|src| p.files.get(src)))
+        .and_then(|png| png_size(png))
+        .unwrap_or((200, 160))
+}
+
+/// A scene's size in pixels: its background's.
+pub fn scene_size(p: &Project, scene: &Value) -> (usize, usize) {
+    background_size(p, scene["background"].as_str().unwrap_or(""))
+}
+
+/// Make a scene's collision `cols` cells across and `rows` down, keeping the cells it has
+/// (new ones open).
+pub fn fit_collision(scene: &mut Value, cols: usize, rows: usize) {
+    let old: Vec<String> = scene["collision"].as_array().map_or(vec![], |a| a.iter().filter_map(|r| r.as_str().map(str::to_owned)).collect());
+    if old.len() == rows && old.iter().all(|r| r.len() == cols) {
+        return;
+    }
+    let fitted: Vec<String> = (0..rows)
+        .map(|y| {
+            let r = old.get(y).map_or("", String::as_str);
+            let mut b: Vec<u8> = r.bytes().take(cols).collect();
+            b.resize(cols, OPEN);
+            String::from_utf8(b).unwrap()
+        })
+        .collect();
+    scene["collision"] = json!(fitted);
+}
+
 /// A new scene with the first background, right of the others in the world view.
 pub fn add_scene(p: &Project, name: &str) -> (Project, String) {
     let id = new_id(p, "sc");
     let bg = backgrounds(p).first().and_then(|b| b["id"].as_str().map(str::to_owned)).unwrap_or("bg_room".into());
     let right = scenes(p).iter().map(|s| s.scene["world"]["x"].as_i64().unwrap_or(0)).max().map_or(0, |x| x + 240);
+    let (w, h) = background_size(p, &bg);
     let collision: Vec<String> =
-        if bg == "bg_room" { room_collision() } else { vec![".".repeat(GRID_W); GRID_H] };
+        if bg == "bg_room" && (w, h) == (200, 160) { room_collision() } else { vec![".".repeat(w / 8); h / 8] };
     let scene = json!({
         "format": "gcs-scene",
         "version": 1,
@@ -946,6 +989,20 @@ mod tests {
         assert_eq!(speech_of(&actor(&t2)), Speech::Says("Hello!\n\nSecond box.".into()));
         assert_eq!(speech_of(&actor(&set_speech(&t2, "sc_room", &a, ""))), Speech::None);
         assert!(scene_by_id(&remove(&t2, "sc_room", "actors", &a), "sc_room").unwrap().scene["actors"].get(&a).is_none());
+    }
+
+    #[test]
+    fn a_bigger_background_fits_the_collision_to_it() {
+        let png = gc_studio::image::encode_png(&gc_studio::image::Pens { w: 400, h: 240, px: vec![0; 400 * 240] }, false);
+        assert_eq!(png_size(&png), Some((400, 240)));
+        let mut scene = json!({ "collision": ["#.#", "..."] });
+        fit_collision(&mut scene, 5, 3);
+        assert_eq!(scene["collision"], json!(["#.#..", ".....", "....."]), "cells kept, the rest open");
+        fit_collision(&mut scene, 2, 1);
+        assert_eq!(scene["collision"], json!(["#."]));
+        let mut fitted = scene.clone();
+        fit_collision(&mut fitted, 2, 1);
+        assert_eq!(fitted, scene, "already that size: unchanged");
     }
 
     #[test]

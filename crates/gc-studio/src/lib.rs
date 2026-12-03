@@ -88,6 +88,15 @@ pub struct Build {
     pub usage: Usage,
 }
 
+impl Build {
+    /// The address of a label (`text_open`, `cam_x`, an event's `g_ev_...`), from the symbols:
+    /// what tests and tools read RAM by, so they follow the engine's layout.
+    pub fn label(&self, name: &str) -> Option<u16> {
+        let l = self.sym.lines().find(|l| l.split_whitespace().nth(1) == Some(name))?;
+        u16::from_str_radix(l.get(3..7)?, 16).ok()
+    }
+}
+
 /// How much of each limited resource the game uses, against the limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -127,6 +136,8 @@ pub struct Failed {
 
 /// Bytes the engine's code and the game's data may take in banks $20-$21 (MMU2 and MMU3).
 pub const CODE_LIMIT: usize = 0x4000 - 0x20;
+/// The widest and tallest scene, in pixels (project::MAX_CELLS cells).
+pub const MAX_SCENE: usize = 8 * project::MAX_CELLS;
 /// A data bank: 8 KiB, read through MMU4 at $8000 (scripts, scene data, collision grids).
 pub const DATA_BANK_SIZE: usize = 0x2000;
 /// The most bytes of a scene's data (engine/ram.s, SCENE_MAX).
@@ -649,10 +660,48 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             continue;
         };
         match load_pens(files, &b.source, &b.import) {
-            Ok(px) if px.w == SCREEN_W as usize && px.h == SCREEN_H as usize => backgrounds.push((b.id.clone(), px)),
-            Ok(px) => r.error(&b.file, format!("{} is {}x{}; a background is 200x160", b.source, px.w, px.h)),
+            Ok(px) if (SCREEN_W as usize..=MAX_SCENE).contains(&px.w)
+                && (SCREEN_H as usize..=MAX_SCENE).contains(&px.h)
+                && px.w % 8 == 0
+                && px.h % 8 == 0 =>
+            {
+                backgrounds.push((b.id.clone(), px))
+            }
+            Ok(px) => r.error(
+                &b.file,
+                format!(
+                    "{} is {}x{}; a background is 200x160 (one screen) up to {MAX_SCENE}x{MAX_SCENE}, in multiples of 8 pixels",
+                    b.source, px.w, px.h
+                ),
+            ),
             Err(e) => r.error(&b.file, e),
         }
+    }
+    // Each scene is its background's size, and its collision one cell per 8 pixels of it.
+    let bg_size: HashMap<String, (usize, usize)> = backgrounds.iter().map(|(id, px)| (id.clone(), (px.w, px.h))).collect();
+    let mut scene_size: Vec<(usize, usize)> = vec![];
+    let mut scene_grid: Vec<Vec<u8>> = vec![];
+    for s in &p.scenes {
+        let (w, h) = bg_size.get(&s.background).copied().unwrap_or((SCREEN_W as usize, SCREEN_H as usize));
+        let (cols, rows) = (w / 8, h / 8);
+        if s.grid.is_empty() {
+            scene_grid.push(vec![0; cols * rows]);
+        } else {
+            if (s.grid_cols, s.grid_rows) != (cols, rows) {
+                r.error(
+                    &s.file,
+                    format!(
+                        "the collision is {} cells across and {} down; a {w}x{h} background needs {cols} by {rows}",
+                        s.grid_cols, s.grid_rows
+                    ),
+                );
+            }
+            scene_grid.push(s.grid.clone());
+        }
+        if cols * rows > project::MAX_GRID {
+            r.error(&s.file, format!("{w}x{h} takes {} bytes of collision; a scene has room for {}", cols * rows, project::MAX_GRID));
+        }
+        scene_size.push((w, h));
     }
     // The menu icon: 64x64, all four pens opaque. The BIOS shows it in the two-cart chooser.
     let icon = match &p.icon {
@@ -766,10 +815,11 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             let (hx, hy, ..) = hitbox_of(&a.sprite);
             recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None });
         }
+        let (sw, sh) = scene_size[scene_actors.len()];
         for (i, a) in recs.iter().enumerate() {
-            if !(0..=255).contains(&a.x) || !(0..=255).contains(&a.y) {
+            if !(0..sw as i32).contains(&a.x) || !(0..sh as i32).contains(&a.y) {
                 let what = if i == 0 { "the player's start".to_owned() } else { format!("actor {i}") };
-                r.error(&s.file, format!("{what} is off the screen ({}, {} for its hitbox)", a.x, a.y));
+                r.error(&s.file, format!("{what} is off the scene ({}, {} for its hitbox; the scene is {sw}x{sh})", a.x, a.y));
             }
         }
         scene_actors.push(recs);
@@ -796,17 +846,33 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         (b < 0x80).then_some(b)
     };
     let mut banks: Vec<(u8, pack::Space, Sheet)> = vec![];
-    let mut bg_bank: HashMap<String, u8> = HashMap::new();
+    // A background in 256x256 blocks, an image bank each, row by row (engine.s, bg_blit); the
+    // rest of a smaller block's bank takes sprite frames.
+    let mut bg_blocks: HashMap<String, (usize, Vec<u8>)> = HashMap::new();
     for (id, px) in &backgrounds {
-        let Some(b) = new_bank() else {
-            r.error("", "the images don't fit in a 2 MiB cart".into());
-            return None;
-        };
-        let mut sheet = Sheet::default();
-        sheet.put(0, 0, px);
-        banks.push((b, pack::Space::around(SCREEN_W as usize, SCREEN_H as usize), sheet));
-        bg_bank.insert(id.clone(), b);
+        let (cols, rows) = (px.w.div_ceil(256), px.h.div_ceil(256));
+        let mut list = vec![];
+        for by in 0..rows {
+            for bx in 0..cols {
+                let Some(b) = new_bank() else {
+                    r.error("", "the images don't fit in a 2 MiB cart".into());
+                    return None;
+                };
+                let (w, h) = ((px.w - bx * 256).min(256), (px.h - by * 256).min(256));
+                let block = Pens {
+                    w,
+                    h,
+                    px: (0..h).flat_map(|y| px.px[(by * 256 + y) * px.w + bx * 256..][..w].to_vec()).collect(),
+                };
+                let mut sheet = Sheet::default();
+                sheet.put(0, 0, &block);
+                banks.push((b, pack::Space::around(w, h), sheet));
+                list.push(b);
+            }
+        }
+        bg_blocks.insert(id.clone(), (cols, list));
     }
+
     let mut order: Vec<usize> = (0..t.images.len()).collect();
     order.sort_by_key(|&i| (std::cmp::Reverse(t.images[i].w * t.images[i].h), i));
     let mut placed: Vec<Option<Placed>> = (0..t.images.len()).map(|_| None).collect();
@@ -1137,10 +1203,11 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     }
     line("");
     // Collision grids, shared when equal.
+    // Collision grids, shared when their bytes are equal (each scene reads its own width).
     let mut grids: Vec<&Vec<u8>> = vec![];
-    for sc in &p.scenes {
-        if !grids.contains(&&sc.grid) {
-            grids.push(&sc.grid);
+    for g in &scene_grid {
+        if !grids.contains(&g) {
+            grids.push(g);
         }
     }
     // Scene data, collision grids and scripts go in data banks (below); the engine's banks
@@ -1158,26 +1225,31 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             *n += bytes;
             l.push(format!("        {text}"));
         };
-        db(&mut l, &mut n, 1, format!(".db ${:02X}", bg_bank[&sc.background]));
-        db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &sc.grid).unwrap()));
+        let (sw, sh) = scene_size[si];
+        let (cols, blocks) = &bg_blocks[&sc.background];
+        db(&mut l, &mut n, 4, format!(".dw {sw}, {sh}"));
+        db(&mut l, &mut n, 1 + blocks.len(), format!(".db {cols}, {}", blocks.iter().map(|b| format!("${b:02X}")).collect::<Vec<_>>().join(", ")));
+        db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &scene_grid[si]).unwrap()));
         db(&mut l, &mut n, 2, format!(".dw {}", scene_init[si].as_deref().unwrap_or("0")));
         db(&mut l, &mut n, 1, format!(".db {}", sc.triggers.len()));
         for tr in &sc.triggers {
             let (x, y, w, h) = tr.rect;
-            let (x0, y0, x1, y1) = (x.max(0), y.max(0), (x + w).min(255), (y + h).min(255));
+            let (x0, y0, x1, y1) = (x.max(0), y.max(0), (x + w).min(sw as i32), (y + h).min(sh as i32));
             if x1 <= x0 || y1 <= y0 {
                 r.error(&sc.file, format!("trigger \"{}\" is off the screen", tr.id));
                 continue;
             }
             let enter = tr.enter.as_ref().map_or("0".into(), |_| format!("g_te_{}", tr.id));
             let leave = tr.leave.as_ref().map_or("0".into(), |_| format!("g_tl_{}", tr.id));
-            db(&mut l, &mut n, 4, format!(".db {x0}, {y0}, {}, {}", x1 - x0, y1 - y0));
+            db(&mut l, &mut n, 8, format!(".dw {x0}, {y0}, {}, {}", x1 - x0, y1 - y0));
             db(&mut l, &mut n, 4, format!(".dw {enter}, {leave}"));
         }
         let recs = &scene_actors[si];
         db(&mut l, &mut n, 1, format!(".db {}", recs.len()));
         for a in recs {
-            db(&mut l, &mut n, 5, format!(".db {}, {}, {}, {}, {}", a.flags, a.sprite, a.x, a.y, a.dir as u8));
+            db(&mut l, &mut n, 2, format!(".db {}, {}", a.flags, a.sprite));
+            db(&mut l, &mut n, 4, format!(".dw {}, {}", a.x, a.y));
+            db(&mut l, &mut n, 1, format!(".db {}", a.dir as u8));
             db(&mut l, &mut n, 2, format!(".dw {}", a.talk.as_deref().unwrap_or("0")));
         }
         // Touch: the scene's script for a tap outside the regions, then the regions.
