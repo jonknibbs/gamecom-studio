@@ -15,7 +15,7 @@ build what happens when the player talks to the keeper, one event at a time.
 
 ## 2. A question
 
-Click **+ Event**, then **Text**, then **Ask a question (2 answers)**. Fill it in:
+Click **+ Event**, then **Text**, then **Ask a question**. Fill it in:
 
 - **Question**: *Want the key to the garden?*
 - **Answer 1**: *Yes, please*

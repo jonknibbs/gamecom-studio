@@ -76,7 +76,7 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 | global variables and flags | `var_init`, copied into RAM at boot |
 | triggers | the scene's trigger table, with enter and leave scripts |
 | custom scripts | subroutines: the caller pushes the arguments (0 for any left out), calls and drops them |
-| text | word-wrapped to 31 characters a line, at most 3 lines a page (2 with a choice's options); `{$id}` prints a variable, counted as 6 characters |
+| text | word-wrapped to 31 characters a line, at most 3 lines a page (2 with a choice's options, which take 1 line each, or 2 lines for 3-4 options); `{$id}` prints a variable, counted as 6 characters. `position: top` is TEXTTOP |
 | positions | the origin, as in the editor; the engine keeps hitbox corners and converts |
 
 ## What engine v0 supports
@@ -96,7 +96,7 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.set_position`, `actor.face` (a direction or towards an actor), `actor.show`,
 `actor.hide`, `actor.set_animation` (optionally waiting for it to end),
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
-`actor.launch`, `actor.remove`, `text.show`, `text.choice` (2 options, with an optional B cancel),
+`actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `scene.change`, `input.wait` (buttons), `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `raw.bytecode`. Disabled events are left out.
 
@@ -160,9 +160,9 @@ compile time with the engine's 16-bit rules.
 
 | What | When |
 |---|---|
-| engine values `scene` and `choice`; touch picking a `text.choice` option | with the engine features they need |
+| engine values `scene` and `choice` | with the engine features they need |
 | `scene.shake`, `text.number`, `input.attach` | with the engine features they need |
-| 3-4 choice options, text at the top of the screen, scene transitions (`fade` is drawn as a cut) | engine text and drawing work |
+| scene transitions (`fade` is drawn as a cut) | engine drawing work |
 
 Scripted moves ignore collision in v0; an event that asks for `"collide": true` gets a
 warning. A script that plays an animation the actor's sprite doesn't have, waits for a

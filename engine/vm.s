@@ -81,7 +81,10 @@ OP_AHIT = 56                    ; actor, group, hit-by groups, script (word): it
 OP_ALAUNCH = 57                 ; actor, sprite, way (DIR_*, diagonals too; $FF: the actor's
                                 ; facing), speed (word), group, lifetime: a projectile
 OP_AREMOVE = 58                 ; actor: remove it (not the player); its scripts end
-VM_OP_COUNT = 59
+OP_TEXTTOP = 59                 ; string: as TEXT, in a box at the top of the screen
+OP_CHOICEG = 60                 ; string, cancel, count: as CHOICE with 3-4 options, two to
+                                ; a line (the D-pad moves across and down)
+VM_OP_COUNT = 61
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -289,6 +292,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
+        .dw op_texttop, op_choiceg
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -827,12 +831,29 @@ op_text:
         call show_text
         mov r0, #TS_TEXT
         br text_wait
+op_texttop:
+        call vm_word
+        clr r4
+        call box_at
+        call show_text_here
+        mov r0, #TS_TEXT
+        br text_wait
 op_choice:
         call vm_word
+        clr r2                  ; one option a line
+        br choice_go
+op_choiceg:
+        call vm_word
+        mov r2, 1(rr12)         ; the count, after the cancel index
+        or r2, #CHOICE_GRID
+choice_go:
         call show_choice
         mov r0, (rr12)+
         mov T_WAIT(rr14), r0    ; the cancel index
-        mov r0, #TS_CHOICE
+        mov r0, T_WAIT+1(rr14)
+        bbc r0, #7, .one
+        addw rr12, #1           ; CHOICEG's count
+.one:   mov r0, #TS_CHOICE
 text_wait:
         mov T_STATE(rr14), r0
         jmp vm_yield

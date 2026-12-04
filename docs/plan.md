@@ -10,7 +10,8 @@ a flash cart, on real hardware.
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
 Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 has started:
 the open BIOS is done, so Play works with no BIOS files, and so is the docs site (`site/`);
-the installers are left. Hardware runs for 0-2 are waiting for a game.flash cart.
+the installers are left (put off). Phase 9, the engine's "not yet" list, has started: text at
+the top and choices of 3-4 options are done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -22,7 +23,8 @@ the installers are left. Hardware runs for 0-2 are waiting for a game.flash cart
 | 5 | Editor MVP | Built (`docs/editor.md`): the native editor `gcstudio` (egui), milestones 1-6: Play, Play from here, live watch, Export, the world view, the scene editor, events and variables, assets, the budget bar. Left: someone new making a two-room game without docs |
 | 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
-| 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers |
+| 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
+| 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Text at the top and 3-4 options (tapped too) are done |
 
 ## 1. What exists today
 
@@ -236,6 +238,21 @@ The engine and the game's tables share banks `$20`-`$21` (16 KB, the engine 10.8
 scene data and collision grids moved to data banks read through MMU4 on 2026-12-03
 (`docs/engine.md`, Banks), so games no longer run out of room for scripts; the engine's own
 growth is the limit to watch.
+
+### Phase 9 milestones (started 2026-12-04): the engine's "not yet" list
+
+The project schemas (phase 4) describe events and options the engine couldn't do; the
+compiler refused them as "not supported by engine v0 yet". This phase does them, each with
+emulator tests, an editor form and the book's pages.
+
+| # | What | State |
+|---|---|---|
+| 1 | Text: `text.show` at the top of the screen, `text.choice` with 3-4 options (two to a line), and a tap picking an option | Done (2026-12-04): TEXTTOP and CHOICEG (`docs/engine.md`, Text); the editor's Where and + Answer; `crates/gc-studio/tests/text.rs` |
+| 2 | `text.number`: a number entry, between a minimum and a maximum | |
+| 3 | `input.attach` and `input.detach`: a script that runs whenever a button is pressed | |
+| 4 | Scene transitions (`fade`, `flash`) and `scene.shake` | |
+| 5 | Scripted moves that stop at walls and solid actors (`collide`) | |
+| 6 | The engine values `scene` and `choice` | |
 
 ## 5. Testing
 

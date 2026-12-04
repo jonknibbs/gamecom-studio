@@ -2289,7 +2289,12 @@ render: call camera_follow
         mov r4, text_open
         cmp r4, #0
         br z, .all
-        mov r3, #BOX_Y          ; the box stays
+        mov r3, #BOX_Y          ; the box stays: below it,
+        mov r4, tb_top
+        cmp r4, #0
+        br nz, .all
+        mov r1, #BOX_H          ; or above it
+        mov r3, #SCREEN_H - BOX_H
 .all:   call bg_blit
         jmp .draw
 
@@ -2510,9 +2515,18 @@ actor_pal:
 ; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
 under_box:
         add r4, r1
+        push r0
+        mov r0, tb_top
+        cmp r0, #0
+        br z, .top
+        pop r0
         cmp r4, #BOX_Y + 1
         br c, .clear
-        mov r4, text_open
+        br .open
+.top:   pop r0
+        cmp r1, #BOX_H          ; the box at the top: rows from r1 on
+        br nc, .clear
+.open:  mov r4, text_open
         ret
 .clear: clr r4
         ret

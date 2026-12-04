@@ -150,7 +150,7 @@ fn links_images_and_anchors_resolve_and_every_image_is_used() {
 
 #[test]
 fn the_events_page_names_every_event() {
-    let md = fs::read_to_string(src().join("guide/events.md")).unwrap();
+    let md = fs::read_to_string(src().join("guide/events.md")).unwrap().replace("\r\n", "\n");
     for k in gc_editor::events::KINDS {
         assert!(md.contains(&format!("| {} |", k.label)), "guide/events.md has no row for \"{}\"", k.label);
     }

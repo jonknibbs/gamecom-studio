@@ -1,6 +1,7 @@
 ; Text box and choices (engine v0 milestone 4). docs/engine.md, "Text".
 ;
-; The box covers the bottom of the screen (rows BOX_Y-159) on both VRAM pages, drawn by the
+; The box covers the bottom of the screen (rows BOX_Y-159), or the top (rows 0 to BOX_H - 1)
+; for TEXTTOP, on both VRAM pages (tb_top is its first row), drawn by the
 ; CPU: VRAM is CPU-writable, and both pages must show it whichever is displayed. While it is
 ; open the engine stops drawing actors and the player can't move. Closing it restores the
 ; rows from the background; the next frames redraw the actors.
@@ -21,10 +22,29 @@ GLYPH_BYTES = 12                ; 6 columns of 2 bytes (font.rs, glyph_columns)
 PAGE_BYTES = $2000              ; VRAM page 1 - page 0
 VRAM0 = $A000
 TEXT_ORIGIN = VRAM0 + TEXT_X * 40 + TEXT_Y / 4
+CHOICE_GRID = $80               ; a choice's count with this bit: two options a line
+GRID_COL = 16                   ; the second option's column on a line
+GRID_TOUCH_COL = 7              ; touch columns from this one pick the second option
 
-; Draw the box and the string at rr0 on both pages; text_row ends as the last line's index.
-; Called from a script thread (rr14), which values are popped from.
+; Put the box at screen row r4 (BOX_Y, or 0 at the top). Uses r4, rr8.
+box_at:
+        mov tb_top, r4
+        add r4, #TEXT_Y - BOX_Y ; the first text row
+        srl r4
+        srl r4
+        movw rr8, #VRAM0 + TEXT_X * 40
+        add r9, r4
+        adc r8, #0
+        movw tb_base, rr8
+        ret
+
+; Draw the box at the bottom and the string at rr0 on both pages; text_row ends as the last
+; line's index. Called from a script thread (rr14), which values are popped from.
+; show_text_here draws it where box_at last put it.
 show_text:
+        mov r4, #BOX_Y
+        call box_at
+show_text_here:
         movw text_ptr, rr0
         call draw_box
         movw rr0, text_ptr
@@ -34,7 +54,7 @@ show_text:
 .line:  mov r3, text_row        ; rr8 = the line's first character cell
         clr r2
         mult rr2, #LINE_BYTES
-        movw rr8, #TEXT_ORIGIN
+        movw rr8, tb_base
         addw rr8, rr2
         clr r4
         mov text_col, r4
@@ -147,7 +167,12 @@ put_char:
 ; Draw the empty box on both pages, column by column from the patterns in `textbox`:
 ; blank at x 0-1 and 198-199, the side edge at x 2-3 and 196-197, the inside between.
 draw_box:
-        movw rr8, #VRAM0 + BOX_Y / 4
+        mov r4, tb_top
+        srl r4
+        srl r4
+        movw rr8, #VRAM0
+        add r9, r4
+        adc r8, #0
         clr r4
 .col:   movw rr2, #textbox
         cmp r4, #2
@@ -189,52 +214,91 @@ restore_box:
         sll r4
         mov bl_page, r4
         clr r0
-        mov r1, #BOX_Y
+        mov r1, tb_top
         mov r2, #SCREEN_W
         mov r3, #BOX_H
         jmp bg_blit
 
 ; ---------------------------------------------------------------- choices
-; A choice is a string whose first line is the prompt and whose next lines (1 or 2) are
-; the options, indented by two spaces for the cursor. The thread (rr14) keeps the
-; selection in T_ARG, the cancel index in T_WAIT ($FF: none) and the option count in
-; T_WAIT+1.
+; A choice is a string whose first line is the prompt and whose next lines are the options,
+; indented by two spaces for the cursor: one a line (CHOICE, 1-2 options), or two a line, the
+; second at column GRID_COL (CHOICEG, 3-4). The thread (rr14) keeps the selection in T_ARG,
+; the cancel index in T_WAIT ($FF: none) and the option count in T_WAIT+1, with CHOICE_GRID
+; for two a line.
 
+; Show the choice at rr0 in the box at the bottom. r2 = the count with CHOICE_GRID, or 0 for
+; one option a line (counted from the lines).
 show_choice:
+        push r2
         call show_text
-        mov r0, text_row
-        mov T_WAIT+1(rr14), r0
+        pop r2
+        cmp r2, #0
+        br nz, .set
+        mov r2, text_row
+.set:   mov T_WAIT+1(rr14), r2
         clr r0
         mov T_ARG(rr14), r0
         jmp cursor_on
 
-; Called each tick while the thread waits on a choice: Up/Down move the cursor, A picks,
-; B picks the cancel index if there is one. r4 = 1 when picked (the box is closed and the
-; option's index pushed).
+; Called each tick while the thread waits on a choice: the D-pad moves the cursor, A picks,
+; B picks the cancel index if there is one, and a tap on an option picks it. r4 = 1 when
+; picked (the box is closed and the option's index pushed).
 choice_tick:
         mov r0, pad_new
-        bbs r0, #PAD_A, .pick
-        mov r1, pad2_new
+        bbc r0, #PAD_A, .nota
+        jmp .pick
+.nota:  mov r1, pad2_new
+        bbs r1, #PAD2_TAP, .tap
         bbc r1, #PAD2_B, .move
         mov r1, T_WAIT(rr14)
         cmp r1, #$FF
         br z, .move
         mov T_ARG(rr14), r1
-        br .pick
-.move:  mov r1, T_ARG(rr14)
-        bbc r0, #PAD_UP, .down
-        cmp r1, #0
-        br z, .down
+        jmp .pick
+.tap:   call choice_at_touch
+        cmp r1, #$FF
+        br z, .move
+        mov T_ARG(rr14), r1
+        jmp .pick
+.move:  mov r1, T_ARG(rr14)     ; r1 = the selection, r2 = the count, r3 = a line's step
+        mov r2, T_WAIT+1(rr14)
+        mov r3, #1
+        bbc r2, #7, .up
+        mov r3, #2
+        and r2, #$7F
+.up:    bbc r0, #PAD_UP, .down
+        cmp r1, r3
+        br c, .none
+        push r3
+        call cursor_off
+        pop r3
+        sub r1, r3
+        br .set
+.down:  bbc r0, #PAD_DOWN, .left
+        mov r4, r1
+        add r4, r3
+        cmp r4, r2
+        br nc, .none
+        push r4
+        call cursor_off
+        pop r1
+        br .set
+.left:  cmp r3, #2              ; across: only two a line
+        br nz, .none
+        bbc r0, #PAD_LEFT, .right
+        bbc r1, #0, .none
         call cursor_off
         dec r1
         br .set
-.down:  bbc r0, #PAD_DOWN, .none
-        mov r2, T_WAIT+1(rr14)
-        dec r2
-        cmp r1, r2
+.right: bbc r0, #PAD_RIGHT, .none
+        bbs r1, #0, .none
+        mov r4, r1
+        inc r4
+        cmp r4, r2
         br nc, .none
+        push r4
         call cursor_off
-        inc r1
+        pop r1
 .set:   mov T_ARG(rr14), r1
         call cursor_on
 .none:  clr r4
@@ -246,18 +310,80 @@ choice_tick:
         mov r4, #1
         ret
 
+; r1 = the option at the touched cell, or $FF. A touch row's middle picks the text line it
+; is on (lines are 12 pixels, rows 16), the last option line for rows below it in the box.
+; Keeps r0. Uses r2-r4, rr8.
+choice_at_touch:
+        mov r4, touch_row       ; its middle row on the screen
+        swap r4
+        add r4, #8
+        mov r2, tb_top
+        add r2, #BOX_H
+        cmp r4, r2
+        br c, .inbox
+        sub r4, #8              ; the middle is below the box: its top must be in it
+        cmp r4, r2
+        br nc, .no
+        add r4, #8
+.inbox: mov r2, tb_top
+        add r2, #TEXT_Y - BOX_Y
+        cmp r4, r2
+        br c, .no
+        sub r4, r2
+        clr r1                  ; r1 = the line: (row - first text row) / 12
+.div:   cmp r4, #12
+        br c, .line
+        sub r4, #12
+        inc r1
+        br .div
+.line:  cmp r1, #0
+        br z, .no               ; the prompt
+        mov r2, T_WAIT+1(rr14)
+        mov r3, r2
+        and r3, #$7F            ; r3 = the count
+        dec r1
+        bbs r2, #7, .grid
+        cmp r1, r3              ; one a line: below the last, the last
+        br c, .ok
+        mov r1, r3
+        dec r1
+        ret
+.grid:  mov r4, r3              ; two a line: lines (count + 1) / 2
+        inc r4
+        srl r4
+        cmp r1, r4
+        br c, .gl
+        mov r1, r4
+        dec r1
+.gl:    sll r1
+        mov r4, touch_col
+        cmp r4, #GRID_TOUCH_COL
+        br c, .gc
+        inc r1
+.gc:    cmp r1, r3
+        br nc, .no
+.ok:    ret
+.no:    mov r1, #$FF
+        ret
+
 cursor_off:
         mov r4, #32
         br cursor_draw
 cursor_on:
         mov r4, #'>'
-; Draw character r4 in column 0 of the selected option's line. Keeps r0, r1.
+; Draw character r4 by option T_ARG: in column 0 of its line, or for two a line, column 0 or
+; GRID_COL. Keeps r0, r1.
 cursor_draw:
         mov r3, T_ARG(rr14)
-        inc r3
+        mov r2, T_WAIT+1(rr14)
+        movw rr8, tb_base
+        bbc r2, #7, .line
+        bbc r3, #0, .left
+        addw rr8, #GRID_COL * 6 * 40
+.left:  srl r3
+.line:  inc r3
         clr r2
         mult rr2, #LINE_BYTES
-        movw rr8, #TEXT_ORIGIN
         addw rr8, rr2
         jmp put_char
 

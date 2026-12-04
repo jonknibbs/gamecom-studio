@@ -745,3 +745,65 @@ fn draws_on_a_frame_and_a_background() {
     let pen = h.state().background_ui().unwrap().paint.pen;
     assert!((10..=190).all(|x| pens.at(x, 150) == pen), "the line is drawn in shade {pen}");
 }
+
+/// Scroll to the one widget with this label and click it.
+fn press_label(h: &mut Harness<App>, label: &str) {
+    h.get_by_label(label).scroll_to_me();
+    h.run();
+    h.get_by_label(label).click();
+    h.run();
+}
+
+#[test]
+fn a_question_gets_more_answers_and_text_goes_to_the_top() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h, 146.0, 60.0);
+    let add = |h: &mut Harness<App>, group: &str, event: &str| {
+        h.get_all_by_label("+ Event").last().unwrap().scroll_to_me();
+        h.run();
+        h.get_all_by_label("+ Event").last().unwrap().click();
+        h.run();
+        h.get_by_label(group).click();
+        h.run();
+        h.get_by_label(event).click();
+        h.run();
+    };
+    add(&mut h, "Text", "Ask a question");
+    let n = talk_script(&h).len();
+    let options = |h: &Harness<App>| talk_script(h)[n - 1]["options"].clone();
+    assert_eq!(options(&h), json!(["Yes", "No"]));
+    assert!(h.query_by_label("Remove").is_none(), "two answers is the fewest");
+    press_label(&mut h, "+ Answer");
+    press_label(&mut h, "+ Answer");
+    assert_eq!(options(&h), json!(["Yes", "No", "Answer 3", "Answer 4"]));
+    assert!(h.query_by_label("+ Answer").is_none(), "four is the most");
+    // Three or four answers share lines: a long one is too long.
+    retype(&mut h, "Answer 4", "Maybe another day");
+    assert!(h.query_by_label_contains("13 fit with 4 answers").is_some());
+    retype(&mut h, "Answer 4", "Later");
+    assert!(h.query_by_label_contains("fit with 4 answers").is_none());
+    // B picks answer 4, then answer 2 is removed: B's choice goes with it.
+    press_label(&mut h, "B button");
+    press_label(&mut h, "picks answer 4");
+    assert_eq!(talk_script(&h)[n - 1]["cancel"], 3);
+    shot(&mut h, "12-four-answers");
+    h.get_all_by_label("Remove").nth(1).unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label("Remove").nth(1).unwrap().click();
+    h.run();
+    assert_eq!(options(&h), json!(["Yes", "Answer 3", "Later"]));
+    assert!(talk_script(&h)[n - 1].get("cancel").is_none(), "answer 4 is gone");
+
+    add(&mut h, "Text", "Show text");
+    press_label(&mut h, "Where");
+    press_label(&mut h, "at the top of the screen");
+    assert_eq!(talk_script(&h)[n]["position"], "top");
+    assert!(h.query_by_label_contains("at the top").is_some());
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    if let Err(f) = gc_studio::build(&files) {
+        panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
+    }
+}

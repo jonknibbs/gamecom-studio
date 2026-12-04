@@ -128,7 +128,7 @@ TS_TICKS = 2
 TS_MOVE = 3
 TS_BUTTON = 4
 TS_TEXT = 5                     ; a text box is open: A closes it
-TS_CHOICE = 6                   ; a choice is open: Up/Down/A
+TS_CHOICE = 6                   ; a choice is open: the D-pad, A, B or a tap
 TS_PASSWORD = 7                 ; the password entry screen is open (save.s, pw_tick)
 TS_ANIM = 8                     ; until actor T_ARG's animation T_WAIT ends (vm.s, anim_over)
 TS_SIGNAL = 9                   ; until actor T_ARG's animation sends signal T_WAIT
@@ -256,6 +256,8 @@ pw_cur:     .ds 1               ; the selected key (0-31)
 pw_buf:     .ds PW_BYTES + 1    ; the checksum, the packed variables, a spare byte
 pw_syms:    .ds PW_CHARS        ; the typed characters (0-31)
 pw_text:    .ds PW_TEXT         ; the text box's string
+tb_top:     .ds 1               ; the text box's first screen row: BOX_Y, or 0 at the top
+tb_base:    .ds 2               ; the VRAM cell of its first character (text.s, box_at)
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)

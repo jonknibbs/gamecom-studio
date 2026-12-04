@@ -23,7 +23,7 @@ const fn k(ty: &'static str, label: &'static str, group: &'static str) -> Kind {
 /// The events engine v0 runs, in menu order.
 pub const KINDS: &[Kind] = &[
     k("text.show", "Show text", "Text"),
-    k("text.choice", "Ask a question (2 answers)", "Text"),
+    k("text.choice", "Ask a question", "Text"),
     k("control.if", "If", "Control"),
     k("control.loop", "Repeat", "Control"),
     k("control.while", "Repeat while", "Control"),
@@ -239,7 +239,8 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "text.show" => {
             let pages: Vec<&str> = e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();
             let more = if pages.len() > 1 { format!(" (+{} more)", pages.len() - 1) } else { String::new() };
-            format!("Say {}{more}", quote(&named(pages.first().copied().unwrap_or(""), scope), 32))
+            let top = if e["position"] == "top" { " at the top" } else { "" };
+            format!("Say {}{more}{top}", quote(&named(pages.first().copied().unwrap_or(""), scope), 32))
         }
         "text.choice" => {
             let opts: Vec<&str> = e["options"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();

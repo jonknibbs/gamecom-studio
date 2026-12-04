@@ -32,7 +32,7 @@ hover over it to see what it holds.
 | Signals | 255 |
 | A recording | about 26 seconds |
 | A background | 2040 by 2040 pixels |
-| Text | 3 lines of 31 characters a box; 2 with a question's answers |
+| Text | 3 lines of 31 characters a box; 2 with a question's answers, 1 with 3 or 4 answers |
 | Numbers | -32768 to 32767, whole |
 
 When something doesn't fit, the build says what and where, in the list of problems.
@@ -42,6 +42,6 @@ When something doesn't fit, the build says what and where, in the list of proble
 These are planned but the engine can't do them yet; using them is a build problem that says
 so:
 
-- Questions with 3 or 4 answers, text at the top of the screen, and fades between scenes.
+- Fades between scenes.
 - Scripted moves that stop at walls (they go through them for now).
 - Shaking the screen.

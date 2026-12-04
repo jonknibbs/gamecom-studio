@@ -155,7 +155,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   stop the music, play a sound effect (from `music/` and `sounds/`). Save: save the game, load
   the save, if there's a save (then and else), erase the save, show the password, enter a
   password (then if it's right, else). Variable dropdowns end with
-  "+ New variable" (or flag), named right there. Text checks each box as the build does;
+  "+ New variable" (or flag), named right there. Show text has **Where** (the bottom or the top of the screen); Ask a question has 2-4 answers (**+ Answer**, **Remove**; three or four share lines, so each is checked against 13 characters). Text checks each box as the build does;
   `{$id}` prints a variable.
 - **Expressions**: numbers, names, `+ - * / %`, `== != < <= > >=`, `and or not` (or `&& || !`),
   `min(a, b) max(a, b) abs(a) rnd(n)`, `true false`, and actors' `x y direction visible`
@@ -328,7 +328,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the game still builds), then a line across the garden background. Another makes the room a
   platformer, paints a one-way cell, a ladder (one rubbed out) and a wall with the brushes,
   finds the jump in Game settings, and turns the room back to walking around (the one-way
-  and ladder cells go, the wall stays) and undoes that.
+  and ladder cells go, the wall stays) and undoes that. Another gives a question four answers
+  with + Answer (a long one flagged), sets B to the fourth, removes the second (B's choice goes
+  with it), and puts a Show text at the top of the screen; the project builds.
 - `src/paint.rs`: lines, rectangles, fills (kept inside the area), mirroring, shifting round
   the edges and moving a selection; saving into the hero's PNG converts back to exactly what
   was drawn with the picture's own colours and pen 0 see-through, and a background of many

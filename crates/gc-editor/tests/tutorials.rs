@@ -272,11 +272,11 @@ fn tutorial_2_a_locked_door() {
     let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;
     let keeper_id = room["actors"].as_object().unwrap().keys().next().unwrap().clone();
     retype(&mut h, "Name", "Keeper");
-    add_event(&mut h, 0, "Text", "Ask a question (2 answers)");
+    add_event(&mut h, 0, "Text", "Ask a question");
     retype(&mut h, "Question", "Want the key to the garden?");
     retype(&mut h, "Answer 1", "Yes, please");
     retype(&mut h, "Answer 2", "No, thanks");
-    click_label(&mut h, "The answer goes in (0 for the first, 1 for the second)", 0);
+    click_label(&mut h, "The answer goes in (0 for the first, 1 for the second, and so on)", 0);
     click_label(&mut h, "+ New variable", 0);
     name_it(&mut h, "answer");
     shot(&mut h, "locked-01-question");

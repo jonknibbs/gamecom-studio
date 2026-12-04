@@ -29,12 +29,14 @@ pub mod ram {
     pub const STACK_DEPTH: usize = 16;
 }
 
-/// The text box (engine/text.s): rows 108-159, all 200 columns.
+/// The text box (engine/text.s): rows 108-159, all 200 columns (rows 0-51 at the top).
 pub const BOX_Y: usize = 108;
 pub const BOX_H: usize = 52;
 /// Lines and characters per line in the text box.
 pub const TEXT_LINES: usize = 3;
 pub const TEXT_COLS: usize = 31;
+/// With 3 or 4 options a choice shows two a line, the second's cursor at this column.
+pub const GRID_COL: usize = 16;
 
 /// Pixel of the empty text box at screen column `x`, row `BOX_Y + r`: a 2-pixel frame
 /// inset 2 pixels from the sides and the top, and 2 from the bottom edge.

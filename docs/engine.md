@@ -264,7 +264,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 27, 28 | DUP, DROP | | |
 | 29 | START | address | start another thread with the same owner |
 | 30 | TEXT | string | show it in the text box; wait for A; close it |
-| 31 | CHOICE | string, cancel | prompt line plus 1-2 option lines; Up/Down/A; push the option's index. B picks the cancel index ($FF: B does nothing) |
+| 31 | CHOICE | string, cancel | prompt line plus 1-2 option lines; Up/Down/A or a tap; push the option's index. B picks the cancel index ($FF: B does nothing) |
 | 32, 33 | PICK, PUT | n | push a copy of the entry n below the top / pop, then store in the entry n below the top |
 | 34 | AGET | actor, property | push its origin x (0), origin y (1), facing (2), or 1 if visible (3) |
 | 35 | AMOVEV | actor, wait | pop y, x (origin): walk there; wait = 1: the thread waits until it arrives |
@@ -291,6 +291,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 56 | AHIT | actor, group, hit-by, script (word) | its collision group, the groups whose touch starts its hit script, and the script (Hits, below) |
 | 57 | ALAUNCH | actor, sprite, way, speed (word), group, lifetime | a projectile from the actor's centre, the way it faces (way `$FF`) or the given way, diagonals included (`launch`) |
 | 58 | AREMOVE | actor | it stops being active and its threads end (not the player) |
+| 59 | TEXTTOP | string | as TEXT, in a box at the top of the screen (Text, below) |
+| 60 | CHOICEG | string, cancel, count | as CHOICE with 3-4 options, two to a line |
 
 Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
 banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
@@ -599,8 +601,24 @@ reaches into the box are left as they are, and all others go on being drawn, so 
 above it keeps blinking. Closing the box restores rows 108-159 from the background on both
 pages, and the held-back actors are drawn again on the next frames.
 
-A choice's first line is the prompt. The next one or two lines are options, written with two
-leading spaces; the engine puts the `>` cursor in column 0.
+**At the top.** TEXTTOP draws the box over rows 0-51 instead (`tb_top`, set by `box_at`, is
+the box's first row and `tb_base` its first character's VRAM cell; `show_text` puts the box
+back at the bottom). Closing it restores those rows, actors reaching into them are held back
+in the same way, and a full redraw while it is open draws the rows below it.
+
+**Choices.** A choice's first line is the prompt. CHOICE's next one or two lines are options,
+one a line, written with two leading spaces; the engine puts the `>` cursor in column 0.
+CHOICEG's 3 or 4 options are two a line, the second at column 16 (`GRID_COL`): Up and Down
+move a line, Left and Right across, and an option the D-pad would reach past the last stays
+put. The compiler pads them, so an option is up to 13 characters there and 29 with two.
+
+**Tapping an option.** A new tap while a choice waits picks the option under it
+(`choice_at_touch`): the text line holding the middle of the touch row (lines are 12 pixels
+and rows 16, so the bottom row, past the last line, counts as the last line), and for two a
+line, touch columns 0-6 the left option and 7-12 the right. The prompt, the screen outside the
+box and an empty place do nothing. `crates/gc-studio/tests/text.rs` plays all of it under the
+open BIOS: the top box (both pages, then the bottom one), the D-pad round four options and
+against the edges of three, B's cancel, and taps on both layouts.
 
 ## Milestone 1 (2026-11-30)
 

@@ -749,21 +749,60 @@ impl Cx<'_> {
                     Self::check_text(ui, page, gc_studio::engine::TEXT_LINES, &format!("Box {}", i + 1));
                 }
                 ui.weak("{$id} shows a variable's value; Variables lists the ids.");
+                let l = ui.label("Where").id;
+                let top = e["position"] == "top";
+                ComboBox::from_id_salt("position")
+                    .selected_text(if top { "at the top of the screen" } else { "at the bottom of the screen" })
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(!top, "at the bottom of the screen").clicked() {
+                            self.set(id, "position", |e| {
+                                e.as_object_mut().unwrap().remove("position");
+                            });
+                        }
+                        if ui.selectable_label(top, "at the top of the screen").clicked() {
+                            self.set(id, "position", |e| e["position"] = "top".into());
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
             }
             "text.choice" => {
                 self.text(ui, e, id, "prompt", "Question", true, |t| t.into());
-                Self::check_text(ui, e["prompt"].as_str().unwrap_or(""), gc_studio::engine::TEXT_LINES - 1, "Question");
-                for i in 0..2 {
+                let n = e["options"].as_array().map_or(2, Vec::len).clamp(2, 4);
+                // Two answers have a line each; three or four share two lines, two to a line.
+                let lines = if n > 2 { 2 } else { n };
+                let width = if n > 2 { gc_studio::engine::GRID_COL - 3 } else { gc_studio::engine::TEXT_COLS - 2 };
+                Self::check_text(ui, e["prompt"].as_str().unwrap_or(""), gc_studio::engine::TEXT_LINES - lines, "Question");
+                for i in 0..n {
                     let key = format!("{id}:opt{i}");
                     let shown = e["options"][i].as_str().unwrap_or("").to_owned();
                     let l = ui.label(format!("Answer {}", i + 1)).id;
-                    let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).char_limit(24).desired_width(f32::INFINITY));
-                    r.labelled_by(l);
-                    if let Some(t) = changed.filter(|t| !t.trim().is_empty()) {
-                        self.set(id, &format!("opt{i}"), |e| e["options"][i] = t.into());
+                    ui.horizontal(|ui| {
+                        let (r, changed) = buffered(ui, self.su, &key, &shown, |t| {
+                            TextEdit::singleline(t).char_limit(gc_studio::engine::TEXT_COLS - 2).desired_width(220.0)
+                        });
+                        r.labelled_by(l);
+                        if let Some(t) = changed.filter(|t| !t.trim().is_empty()) {
+                            self.set(id, &format!("opt{i}"), |e| e["options"][i] = t.into());
+                        }
+                        if n > 2 && ui.small_button("Remove").on_hover_text(format!("Remove answer {}", i + 1)).clicked() {
+                            self.set(id, "options", |e| {
+                                e["options"].as_array_mut().unwrap().remove(i);
+                                if e["cancel"].as_i64().is_some_and(|c| c as usize >= n - 1) {
+                                    e.as_object_mut().unwrap().remove("cancel");
+                                }
+                            });
+                        }
+                    });
+                    let len = self.su.edits.get(&key).map_or(shown.chars().count(), |t| t.chars().count());
+                    if len > width {
+                        ui.colored_label(ui.visuals().error_fg_color, format!("Answer {}: {len} characters; {width} fit with {n} answers", i + 1));
                     }
                 }
-                self.var(ui, e, id, "var", "The answer goes in (0 for the first, 1 for the second)", false);
+                if n < 4 && ui.small_button("+ Answer").on_hover_text("Up to 4 answers: three or four show two to a line").clicked() {
+                    self.set(id, "options", |e| e["options"].as_array_mut().unwrap().push(format!("Answer {}", n + 1).into()));
+                }
+                self.var(ui, e, id, "var", "The answer goes in (0 for the first, 1 for the second, and so on)", false);
                 let l = ui.label("B button").id;
                 let cancel = e["cancel"].as_i64();
                 let shown = match cancel {
@@ -778,7 +817,7 @@ impl Cx<'_> {
                                 e.as_object_mut().unwrap().remove("cancel");
                             });
                         }
-                        for c in 0..2 {
+                        for c in 0..n as i64 {
                             if ui.selectable_label(cancel == Some(c), format!("picks answer {}", c + 1)).clicked() {
                                 self.set(id, "cancel", |e| e["cancel"] = c.into());
                             }

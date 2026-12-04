@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Diag;
-use crate::engine::{TEXT_COLS, TEXT_LINES};
+use crate::engine::{GRID_COL, TEXT_COLS, TEXT_LINES};
 use crate::json::Value;
 use crate::project::{LATER, N, Script};
 
@@ -586,43 +586,63 @@ impl Sc<'_, '_, '_> {
                 self.b(id.to_string());
             }
             "text.show" => {
-                if e.opt_str("position")? == Some("top") {
-                    self.g.warnings.push(Diag {
-                        file: self.file.clone(),
-                        message: e.err("engine v0 shows text at the bottom only"),
-                    });
-                }
+                let op = match e.opt_str("position")? {
+                    Some("top") => "TEXTTOP",
+                    None | Some("bottom") => "TEXT",
+                    Some(other) => return Err(e.err(format!("position \"{other}\" is top or bottom"))),
+                };
                 for p in e.req("pages")?.arr()? {
                     let (label, values) = self.text(&p, &[])?;
-                    self.op("TEXT", -values);
+                    self.op(op, -values);
                     self.w(label);
                 }
             }
             "text.choice" => {
                 let opts = e.req("options")?.arr()?;
-                if opts.len() != 2 {
-                    return Err(e.err("engine v0 shows 2 options"));
+                if !(2..=4).contains(&opts.len()) {
+                    return Err(e.err("a choice has 2 to 4 options"));
                 }
+                // Two: one a line, up to 29 characters. Three or four: two a line, the second
+                // at column GRID_COL, up to 13 characters each.
+                let grid = opts.len() > 2;
+                let width = if grid { GRID_COL - 3 } else { TEXT_COLS - 2 };
                 let mut options = vec![];
                 for o in &opts {
                     let s = o.str()?;
-                    if s.len() > TEXT_COLS - 2 || s.contains('{') || s.contains('\n') {
-                        return Err(o.err(format!("an option is one line of up to {} characters", TEXT_COLS - 2)));
+                    if s.is_empty() || s.len() > width || s.contains('{') || s.contains('\n') {
+                        let why = if grid { " (with 3 or 4 options, two share a line)" } else { "" };
+                        return Err(o.err(format!("an option is one line of 1 to {width} characters{why}")));
+                    }
+                    if let Some(c) = s.chars().find(|c| !(c.is_ascii_lowercase() || (' '..='_').contains(c))) {
+                        return Err(o.err(format!("the font has no '{c}'")));
                     }
                     options.push(s);
                 }
+                let lines: Vec<String> = if grid {
+                    options.chunks(2).map(|p| match p {
+                        [a, b] => format!("  {a:<w$}  {b}", w = GRID_COL - 2),
+                        [a] => format!("  {a}"),
+                        _ => unreachable!(),
+                    }).collect()
+                } else {
+                    options.iter().map(|o| format!("  {o}")).collect()
+                };
                 let prompt = match e.get("prompt") {
                     Some(p) => (p.str()?, p),
                     None => ("", e.clone()),
                 };
-                let (label, values) = self.text_of(&prompt.1, prompt.0, &options)?;
-                let cancel = match e.opt_int_in("cancel", 0, 1)? {
+                let line_refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+                let (label, values) = self.text_of(&prompt.1, prompt.0, &line_refs)?;
+                let cancel = match e.opt_int_in("cancel", 0, opts.len() as i64 - 1)? {
                     Some(c) => c.to_string(),
                     None => "$FF".into(),
                 };
-                self.op("CHOICE", 1 - values);
+                self.op(if grid { "CHOICEG" } else { "CHOICE" }, 1 - values);
                 self.w(label);
                 self.b(cancel);
+                if grid {
+                    self.b(opts.len().to_string());
+                }
                 self.store(&e.req("var")?)?;
             }
             "scene.change" => {
@@ -1036,6 +1056,7 @@ impl Sc<'_, '_, '_> {
         self.text_of(n, s, options)
     }
 
+    /// `options` are the option lines as drawn, indented for the cursor.
     fn text_of(&mut self, n: &N, s: &str, options: &[&str]) -> Result<(String, i32), String> {
         let (body, ids) = layout(s, if options.is_empty() { TEXT_LINES } else { TEXT_LINES - options.len() })
             .map_err(|m| n.err(m))?;
@@ -1046,7 +1067,6 @@ impl Sc<'_, '_, '_> {
         let mut bytes = body;
         for o in options {
             bytes.push(10);
-            bytes.extend_from_slice(b"  ");
             bytes.extend(o.bytes());
         }
         bytes.push(0);
