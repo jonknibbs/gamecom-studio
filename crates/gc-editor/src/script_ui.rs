@@ -826,6 +826,29 @@ impl Cx<'_> {
                     .response
                     .labelled_by(l);
             }
+            "text.number" => {
+                self.text(ui, e, id, "prompt", "Question", true, |t| t.into());
+                Self::check_text(ui, e["prompt"].as_str().unwrap_or(""), gc_studio::engine::TEXT_LINES - 1, "Question");
+                ui.horizontal(|ui| {
+                    let (lo, hi) = (e["min"].as_i64().unwrap_or(0), e["max"].as_i64().unwrap_or(0));
+                    for (k, name, v) in [("min", "From", lo), ("max", "To", hi)] {
+                        let l = ui.label(name).id;
+                        let mut v = v;
+                        if ui.add(DragValue::new(&mut v).range(-32768..=32767)).labelled_by(l).changed() {
+                            self.set(id, k, |e| {
+                                e[k] = v.into();
+                                // Keep From at most To, moving the other end.
+                                let (a, b) = (e["min"].as_i64().unwrap_or(0), e["max"].as_i64().unwrap_or(0));
+                                if a > b {
+                                    e[if k == "min" { "max" } else { "min" }] = v.into();
+                                }
+                            });
+                        }
+                    }
+                });
+                self.var(ui, e, id, "var", "The number goes in (it starts at the variable's value)", false);
+                ui.weak("Up and Down change it by 1, Left and Right by 10; A picks it.");
+            }
             "scene.change" => {
                 let all = model::scenes(self.p);
                 let opts: Vec<(String, String)> = all.iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();

@@ -645,6 +645,27 @@ impl Sc<'_, '_, '_> {
                 }
                 self.store(&e.req("var")?)?;
             }
+            "text.number" => {
+                let min = e.req("min")?.int_in(-32768, 32767)?;
+                let max_n = e.req("max")?;
+                let max = max_n.int_in(-32768, 32767)?;
+                if min > max {
+                    return Err(max_n.err(format!("the most ({max}) is less than the least ({min})")));
+                }
+                let prompt = match e.get("prompt") {
+                    Some(p) => (p.str()?, p),
+                    None => ("", e.clone()),
+                };
+                // The prompt, then the number on the line after it.
+                let (label, values) = self.text_max(&prompt.1, prompt.0, &[], TEXT_LINES - 1)?;
+                let v = e.req("var")?;
+                self.load(&v, v.str()?)?; // the starting value, above the prompt's values
+                self.op("NUMBER", -values);
+                self.w(label);
+                self.w(min.to_string());
+                self.w(max.to_string());
+                self.store(&v)?;
+            }
             "scene.change" => {
                 let s = e.req("scene")?;
                 let id = s.str()?;
@@ -1058,8 +1079,12 @@ impl Sc<'_, '_, '_> {
 
     /// `options` are the option lines as drawn, indented for the cursor.
     fn text_of(&mut self, n: &N, s: &str, options: &[&str]) -> Result<(String, i32), String> {
-        let (body, ids) = layout(s, if options.is_empty() { TEXT_LINES } else { TEXT_LINES - options.len() })
-            .map_err(|m| n.err(m))?;
+        self.text_max(n, s, options, TEXT_LINES - options.len())
+    }
+
+    /// As text_of, the text in at most `max_lines` lines.
+    fn text_max(&mut self, n: &N, s: &str, options: &[&str], max_lines: usize) -> Result<(String, i32), String> {
+        let (body, ids) = layout(s, max_lines).map_err(|m| n.err(m))?;
         // The engine pops the first value first, so push them last to first.
         for id in ids.iter().rev() {
             self.load(n, id)?;

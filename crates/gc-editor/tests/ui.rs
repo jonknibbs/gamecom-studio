@@ -755,7 +755,7 @@ fn press_label(h: &mut Harness<App>, label: &str) {
 }
 
 #[test]
-fn a_question_gets_more_answers_and_text_goes_to_the_top() {
+fn a_question_gets_more_answers_text_goes_to_the_top_and_a_number_is_asked() {
     let mut h = harness();
     h.run();
     h.get_all_by_label("Room").next().unwrap().click();
@@ -802,6 +802,11 @@ fn a_question_gets_more_answers_and_text_goes_to_the_top() {
     press_label(&mut h, "at the top of the screen");
     assert_eq!(talk_script(&h)[n]["position"], "top");
     assert!(h.query_by_label_contains("at the top").is_some());
+
+    add(&mut h, "Text", "Ask for a number");
+    assert_eq!(talk_script(&h)[n + 1]["type"], "text.number");
+    assert!(h.query_by_label_contains("(0 to 99)").is_some(), "the summary has its range");
+    assert!(h.query_by_label("From").is_some() && h.query_by_label("To").is_some());
     let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
     if let Err(f) = gc_studio::build(&files) {
         panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());

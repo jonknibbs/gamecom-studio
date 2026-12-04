@@ -22,6 +22,7 @@ Fields that take a number accept an expression, such as `coins + 1` or `player.x
 | Event | What it does |
 |---|---|
 | Show text | Opens the text box, at the bottom of the screen or, with **Where**, the top. A blank line starts a new box; A goes on to the next, and closes the last. The editor checks each box fits: 3 lines of 31 characters |
+| Ask for a number | A question on one or two lines and a number under it, between **From** and **To**, starting at the variable's value. Up and Down change it by 1, Left and Right by 10 (hold to go faster); A picks it, and it goes in the variable |
 | Ask a question | A question on one line, and 2 to 4 answers to pick with the D-pad and A, or by tapping one. **+ Answer** adds one: three or four show two to a line, up to 13 characters each. The answer goes in a variable: 0 for the first, 1 for the second, and so on. **B button** can pick an answer too, or do nothing |
 
 Text is shown in capitals. To show a variable's value in text, write its code in braces,

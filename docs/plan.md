@@ -11,7 +11,7 @@ Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a per
 Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 has started:
 the open BIOS is done, so Play works with no BIOS files, and so is the docs site (`site/`);
 the installers are left (put off). Phase 9, the engine's "not yet" list, has started: text at
-the top and choices of 3-4 options are done. Hardware runs for 0-2 are waiting for a game.flash cart.
+the top, choices of 3-4 options and number entry are done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -250,7 +250,7 @@ emulator tests, an editor form and the book's pages.
 |---|---|---|
 | 1 | Text: `text.show` at the top of the screen, `text.choice` with 3-4 options (two to a line), and a tap picking an option | Done (2026-12-04): TEXTTOP and CHOICEG (`docs/engine.md`, Text); the editor's Where and + Answer; `crates/gc-studio/tests/text.rs` |
 | 1a | Room for the rest: the text box's code and font moved out of the engine's 16 KB into a text bank run through MMU3 | Done (2026-12-04): 1.5 KB freed (a new game's code meter from 12.8 to 11.3 KiB); `docs/engine.md`, Banks |
-| 2 | `text.number`: a number entry, between a minimum and a maximum | |
+| 2 | `text.number`: a number entry, between a minimum and a maximum | Done (2026-12-04): NUMBER, in the text bank (`docs/engine.md`, Text); the editor's Ask for a number; `tests/text.rs` |
 | 3 | `input.attach` and `input.detach`: a script that runs whenever a button is pressed | |
 | 4 | Scene transitions (`fade`, `flash`) and `scene.shake` | |
 | 5 | Scripted moves that stop at walls and solid actors (`collide`) | |

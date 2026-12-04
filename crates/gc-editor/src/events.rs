@@ -24,6 +24,7 @@ const fn k(ty: &'static str, label: &'static str, group: &'static str) -> Kind {
 pub const KINDS: &[Kind] = &[
     k("text.show", "Show text", "Text"),
     k("text.choice", "Ask a question", "Text"),
+    k("text.number", "Ask for a number", "Text"),
     k("control.if", "If", "Control"),
     k("control.loop", "Repeat", "Control"),
     k("control.while", "Repeat while", "Control"),
@@ -129,6 +130,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "actor.set_palette" => json!({ "actor": actor, "effect": { "effect": "flash", "pen": 0, "ticks": 8 } }),
         "text.show" => json!({ "pages": ["Hello!"] }),
         "text.choice" => json!({ "var": number, "prompt": "Are you sure?", "options": ["Yes", "No"] }),
+        "text.number" => json!({ "var": number, "prompt": "How many?", "min": 0, "max": 99 }),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
             json!({ "scene": s, "x": 100, "y": 80, "transition": "none" })
@@ -246,6 +248,13 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             let opts: Vec<&str> = e["options"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();
             format!("Ask {} [{}] into {}", quote(&named(e["prompt"].as_str().unwrap_or(""), scope), 24), opts.join(" / "), var("var"))
         }
+        "text.number" => format!(
+            "Ask {} for {} ({} to {})",
+            quote(&named(e["prompt"].as_str().unwrap_or(""), scope), 24),
+            var("var"),
+            e["min"].as_i64().unwrap_or(0),
+            e["max"].as_i64().unwrap_or(0)
+        ),
         "scene.change" => {
             let id = e["scene"].as_str().unwrap_or("");
             let name = model::scene_by_id(p, id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());

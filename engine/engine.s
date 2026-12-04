@@ -147,6 +147,12 @@ tx_close_text:
 tx_put_char:
         farcall put_char
         ret
+tx_show_number:
+        farcall show_number
+        ret
+tx_number_tick:
+        farcall number_tick
+        ret
 tx_end:
 
 ; ---------------------------------------------------------------- scenes
@@ -1881,9 +1887,9 @@ end_owned:
         mov r4, T_OWNER(rr8)
         cmp r4, r2
         br nz, .next
-        mov r4, T_STATE(rr8)    ; text, a choice or the password screen
+        mov r4, T_STATE(rr8)    ; text, a choice, the password screen or a number
         sub r4, #TS_TEXT
-        cmp r4, #TS_PASSWORD - TS_TEXT + 1
+        cmp r4, #TS_NUMBER - TS_TEXT + 1
         br nc, .end
         push r2
         push r7

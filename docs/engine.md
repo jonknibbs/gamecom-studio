@@ -302,6 +302,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 58 | AREMOVE | actor | it stops being active and its threads end (not the player) |
 | 59 | TEXTTOP | string | as TEXT, in a box at the top of the screen (Text, below) |
 | 60 | CHOICEG | string, cancel, count | as CHOICE with 3-4 options, two to a line |
+| 61 | NUMBER | string, least (word), most (word) | pop the starting value; a number entry under the prompt; push the number picked (Text, below) |
 
 Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
 banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
@@ -624,13 +625,21 @@ CHOICEG's 3 or 4 options are two a line, the second at column 16 (`GRID_COL`): U
 move a line, Left and Right across, and an option the D-pad would reach past the last stays
 put. The compiler pads them, so an option is up to 13 characters there and 29 with two.
 
+**Numbers.** NUMBER shows its prompt (up to 2 lines) and `< n >` on the line after it. It
+starts at the value it pops (the variable's, which the compiler loads), kept between the
+least and the most. Up and Down change it by 1 and Right and Left by 10, kept in range
+(past -32768 or 32767 too); a direction held for 20 ticks repeats every 4. A pushes it and
+closes the box; the thread waits in `TS_NUMBER`. `num_val`, `num_min` and `num_max` are kept
+biased (xor `$8000`) so unsigned compares order them. Touch doesn't change it yet.
+
 **Tapping an option.** A new tap while a choice waits picks the option under it
 (`choice_at_touch`): the text line holding the middle of the touch row (lines are 12 pixels
 and rows 16, so the bottom row, past the last line, counts as the last line), and for two a
 line, touch columns 0-6 the left option and 7-12 the right. The prompt, the screen outside the
 box and an empty place do nothing. `crates/gc-studio/tests/text.rs` plays all of it under the
 open BIOS: the top box (both pages, then the bottom one), the D-pad round four options and
-against the edges of three, B's cancel, and taps on both layouts.
+against the edges of three, B's cancel, taps on both layouts, and numbers (steps of 1 and
+10, both ends of a range, a negative range, the 16-bit limits and a held direction).
 
 ## Milestone 1 (2026-11-30)
 

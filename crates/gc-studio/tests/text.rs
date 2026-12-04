@@ -268,3 +268,74 @@ fn the_text_bank_reaches_only_what_stays_mapped() {
     }
     assert!(outside >= 4, "the check sees text.s's calls out ({outside})");
 }
+
+#[test]
+fn a_number_is_entered_with_the_d_pad() {
+    let b = compiled(&project(
+        r#"{ "id": "n0", "type": "var.set", "var": "v_a", "value": 5 },
+           { "id": "n1", "type": "text.number", "var": "v_a", "prompt": "How many apples? {$v_c}", "min": 0, "max": 99 },
+           { "id": "n2", "type": "text.number", "var": "v_b", "prompt": "Below zero", "min": -50, "max": -10 },
+           { "id": "n3", "type": "var.set", "var": "v_c", "value": 32767 },
+           { "id": "n4", "type": "text.number", "var": "v_c", "min": -32768, "max": 32767 },
+           { "id": "n5", "type": "var.set", "var": "v_d", "value": -32768 },
+           { "id": "n6", "type": "text.number", "var": "v_d", "min": -32768, "max": 32767 },
+           { "id": "n7", "type": "var.set", "var": "v_done", "value": 1 }"#,
+    ));
+    let mut r = Run::start(&b);
+    assert!(r.drawn(108..160) && !r.drawn(0..108), "in the box at the bottom");
+    r.shot("number");
+    // It starts at the variable's value: 5. Up 1, Right 10, Down 1, Left 10, kept at 0 or more.
+    r.press(button::UP);
+    r.press(button::RIGHT);
+    r.press(button::DOWN);
+    r.press(button::DOWN);
+    r.press(button::LEFT);
+    r.press(button::LEFT);
+    assert_eq!(r.var("v_a"), 5, "nothing is stored until A");
+    r.press(button::A);
+    assert_eq!(r.var("v_a"), 0, "5 + 1 + 10 - 2 - 20, kept at the least, 0");
+    // Starting at 0, outside -50..-10: it starts at -10. Down to -11, Left to -21.
+    r.press(button::DOWN);
+    r.press(button::LEFT);
+    r.shot("number-negative");
+    r.press(button::A);
+    assert_eq!(r.var("v_b"), -21);
+    // The biggest number: Up and Right keep it there. Then the smallest.
+    r.press(button::UP);
+    r.press(button::RIGHT);
+    r.press(button::A);
+    assert_eq!(r.var("v_c"), 32767);
+    r.press(button::DOWN);
+    r.press(button::LEFT);
+    r.press(button::A);
+    assert_eq!(r.var("v_d"), -32768);
+    assert_eq!(r.var("v_done"), 1);
+    r.frames(4);
+    assert!(!r.drawn(0..160), "closed");
+}
+
+#[test]
+fn a_held_direction_repeats() {
+    let b = compiled(&project(r#"{ "id": "n1", "type": "text.number", "var": "v_a", "min": 0, "max": 500 }"#));
+    let mut r = Run::start(&b);
+    // v_a starts at -1, so the entry starts at 0. Right held: 10 at once, then after 20 ticks
+    // every 4: 10 at 0, 20, 24, 28 and 32 ticks: 50 after 34 ticks.
+    r.sys.input_mut().buttons = button::RIGHT;
+    r.frames(34);
+    r.sys.input_mut().buttons = 0;
+    r.frames(3);
+    r.press(button::A);
+    let v = r.var("v_a");
+    assert!((40..=60).contains(&v), "about 50 after a little over half a second: {v}");
+    assert_eq!(v % 10, 0);
+}
+
+#[test]
+fn the_compiler_checks_numbers() {
+    let e = errors_of(&project(r#"{ "id": "n1", "type": "text.number", "var": "v_a", "min": 10, "max": 9 }"#));
+    assert!(e.contains("less than the least"), "{e}");
+    let e = errors_of(&project(r#"{ "id": "n1", "type": "text.number", "var": "v_a", "prompt": "A prompt that runs on for long enough to need three lines of the text box, which is too many here", "min": 0, "max": 9 }"#));
+    assert!(e.contains("2 fit"), "the prompt has two lines: {e}");
+    let e = errors_of(&project(r#"{ "id": "n1", "type": "text.number", "var": "v_a", "min": 0, "max": 40000 }"#));
+    assert!(e.contains("outside"), "{e}");
+}

@@ -109,6 +109,8 @@ show_text_here:
 ; Uses r0-r4, r7-r11.
 format_value:
         call vm_pop
+; Write rr0 at text_num in decimal, ending in 0. Uses r0-r4, r7-r11.
+format_num:
         movw rr10, #text_num
         bbc r0, #7, .pos
         mov r4, #'-'
@@ -394,6 +396,130 @@ cursor_draw:
         mult rr2, #LINE_BYTES
         addw rr8, rr2
         jmp put_char
+
+; ---------------------------------------------------------------- numbers
+; A number entry: the prompt, then "< n >" on the next line. Up and Down change it by 1,
+; Right and Left by 10, held they repeat, and it stays between num_min and num_max; A picks
+; it. num_val, num_min and num_max are biased (xor $8000): unsigned compares order them.
+
+NUM_REPEAT = 20                 ; ticks a direction is held before it repeats, every 4
+NUM_COLS = 10                   ; "< -32768 >"
+
+; Show the prompt at rr0 in the box at the bottom, with the number below it.
+show_number:
+        call show_text
+        call num_clamp
+        clr r0
+        mov num_hold, r0
+        jmp num_draw
+
+; Keep num_val between num_min and num_max. Uses rr0, rr2.
+num_clamp:
+        movw rr0, num_val
+        movw rr2, num_min
+        cmpw rr0, rr2
+        br nc, .lo
+        movw rr0, rr2
+.lo:    movw rr2, num_max
+        cmpw rr2, rr0
+        br nc, .hi
+        movw rr0, rr2
+.hi:    movw num_val, rr0
+        ret
+
+; Draw "< n >" on the line after the prompt, over what was there.
+num_draw:
+        call num_line
+        push r6
+        mov r6, #NUM_COLS
+.clr:   mov r4, #' '
+        call put_char
+        dbnz r6, .clr
+        pop r6
+        call num_line
+        mov r4, #'<'
+        call put_char
+        mov r4, #' '
+        call put_char
+        movw rr0, num_val
+        xor r0, #$80
+        pushw rr8
+        call format_num
+        popw rr8
+        movw rr0, #text_num
+.d:     mov r4, (rr0)+
+        cmp r4, #0
+        br z, .end
+        call put_char
+        br .d
+.end:   mov r4, #' '
+        call put_char
+        mov r4, #'>'
+        jmp put_char
+
+; rr8 = the first cell of the line after the prompt. Uses rr2.
+num_line:
+        mov r3, text_row
+        inc r3
+        clr r2
+        mult rr2, #LINE_BYTES
+        movw rr8, tb_base
+        addw rr8, rr2
+        ret
+
+; Each tick while the thread (rr14) waits in TS_NUMBER. r4 = 1 when A picks the number (the
+; box is closed and the number pushed).
+number_tick:
+        mov r0, pad_new
+        bbc r0, #PAD_A, .dir
+        call close_text
+        movw rr0, num_val
+        xor r0, #$80
+        call vm_push
+        mov r4, #1
+        ret
+.dir:   and r0, #$0F            ; a direction pressed now acts at once,
+        cmp r0, #0
+        br z, .held
+        clr r1
+        mov num_hold, r1
+        br .act
+.held:  mov r0, pad             ; one held acts after NUM_REPEAT ticks, then every 4
+        and r0, #$0F
+        mov r1, num_hold
+        cmp r0, #0
+        br nz, .count
+        clr r1
+        mov num_hold, r1
+        br .none
+.count: inc r1
+        cmp r1, #NUM_REPEAT + 4
+        br c, .keep
+        mov r1, #NUM_REPEAT
+.keep:  mov num_hold, r1
+        cmp r1, #NUM_REPEAT
+        br nz, .none
+.act:   movw rr2, #1
+        bbs r0, #PAD_UP, .add
+        bbs r0, #PAD_DOWN, .sub
+        movw rr2, #10
+        bbs r0, #PAD_RIGHT, .add
+        bbs r0, #PAD_LEFT, .sub
+        br .none
+.sub:   movw rr8, num_val
+        subw rr8, rr2
+        br nc, .set
+        movw rr8, #0            ; below the least number there is
+        br .set
+.add:   movw rr8, num_val
+        addw rr8, rr2
+        br nc, .set
+        movw rr8, #$FFFF        ; above the most
+.set:   movw num_val, rr8
+        call num_clamp
+        call num_draw
+.none:  clr r4
+        ret
 
 font:    .incbin "font.bin"     ; ASCII 32-95, GLYPH_BYTES each (font.rs, engine_font)
 textbox: .incbin "textbox.bin"  ; column patterns: blank, edge, inside (demo.rs, textbox)

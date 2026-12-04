@@ -84,7 +84,9 @@ OP_AREMOVE = 58                 ; actor: remove it (not the player); its scripts
 OP_TEXTTOP = 59                 ; string: as TEXT, in a box at the top of the screen
 OP_CHOICEG = 60                 ; string, cancel, count: as CHOICE with 3-4 options, two to
                                 ; a line (the D-pad moves across and down)
-VM_OP_COUNT = 61
+OP_NUMBER = 61                  ; string, least (word), most (word): pop the starting value;
+                                ; a number entry below the prompt; push the number chosen
+VM_OP_COUNT = 62
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -212,6 +214,8 @@ ui_tick:
         jmp z, tx_choice_tick
         cmp r0, #TS_PASSWORD
         jmp z, pw_tick
+        cmp r0, #TS_NUMBER
+        jmp z, tx_number_tick
         cmp r0, #TS_ANIM
         br z, .anim
         cmp r0, #TS_SIGNAL
@@ -292,7 +296,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
-        .dw op_texttop, op_choiceg
+        .dw op_texttop, op_choiceg, op_number
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -836,6 +840,22 @@ op_texttop:
         call tx_show_text_top
         mov r0, #TS_TEXT
         br text_wait
+op_number:
+        call vm_word
+        pushw rr0               ; the prompt
+        call vm_word
+        xor r0, #$80
+        movw num_min, rr0
+        call vm_word
+        xor r0, #$80
+        movw num_max, rr0
+        call vm_pop             ; the starting value, above the prompt's values
+        xor r0, #$80
+        movw num_val, rr0
+        popw rr0
+        call tx_show_number
+        mov r0, #TS_NUMBER
+        jmp text_wait
 op_choice:
         call vm_word
         clr r2                  ; one option a line
