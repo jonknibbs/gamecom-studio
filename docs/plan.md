@@ -234,7 +234,8 @@ screens first, with flip-screen exits through triggers as top-down scenes have.
 | 2 | Editor installers (signed) for Windows, macOS and Linux | |
 | 3 | The docs site and tutorials | Done (2026-12-04): `site/`, an mdBook: an introduction, getting started, two tutorials (a two-room game; a locked door with a question, a flag and an If), a guide to each part of the editor, and pages for programmers. `crates/gc-editor/tests/tutorials.rs` does both tutorials in the real window and plays them, and takes the book's screenshots; `tests/site.rs` checks the summary, links, anchors and images, and that every event is on the events page |
 
-The engine and the game's tables share banks `$20`-`$21` (16 KB, the engine 10.8 KB). Scripts,
+The engine and the game's tables share banks `$20`-`$21` (16 KB, the engine 11.3 KB after the
+text box moved to a bank of its own on 2026-12-04). Scripts,
 scene data and collision grids moved to data banks read through MMU4 on 2026-12-03
 (`docs/engine.md`, Banks), so games no longer run out of room for scripts; the engine's own
 growth is the limit to watch.
@@ -248,6 +249,7 @@ emulator tests, an editor form and the book's pages.
 | # | What | State |
 |---|---|---|
 | 1 | Text: `text.show` at the top of the screen, `text.choice` with 3-4 options (two to a line), and a tap picking an option | Done (2026-12-04): TEXTTOP and CHOICEG (`docs/engine.md`, Text); the editor's Where and + Answer; `crates/gc-studio/tests/text.rs` |
+| 1a | Room for the rest: the text box's code and font moved out of the engine's 16 KB into a text bank run through MMU3 | Done (2026-12-04): 1.5 KB freed (a new game's code meter from 12.8 to 11.3 KiB); `docs/engine.md`, Banks |
 | 2 | `text.number`: a number entry, between a minimum and a maximum | |
 | 3 | `input.attach` and `input.detach`: a script that runs whenever a button is pressed | |
 | 4 | Scene transitions (`fade`, `flash`) and `scene.shake` | |

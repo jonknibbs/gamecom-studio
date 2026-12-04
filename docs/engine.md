@@ -152,8 +152,17 @@ data is hand-written in `engine/demo.s`, with images and grids made by
 `crates/gcs/src/demo.rs`. All words are big-endian.
 
 **Banks.** The engine and the game's tables (sprites, animations, frames, frame events,
-sounds, variables' initial values, save tables) are in banks `$20`-`$21`, always mapped at
-MMU2 and MMU3. Scripts, their strings, scene data and collision grids are in **data banks**:
+sounds, variables' initial values, save tables) are in banks `$20`-`$21`, mapped at MMU2 and
+MMU3. The text box's code and font (`text.s`) are in the **text bank**, a memory bank of their
+own assembled at `$6000`: the `tx_` routines in `engine.s` map it at MMU3 in place of bank
+`$21`, call into it and map `$21` back. MMU3 because MMU4 is unsafe for code (the BIOS's
+interrupt code maps its own banks there, Sound below) and the interrupt stubs leave MMU3
+alone. So the `tx_` routines, and every engine routine the text code calls (`vm_pop`,
+`vm_push`, `udiv`, `bg_blit`), must sit below `$6000`, and the text code reads no tables in
+bank `$21`; `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
+call out of `text.s` against the build. The compiler gives the text bank a new image bank's first memory
+bank after the pictures and recordings (data takes the other half); `demo.s` and
+`vmtest.s` put it in `$2A`. Scripts, their strings, scene data and collision grids are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
 referred to by its **far pointer**, three bytes in the engine's banks (the memory bank, then
 the address; `farptr` in `ram.s`), so every script reference in the formats below is the
@@ -588,6 +597,9 @@ so it crosses memory banks and an image bank) takes the chip from the music, pla
 seconds at 300 Hz in every bank, and gives the chip back; Timer0 stops.
 
 ## Text (`engine/text.s`)
+
+In the text bank (Banks, above): about 1.6 KB of code, the font and the box's patterns that
+the engine's 16 KB no longer holds.
 
 The text box covers rows 108-159 on both VRAM pages. The CPU draws it from 13-byte column
 patterns, and the characters from the engine font: the studio's 5x7 font, ASCII 32-95, 12

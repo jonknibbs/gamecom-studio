@@ -179,3 +179,8 @@ t_owned: .db OP_PUSHB, 33, OP_STOREL, 0, OP_STOP
 t_locker: .db OP_LOCK, OP_STOP                                                  ; unlocks as it stops
 t_sub:   .db OP_PUSHB, 99, OP_STORE, 7, OP_RET
 t_other: .db OP_PUSHB, 77, OP_STORE, 8, OP_STOP
+
+; ---------------------------------------------------------------- the text bank
+        .bank $2A               ; run at 6000 through MMU3 (engine.s, tx_show_text)
+        .org $6000
+        .include "text.s"

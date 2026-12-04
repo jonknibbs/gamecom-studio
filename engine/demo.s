@@ -137,3 +137,8 @@ msg_hello: .db "HELLO, TRAVELLER!\nTHE GARDEN IS THROUGH\nTHE DOOR TO THE EAST."
 msg_ask:   .db "SHALL I STEP ASIDE?\n  YES\n  NO", 0
 msg_yes:   .db "VERY WELL.", 0
 msg_no:    .db "AS YOU WISH.", 0
+
+; ---------------------------------------------------------------- the text bank
+        .bank $2A               ; run at 6000 through MMU3 (engine.s, tx_show_text)
+        .org $6000
+        .include "text.s"

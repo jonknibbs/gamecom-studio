@@ -123,6 +123,32 @@ wait_vblank:
         br nz, .w
 .done:  ret
 
+; ---------------------------------------------------------------- the text bank
+; The text box (text.s, with its font) is in a memory bank of its own, run at 6000-7FFF in
+; place of bank $21 while it works. The rest of the engine reaches it only through these,
+; which must stay below $6000: each maps the text bank at MMU3, calls, and maps back what was
+; there. Text code may call only engine routines below $6000 too (vm_pop, vm_push, udiv,
+; bg_blit), and read no tables in bank $21. crates/gc-studio/tests/text.rs checks both.
+tx_show_text:
+        farcall show_text
+        ret
+tx_show_text_top:
+        farcall show_text_top
+        ret
+tx_show_choice:
+        farcall show_choice
+        ret
+tx_choice_tick:
+        farcall choice_tick
+        ret
+tx_close_text:
+        farcall close_text
+        ret
+tx_put_char:
+        farcall put_char
+        ret
+tx_end:
+
 ; ---------------------------------------------------------------- scenes
 ; rr2 -> the scene's far pointer. Its data there: its size (word: the bytes after it, at most
 ; SCENE_MAX), its width and height in pixels (words, multiples of 8, at least the screen's),
@@ -1862,7 +1888,7 @@ end_owned:
         push r2
         push r7
         pushw rr8
-        call close_text
+        call tx_close_text
         popw rr8
         pop r7
         pop r2
@@ -2667,4 +2693,3 @@ dma_go: di
         .include "vm.s"
         .include "save.s"
         .include "sound.s"
-        .include "text.s"

@@ -57,7 +57,8 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
    with PICK and PUT, and it checks that no thread can need more than the 16 stack entries,
    following calls. Recursion is an error.
 7. **Assembly.** One file, `game.s`, includes the engine and holds every table, script,
-   string and collision grid, then the image banks. gc-asm assembles it and gc-pack packs it.
+   string and collision grid, then the image banks, the text bank (`text.s` at `$6000`) and the
+   data banks. gc-asm assembles it and gc-pack packs it.
    The engine, scripts and data must fit in banks `$20`-`$21` (16,352 bytes); the summary line
    shows how much they take.
 
@@ -173,7 +174,7 @@ an error; so is `then` on an animation that isn't `once`.
 
 | Limit | Value |
 |---|---|
-| engine, scripts, strings, scene data, grids | 16,352 bytes (banks `$20`-`$21`); about 5.7 KB are free with the demo |
+| the engine and the game's tables | 16,352 bytes (banks `$20`-`$21`); about 4.8 KB are free with the demo |
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
 | saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
@@ -194,7 +195,8 @@ Scripts (each with its strings), scene data and collision grids (500 bytes each;
 grids are shared) are packed into 8 KiB data banks, two to an image bank, from the same pool
 as the pictures; the engine's banks keep a three-byte far pointer to each. A script or a
 scene's data larger than 8 KiB, or a scene's data over 512 bytes, is an error. What stays in
-the engine's 16 KiB is the engine (10.8 KB) and the game's tables: sprites, animations,
+the engine's 16 KiB is the engine (11.3 KB; the text box's code and font are in a bank of
+their own, `docs/engine.md`, Banks) and the game's tables: sprites, animations,
 frames, frame events, sounds and the variables' initial values.
 
 ## Tests

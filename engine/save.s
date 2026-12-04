@@ -476,7 +476,7 @@ pw_key:
         add r3, r1
         adc r2, #0
         mov r4, @rr2
-        call put_char
+        call tx_put_char
         clr r0
         mov text_inv, r0
         ret
@@ -492,7 +492,7 @@ op_pwshow:
         clr r4
         mov @rr8, r4
         movw rr0, #pw_text
-        call show_text
+        call tx_show_text
         mov r0, #TS_TEXT
         jmp text_wait
 
@@ -517,7 +517,7 @@ op_pwenter:
         clr r4
         mov @rr8, r4
         movw rr0, #pw_text
-        call show_text
+        call tx_show_text
         clr r0
         mov pw_len, r0
         mov pw_cur, r0
@@ -585,7 +585,7 @@ pw_tick:
         add r3, r1
         adc r2, #0
         mov r4, @rr2
-        call put_char
+        call tx_put_char
         clr r4
         ret
 .b:     mov r1, pw_len
@@ -595,7 +595,7 @@ pw_tick:
         mov pw_len, r1
         call pw_slot
         mov r4, #'_'
-        call put_char
+        call tx_put_char
         clr r4
         ret
 .cancel:
@@ -603,7 +603,7 @@ pw_tick:
         br .end
 .check: call pw_decode
 .end:   pushw rr0
-        call close_text
+        call tx_close_text
         popw rr0
         call vm_push
         mov r4, #1

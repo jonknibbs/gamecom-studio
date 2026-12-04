@@ -1,5 +1,9 @@
 ; Text box and choices (engine v0 milestone 4). docs/engine.md, "Text".
 ;
+; Assembled on its own at 6000 in a memory bank of its own (the text bank), which the engine
+; maps at MMU3 to run it: only through the tx_ routines in engine.s. From here, call only
+; engine routines below $6000 and read no tables in bank $21 (they aren't mapped).
+;
 ; The box covers the bottom of the screen (rows BOX_Y-159), or the top (rows 0 to BOX_H - 1)
 ; for TEXTTOP, on both VRAM pages (tb_top is its first row), drawn by the
 ; CPU: VRAM is CPU-writable, and both pages must show it whichever is displayed. While it is
@@ -43,6 +47,10 @@ box_at:
 ; show_text_here draws it where box_at last put it.
 show_text:
         mov r4, #BOX_Y
+        call box_at
+        br show_text_here
+show_text_top:
+        clr r4
         call box_at
 show_text_here:
         movw text_ptr, rr0

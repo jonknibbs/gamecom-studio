@@ -192,7 +192,7 @@ run_threads:
         br nz, .choice
         mov r0, pad_new
         bbc r0, #PAD_A, .next
-        call close_text
+        call tx_close_text
         br .go
 .choice:
         call ui_tick
@@ -209,7 +209,7 @@ run_threads:
 ; entry) or on an actor's animation. r4 = 1 when it goes on; any other state goes on at once.
 ui_tick:
         cmp r0, #TS_CHOICE
-        jmp z, choice_tick
+        jmp z, tx_choice_tick
         cmp r0, #TS_PASSWORD
         jmp z, pw_tick
         cmp r0, #TS_ANIM
@@ -828,14 +828,12 @@ op_start:
 
 op_text:
         call vm_word
-        call show_text
+        call tx_show_text
         mov r0, #TS_TEXT
         br text_wait
 op_texttop:
         call vm_word
-        clr r4
-        call box_at
-        call show_text_here
+        call tx_show_text_top
         mov r0, #TS_TEXT
         br text_wait
 op_choice:
@@ -847,7 +845,7 @@ op_choiceg:
         mov r2, 1(rr12)         ; the count, after the cancel index
         or r2, #CHOICE_GRID
 choice_go:
-        call show_choice
+        call tx_show_choice
         mov r0, (rr12)+
         mov T_WAIT(rr14), r0    ; the cancel index
         mov r0, T_WAIT+1(rr14)

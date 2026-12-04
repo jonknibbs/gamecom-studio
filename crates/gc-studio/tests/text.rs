@@ -238,3 +238,33 @@ fn the_compiler_checks_choices_and_positions() {
     let e = errors_of(&project(r#"{ "id": "t1", "type": "text.show", "position": "middle", "pages": ["Hi"] }"#));
     assert!(e.contains("top or bottom"), "{e}");
 }
+
+/// The text bank (engine/text.s) runs at 6000 in place of bank $21, so the engine reaches it
+/// only through the tx_ routines, which must sit below $6000, and it may only call engine
+/// routines below $6000 too. Every call or jump out of text.s is checked against the build.
+#[test]
+fn the_text_bank_reaches_only_what_stays_mapped() {
+    let b = compiled(&project(r#"{ "id": "t1", "type": "text.show", "pages": ["Hi"] }"#));
+    let at = |name: &str| -> (String, u16) {
+        let line = b.sym.lines().find(|l| l.split_once(' ').is_some_and(|(_, n)| n == name)).unwrap_or_else(|| panic!("no {name}"));
+        let (bank, addr) = line.split_once(' ').unwrap().0.split_once(':').unwrap();
+        (bank.to_owned(), u16::from_str_radix(addr, 16).unwrap())
+    };
+    let text_bank = at("show_text").0;
+    assert!(at("show_text").1 >= 0x6000, "the text bank runs at 6000");
+    assert!(at("tx_end").1 < 0x6000, "the tx_ routines are below 6000: {:04X}", at("tx_end").1);
+    let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == "text.s").unwrap().1;
+    let own: Vec<&str> = src.lines().filter_map(|l| l.split_once(':').map(|(n, _)| n.trim())).filter(|n| !n.is_empty() && !n.starts_with(';') && !n.starts_with('.') && !n.contains(' ')).collect();
+    let mut outside = 0;
+    for l in src.lines() {
+        let l = l.split(';').next().unwrap().trim();
+        let Some(target) = l.strip_prefix("call ").or_else(|| l.strip_prefix("jmp ")).map(|t| t.rsplit(',').next().unwrap().trim()) else { continue };
+        if target.starts_with('.') || own.contains(&target) {
+            continue;
+        }
+        let (bank, addr) = at(target);
+        assert!(bank != text_bank && addr < 0x6000, "text.s calls {target} at {bank}:{addr:04X}, which isn't mapped while the text bank is");
+        outside += 1;
+    }
+    assert!(outside >= 4, "the check sees text.s's calls out ({outside})");
+}
