@@ -1,0 +1,64 @@
+# Platformers and shoot-'em-ups
+
+A scene's **Kind** can make it a platformer or a shoot-'em-up. A game can mix kinds: a
+walk-around village with a platformer cave.
+
+## Platformers
+
+In a platformer, the player runs with left and right and jumps with **A**: hold A to jump
+higher, tap it for a little hop. **B** talks.
+
+**Walls** offers three brushes in a platformer:
+
+| Brush | What |
+|---|---|
+| Wall | solid ground and walls |
+| One-way | a platform (an orange plank) the player jumps up through and lands on |
+| Ladder | climbed with up and down (green rails). The player can stand on its top |
+
+Clicking a cell of the brush's kind rubs it out. If you change a platformer to another kind,
+its one-way and ladder cells become open; the editor says so, and **Undo** brings them back.
+
+In [Game settings](editor.md#game-settings), once the game has a platformer scene:
+
+| Setting | What |
+|---|---|
+| Jump height | how many pixels a full jump (A held) rises |
+| Gravity | how much faster the player falls each tick, in pixels a tick |
+| Fastest fall | the most pixels a tick the player falls |
+
+The player's sprite can have `jump`, `fall` and `climb` animations, played by name: while
+rising, while falling, and on a ladder. A sprite without `fall` uses `jump`; one without
+either uses `idle`.
+
+Actors that wander, follow or patrol fall too, and walk only left and right. A patrol turns
+back at the edge of a ledge, so it walks a platform end to end.
+
+## Shoot-'em-ups
+
+In a shoot-'em-up the player flies eight ways with the D-pad and keeps facing the same way.
+Holding **A** fires. **B** talks.
+
+In [Game settings](editor.md#game-settings), once the game has a shoot-'em-up scene:
+
+| Setting | What |
+|---|---|
+| Shot (A fires it) | the sprite of the player's shot |
+| Shot speed | in pixels a tick |
+| Shot direction | which way shots fly, up by default |
+| Ticks between shots | how often a held A fires |
+
+Enemies are actors that **fly** or **zigzag** (see [Characters](actors.md#moving-by-itself)).
+Give them a group the player's shot hits, and a **When hit** script that adds to the score
+and removes them. Their own bullets are **Launch a projectile** events in an **Every tick**
+script, with a **Wait** between. The scene's **When the player is hit** script can take a
+life away.
+
+`examples/shmup` is a small game of this kind to take apart.
+
+## Keep it moving
+
+Each tick, the engine moves every actor and checks what touches what. A scene full of actors
+with **Every tick** scripts has the most to do in a tick. The example shoot-'em-up uses all 16
+actor places and keeps up, but if a scene of yours slows down, fewer actors or less work in
+**Every tick** scripts will help.

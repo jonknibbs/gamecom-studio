@@ -30,6 +30,9 @@ To write a game in assembly without the engine, read
 [`docs/assembly.md`](docs/assembly.md): a guide built around a complete example game,
 [`examples/asm/starfall`](examples/asm/starfall/starfall.s).
 
+The user guide, with tutorials, is the book in [`site/`](site/README.md) (an mdBook:
+`mdbook serve site`).
+
 The plan, including the editor, the engine and the project file formats, is in
 [`docs/plan.md`](docs/plan.md) and [`docs/editor-plan.md`](docs/editor-plan.md). Project file
 schemas are in [`schemas/`](schemas/).

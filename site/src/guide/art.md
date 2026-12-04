@@ -1,0 +1,97 @@
+# Pictures and animation
+
+The Game.com's screen is 200 by 160 pixels, in four shades from light to dark. Every
+picture you import is turned into those four shades, and the editor shows you how it will
+look beside the picture as you drew it.
+
+## Backgrounds
+
+**+ Background** imports a PNG. A background of 200 by 160 fills the screen; a larger one,
+up to 2040 pixels each way in multiples of 8, makes a scene that scrolls. Pick a scene's
+background in its inspector.
+
+## Shades
+
+A picture with 4 colours or fewer maps each colour to a shade, and you can change which
+colour gets which. A picture with more colours is turned into shades by brightness, with
+settings for **dithering**, brightness and contrast. Sprites have the same settings.
+
+In sprites, see-through pixels become the lightest shade, and the lightest shade isn't
+drawn: the background shows through it.
+
+## Sprites
+
+A **sprite** is the picture of an actor: every frame of every animation it has.
+**+ Sprite** imports either:
+
+- **A PNG sheet**: frames in a grid. The editor asks for the frame size, and every cell with
+  something drawn in it becomes a frame of the `idle` animation.
+- **An Aseprite file**: each tag becomes an animation, with the frames' durations. Tags named
+  `walk_down`, `walk_up` and `walk_side` make one `walk` animation with three facings.
+
+The sprite's view shows its animations, the selected frame large, a preview playing at the
+game's speed, and the timeline, where each frame is as wide as it lasts. Click a cell of the
+picture to add it as a frame after the selected one.
+
+On the selected frame, the red cross is the **origin**: the point that stands at the actor's
+position. Click to move it. The yellow box is the **hitbox**, the part that bumps into walls
+and other actors.
+
+### Animations
+
+The engine plays `idle` while an actor stands and `walk` while it moves. Platformers also use
+`jump`, `fall` and `climb` for the player (see [Platformers and shoot-'em-ups](action.md)).
+Any other animation is played by the **Play an animation** event.
+
+**+ Animation** adds one. Each animation plays in one of these ways:
+
+| Plays | What |
+|---|---|
+| Loop | round and round |
+| Ping-pong | forwards, then backwards, and again |
+| Once | once, then goes on to the animation under **Then** |
+| Once, holding the last frame | once, then stays on its last frame |
+
+### Facings
+
+The **facing layout** says how a sprite looks in each direction:
+
+- **The same in every direction**: one set of frames.
+- **Facing right (mirrored for left)**: frames facing right, flipped for left.
+- **Down, up and right (mirrored for left)**: a set for each, and optionally a left set of
+  its own in place of the flipped right.
+
+Each set has its own tab.
+
+### Frame events
+
+A frame can do something when it shows: **+ Sound** plays a sound effect (footsteps),
+**+ Signal** sends a signal that a script can wait for with **Wait for an animation's
+signal** (the moment a sword swing lands), and **+ Shades** changes the actor's shades.
+
+## Drawing
+
+**Draw**, in a sprite's view or a background's, opens the pixel editor:
+
+| Tool | Key |
+|---|---|
+| Pencil | B |
+| Line | L |
+| Rectangle | R |
+| Fill | F |
+| Pick a shade | I |
+| Select | S |
+| The four shades, lightest to darkest | 1 to 4 |
+
+With **Select**, drag out a rectangle, then drag inside it to move what it holds (Ctrl-drag
+copies it). **Flip left-right**, **Flip top-bottom** and **Shift** work on the selection, or
+on the whole frame. When drawing a sprite, the frames before and after show faintly behind
+it (red before, blue after).
+
+Every change is saved into the PNG as you draw, so you can open it in another program too.
+Sprites imported from Aseprite are drawn in Aseprite.
+
+## The cartridge icon
+
+The `icon.png` in your game's folder, 64 by 64 pixels, is the cartridge's icon. The console
+shows it when two cartridges are in.

@@ -1,0 +1,70 @@
+# Variables and expressions
+
+A game remembers things in **variables**: how many coins the player has, whether they've met
+the old man, which answer they gave. **Variables**, in the list on the left, lists them all.
+
+## Kinds
+
+| Kind | Holds | Made with |
+|---|---|---|
+| Number | a whole number from -32768 to 32767 | **+ Number** |
+| Flag | on or off | **+ Flag** |
+| Constant | a fixed number with a name, such as `max_lives`. It takes no memory | **+ Constant** |
+
+Each has a name, a starting value and a description for yourself. The list shows how many
+times each is used: hover over it to see where. Rename a variable freely: every script
+that uses it follows. Deleting one that's used asks first, and lists where it's used.
+
+**+ Range** keeps a number between two values. That matters for saving: a number that only
+goes from 0 to 9 takes 4 bits of the save, not 16.
+
+The **saved** and **password** ticks say which variables go in the save and the password:
+see [Saving and passwords](saving.md).
+
+## Scene and actor variables
+
+A scene can have variables of its own, in its inspector. They start again each time the
+player enters the scene, so they suit things like "enemies beaten in this room".
+
+An actor can have up to 4 variables of its own, in its inspector. Scripts reach them by name
+from the actor's own scripts.
+
+## Parameters
+
+A script made with **+ Script** can have up to 4 **parameters** (**+ Parameter**). **Call a
+script** passes a number for each; inside the script, each parameter is a variable.
+
+## Expressions
+
+Wherever an event wants a number or a condition, you can type an **expression**:
+
+```text
+coins >= 5 and not rich
+player.x < 100
+gold - price * 2
+```
+
+| Write | Means |
+|---|---|
+| `12`, `-3` | a number |
+| `coins`, `has_key` | a variable, flag, constant or parameter, by name |
+| `+ - * / %` | add, take away, times, divide (whole numbers), remainder |
+| `== != < <= > >=` | equal, not equal, less, at most, more, at least |
+| `and or not` | both, either, the opposite (`&& \|\| !` work too) |
+| `true false` | 1 and 0 |
+| `min(a, b)`, `max(a, b)`, `abs(a)` | the smaller, the larger, without its minus sign |
+| `rnd(n)` | a random number from 0 to n - 1 |
+| `player.x`, `self.y`, `old_man.direction`, `chest.visible` | an actor's position, facing or whether it's shown. `self` is the actor the script belongs to |
+| `engine.touch_col`, `engine.touch_row` | the cell of the last tap on the screen |
+| `engine.tick` | a count that goes up every tick |
+
+For conditions, 0 is false and anything else is true. A flag is 1 when on.
+
+If an expression has a mistake, the editor says what's wrong under the field, and the game
+keeps the last version that made sense until you fix it.
+
+## Watching variables
+
+While the game plays, the panel beside its screen shows every variable as it changes. Type a
+number, or tick a flag, to change it in the running game. Scene and actor variables aren't
+shown there yet.

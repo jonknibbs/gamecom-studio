@@ -1,0 +1,84 @@
+# Scenes
+
+A **scene** is one place in your game: a room, a level, a title screen. Each has a picture
+(its background), walls, the characters in it, and areas that do things when the player
+walks in.
+
+## The World view
+
+**World**, in the list on the left, shows every scene at once, with an arrow from each door
+to where it leads. Drag scenes around to arrange them; it's only for you, and doesn't change
+the game. Click a scene to open it. **+ Scene** makes a new one.
+
+## Kinds of scene
+
+A scene's **Kind**, in its inspector, decides how the player moves there:
+
+| Kind | The player |
+|---|---|
+| Walk around | moves with the D-pad, seen from above. A talks |
+| Platformer | runs, jumps with A and climbs ladders. B talks |
+| Point and click | isn't there: taps on the screen and menus drive the scene |
+| Shoot-'em-up | flies eight ways and fires with A. B talks |
+
+Platformers and shoot-'em-ups have a page of their own:
+[Platformers and shoot-'em-ups](action.md).
+
+## The tools
+
+Above the scene are its tools:
+
+- **Select**: click an actor, trigger or marker to select it, drag to move it. Drag a
+  trigger's corner to resize it. **Delete** removes what's selected.
+- **Walls**: click or drag to paint walls (red) that the player and other characters can't go
+  through. Clicking a wall rubs it out. Walls are painted in cells of 8 by 8 pixels.
+- **Trigger**: drag out a rectangle for a new trigger.
+- **Touch**: drag over the cells of the touch grid for a new touch region.
+- **+ Actor**: adds a character (see [Characters](actors.md)).
+- **Play here**: plays the game from this scene, with the player where you click.
+- **Zoom**: **Fit** fills the space, or pick a size.
+
+## Triggers and doors
+
+A **trigger** is an invisible rectangle. Its **On entering** script runs when the player walks
+into it, and **On leaving** when they walk out.
+
+The simplest trigger is a door: pick a scene under **Leads to**, and the trigger takes the
+player there. In the scene it leads to, a faint player labelled *from ...* marks where they
+arrive: drag it to the right spot. Click it to see which door it belongs to.
+
+A door is just a trigger whose script says **Go to a scene**, so you can add events before it,
+as in [A locked door](../tutorials/locked-door.md).
+
+## The start
+
+The game starts in the scene named under **Start in** in [Game settings](editor.md#game-settings),
+at the **Start** marker. Drag the marker to move it. The start scene is listed first.
+
+## Touch regions
+
+The Game.com's screen is a touch screen. The console reads it as a grid of 13 by 10 cells,
+each about 15 by 16 pixels, so a **touch region** is a group of whole cells. Its **When
+tapped** script runs when the player taps one of its cells. A tap anywhere else runs the
+scene's **When tapped elsewhere** script.
+
+In Play, click the game's screen to tap it.
+
+## The scene's own scripts
+
+Select nothing (click an empty spot with **Select**) to see the scene's inspector. Besides
+its name, kind and background, it has scripts:
+
+| Script | Runs |
+|---|---|
+| On entering the scene | once, when the player arrives |
+| Every tick | about 60 times a second, for as long as the player is here |
+| When tapped elsewhere | on a tap outside every touch region |
+| When the player is hit | when something touches the player (see [Characters](actors.md#hitting-things)) |
+
+## Scenes larger than the screen
+
+The screen is 200 by 160 pixels. A scene is the size of its background, so a larger
+background makes a scene that scrolls: the view follows the player and stops at the edges.
+Backgrounds can be up to 2040 pixels each way, in multiples of 8. See
+[Pictures and animation](art.md).

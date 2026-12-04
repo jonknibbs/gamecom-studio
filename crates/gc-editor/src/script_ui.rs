@@ -443,7 +443,13 @@ impl Cx<'_> {
             let name = self.scope.var(&v).map_or(String::new(), |x| x.name.clone());
             let r = name_field(ui, self.h, self.su, &v, &name, "Its name", 160.0, |p, t| model::update_var(p, &v, |x| x["name"] = t.into()));
             if self.su.focus_name {
+                // The name it was given is selected, so typing replaces it.
                 r.request_focus();
+                if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()));
+                    state.cursor.set_char_range(Some(all));
+                    state.store(ui.ctx(), r.id);
+                }
                 self.su.focus_name = false;
             } else if !r.has_focus() {
                 self.su.naming = None;

@@ -1,0 +1,346 @@
+//! The docs site's tutorials (`site/src/tutorials/`), step by step in the real window with the
+//! mouse and keyboard, then played in the emulator: if a tutorial's steps stop working, this
+//! fails. Its screenshots are the tutorials' pictures: with `GCS_SITE_SHOTS=1` they are written
+//! to `site/src/images/`, otherwise to the temp folder (`gcstudio-tut-*.png`).
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use gc_core::button;
+use gc_editor::app::App;
+use gc_editor::model::{project_json, scene_by_id, scenes};
+use gc_editor::play::{BiosChoice, Console};
+use serde_json::Value;
+
+fn example() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo")
+}
+
+fn shot_path(name: &str) -> std::path::PathBuf {
+    if std::env::var_os("GCS_SITE_SHOTS").is_some() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/src/images");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(format!("{name}.png"))
+    } else {
+        std::env::temp_dir().join(format!("gcstudio-tut-{name}.png"))
+    }
+}
+
+/// The window as it is now.
+fn shot(h: &mut Harness<App>, name: &str) {
+    if let Ok(img) = h.render() {
+        img.save(shot_path(name)).unwrap();
+    }
+}
+
+/// The game's screen, three times its size.
+fn game_shot(c: &Console, name: &str) {
+    let rgba = c.sys.framebuffer_rgba();
+    let (w, h, s) = (200usize, 160usize, 3usize);
+    let mut big = vec![0u8; w * s * h * s * 4];
+    for y in 0..h * s {
+        for x in 0..w * s {
+            let from = ((y / s) * w + x / s) * 4;
+            let to = (y * w * s + x) * 4;
+            big[to..to + 4].copy_from_slice(&rgba[from..from + 4]);
+        }
+    }
+    std::fs::write(shot_path(name), gc_core::png::encode_rgba(w * s, h * s, &big)).unwrap();
+}
+
+fn on_canvas(h: &Harness<App>, x: f32, y: f32) -> Pos2 {
+    let (r, z) = h.state().scene_ui().and_then(|s| s.canvas).expect("the canvas is showing");
+    r.min + egui::vec2((x + 0.5) * z, (y + 0.5) * z)
+}
+
+fn mouse(h: &mut Harness<App>, pos: Pos2, pressed: bool) {
+    h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+}
+
+fn drag(h: &mut Harness<App>, from: (f32, f32), to: (f32, f32)) {
+    let a = on_canvas(h, from.0, from.1);
+    h.event(Event::PointerMoved(a));
+    mouse(h, a, true);
+    h.run();
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        let p = on_canvas(h, from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+        h.event(Event::PointerMoved(p));
+        h.run();
+    }
+    mouse(h, on_canvas(h, to.0, to.1), false);
+    h.run();
+}
+
+fn click(h: &mut Harness<App>, x: f32, y: f32) {
+    let p = on_canvas(h, x, y);
+    h.event(Event::PointerMoved(p));
+    mouse(h, p, true);
+    mouse(h, p, false);
+    h.run();
+}
+
+/// Click into a field, select what's there and type over it.
+fn retype(h: &mut Harness<App>, label: &str, text: &str) {
+    h.get_all_by_label(label).last().unwrap().focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_all_by_label(label).last().unwrap().type_text(text);
+    h.run();
+}
+
+/// Click the `n`th widget from the end labelled `label` (0: the last), scrolled into view.
+fn click_label(h: &mut Harness<App>, label: &str, from_end: usize) {
+    let all: Vec<_> = h.get_all_by_label(label).collect();
+    let w = &all[all.len() - 1 - from_end];
+    w.scroll_to_me();
+    h.run();
+    let all: Vec<_> = h.get_all_by_label(label).collect();
+    all[all.len() - 1 - from_end].click();
+    h.run();
+}
+
+/// Name the variable or flag just made with "+ New variable" or "+ New flag": its name field
+/// has the focus, with the name the editor gave it selected, so typing replaces it.
+fn name_it(h: &mut Harness<App>, name: &str) {
+    h.get_by_label("Its name").type_text(name);
+    h.run();
+    assert!(gc_editor::model::project_json(h.state().project()).to_string().contains(&format!("\"name\":\"{name}\"")), "named {name}");
+}
+
+/// `+ Event` (the `n`th from the end), then a group, then an event.
+fn add_event(h: &mut Harness<App>, from_end: usize, group: &str, event: &str) {
+    click_label(h, "+ Event", from_end);
+    click_label(h, group, 0); // the menu's, after any nav entry of the same name
+    click_label(h, event, 0);
+}
+
+fn harness() -> Harness<'static, App> {
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(example())));
+    h.run();
+    h
+}
+
+/// Tutorial 1, "Your first game": a new game, a second room called Garden, a door to it, and
+/// someone there who talks. Returns the garden's scene id.
+fn first_game(h: &mut Harness<App>, shots: bool) -> String {
+    let mut shot = |h: &mut Harness<App>, name: &str| {
+        if shots {
+            shot(h, name);
+        }
+    };
+    h.get_by_label("New").click();
+    h.run();
+    retype(h, "What's your game called?", "Key Quest");
+    shot(h, "first-01-new");
+    h.get_by_label("Create").click();
+    h.run();
+    assert_eq!(scenes(h.state().project()).len(), 1);
+    shot(h, "first-02-start");
+
+    h.get_by_label("+ Scene").click();
+    h.run();
+    retype(h, "Its name:", "Garden");
+    h.get_by_label("Create").click();
+    h.run();
+    let garden = scenes(h.state().project()).iter().find(|s| s.name() == "Garden").expect("the garden").id().to_owned();
+    shot(h, "first-03-garden");
+
+    h.get_by_label("Start").click();
+    h.run();
+    h.get_by_label("Trigger").click();
+    h.run();
+    drag(h, (192.0, 72.0), (199.0, 87.0));
+    h.get_by_label("Leads to").click();
+    h.run();
+    shot(h, "first-04-leads-to");
+    h.get_all_by_label("Garden").last().unwrap().click(); // the menu's
+    h.run();
+    shot(h, "first-05-door");
+
+    h.get_all_by_label("Garden").next().unwrap().click(); // the scenes list's
+    h.run();
+    drag(h, (100.0, 72.0), (30.0, 76.0));
+    shot(h, "first-06-arrival");
+
+    h.get_by_label("+ Actor").click();
+    h.run();
+    let room = scene_by_id(h.state().project(), &garden).unwrap().scene;
+    let (id, a) = room["actors"].as_object().unwrap().iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();
+    let says = "When the player talks to it (A), it says:";
+    h.get_by_label(says).focus();
+    h.run();
+    h.get_by_label(says).type_text("What a lovely garden!");
+    h.run();
+    drag(h, (a["x"].as_f64().unwrap() as f32, a["y"].as_f64().unwrap() as f32 - 6.0), (70.0, 78.0));
+    let room = scene_by_id(h.state().project(), &garden).unwrap().scene;
+    assert_eq!((room["actors"][&id]["x"].as_i64(), room["actors"][&id]["y"].as_i64()), (Some(70), Some(84)));
+    shot(h, "first-07-actor");
+    garden
+}
+
+/// A console running the project as it is in the editor (under whichever BIOS is found).
+fn console(h: &Harness<App>) -> (Console, gc_studio::Build) {
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    while !c.launched() {
+        c.launch_step();
+    }
+    (c, b)
+}
+
+fn hold(c: &mut Console, buttons: u16, frames: u32) {
+    c.sys.input_mut().buttons = buttons;
+    for _ in 0..frames {
+        c.frame();
+    }
+    c.sys.input_mut().buttons = 0;
+    for _ in 0..4 {
+        c.frame();
+    }
+}
+
+/// The player's hitbox, top left.
+fn player(c: &Console) -> (i32, i32) {
+    (c.sys.peek(0xE102) as i32, c.sys.peek(0xE104) as i32)
+}
+
+/// Walk until the player's hitbox top is at `y` (within a pixel or two).
+fn walk_to_y(c: &mut Console, y: i32) {
+    for _ in 0..300 {
+        let d = y - player(c).1;
+        if d.abs() <= 1 {
+            return;
+        }
+        c.sys.input_mut().buttons = if d > 0 { button::DOWN } else { button::UP };
+        c.frame();
+    }
+    c.sys.input_mut().buttons = 0;
+}
+
+/// Walk right until the player arrives in another scene (it jumps back left), or give up.
+fn through_the_door(c: &mut Console) -> bool {
+    for _ in 0..300 {
+        let before = player(c).0;
+        hold(c, button::RIGHT, 1);
+        if player(c).0 + 50 < before {
+            return true;
+        }
+    }
+    false
+}
+
+fn text_open(c: &Console, b: &gc_studio::Build) -> bool {
+    c.sys.peek(b.label("text_open").unwrap()) != 0
+}
+
+#[test]
+fn tutorial_1_your_first_game() {
+    let mut h = harness();
+    let garden = first_game(&mut h, true);
+    assert_eq!(project_json(h.state().project())["start"]["scene"], "sc_start");
+
+    h.get_by_label("Play").click();
+    for _ in 0..10 {
+        h.step();
+    }
+    assert!(h.state().console().unwrap().launched());
+    shot(&mut h, "first-08-playing");
+
+    // As the tutorial says: up to the doorway, right through it, right into the gardener, A.
+    let (mut c, b) = console(&h);
+    walk_to_y(&mut c, 76);
+    assert!(through_the_door(&mut c), "through the door");
+    assert!(player(&c).0 < 40, "in the garden, by the left wall");
+    hold(&mut c, button::RIGHT, 40);
+    hold(&mut c, button::A, 2);
+    assert!(text_open(&c, &b), "the gardener talks");
+    game_shot(&c, "first-10-talking");
+    let _ = garden;
+}
+
+#[test]
+fn tutorial_2_a_locked_door() {
+    let mut h = harness();
+    first_game(&mut h, false);
+
+    // A keeper in the first room, who asks a question.
+    h.get_by_label("Start").click();
+    h.run();
+    h.get_by_label("+ Actor").click();
+    h.run();
+    let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;
+    let keeper_id = room["actors"].as_object().unwrap().keys().next().unwrap().clone();
+    retype(&mut h, "Name", "Keeper");
+    add_event(&mut h, 0, "Text", "Ask a question (2 answers)");
+    retype(&mut h, "Question", "Want the key to the garden?");
+    retype(&mut h, "Answer 1", "Yes, please");
+    retype(&mut h, "Answer 2", "No, thanks");
+    click_label(&mut h, "The answer goes in (0 for the first, 1 for the second)", 0);
+    click_label(&mut h, "+ New variable", 0);
+    name_it(&mut h, "answer");
+    shot(&mut h, "locked-01-question");
+
+    // If they said yes: the flag has_key, and a word from the keeper.
+    add_event(&mut h, 0, "Control", "If");
+    retype(&mut h, "Condition (0 is false, anything else true)", "answer == 0");
+    add_event(&mut h, 1, "Variables", "Set a flag"); // the If's own + Event, before the list's
+    click_label(&mut h, "Flag", 0);
+    click_label(&mut h, "+ New flag", 0);
+    name_it(&mut h, "has_key");
+    add_event(&mut h, 1, "Text", "Show text");
+    retype(&mut h, "Text (a blank line starts a new box)", "Here you are. It opens the door on the right.");
+    shot(&mut h, "locked-02-if");
+    let talk = &scene_by_id(h.state().project(), "sc_start").unwrap().scene["actors"][&keeper_id]["scripts"]["interact"];
+    let types: Vec<&str> = talk.as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(types, ["text.choice", "control.if"], "{talk}");
+    let then: Vec<&str> = talk[1]["then"].as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(then, ["flag.set", "text.show"]);
+
+    // The door: without the key, a message and no further.
+    h.get_by_label("Select").click();
+    h.run();
+    click(&mut h, 196.0, 80.0);
+    add_event(&mut h, 0, "Control", "If");
+    retype(&mut h, "Condition (0 is false, anything else true)", "not has_key");
+    add_event(&mut h, 1, "Text", "Show text");
+    retype(&mut h, "Text (a blank line starts a new box)", "The door is locked.");
+    add_event(&mut h, 1, "Control", "Stop this script");
+    click_label(&mut h, "...", 2); // the If's: Go to, If, Show text, Stop
+    click_label(&mut h, "Move up", 0);
+    shot(&mut h, "locked-03-door");
+    let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;
+    let door: &Value = room["triggers"].as_object().unwrap().values().next().unwrap();
+    let types: Vec<&str> = door["scripts"]["enter"].as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(types, ["control.if", "scene.change"], "{door}");
+
+    // Play: the door is locked; the keeper gives the key; the door opens.
+    let (mut c, b) = console(&h);
+    walk_to_y(&mut c, 76);
+    hold(&mut c, button::RIGHT, 150);
+    assert!(text_open(&c, &b), "the door is locked");
+    assert!(player(&c).0 > 150, "still in the first room");
+    game_shot(&c, "locked-04-locked");
+    hold(&mut c, button::A, 2);
+    hold(&mut c, 0, 10);
+    assert!(!text_open(&c, &b));
+
+    // To the keeper: level with them, then left into them, and A.
+    let k = &room["actors"][&keeper_id];
+    let (kx, ky) = (k["x"].as_i64().unwrap() as i32, k["y"].as_i64().unwrap() as i32);
+    walk_to_y(&mut c, ky - 8);
+    let toward = if kx < player(&c).0 { button::LEFT } else { button::RIGHT };
+    hold(&mut c, toward, 120);
+    hold(&mut c, button::A, 2);
+    assert!(text_open(&c, &b), "the keeper asks");
+    game_shot(&c, "locked-05-question");
+    hold(&mut c, button::A, 2); // Yes, please
+    hold(&mut c, 0, 10);
+    assert!(text_open(&c, &b), "and hands over the key");
+    hold(&mut c, button::A, 2);
+    hold(&mut c, 0, 10);
+    assert!(!text_open(&c, &b));
+
+    walk_to_y(&mut c, 76);
+    assert!(through_the_door(&mut c), "the door opens with the key");
+}

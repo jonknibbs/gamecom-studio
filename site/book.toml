@@ -1,0 +1,11 @@
+[book]
+title = "Game.com Studio"
+description = "Make games for the Tiger Game.com: draw scenes, place characters, wire up events, press Play."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+no-section-label = true

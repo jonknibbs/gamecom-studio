@@ -1,0 +1,59 @@
+# Music and sound
+
+The Game.com has two tone channels and a noise channel. Music uses up to all three; a sound
+effect takes one of them over while it plays.
+
+## Music
+
+**+ Music** makes a new tune: a lead over a bass line, 16 rows long. Music is written in a
+**tracker**: a row for each step, read from top to bottom, and a column for each channel:
+**Tone 1**, **Tone 2**, and **Noise** if you add it with **+ Channel**.
+
+Each cell is a little text:
+
+| Type | Means |
+|---|---|
+| `C4 lead` | play the note C in octave 4, with the instrument called *lead* |
+| `C4` | play C4 with the channel's last instrument |
+| `-` | hold: carry on with whatever was playing |
+| `off` | silence the channel |
+
+Sharps and flats are written `F#3` and `Bb5`. Down and Enter go to the next row (adding one at the end), Up to
+the one before. A mistake turns red, with the reason above the grid. Right-click a row
+number to preview from that row, or to insert or delete a row.
+
+**Ticks per row** sets the speed; the editor shows it in beats a minute too. Tick **Loop** to
+play the tune round and round.
+
+## Instruments
+
+An instrument is the sound of a note:
+
+- its **waveform**: 32 steps you draw with the mouse, from -8 to 7, or a preset (Square,
+  Pulse, Triangle, Saw, Sine);
+- its **volume envelope**: how loud it is on each tick of the note, 0 to 31, the last level
+  held for as long as the note lasts. Draw it, or pick a preset.
+
+Rename an instrument and every row that uses it follows. One can only be deleted once no
+row uses it.
+
+## Sound effects
+
+**+ Sound** makes a sound effect: a short tune on one channel, which it takes from the music
+while it plays. A new one is a rising blip.
+
+A sound effect can be **a recording** instead: **Use a recording...** picks a WAV file. It's
+made mono and turned into the console's 4-bit sound, at about 4,900 samples a second, so
+voices and drums come out rough but recognisable. A recording can be up to about 26
+seconds, and the music is silent while it plays.
+
+## Preview
+
+**Preview** plays the tune or sound effect through your speakers, as the console will. A ▶
+marks the row playing. The first preview takes a couple of seconds to start.
+
+## In the game
+
+The **Play music**, **Stop the music** and **Play a sound effect** events play them (see
+[Events](events.md#sound)). A sprite's frame can play a sound effect too (see
+[Pictures and animation](art.md#frame-events)).

@@ -1,0 +1,115 @@
+# Events
+
+A **script** is a list of events, run one after another. Every actor, trigger, touch region
+and scene has places for scripts in its inspector, and **+ Script** on the left makes ones
+that any other script can call.
+
+## Working with events
+
+- **+ Event** opens a menu of events, in groups. The new event goes at the end of the list.
+- Each event shows as one line that sums it up. Click the line to open or close its form.
+- **...** beside an event moves it up or down, duplicates, copies, pastes after, disables or
+  deletes it. A disabled event stays in the script but doesn't run. **Paste**, at the end
+  of a list, pastes the copied event there.
+- **If**, **Repeat** and similar events have lists of their own, indented under them, each
+  with its own **+ Event**.
+
+Fields that take a number accept an expression, such as `coins + 1` or `player.x - 8`: see
+[Variables and expressions](variables.md).
+
+## Text
+
+| Event | What it does |
+|---|---|
+| Show text | Opens the text box. A blank line starts a new box; A goes on to the next, and closes the last. The editor checks each box fits: 3 lines of 31 characters |
+| Ask a question (2 answers) | A question on one line, two answers to pick with the D-pad and A. The answer goes in a variable: 0 for the first, 1 for the second. **B button** can pick an answer too, or do nothing |
+
+Text is shown in capitals. To show a variable's value in text, write its code in braces,
+such as `{$v_coins}`; the Variables view shows each variable's code.
+
+## Control
+
+| Event | What it does |
+|---|---|
+| If | Runs the events under **Then** when its **Condition** is true. **+ Else** adds events for when it's false |
+| Repeat | Runs its events a number of **Times**, or forever if that's empty |
+| Repeat while | Runs its events again and again while its condition is true |
+| Wait | Waits a number of ticks (60 is about a second) |
+| Wait until | Waits until its condition is true |
+| Call a script | Runs a script made with **+ Script**, passing it up to 4 numbers, then carries on |
+| Stop this script | Ends the script there |
+
+## Variables
+
+| Event | What it does |
+|---|---|
+| Set a variable | A number variable **Becomes** a value |
+| Add to a variable | Adds to a number variable (a negative number takes away) |
+| Random number | A number variable gets a random number **From** one value **To** another, both included |
+| Set a flag | Turns a flag on or off |
+| Toggle a flag | Turns a flag on if it was off, and off if it was on |
+
+The variable boxes end with **+ New variable** (or **+ New flag**), which makes one there and
+then. See [Variables and expressions](variables.md).
+
+## Actors
+
+| Event | What it does |
+|---|---|
+| Move to | Walks an actor to a place, x and y. **Wait until it arrives** holds the script until it gets there |
+| Move by | Walks an actor right and down by some pixels (negative for left and up) |
+| Put at | Puts an actor somewhere at once |
+| Face | Turns an actor to a direction, or towards another actor |
+| Show | Shows a hidden actor |
+| Hide | Hides an actor: it isn't drawn and doesn't bump into anything |
+| Play an animation | Plays one of the actor's animations from the start, optionally waiting until it ends |
+| Back to idle and walk | Ends an animation a script played: the actor stands and walks as usual again |
+| Wait for an animation's signal | Waits until the actor's animation shows a frame that sends a signal (see [Pictures and animation](art.md#frame-events)) |
+| Change shades | Draws the actor as it is, as a silhouette, in other shades, or flashing for some ticks |
+| Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks |
+| Launch a projectile | Sends a sprite flying from an actor (see [Characters](actors.md#projectiles)) |
+| Remove | Takes an actor out of the scene and stops its scripts. Not the player |
+
+Scripted moves go through walls for now.
+
+## Scene
+
+| Event | What it does |
+|---|---|
+| Go to a scene | Goes to a scene, with the player arriving at an x and y, facing a direction |
+
+## Input
+
+| Event | What it does |
+|---|---|
+| Wait for a button | Waits until one of the ticked buttons is pressed. **A tap on the screen counts too** makes a tap count as well |
+
+## Sound
+
+| Event | What it does |
+|---|---|
+| Play music | Plays a tune from the start, round and round, until other music or **Stop the music** |
+| Stop the music | Silence. Sound effects still play |
+| Play a sound effect | Plays a sound effect once, over the music |
+
+See [Music and sound](sound.md).
+
+## Save
+
+| Event | What it does |
+|---|---|
+| Save the game | Keeps the saved variables in the console's memory, in place of the last save |
+| Load the save | Puts the saved variables back as they were saved. Nothing changes if there is no save |
+| If there's a save | Runs **Then** if the game has a save, else **Else** |
+| Erase the save | Removes the save |
+| Show the password | Shows a password for the player to write down. A closes it |
+| Enter a password | A screen for typing a password. **Then** runs if it's right (its variables are loaded), **Else** if it's wrong or the player gives up |
+
+See [Saving and passwords](saving.md).
+
+## Other
+
+| Event | What it does |
+|---|---|
+| Comment | A note to yourself. It does nothing in the game |
+| VM bytecode | Bytes put into the script as they are, for engine work. See [Under the hood](../programmers/under-the-hood.md) |

@@ -265,6 +265,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the actor dragged beside the marker. Then Play: the arrow keys walk the player up to the
   doorway and through it, it arrives at the marker, and Z opens the actor's text box.
   Screenshots of each step are `gcstudio-first-*.png` in the temp folder.
+- `tests/tutorials.rs`: the docs site's two tutorials (`site/src/tutorials`), done in the real
+  window step by step as the pages say, then played: the first game's door and old man, and
+  the locked door (locked, the keeper's question answered, then open). With
+  `GCS_SITE_SHOTS=1` it writes the book's screenshots to `site/src/images` (`site/README.md`).
+  It found that a variable made with "+ New variable" kept its default name in front of what
+  was typed (`number_1answer`): the new name is now selected, so typing replaces it.
+- `tests/site.rs`: the book's SUMMARY, links, anchors and images, and that `guide/events.md`
+  has a row for every event in `events::KINDS`.
 - `src/assets.rs`: importing backgrounds (wrong sizes refused, replaced, deleted with their
   picture when unused) and sprites (a PNG sheet's drawn cells; Aseprite tags grouped into
   facings, sets that don't go together split, an `idle` made when missing), renaming and

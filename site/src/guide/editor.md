@@ -1,0 +1,69 @@
+# The editor
+
+The editor's window has four parts:
+
+- **The top bar**: **New**, **Open...**, **Save**, **Undo** and **Redo**, then **Play**,
+  **Export** and the **BIOS** button. "(unsaved)" after the game's name means there are
+  changes to save.
+- **The list on the left**: **Game settings**, the **World** view and **Variables**, then
+  everything in your game, by kind: scenes, scripts, sprites, backgrounds, music and sounds.
+  Each kind has a **+** button to add one.
+- **The middle**: whatever you picked on the left. A scene, a sprite, a tune.
+- **The inspector on the right**: the settings of what's selected in the middle.
+
+Along the bottom, the **budget bar** shows how full the cartridge is (see [Limits](limits.md)).
+Problems with the game, such as a script that uses a variable you deleted, are listed there
+too. The editor builds the game again a moment after each change, so the list is always up to
+date.
+
+## Keys
+
+| Key | What |
+|---|---|
+| Ctrl+S | Save |
+| Ctrl+Z | Undo |
+| Ctrl+Y or Ctrl+Shift+Z | Redo |
+| Delete | Delete the selected actor, trigger or touch region |
+
+Each drag, stroke or typed field is one undo step.
+
+While the game plays:
+
+| Key | Game.com |
+|---|---|
+| Arrow keys | D-pad |
+| Z | A |
+| X | B |
+| C | C |
+| V | D |
+| Enter | Pause |
+| Mouse click on the screen | A tap of the stylus |
+
+## Playing
+
+**Play** builds the game and runs it beside the editor, in a Game.com emulator. Next to the
+screen, the **live watch** shows your game's variables as they change; type a number or tick
+a flag to change it in the running game. **Stop** goes back to editing.
+
+**Play here**, in a scene's tools, starts the game in that scene: move the pointer to where
+the player should stand, and click. The game's real start doesn't change.
+
+## The BIOS button
+
+Play doesn't need anything from a real console: it uses the studio's own **open BIOS**. If
+you have dumps of your console's BIOS, the button lets you pick their folder, and Play then
+starts your game from the console's own menu. See [Getting started](../getting-started.md#do-i-need-the-gamecoms-bios).
+
+## Game settings
+
+| Setting | What |
+|---|---|
+| Name on the cart | The name in the cartridge, 1 to 9 letters, digits or symbols (made capitals) |
+| Program id | Four hex digits that tell your game's saves apart from other games'. 0000 means the game doesn't save |
+| Start in, Starting point, Facing at the start | Where the game begins |
+| Player speed | How fast the player walks, in pixels a tick |
+
+Platformers and shoot-'em-ups add their own settings: see
+[Platformers and shoot-'em-ups](action.md).
+
+A **tick** is one step of the game: about 60 a second.
