@@ -105,6 +105,7 @@ start:  movw rr0, #SCREEN_W     ; a global label
         wait 3, r0              ; used like an instruction
         farcall label           ; call code in another bank (see Banks and the MMU)
         farmap label            ; map a data label's bank
+        .kernel                 ; a BIOS instead of a cart (first, before any code)
 ```
 
 - **Expressions:** `$1F` (hex), `%0101` (binary), `'A'`, `$` (this address), `+ - * / %`,
@@ -116,6 +117,9 @@ start:  movw rr0, #SCREEN_W     ; a global label
 - **Macros** are expanded as the source is read, so define one before its first use. A
   macro can't have an instruction's name, macros can use other macros, and an error inside
   one gives the line that used it and the macro's line.
+- **`.kernel`** builds a BIOS image instead of a cart: banks are kernel banks `$00`-`$1F` with
+  no header, and `1000-1FFF` is the internal ROM, returned on its own. The open BIOS
+  (`bios/bios.s`, `docs/bios.md`) is the one user.
 - **Zero page:** a value written with 2 hex digits (`$A6`) or a register name is a register
   file address, and gets the short encodings. `$00A6` and plain numbers are 16-bit
   addresses.
@@ -514,7 +518,9 @@ clear `SGC` at boot. For music, see the engine's driver (`engine/sound.s`).
 
 The BIOS keeps 10 records of 64 bytes in battery RAM, shared by every game, one per program
 id. Service `4C`, with the id in rr0, finds or makes yours and returns its data address in
-rr0 (61 bytes). The record starts with the id and a byte the BIOS takes from r2.
+rr0 (61 bytes). The record starts with the id and a byte the BIOS takes from r2. The BIOS
+keeps the records most recently used first: `4C` moves yours to the front, so its data is
+always at `FC63` straight after the call, and the other records shift down.
 
 ```
         movw rr0, #$5346
@@ -567,7 +573,9 @@ Use it as a template for your own cart.
 cargo test -q -p gcs --test starfall
 ```
 
-Tests that need the BIOS are skipped when `../Game.com Recomp/Roms` is missing.
+Tests that need the BIOS are skipped when `../Game.com Recomp/Roms` is missing. To run a cart
+without the dumps, `gcs bios` writes the studio's open BIOS (`docs/bios.md`), which runs
+carts written to this contract with no menu.
 
 ## Rules
 

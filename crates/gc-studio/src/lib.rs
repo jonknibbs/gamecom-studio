@@ -5,6 +5,7 @@
 //! compiler supports: docs/studio.md.
 
 pub mod aseprite;
+pub mod bios;
 pub mod cart;
 pub mod engine;
 pub mod font;

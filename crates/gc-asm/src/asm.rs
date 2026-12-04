@@ -20,6 +20,8 @@
 //!         .endm
 //!         wait 3, r0              ; used like an instruction
 //!
+//!         .kernel                 ; a BIOS, not a cart: before any code or data
+//!
 //!         farcall label           ; call code in another bank, mapped at 6000-7FFF:
 //!                                 ;   push MMU3 / mov MMU3, #bank(label) / call / pop MMU3
 //!         farmap label            ; map a data label's bank in the MMU of its window
@@ -31,6 +33,11 @@
 //! `farcall` must be called from code outside 6000-7FFF (switching MMU3 would unmap the
 //! caller), and its target must be in 6000-7FFF: MMU4 is out, because the BIOS's interrupt
 //! code maps its own banks there.
+//!
+//! `.kernel` assembles a BIOS instead of a cart (the open BIOS, `bios/bios.s`): banks are
+//! kernel banks `$00`-`$1F`, the image starts at kernel bank 0 with no header, and
+//! `1000-1FFF` is the 4 KiB internal ROM, which comes back on its own in
+//! [`Output::internal`].
 //!
 //! Code runs on from one 8 KiB window into the next, and its bank with it, so bank
 //! `$20` at `$4000` followed by bank `$21` at `$6000` is one continuous block. Bytes may
@@ -49,6 +56,10 @@ use crate::{AsmError, encode, names};
 pub const HEADER_LEN: usize = 0x20;
 pub const FIRST_CART_BANK: u8 = 0x20;
 const BANK_SIZE: usize = 0x2000;
+/// The internal ROM's addresses, which `.kernel` sources may fill.
+const INTERNAL: std::ops::Range<u32> = 0x1000..0x2000;
+/// Kernel banks: 256 KiB.
+const KERNEL_BANKS: u8 = 0x20;
 const MAX_PASSES: usize = 16;
 const MAX_INCLUDE_DEPTH: usize = 16;
 /// Macro expansions nested inside each other (and includes), which also stops recursion.
@@ -96,9 +107,13 @@ pub struct Symbol {
 #[derive(Debug, Clone)]
 pub struct Output {
     /// Header-relative image: index 0 is the header's first byte (bank `$20`, `$4000`).
-    /// Header bytes are left zero; unused bytes are zero too (see `used`).
+    /// Header bytes are left zero; unused bytes are zero too (see `used`). With `.kernel`,
+    /// the kernel image from bank 0 instead.
     pub image: Vec<u8>,
     pub used: Vec<bool>,
+    /// With `.kernel`: the internal ROM (`1000-1FFF`), 4 KiB, unused bytes zero.
+    pub internal: Vec<u8>,
+    pub kernel: bool,
     pub symbols: Vec<(String, Symbol)>,
     pub cart: CartInfo,
 }
@@ -413,6 +428,10 @@ struct Pass<'a> {
     stmt_pc: u32,
     image: Vec<u8>,
     used: Vec<bool>,
+    /// `.kernel`: a BIOS image, with the internal ROM in `internal`.
+    kernel: bool,
+    internal: Vec<u8>,
+    internal_used: Vec<bool>,
     cart: CartInfo,
     errors: RefCell<Vec<AsmError>>,
     location: String,
@@ -444,6 +463,9 @@ impl<'a> Pass<'a> {
             stmt_pc: 0x4020,
             image: Vec::new(),
             used: Vec::new(),
+            kernel: false,
+            internal: Vec::new(),
+            internal_used: Vec::new(),
             cart: CartInfo::default(),
             errors: RefCell::new(Vec::new()),
             location: String::new(),
@@ -470,47 +492,72 @@ impl<'a> Pass<'a> {
         (0x2000..0xA000).contains(&self.pc)
     }
 
-    /// Header-relative file offset of `pc`.
+    /// Header-relative file offset of `pc` (kernel-relative with `.kernel`).
     fn offset(&self) -> usize {
-        (self.bank - FIRST_CART_BANK) as usize * BANK_SIZE + (self.pc as usize & (BANK_SIZE - 1))
+        let first = if self.kernel { 0 } else { FIRST_CART_BANK };
+        (self.bank - first) as usize * BANK_SIZE + (self.pc as usize & (BANK_SIZE - 1))
     }
 
     fn step(&mut self) {
         self.pc += 1;
         if (0x2000..0xA000).contains(&self.pc) && (self.pc as usize).is_multiple_of(BANK_SIZE) {
             match self.bank.checked_add(1) {
-                Some(b) => self.bank = b,
-                None => self.error("ran past cart bank $FF"),
+                Some(b) if !self.kernel || b < KERNEL_BANKS => self.bank = b,
+                _ if self.kernel => self.error("ran past kernel bank $1F"),
+                _ => self.error("ran past cart bank $FF"),
             }
         }
+    }
+
+    /// Where the byte at `pc` goes: the internal ROM (`.kernel` only) or the image, as
+    /// (internal, offset); or why it can't be written.
+    fn dest(&self) -> Result<(bool, usize), String> {
+        let (internal, o) = if self.kernel && INTERNAL.contains(&self.pc) {
+            (true, (self.pc - INTERNAL.start) as usize)
+        } else if !self.in_window() {
+            return Err(if self.kernel {
+                format!("${:04X} is outside the internal ROM (1000-1FFF) and the bank windows (2000-9FFF)", self.pc)
+            } else {
+                format!("${:04X} is outside the cart windows (2000-9FFF)", self.pc)
+            });
+        } else if !self.kernel && self.offset() < HEADER_LEN {
+            return Err("overlaps the cart header (bank $20, 4000-401F)".to_owned());
+        } else {
+            (false, self.offset())
+        };
+        let used = if internal { &self.internal_used } else { &self.used };
+        if used.get(o).copied().unwrap_or(false) {
+            return Err(if internal {
+                format!("overlaps earlier output at ${:04X}", self.pc)
+            } else {
+                format!("overlaps earlier output at {:02X}:{:04X}", self.bank, self.pc)
+            });
+        }
+        Ok((internal, o))
     }
 
     fn emit(&mut self, bytes: &[u8]) {
         let mut reported = false;
         for &b in bytes {
-            let problem = if !self.in_window() {
-                Some(format!("${:04X} is outside the cart windows (2000-9FFF)", self.pc))
-            } else if self.offset() < HEADER_LEN {
-                Some("overlaps the cart header (bank $20, 4000-401F)".to_owned())
-            } else if self.used.get(self.offset()).copied().unwrap_or(false) {
-                Some(format!("overlaps earlier output at {:02X}:{:04X}", self.bank, self.pc))
-            } else {
-                None
-            };
-            match problem {
-                Some(p) if !reported => {
-                    self.error(p);
-                    reported = true;
-                }
-                Some(_) => {}
-                None => {
-                    let o = self.offset();
-                    if self.image.len() <= o {
-                        self.image.resize(o + 1, 0);
-                        self.used.resize(o + 1, false);
+            match self.dest() {
+                Err(p) => {
+                    if !reported {
+                        self.error(p);
+                        reported = true;
                     }
-                    self.image[o] = b;
-                    self.used[o] = true;
+                }
+                Ok((internal, o)) => {
+                    let (image, used) = if internal {
+                        (&mut self.internal, &mut self.internal_used)
+                    } else {
+                        (&mut self.image, &mut self.used)
+                    };
+                    if image.len() <= o {
+                        image.resize(o + 1, 0);
+                        used.resize(o + 1, false);
+                    }
+                    image[o] = b;
+                    used[o] = true;
                 }
             }
             self.step();
@@ -692,9 +739,21 @@ impl<'a> Pass<'a> {
                 }
             }
             "bank" if arity(n == 1, "BANK") => {
-                if let Some(v) = self.int(&args[0], FIRST_CART_BANK as i64..=0xFF, "cart bank") {
+                let v = if self.kernel {
+                    self.int(&args[0], 0..=(KERNEL_BANKS - 1) as i64, "kernel bank")
+                } else {
+                    self.int(&args[0], FIRST_CART_BANK as i64..=0xFF, "cart bank")
+                };
+                if let Some(v) = v {
                     self.bank = v as u8;
                 }
+            }
+            "kernel" if arity(n == 0, "") => {
+                if !self.image.is_empty() || !self.internal.is_empty() || self.kernel {
+                    return self.error(".kernel comes once, before any code or data");
+                }
+                self.kernel = true;
+                self.bank = 0;
             }
             "db" if arity(n >= 1, "VALUE, \"text\", ...") => {
                 for a in args {
@@ -768,8 +827,8 @@ impl<'a> Pass<'a> {
                     None => {}
                 }
             }
-            "org" | "bank" | "db" | "dw" | "ds" | "align" | "title" | "program_id" | "chip"
-            | "entry" => {} // wrong arity, already reported
+            "org" | "bank" | "kernel" | "db" | "dw" | "ds" | "align" | "title" | "program_id"
+            | "chip" | "entry" => {} // wrong arity, already reported
             _ => self.error(format!("unknown directive `.{d}`")),
         }
     }
@@ -831,7 +890,11 @@ pub fn assemble(file: &str, source: &str, loader: &Loader) -> Result<Output, Vec
     }
     let mut symbols: Vec<_> = p.syms.into_iter().collect();
     symbols.sort_by(|a, b| (a.1.bank, a.1.value, &a.0).cmp(&(b.1.bank, b.1.value, &b.0)));
-    Ok(Output { image: p.image, used: p.used, symbols, cart: p.cart })
+    let mut internal = p.internal;
+    if p.kernel {
+        internal.resize(INTERNAL.len(), 0);
+    }
+    Ok(Output { image: p.image, used: p.used, internal, kernel: p.kernel, symbols, cart: p.cart })
 }
 
 #[cfg(test)]
@@ -1075,5 +1138,43 @@ done:   ret
         assert_eq!(bytes_at(&out, 0x4020, 4), [0xC0, 7, 9, 8]);
         let e = assemble("t.s", ".include \"nope.s\"\n", &files).unwrap_err();
         assert_eq!(e[0].0, "t.s:1: nope.s: missing");
+    }
+
+    #[test]
+    fn kernel_images() {
+        let out = asm(
+            ".kernel
+             .org $1000
+             .dw reset
+             .org $1020
+             reset: jmp boot
+             .bank 2
+             .org $2000
+             boot: ret
+             .org $3FFF
+             .db 1, 2
+",
+        )
+        .unwrap();
+        assert!(out.kernel);
+        assert_eq!(out.internal.len(), 0x1000);
+        assert_eq!(out.internal[..2], [0x10, 0x20]);
+        assert_eq!(out.internal[0x20..0x23], [0x98, 0x20, 0x00]);
+        assert_eq!(out.image[0x4000], 0xF8, "kernel bank 2 at offset 4000");
+        assert_eq!(out.image[0x5FFF..0x6001], [1, 2], "on into bank 3");
+        assert_eq!(sym(&out, "boot").bank, Some(2));
+        assert_eq!(sym(&out, "reset").bank, None);
+
+        let e = |src: &str| asm(src).unwrap_err().into_iter().map(|e| e.0).collect::<Vec<_>>();
+        assert_eq!(e(".org $1000\nnop\n"), ["t.s:2: $1000 is outside the cart windows (2000-9FFF)"]);
+        assert_eq!(e("nop\n.kernel\n"), ["t.s:2: .kernel comes once, before any code or data"]);
+        assert_eq!(e(".kernel\n.bank $20\n"), ["t.s:2: kernel bank out of range: 32"]);
+        assert_eq!(
+            e(".kernel\n.org $E000\nnop\n"),
+            ["t.s:3: $E000 is outside the internal ROM (1000-1FFF) and the bank windows (2000-9FFF)"]
+        );
+        assert_eq!(e(".kernel\n.org $1000\nnop\n.org $1000\nnop\n"), ["t.s:5: overlaps earlier output at $1000"]);
+        assert_eq!(e(".kernel\n.bank $1F\n.org $3FFF\nnop\nnop\n"), ["t.s:4: ran past kernel bank $1F"]);
+        assert!(asm("nop\n").unwrap().internal.is_empty(), "carts have no internal ROM");
     }
 }

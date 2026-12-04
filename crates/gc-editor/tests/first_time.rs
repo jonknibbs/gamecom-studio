@@ -151,9 +151,6 @@ fn a_new_user_makes_a_two_room_game() {
 
     // Play.
     assert_eq!(project_json(h.state().project())["start"]["scene"], "sc_start");
-    if gc_editor::play::default_bios_dir().is_none() {
-        return;
-    }
     h.get_by_label("Play").click();
     for _ in 0..40 {
         h.step();

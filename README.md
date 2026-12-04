@@ -13,14 +13,16 @@ Early days. What works today:
 - **`gc-studio`**: the compiler. It turns a project (scenes, sprites, backgrounds and
   event scripts as JSON, art as PNG) into a cartridge image for the engine in `engine/`.
 - **`gcstudio`** (`crates/gc-editor`): the editor, early. Scenes, actors, doors, event
-  scripts and variables, sprite and background import, Play in the built-in emulator (with
-  your own BIOS dumps) with a live view of the game's variables, Export.
+  scripts and variables, sprite and background import, Play in the built-in emulator with a
+  live view of the game's variables, Export. Play needs no BIOS dumps: it uses the studio's own
+  open BIOS (`bios/`, [`docs/bios.md`](docs/bios.md)), or your dumps if it finds them.
 - **`gcs`**: the command line.
 
 ```
 gcs cartinfo [ROM...]     header fields and both security checks
 gcs asm SRC [-o OUT]      assemble SRC into a cart image, plus a .sym file of labels
 gcs hello [OUT]           write a small test ROM
+gcs bios [DIR]            write the open BIOS, for emulators to load in place of dumps
 gcs studio build DIR      compile a studio project, such as examples/demo
 ```
 

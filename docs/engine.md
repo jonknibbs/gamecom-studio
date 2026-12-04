@@ -471,8 +471,9 @@ fast it draws while scrolling. `examples/scroller` is an 800x160 platformer trai
 The BIOS keeps one 64-byte record per program id in battery RAM (`FC60-FEDF`, 10 records:
 the id, a byte the BIOS takes from the caller's r2, then 61 data bytes). SAVE calls service
 `4C` (the id in rr0, r2 = 0; the VM's registers are pushed around the call), which finds or
-makes the record and returns the address of its data; a new record's data starts
-`FF FF FF FF FF`. LOADSAVE, HASSAVE and ERASE look for the record themselves and never make
+makes the record, moves it to the front (the BIOS keeps the records most recently used
+first) and returns the address of its data; a new record's data is left partly as it was.
+LOADSAVE, HASSAVE and ERASE look for the record themselves and never make
 one, so a game that only checks for a save doesn't push another game's record out of the 10.
 The engine's layout of the data:
 

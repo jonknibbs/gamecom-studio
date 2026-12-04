@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::history::History;
 use crate::images::Images;
 use crate::music_ui::{MusicUi, PreviewState};
-use crate::play::{Console, KEYS, default_bios_dir, watch_list};
+use crate::play::{BiosChoice, Console, KEYS, watch_list};
 use crate::preview::Preview;
 use crate::project::{Project, changed_paths, read_folder, save_to_folder};
 use crate::scene::SceneUi;
@@ -161,11 +161,7 @@ impl App {
     /// Hear music or a sound effect: its preview cart in the emulator, sent to the speakers.
     pub fn start_preview(&mut self, id: &str, from: usize) {
         self.stop_preview();
-        let Some(bios) = self.config.bios_dir.clone().or_else(default_bios_dir) else {
-            self.note = "Preview needs your console's BIOS dumps: choose the folder that holds them (BIOS...).".into();
-            return;
-        };
-        match Preview::new(&bios, self.project(), id, from) {
+        match Preview::new(&self.bios(), self.project(), id, from) {
             Ok(pv) => {
                 self.console = None;
                 if !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
@@ -388,12 +384,8 @@ impl App {
 
     fn play_project(&mut self, p: &Project) {
         self.stop_preview();
-        let Some(bios) = self.config.bios_dir.clone().or_else(default_bios_dir) else {
-            self.note = "Play needs your console's BIOS dumps: choose the folder that holds them (BIOS...).".into();
-            return;
-        };
         let Some(rom) = self.compile(p) else { return };
-        match Console::new(&bios, &rom) {
+        match Console::new(&self.bios(), &rom) {
             Ok(mut c) => {
                 if let Some(Ok(b)) = &self.build {
                     c.watch = watch_list(&b.map);
@@ -426,13 +418,19 @@ impl App {
         };
     }
 
+    /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
+    /// the studio's open BIOS.
+    pub fn bios(&self) -> BiosChoice {
+        BiosChoice::find(self.config.bios_dir.clone())
+    }
+
     fn choose_bios(&mut self) {
         let Some(dir) = rfd::FileDialog::new().set_title("The folder with your BIOS dumps").pick_folder() else { return };
         match gc_core::Bios::find_paths_in_dir(&dir) {
             Ok(_) => {
                 self.config.bios_dir = Some(dir);
                 self.config.save();
-                self.note = "BIOS found.".into();
+                self.note = "BIOS found: Play starts games from your console's menu.".into();
             }
             Err(e) => self.note = format!("{e}: the folder needs the 4 KiB internal ROM and the 256 KiB external ROM."),
         }
@@ -471,8 +469,14 @@ impl App {
             let title = format!("{} ({}){}", self.project().cart_name(), self.project().name, if self.dirty() { " (unsaved)" } else { "" });
             ui.weak(title);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let bios = self.config.bios_dir.is_some() || default_bios_dir().is_some();
-                if ui.button(if bios { "BIOS: found" } else { "BIOS..." }).clicked() {
+                let (label, tip) = match self.bios() {
+                    BiosChoice::Dumps(_) => ("BIOS: yours", "Play uses your console's BIOS dumps. Click to choose another folder."),
+                    BiosChoice::Open => (
+                        "BIOS: open",
+                        "Play uses the studio's open BIOS, which starts games at once. Click to choose your console's BIOS dumps, to play as on the console, menu and all.",
+                    ),
+                };
+                if ui.button(label).on_hover_text(tip).clicked() {
                     self.choose_bios();
                 }
                 let tip = if self.dir.is_some() { "Make the cart: build/ in the project folder" } else { "Make the cart (asks where to put it)" };
@@ -671,7 +675,7 @@ impl App {
             None => self.screen = Some(ui.ctx().load_texture("screen", image, TextureOptions::NEAREST)),
         }
         let launched = c.launched();
-        let progress = c.frames as f32 / crate::play::LAUNCHED as f32;
+        let progress = c.progress();
         ui.vertical_centered(|ui| {
             let scale = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0)).floor().clamp(1.0, 4.0);
             let tex = self.screen.as_ref().unwrap();

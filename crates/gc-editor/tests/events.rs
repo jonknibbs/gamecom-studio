@@ -5,7 +5,7 @@
 use gc_editor::events::{self, insert, new_event, update};
 use gc_editor::expr::{Place, Scope, parse};
 use gc_editor::model::{add_actor, add_custom_script, add_global, add_param, custom_scripts, update_custom_script, update_var};
-use gc_editor::play::{Console, Watched, default_bios_dir, watch_list};
+use gc_editor::play::{BiosChoice, Console, Watched, watch_list};
 use gc_editor::project::Project;
 use gc_editor::template::blank_project;
 use serde_json::{Value, json};
@@ -74,7 +74,7 @@ fn a_script_made_with_events_runs() {
     add(&mut p, ROOM, &otherwise, &at, "text.show", |e, _| e["pages"] = json!(["Here's 3."]));
 
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let Some(bios) = default_bios_dir() else { return };
+    let bios = BiosChoice::find(None);
     let mut c = Console::new(&bios, &b.rom).unwrap();
     c.watch = watch_list(&b.map);
     assert_eq!(c.watch.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["coins", "rich"]);

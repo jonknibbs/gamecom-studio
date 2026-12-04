@@ -4,7 +4,7 @@
 
 use gc_editor::assets::{self, Kind};
 use gc_editor::model::{add_actor, update_scene};
-use gc_editor::play::{Console, default_bios_dir};
+use gc_editor::play::{BiosChoice, Console};
 use gc_editor::template::blank_project;
 use gc_studio::image::{Import, Pens, decode_png, encode_png};
 
@@ -67,7 +67,7 @@ fn imported_pictures_show_on_the_console_as_in_the_editor() {
     assert_eq!(shown.px[0], 3 - before.px[0], "remapped");
 
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let Some(bios) = default_bios_dir() else { return };
+    let bios = BiosChoice::find(None);
     let mut c = Console::new(&bios, &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();

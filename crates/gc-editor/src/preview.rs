@@ -1,15 +1,13 @@
 //! Hearing music or a sound effect while editing it: a small cart (a new project's room, plus
-//! the sound, played as the scene starts) in the emulator under the real BIOS, its sound sent
+//! the sound, played as the scene starts) in the emulator under Play's BIOS, its sound sent
 //! to the speakers. It is the engine's own sound driver, so it sounds as the game will.
-
-use std::path::Path;
 
 use gc_core::audio_output::OutputStage;
 use serde_json::json;
 
 use crate::audio::Output;
 use crate::music;
-use crate::play::Console;
+use crate::play::{BiosChoice, Console};
 use crate::project::Project;
 use crate::template::blank_project;
 
@@ -54,10 +52,10 @@ pub struct Preview {
 
 impl Preview {
     /// Build the preview cart for `id`, from row `from`, and power the console on.
-    pub fn new(bios_dir: &Path, p: &Project, id: &str, from: usize) -> Result<Preview, String> {
+    pub fn new(bios: &BiosChoice, p: &Project, id: &str, from: usize) -> Result<Preview, String> {
         let q = preview_project(p, id, from).ok_or("it's gone")?;
         let b = gc_studio::build(&q.mem_files()).map_err(|f| f.errors.first().map_or("it doesn't build".into(), |e| e.to_string()))?;
-        let mut console = Console::new(bios_dir, &b.rom)?;
+        let mut console = Console::new(bios, &b.rom)?;
         console.sys.audio_mut().set_capture(true);
         if let Some(t) = crate::play::symbol(&b.sym, "tick_count") {
             console.start_when_ticking(t);
@@ -97,10 +95,7 @@ impl Preview {
 
     /// How far the console has got through starting the cart, 0-1; 1 once it plays.
     pub fn progress(&self) -> f32 {
-        if self.console.launched() {
-            return 1.0;
-        }
-        (self.console.frames as f32 / crate::play::LAUNCHED as f32).min(0.99)
+        self.console.progress()
     }
 
     /// Run `dt` seconds (the start as fast as it goes) and send the sound to `out`. The BIOS's
@@ -139,10 +134,10 @@ mod tests {
         assert!(preview_project(&p, "nope", 0).is_none());
     }
 
-    /// Under the real BIOS (skipped without it): the music sounds once the cart runs.
+    /// The music sounds once the cart runs.
     #[test]
     fn music_is_heard() {
-        let Some(bios) = crate::play::default_bios_dir() else { return };
+        let bios = BiosChoice::find(None);
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let mut pv = Preview::new(&bios, &p, &mu, 0).unwrap();
         while pv.progress() < 1.0 {
@@ -158,12 +153,12 @@ mod tests {
         assert_eq!(pv.console.sys.peek(0x40) & 0x81, 0x81, "the chip on, tone 1 playing (SGC)");
     }
 
-    /// Under the real BIOS: from row 4, the playhead starts at 4, moves on a row every
+    /// From row 4, the playhead starts at 4, moves on a row every
     /// ticksPerRow ticks, and wraps to row 0 after the last, as the music loops. An effect's
     /// playhead ends with it.
     #[test]
     fn the_playhead_follows_the_driver() {
-        let Some(bios) = crate::play::default_bios_dir() else { return };
+        let bios = BiosChoice::find(None);
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let ticks = music::find(&p, &mu).unwrap().value["ticksPerRow"].as_u64().unwrap() as usize;
         let rows = music::row_count(&music::find(&p, &mu).unwrap().value);

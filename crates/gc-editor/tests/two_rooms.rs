@@ -2,7 +2,7 @@
 //! add a scene, a door in the doorway, someone who speaks), must build and play.
 
 use gc_editor::model::{add_actor, add_scene, add_trigger, play_from, project_json, set_door, set_speech};
-use gc_editor::play::{Console, default_bios_dir};
+use gc_editor::play::{BiosChoice, Console};
 use gc_editor::template::blank_project;
 
 #[test]
@@ -17,7 +17,7 @@ fn a_two_room_game_made_in_the_editor_builds_and_plays() {
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.summary.contains("2 scenes"), "{}", b.summary);
 
-    let Some(bios) = default_bios_dir() else { return };
+    let bios = BiosChoice::find(None);
     let mut c = Console::new(&bios, &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
@@ -63,7 +63,7 @@ fn play_from_here_starts_in_the_scene_being_edited() {
     assert_eq!(project_json(&p)["start"]["scene"], "sc_start", "the project keeps its start");
     let b = gc_studio::build(&here.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 
-    let Some(bios) = default_bios_dir() else { return };
+    let bios = BiosChoice::find(None);
     let mut c = Console::new(&bios, &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
@@ -108,7 +108,7 @@ fn a_door_drawn_over_the_doorway_is_reached_walking_straight_in() {
     let (p, shop) = add_scene(&p, "Shop");
     let (p, door) = add_trigger(&p, "sc_start", rect.0, rect.1, rect.2, rect.3);
     let p = set_door(&p, "sc_start", &door, Some((&shop, 30, 84)));
-    let Some(bios) = default_bios_dir() else { return };
+    let bios = BiosChoice::find(None);
     // From the new game's start, and from a start whose feet (y 84-89) overlap the wall below
     // the gap, where the player stops at the wall's face.
     for p in [p.clone(), play_from(&p, "sc_start", 100, 90)] {

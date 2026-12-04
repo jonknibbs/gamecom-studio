@@ -11,6 +11,8 @@ const USAGE: &str = "usage:
   gcs hello [OUT]           write the phase 0 hello ROM (default: out/hello.tgc)
   gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)
   gcs demo [OUT]            write the engine demo (default: out/demo.tgc)
+  gcs bios [DIR]            write the open BIOS, open-internal.bin and open-kernel.bin
+                            (default: out/bios/), for emulators to load in place of dumps
   gcs studio build DIR [-o OUT]
                             compile a studio project (default: DIR/build/<name>.tgc),
                             plus .sym, .map (JSON) and the generated .s beside it";
@@ -28,6 +30,7 @@ fn main() -> ExitCode {
         Some("hello") => rom(args.get(1).map_or("out/hello.tgc", String::as_str), gcs::hello::rom),
         Some("demo") => rom(args.get(1).map_or("out/demo.tgc", String::as_str), gcs::demo::rom),
         Some("studio") if args.get(1).map(String::as_str) == Some("build") => studio_build(&args[2..]),
+        Some("bios") => bios(Path::new(args.get(1).map_or("out/bios", String::as_str))),
         Some("calib") => rom(args.get(1).map_or("out/calib.tgc", String::as_str), gcs::calib::rom),
         _ => {
             eprintln!("{USAGE}");
@@ -54,6 +57,17 @@ fn rom(out: &str, build: fn() -> Vec<u8>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn bios(dir: &Path) -> ExitCode {
+    let img = gc_studio::bios::images();
+    for (name, data) in [("open-internal.bin", &img.internal), ("open-kernel.bin", &img.kernel)] {
+        if let Err(e) = write(&dir.join(name), data) {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn studio_build(args: &[String]) -> ExitCode {

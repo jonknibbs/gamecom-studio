@@ -70,10 +70,15 @@ crates/gc-editor
 - **Events are found by id**, which is unique in the project, and lists by a JSON pointer
   (`/actors/a_old_man/scripts/interact`). Pasted and duplicated events get new ids, nested
   ones too. An emptied script slot is removed, and so is an empty `scripts`.
-- **The BIOS.** Studio games boot through the real BIOS until the open BIOS exists (phase 8).
-  The editor looks in the emulator's ROM folder, or a folder you choose (BIOS...), and
-  remembers it in `%APPDATA%\gcstudio\config.json` (`~/.config/gcstudio` elsewhere), with the
-  last project. Dumps are told apart by size, carts skipped.
+- **The BIOS.** Play and Preview use the console's BIOS dumps when they're found, and the
+  studio's open BIOS (`docs/bios.md`) otherwise, so they work with nothing to set up
+  (`play::BiosChoice`). Under the dumps the console boots to its menu and the Cartridge icon is
+  tapped; the open BIOS starts the game at once (counted as running after 30 frames, or when
+  Preview sees the engine's tick move). The top bar's button says "BIOS: open" or "BIOS:
+  yours". The editor looks for dumps in the emulator's ROM folder, or a folder you choose
+  with that button, and remembers it in `%APPDATA%\gcstudio\config.json`
+  (`~/.config/gcstudio` elsewhere), with the last project. Dumps are told apart by size,
+  carts skipped.
 
 ## Milestones
 

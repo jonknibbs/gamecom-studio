@@ -122,7 +122,8 @@ fn far_more_script_than_the_engine_banks_hold_runs() {
     assert!(b.summary.contains("data banks"), "{}", b.summary);
 
     let Some(dir) = gc_core::bios::default_rom_dir().filter(|d| d.is_dir()) else { return };
-    let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).unwrap());
+    let Ok(bios) = gc_core::Bios::find_in_dir(&dir) else { return };
+    let mut sys = gc_core::System::new(bios);
     sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
     let map = gc_studio::json::parse(&b.map).unwrap();
     let var = |sys: &gc_core::System, id: &str| {

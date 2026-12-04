@@ -206,13 +206,10 @@ fn a_sound_effect_takes_a_channel() {
     assert_eq!(h.state().view(), "world");
 }
 
-/// Under the real BIOS (skipped without it): right-click a row number, Preview from here, and
+/// Right-click a row number, Preview from here, and
 /// the playhead marks the row playing, from that row on.
 #[test]
 fn preview_from_a_row_shows_the_playhead() {
-    if gc_editor::play::default_bios_dir().is_none() {
-        return;
-    }
     let mut h = harness();
     h.run();
     create(&mut h, "+ Music");

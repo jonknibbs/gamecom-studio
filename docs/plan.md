@@ -5,10 +5,12 @@ scenes, placing actors and wiring up events, then press Play to run it in an
 embedded emulator and Export to get a `.tgc` that runs in emulators and, through
 a flash cart, on real hardware.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
-Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers), and phase 8 is left. Hardware runs for 0-2 are waiting for a game.flash cart.
+Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 has started:
+the open BIOS is done, so Play works with no BIOS files; installers and the docs site are
+left. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -20,7 +22,7 @@ Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers), and p
 | 5 | Editor MVP | Built (`docs/editor.md`): the native editor `gcstudio` (egui), milestones 1-6: Play, Play from here, live watch, Export, the world view, the scene editor, events and variables, assets, the budget bar. Left: someone new making a two-room game without docs |
 | 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
-| 8 | Open BIOS, desktop app, docs | |
+| 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. Left: installers, the docs site and tutorials |
 
 ## 1. What exists today
 
@@ -180,6 +182,8 @@ triggers drawn on the scene, and a live "DMA budget" bar per scene.
 
 ### 3.6 Open BIOS (for the emulator only)
 
+Done on 2026-12-04: `bios/bios.s`, described in `docs/bios.md`.
+
 `bios-map.md` §7 already lists what a replacement needs. Studio games need
 only a subset: the boot handshake, the cart launch through `@$017A`, the IRQ
 dispatch and tail, the vblank and timer tick, `6E` and `4C`. Shipping that
@@ -219,6 +223,14 @@ screens first, with flip-screen exits through triggers as top-down scenes have.
 | 2 | Actors that move themselves and hit things: movement types, the On Hit script, spawning and removing actors (projectiles) | Done (2026-12-03): wander, follow, patrol (falling and turning at ledges in platformers), speeds, collision groups and hit scripts, `actor.launch` and `actor.remove`; `docs/engine.md`, Actors that move themselves and Hits |
 | 3 | Shmup scenes: eight-way movement, a fire button, enemies with patterns; single-screen | Done (2026-12-03): the shmup player and its shot, the fly and zigzag patterns, diagonal projectiles; `docs/engine.md`, Shmups; `examples/shmup` |
 | 4 | Scrolling: scenes larger than the screen, a camera, 16-bit actor coordinates, collision grids copied to RAM, measured against the emulator's DMA model until hardware numbers exist | Done (2026-12-03): scenes up to 2040x2040, backgrounds in 256x256 blocks, the camera, 16-bit positions, actors cut at the screen's edges; grids are read in their data bank rather than copied (so they can be 8 KiB). A full redraw every frame fits the emulator's DMA model; hardware numbers wait for phase 2. `docs/engine.md`, Scrolling; `examples/scroller` |
+
+### Phase 8 milestones (started 2026-12-04)
+
+| # | What | State |
+|---|---|---|
+| 1 | The open BIOS: the vectors and stubs, the gate, tail and event post at the carts' addresses, service `4C` (most recently used first, as the console keeps records) and `6E`, the tick and the clock, a shell that runs slot 1 at once; gc-asm's `.kernel`; `gcs bios`; Play and Preview fall back to it | Done (2026-12-04): `docs/bios.md`. Every example and hand-written ROM draws the same screens as under the console's BIOS; the workspace's tests pass with no dumps |
+| 2 | Editor installers (signed) for Windows, macOS and Linux | |
+| 3 | The docs site and tutorials | |
 
 The engine and the game's tables share banks `$20`-`$21` (16 KB, the engine 10.8 KB). Scripts,
 scene data and collision grids moved to data banks read through MMU4 on 2026-12-03

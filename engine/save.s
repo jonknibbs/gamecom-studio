@@ -2,8 +2,9 @@
 ;
 ; The BIOS keeps one 64-byte record per program id in battery RAM (FC60-FEDF, 10 records):
 ; the id (big-endian), a byte the BIOS writes from the caller's r2, then 61 data bytes.
-; Service $4C finds the record for the id in rr0, or makes one (carry set; its data starts
-; FF FF FF FF FF), and returns the address of its data in rr0. Only SAVE calls it: checking,
+; Service $4C finds the record for the id in rr0, or makes one (carry set; its data is left
+; partly as it was), moves it to the front (the BIOS keeps the records most recently used
+; first) and returns the address of its data in rr0. Only SAVE calls it: checking,
 ; loading and erasing look for the record without making one, so they never push another
 ; game's record out. Our data: the layout version, a checksum, then the saved variables
 ; packed into SAVE_BYTES bytes, low bits first. A record counts as a save only if both match.

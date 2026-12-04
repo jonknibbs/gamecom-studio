@@ -1,7 +1,9 @@
-//! Play: the game in the emulator. Boots the BIOS, taps the Cartridge icon and waits for the
-//! game as fast as it can, then runs at the LCD's rate with the keyboard and the mouse.
+//! Play: the game in the emulator, under the user's BIOS dumps or the studio's open BIOS
+//! (`bios/bios.s`). Under the dumps it boots, taps the Cartridge icon and waits for the game as
+//! fast as it can; the open BIOS starts the game at once. Then it runs at the LCD's rate with
+//! the keyboard and the mouse.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gc_core::button;
 
@@ -11,6 +13,10 @@ pub const MENU_FRAMES: u32 = 700;
 pub const TAP_FRAMES: u32 = 30;
 pub const LAUNCH_FRAMES: u32 = 400;
 pub const LAUNCHED: u32 = MENU_FRAMES + TAP_FRAMES + LAUNCH_FRAMES;
+/// Under the open BIOS, which runs the cart at once: frames for the engine to set its first
+/// scene up, and how long to wait for a watched tick counter to move.
+pub const OPEN_LAUNCHED: u32 = 30;
+const OPEN_TICK_WAIT: u32 = 120;
 /// Where the BIOS menu's Cartridge icon is.
 const CART_ICON: (u32, u32) = (30, 40);
 /// The emulator's frame rate.
@@ -32,6 +38,32 @@ pub const KEYS: [(egui::Key, u16); 9] = [
 /// The folder holding the user's BIOS dumps; where to look first.
 pub fn default_bios_dir() -> Option<PathBuf> {
     gc_core::bios::default_rom_dir().filter(|d| gc_core::Bios::find_paths_in_dir(d).is_ok())
+}
+
+/// The BIOS a console boots.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BiosChoice {
+    /// The user's dumps, in this folder: the console's own menu starts the game.
+    Dumps(PathBuf),
+    /// The studio's open BIOS: no menu, the game starts at once. Nothing to find or choose.
+    Open,
+}
+
+impl BiosChoice {
+    /// The dumps in `dir`, or where gc-core looks first; the open BIOS without them.
+    pub fn find(dir: Option<PathBuf>) -> BiosChoice {
+        dir.or_else(default_bios_dir).map_or(BiosChoice::Open, BiosChoice::Dumps)
+    }
+
+    fn load(&self) -> Result<gc_core::Bios, String> {
+        match self {
+            BiosChoice::Dumps(dir) => gc_core::Bios::find_in_dir(dir).map_err(|e| e.to_string()),
+            BiosChoice::Open => {
+                let img = gc_studio::bios::images();
+                gc_core::Bios::from_bytes(&img.internal, &img.kernel).map_err(|e| e.to_string())
+            }
+        }
+    }
 }
 
 /// A variable the live watch shows: where the build put it in RAM.
@@ -71,7 +103,7 @@ pub struct Console {
     behind: f64,
     /// The variables shown while the game plays.
     pub watch: Vec<Watched>,
-    bios_dir: PathBuf,
+    bios: BiosChoice,
     rom: Vec<u8>,
     /// The engine's tick counter, when the cart counts as running once it moves.
     ticking: Option<Ticking>,
@@ -105,12 +137,13 @@ struct Warm {
 static WARM: std::sync::Mutex<Option<Warm>> = std::sync::Mutex::new(None);
 
 impl Console {
-    /// A console with the BIOS in `bios_dir` and `rom` in slot 1, powered on; or at the BIOS
-    /// menu, if a console with this BIOS got there before in this session.
-    pub fn new(bios_dir: &Path, rom: &[u8]) -> Result<Console, String> {
-        let mut c = Console::cold(bios_dir, rom)?;
+    /// A console with `bios` and `rom` in slot 1, powered on; or, under dumps, at the BIOS
+    /// menu, if a console with these dumps got there before in this session.
+    pub fn new(bios: &BiosChoice, rom: &[u8]) -> Result<Console, String> {
+        let mut c = Console::cold(bios, rom)?;
+        let BiosChoice::Dumps(bios_dir) = bios else { return Ok(c) };
         let warm = WARM.lock().unwrap();
-        if let Some(w) = warm.as_ref().filter(|w| w.bios_dir == bios_dir)
+        if let Some(w) = warm.as_ref().filter(|w| &w.bios_dir == bios_dir)
             && let Ok(old) = gc_core::Cart::from_bytes(&w.rom)
         {
             let new = c.sys.eject_cart(0);
@@ -120,26 +153,41 @@ impl Console {
             if loaded {
                 c.frames = MENU_FRAMES;
             } else {
-                c = Console::cold(bios_dir, rom)?;
+                c = Console::cold(bios, rom)?;
             }
         }
         Ok(c)
     }
 
     /// A console powered on, without the kept menu state.
-    pub fn cold(bios_dir: &Path, rom: &[u8]) -> Result<Console, String> {
-        let bios = gc_core::Bios::find_in_dir(bios_dir).map_err(|e| e.to_string())?;
-        let mut sys = gc_core::System::new(bios);
+    pub fn cold(bios: &BiosChoice, rom: &[u8]) -> Result<Console, String> {
+        let mut sys = gc_core::System::new(bios.load()?);
         sys.insert_cart(0, gc_core::Cart::from_bytes(rom).map_err(|e| format!("{e:?}"))?);
-        Ok(Console { sys, frames: 0, behind: 0.0, watch: vec![], bios_dir: bios_dir.to_owned(), rom: rom.to_vec(), ticking: None })
+        Ok(Console { sys, frames: 0, behind: 0.0, watch: vec![], bios: bios.clone(), rom: rom.to_vec(), ticking: None })
     }
 
-    /// Keep the state at the BIOS menu for the next console, unless one is kept for this BIOS.
+    /// Keep the state at the BIOS menu for the next console, unless one is kept for these dumps.
     fn keep_warm(&self) {
+        let BiosChoice::Dumps(dir) = &self.bios else { return };
         let mut w = WARM.lock().unwrap();
-        if w.as_ref().is_none_or(|w| w.bios_dir != self.bios_dir) {
-            *w = Some(Warm { bios_dir: self.bios_dir.clone(), rom: self.rom.clone(), state: self.sys.save_state() });
+        if w.as_ref().is_none_or(|w| &w.bios_dir != dir) {
+            *w = Some(Warm { bios_dir: dir.clone(), rom: self.rom.clone(), state: self.sys.save_state() });
         }
+    }
+
+    /// Frames from power-on until the game counts as running, if its tick counter (when
+    /// watched) hasn't said so first.
+    fn launch_frames(&self) -> u32 {
+        match self.bios {
+            BiosChoice::Dumps(_) => LAUNCHED,
+            BiosChoice::Open if self.ticking.is_some() => OPEN_TICK_WAIT,
+            BiosChoice::Open => OPEN_LAUNCHED,
+        }
+    }
+
+    /// How far the console has got through starting the cart, 0-1; 1 once it plays.
+    pub fn progress(&self) -> f32 {
+        if self.launched() { 1.0 } else { (self.frames as f32 / self.launch_frames() as f32).min(0.99) }
     }
 
     /// A variable's value in the running game: a number, or 0 or 1 for a flag.
@@ -166,7 +214,7 @@ impl Console {
     }
 
     pub fn launched(&self) -> bool {
-        self.frames >= LAUNCHED || self.ticking.as_ref().is_some_and(|t| t.moves >= 3)
+        self.frames >= self.launch_frames() || self.ticking.as_ref().is_some_and(|t| t.moves >= 3)
     }
 
     /// Count the cart as running once the engine's tick counter (at `addr`, from the build's
@@ -177,6 +225,9 @@ impl Console {
 
     /// One frame of the boot-and-launch sequence.
     pub fn launch_step(&mut self) {
+        if self.bios == BiosChoice::Open {
+            return self.frame();
+        }
         match self.frames {
             MENU_FRAMES => {
                 self.keep_warm();
@@ -191,7 +242,8 @@ impl Console {
     pub fn frame(&mut self) {
         self.sys.run_frame();
         self.frames += 1;
-        if self.frames > MENU_FRAMES + TAP_FRAMES && !self.launched()
+        let tapped = self.bios == BiosChoice::Open || self.frames > MENU_FRAMES + TAP_FRAMES;
+        if tapped && !self.launched()
             && let Some(t) = &mut self.ticking
         {
             let now = u16::from_be_bytes([self.sys.peek(t.addr), self.sys.peek(t.addr.wrapping_add(1))]);
@@ -243,7 +295,7 @@ mod tests {
     /// kept with another cart in the slot, plays its own cart as one powered on does.
     #[test]
     fn a_warm_console_launches_its_own_cart() {
-        let Some(bios) = default_bios_dir() else { return };
+        let Some(bios) = default_bios_dir().map(BiosChoice::Dumps) else { return };
         let rom = |name: &str| {
             let p = crate::template::blank_project(name);
             gc_studio::build(&p.mem_files()).map_err(|f| f.errors[0].to_string()).unwrap().rom

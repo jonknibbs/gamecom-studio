@@ -271,9 +271,6 @@ fn makes_a_scene_and_plays() {
     assert!(scene_by_id(h.state().project(), "sc_1").is_some());
     shot(&mut h, "6-new-scene");
 
-    if gc_editor::play::default_bios_dir().is_none() {
-        return;
-    }
     h.get_by_label("Play").click();
     for _ in 0..40 {
         h.step(); // the launch sequence runs in slices, one per frame
@@ -570,9 +567,6 @@ fn a_touch_region_made_with_the_mouse_runs_when_tapped() {
     assert_eq!(scene_by_id(h.state().project(), "sc_room").unwrap().scene["type"], "pointclick");
     shot(&mut h, "touch-3-pointclick");
 
-    if gc_editor::play::default_bios_dir().is_none() {
-        return;
-    }
     h.get_by_label("Play").click();
     for _ in 0..40 {
         h.step();
