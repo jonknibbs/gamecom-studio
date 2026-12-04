@@ -887,6 +887,15 @@ impl Cx<'_> {
                     .response
                     .labelled_by(l);
             }
+            "input.attach" | "input.detach" => {
+                let o: Vec<(&str, &str)> = BUTTONS.iter().map(|b| (*b, *b)).collect();
+                self.choose(ui, e, id, "button", "Button", &o);
+                ui.weak(if ty == "input.attach" {
+                    "Until this scene ends or Forget a button: each press runs the events under Do, owned by what this script belongs to. Not while the text box is open, and not again while they still run."
+                } else {
+                    "The button no longer runs the events it was given."
+                });
+            }
             "input.wait" => {
                 ui.label("Wait until one of these is pressed:");
                 let cur: Vec<String> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect();

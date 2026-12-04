@@ -807,6 +807,22 @@ fn a_question_gets_more_answers_text_goes_to_the_top_and_a_number_is_asked() {
     assert_eq!(talk_script(&h)[n + 1]["type"], "text.number");
     assert!(h.query_by_label_contains("(0 to 99)").is_some(), "the summary has its range");
     assert!(h.query_by_label("From").is_some() && h.query_by_label("To").is_some());
+
+    // A button's script: its events go under Do, through its own + Event.
+    add(&mut h, "Input", "When a button is pressed");
+    assert_eq!(talk_script(&h)[n + 2]["script"], json!([]));
+    assert!(h.query_by_label("When a is pressed, from now on:").is_some());
+    let k = h.get_all_by_label("+ Event").count();
+    let inner = h.get_all_by_label("+ Event").nth(k - 2).unwrap(); // Do's, before the list's
+    inner.scroll_to_me();
+    h.run();
+    h.get_all_by_label("+ Event").nth(k - 2).unwrap().click();
+    h.run();
+    h.get_by_label("Text").click();
+    h.run();
+    h.get_by_label("Show text").click();
+    h.run();
+    assert_eq!(talk_script(&h)[n + 2]["script"][0]["type"], "text.show");
     let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
     if let Err(f) = gc_studio::build(&files) {
         panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());

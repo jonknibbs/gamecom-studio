@@ -123,6 +123,50 @@ wait_vblank:
         br nz, .w
 .done:  ret
 
+; ---------------------------------------------------------------- buttons
+; A button newly pressed starts the script attached to it (ATTACH), owned by the owner of the
+; thread that attached it, unless the text box is open, the player is locked, or the script
+; it started last is still running (its thread's T_KEY is the slot + 1).
+check_keys:
+        mov r0, lock
+        or r0, text_open
+        cmp r0, #0
+        br nz, .out
+        push r6
+        movw rr12, #keys
+        mov r6, #1              ; the slot + 1
+.k:     movw rr0, 2(rr12)       ; the script
+        cmpw rr0, #0
+        br z, .next
+        mov r2, pad_new
+        and r2, 0(rr12)
+        mov r3, pad2_new
+        and r3, 1(rr12)
+        or r2, r3
+        cmp r2, #0
+        br z, .next
+        movw rr8, #threads      ; its last run still going?
+        mov r7, #MAX_THREADS
+.t:     mov r4, T_STATE(rr8)
+        cmp r4, #TS_FREE
+        br z, .tn
+        mov r4, T_KEY(rr8)
+        cmp r4, r6
+        br z, .next
+.tn:    addw rr8, #THREAD_SIZE
+        dbnz r7, .t
+        mov r2, 4(rr12)         ; the owner
+        call thread_start
+        cmp r4, #0
+        br nz, .next            ; no thread free
+        mov T_KEY(rr8), r6
+.next:  addw rr12, #KEY_SIZE
+        inc r6
+        cmp r6, #KEY_SLOTS + 1
+        br nz, .k
+        pop r6
+.out:   ret
+
 ; ---------------------------------------------------------------- the text bank
 ; The text box (text.s, with its font) is in a memory bank of its own, run at 6000-7FFF in
 ; place of bank $21 while it works. The rest of the engine reaches it only through these,
@@ -174,6 +218,10 @@ scene_start:
 .clrx:  mov (rr0)+, r4
         cmpw rr0, #actor_ext_end
         br nz, .clrx
+        movw rr0, #keys         ; and the scripts attached to buttons
+.clrk:  mov (rr0)+, r4
+        cmpw rr0, #keys_end
+        br nz, .clrk
         mov lock, r4
         mov text_open, r4
         mov r4, #$FF            ; no page shows this scene yet
@@ -340,6 +388,7 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
         call check_triggers
         call check_talk
         call check_tap
+        call check_keys
         call sound_tick
         movw rr0, tick_count
         addw rr0, #1

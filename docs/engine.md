@@ -303,6 +303,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 59 | TEXTTOP | string | as TEXT, in a box at the top of the screen (Text, below) |
 | 60 | CHOICEG | string, cancel, count | as CHOICE with 3-4 options, two to a line |
 | 61 | NUMBER | string, least (word), most (word) | pop the starting value; a number entry under the prompt; push the number picked (Text, below) |
+| 62 | ATTACH | slot, pad mask, pad2 mask, script (word) | from now on a press of the button starts the script, owned by this thread's owner (Input, above) |
+| 63 | DETACH | slot | the button starts nothing |
 
 Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
 banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
@@ -345,6 +347,17 @@ script catches the first signal in the tick it is sent and the pose's signal 12 
 the screen shows each frame and the flash for 3 ticks, the chip plays the effect, the
 animation-end script runs as each ends, waiting for the attack lasts its 12 ticks, a release
 goes back to idle, and a remapped and a silhouetted actor are drawn in their pens.
+
+**Buttons with scripts** (`check_keys`, each tick after the touch check). ATTACH puts a script
+in one of nine slots (up, down, left, right, A, B, C, D, Pause: `keys`, 5 bytes each: the
+masks, the script's far pointer and the owner); a scene start clears them all, and DETACH one.
+A button newly pressed starts its slot's script, owned by whatever owned the thread that
+attached it, unless the text box is open or the player is locked (so the A that closes a text
+box starts nothing), or the thread it started last is still running: `thread_start` clears a
+thread's `T_KEY` and `check_keys` sets it to the slot + 1. With no thread free, nothing
+starts. A still talks and jumps as usual. `crates/gc-studio/tests/buttons.rs` plays it under
+the open BIOS: A each press, B not again while its script waits, nothing while a text box is
+open, a script that detaches its own button, and a scene change taking every one away.
 
 ## Platformers (phase 7, `engine/engine.s`)
 

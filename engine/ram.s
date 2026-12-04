@@ -112,6 +112,8 @@ PAD2_TAP = 7                    ; the touch screen, as a button
 
 ; Script threads (vm.s)
 MAX_THREADS = 8
+KEY_SLOTS = 9                   ; buttons scripts attach to: up down left right A B C D Pause
+KEY_SIZE = 5                    ; pad mask, pad2 mask, script (far pointer's address), owner
 THREAD_SIZE = 42
 STACK_DEPTH = 16
 T_STATE = 0                     ; TS_*
@@ -122,6 +124,7 @@ T_ARG = 5                       ; wait argument: actor index (TS_MOVE) or pad ma
 T_WAIT = 6                      ; ticks left (TS_TICKS), word
 T_STACK = 8                     ; STACK_DEPTH words
 T_BANK = 40                     ; the memory bank its script is in (mapped at MMU4 to run)
+T_KEY = 41                      ; the button slot + 1 whose script this is (0: none; check_keys)
 TS_FREE = 0
 TS_RUN = 1
 TS_TICKS = 2
@@ -263,6 +266,8 @@ num_val:    .ds 2               ; a number entry's value, least and most (text.s
 num_min:    .ds 2               ;   biased (xor $8000) so unsigned compares order them
 num_max:    .ds 2
 num_hold:   .ds 1               ; ticks a direction has been held (text.s, number_tick)
+keys:       .ds KEY_SIZE * KEY_SLOTS ; scripts attached to buttons (engine.s, check_keys)
+keys_end:
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)

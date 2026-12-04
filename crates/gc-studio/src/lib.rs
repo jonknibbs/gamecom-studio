@@ -1094,6 +1094,11 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             scene_init.push(None);
         }
     }
+    // Scripts compiled inside others (input.attach's) are thread entries of their own.
+    for (label, file, b) in std::mem::take(&mut g.inner) {
+        bodies.push((label.clone(), b));
+        entries.push((file, label));
+    }
     // Stack depth, following calls into custom scripts.
     fn total(id: &str, customs: &HashMap<String, Body>, seen: &mut Vec<String>) -> Result<i32, String> {
         if seen.iter().any(|s| s == id) {

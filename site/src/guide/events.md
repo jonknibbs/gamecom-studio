@@ -84,6 +84,8 @@ Scripted moves go through walls for now.
 | Event | What it does |
 |---|---|
 | Wait for a button | Waits until one of the ticked buttons is pressed. **A tap on the screen counts too** makes a tap count as well |
+| When a button is pressed | From now on, until the scene ends, each press of the button runs the events under **Do**. Not while the text box is open, and not again while they still run. Handy for a menu on Pause, or a jump or an attack of your own |
+| Forget a button | The button no longer runs the events **When a button is pressed** gave it |
 
 ## Sound
 

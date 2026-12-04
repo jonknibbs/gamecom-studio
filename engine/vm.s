@@ -86,7 +86,10 @@ OP_CHOICEG = 60                 ; string, cancel, count: as CHOICE with 3-4 opti
                                 ; a line (the D-pad moves across and down)
 OP_NUMBER = 61                  ; string, least (word), most (word): pop the starting value;
                                 ; a number entry below the prompt; push the number chosen
-VM_OP_COUNT = 62
+OP_ATTACH = 62                  ; slot, pad mask, pad2 mask, script (word): a press of the
+                                ; button starts the script, owned by this thread's owner
+OP_DETACH = 63                  ; slot: no script for that button
+VM_OP_COUNT = 64
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -139,6 +142,7 @@ thread_start:
         movw T_PC(rr8), rr0
         clr r4
         mov T_SP(rr8), r4
+        mov T_KEY(rr8), r4
         ret
 
 ; r4 = 1 if a thread owned by actor r2 is running.
@@ -296,7 +300,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
-        .dw op_texttop, op_choiceg, op_number
+        .dw op_texttop, op_choiceg, op_number, op_attach, op_detach
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -823,6 +827,31 @@ op_dup: call vm_pop
 op_drop:
         call vm_pop
         jmp vm_next
+
+op_attach:
+        call key_slot
+        mov r0, (rr12)+
+        mov 0(rr8), r0          ; the masks
+        mov r0, (rr12)+
+        mov 1(rr8), r0
+        call vm_word
+        movw 2(rr8), rr0        ; the script
+        mov r0, T_OWNER(rr14)
+        mov 4(rr8), r0
+        jmp vm_next
+op_detach:
+        call key_slot
+        movw rr0, #0
+        movw 2(rr8), rr0
+        jmp vm_next
+; rr8 = the slot named by the next operand. Uses rr2.
+key_slot:
+        clr r2
+        mov r3, (rr12)+
+        mult rr2, #KEY_SIZE
+        movw rr8, #keys
+        addw rr8, rr2
+        ret
 
 op_start:
         call vm_word

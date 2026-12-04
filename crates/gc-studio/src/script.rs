@@ -68,6 +68,9 @@ pub struct Gen<'a> {
     pub player_sprite: String,
     /// The engine's sprite numbers of the sprites `actor.launch` launches.
     pub launch_sprites: HashMap<String, usize>,
+    /// Scripts compiled inside others (`input.attach`'s): each a thread entry of its own,
+    /// with its far pointer's label, and the file it is in.
+    pub inner: Vec<(String, String, Body)>,
 }
 
 enum Item {
@@ -100,6 +103,7 @@ impl<'a> Gen<'a> {
             actor_sprites: HashMap::new(),
             player_sprite: String::new(),
             launch_sprites: HashMap::new(),
+            inner: vec![],
         }
     }
 
@@ -201,6 +205,17 @@ pub fn db_string(bytes: &[u8]) -> String {
         parts.push(format!("\"{quoted}\""));
     }
     format!("        .db {}", parts.join(", "))
+}
+
+/// The engine's slot for a button scripts attach to (engine/ram.s, KEY_SLOTS: up down left
+/// right A B C D Pause), with its pad and pad2 masks.
+fn key_slot(b: &N) -> Result<(usize, u8, u8), String> {
+    const ORDER: [&str; 9] = ["up", "down", "left", "right", "a", "b", "c", "d", "pause"];
+    let name = b.str()?;
+    let slot = ORDER.iter().position(|n| *n == name).ok_or_else(|| b.err(format!("unknown button \"{name}\"")))?;
+    let &(_, p, p2) = BUTTONS.iter().find(|(n, ..)| *n == name).expect("every slot is a button");
+    let bit = |b: u8| if b == 0xFF { 0 } else { 1u8 << b };
+    Ok((slot, bit(p), bit(p2)))
 }
 
 const BUTTONS: &[(&str, u8, u8)] = &[
@@ -713,6 +728,25 @@ impl Sc<'_, '_, '_> {
                 self.op("WAITBTN", 0);
                 self.b(format!("${pad:02X}"));
                 self.b(format!("${pad2:02X}"));
+            }
+            "input.attach" => {
+                let (slot, pad, pad2) = key_slot(&e.req("button")?)?;
+                let s = e.req("script")?;
+                s.arr()?;
+                let label = self.g.label();
+                let script = Script { file: self.file.clone(), path: s.path.clone(), events: s.v.clone() };
+                let body = self.g.compile(self.cx, &label, &[], Some(&script), End::Stop).map_err(|d| d.message)?;
+                self.g.inner.push((label.clone(), self.file.clone(), body));
+                self.op("ATTACH", 0);
+                self.b(slot.to_string());
+                self.b(format!("${pad:02X}"));
+                self.b(format!("${pad2:02X}"));
+                self.w(label);
+            }
+            "input.detach" => {
+                let (slot, ..) = key_slot(&e.req("button")?)?;
+                self.op("DETACH", 0);
+                self.b(slot.to_string());
             }
             "password.show" | "password.enter" => {
                 let Some((bytes, chars)) = self.g.password else {
