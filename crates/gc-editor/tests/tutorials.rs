@@ -45,7 +45,7 @@ fn game_shot(c: &Console, name: &str) {
             big[to..to + 4].copy_from_slice(&rgba[from..from + 4]);
         }
     }
-    std::fs::write(shot_path(name), gc_core::png::encode_rgba(w * s, h * s, &big)).unwrap();
+    std::fs::write(shot_path(name), gc_host::png::encode_rgba(w * s, h * s, &big)).unwrap();
 }
 
 fn on_canvas(h: &Harness<App>, x: f32, y: f32) -> Pos2 {

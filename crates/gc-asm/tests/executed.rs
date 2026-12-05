@@ -92,7 +92,7 @@ fn run(bios: Bios, name: &str, file: &[u8]) -> BTreeMap<Loc, Instr> {
                 })
             }
             0x2000..=0x9FFF => {
-                let bank = sys.bus().banks[((pc - 0x2000) >> 13) as usize];
+                let bank = sys.bus().banks()[((pc - 0x2000) >> 13) as usize];
                 let index = bank.offset as usize + (pc & 0x1FFF) as usize;
                 match bank.source {
                     BankSource::Kernel => (!seen_kernel[index]).then(|| {
@@ -100,7 +100,7 @@ fn run(bios: Bios, name: &str, file: &[u8]) -> BTreeMap<Loc, Instr> {
                         Loc::Kernel(index as u32)
                     }),
                     BankSource::Cart(slot) => {
-                        let cart = sys.bus().carts[slot].as_ref().expect("mapped cart");
+                        let cart = sys.bus().carts()[slot].as_ref().expect("mapped cart");
                         cart.file_offset(index).and_then(|o| {
                             (!seen_cart[o]).then(|| {
                                 seen_cart[o] = true;

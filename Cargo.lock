@@ -1431,10 +1431,18 @@ dependencies = [
  "egui",
  "egui_kittest",
  "gc-core",
+ "gc-host",
  "gc-pack",
  "gc-studio",
  "rfd",
  "serde_json",
+]
+
+[[package]]
+name = "gc-host"
+version = "0.1.0"
+dependencies = [
+ "gc-core",
 ]
 
 [[package]]
@@ -1447,6 +1455,7 @@ version = "0.1.0"
 dependencies = [
  "gc-asm",
  "gc-core",
+ "gc-host",
  "gc-pack",
  "miniz_oxide 0.9.1",
  "png",

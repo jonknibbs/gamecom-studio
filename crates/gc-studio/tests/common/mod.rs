@@ -112,7 +112,7 @@ impl Run {
     /// Save the screen as a PNG in the temp folder, for looking at.
     pub fn shot(&self, name: &str) {
         let path = std::env::temp_dir().join(format!("gcs-text-{name}.png"));
-        std::fs::write(path, gc_core::png::encode_rgba(200, 160, &self.sys.framebuffer_rgba())).unwrap();
+        std::fs::write(path, gc_host::png::encode_rgba(200, 160, &self.sys.framebuffer_rgba())).unwrap();
     }
 
     pub fn var(&self, id: &str) -> i16 {

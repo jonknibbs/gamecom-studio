@@ -32,7 +32,7 @@ fn to_run(bios: Bios, rom: &[u8]) -> System {
             f => assert!(f < 2000, "the cart never ran"),
         }
         sys.step();
-        let cart = matches!(sys.bus().banks[1].source, BankSource::Cart(_));
+        let cart = matches!(sys.bus().banks()[1].source, BankSource::Cart(_));
         if sys.cpu().pc == 0x4020 && cart && sys.cpu().r(2) == 0 {
             return sys;
         }

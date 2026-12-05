@@ -11,6 +11,7 @@ license = "MIT"
 [workspace.dependencies]
 # The emulator lives in the sibling repo; a path dependency keeps both in step.
 gc-core = { path = "../Game.com Recomp/emulator/crates/gc-core" }
+gc-host = { path = "../Game.com Recomp/emulator/crates/gc-host" }
 gc-pack = { path = "crates/gc-pack" }
 gc-asm = { path = "crates/gc-asm" }
 gc-studio = { path = "crates/gc-studio" }

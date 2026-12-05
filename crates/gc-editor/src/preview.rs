@@ -2,7 +2,7 @@
 //! the sound, played as the scene starts) in the emulator under Play's BIOS, its sound sent
 //! to the speakers. It is the engine's own sound driver, so it sounds as the game will.
 
-use gc_core::audio_output::OutputStage;
+use gc_host::audio_output::OutputStage;
 use serde_json::json;
 
 use crate::audio::Output;
