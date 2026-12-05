@@ -13,7 +13,8 @@
 //! at the pointer's place, a piano key at the cursor. Notes selected by clicking move with
 //! Up and Down and go with Delete; cut, copy and paste them (the system's clipboard, as
 //! `roll::Clip`'s text, so they paste into other music), pasted at the cursor. The edits are
-//! `roll.rs`'s, each one undo step.
+//! `roll.rs`'s, each one undo step. Ctrl+D (Duplicate bar) plays the bars holding the
+//! selection, or the cursor, twice (`roll::duplicate`).
 
 use egui::epaint::CubicBezierShape;
 use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, vec2};
@@ -236,6 +237,8 @@ enum Act {
     Copy(bool),
     /// The clipboard's text, at the cursor.
     Paste(String),
+    /// The bars holding the selection (or the cursor) again, after them.
+    DuplicateBars,
 }
 
 /// The selection's notes, by stave.
@@ -379,6 +382,16 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
                 st.last_note = None;
             }
         }
+        Act::DuplicateBars => {
+            let bar = m.bar();
+            let starts: Vec<usize> = if st.score_sel.is_empty() { vec![row] } else { st.score_sel.iter().map(|p| p.1).collect() };
+            let (Some(first), Some(last)) = (starts.iter().min().map(|r| r / bar), starts.iter().max().map(|r| r / bar)) else { return };
+            let n = (last - first + 1) * bar;
+            edit(h, id, None, |v| roll::duplicate(v, first * bar, n));
+            st.score_sel.clear();
+            st.last_note = None;
+            st.cursor.1 = (last + 1) * bar;
+        }
         Act::Paste(text) => {
             let Some(clip) = roll::Clip::from_text(&text) else {
                 st.problem = Some("The clipboard holds no notes: select some and copy them (Ctrl+C) first.".into());
@@ -426,16 +439,25 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             acts.push(Act::Rest);
             st.focus_score = true;
         }
+        ui.separator();
+        if ui
+            .button("Duplicate bar")
+            .on_hover_text("Ctrl+D: the bar the cursor is in (or the bars holding the notes selected) again, straight after; what follows moves along")
+            .clicked()
+        {
+            acts.push(Act::DuplicateBars);
+            st.focus_score = true;
+        }
     });
     if st.value.rows(&m).is_none() {
         st.value.dotted = false;
     }
     ui.weak(if st.writing && st.kb_piano {
-        "Writing: the keyboard plays the piano, and each key is written at the cursor (A is C; Z and X an octave). 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below. Esc stops."
+        "Writing: the keyboard plays the piano, and each key is written at the cursor (A is C; Z and X an octave). 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below, Ctrl+D the bar twice. Esc stops."
     } else if st.writing {
-        "Writing: A-G write a note at the cursor (Shift adds one over it on the other tone channel), 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below. Esc stops."
+        "Writing: A-G write a note at the cursor (Shift adds one over it on the other tone channel), 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below, Ctrl+D the bar twice. Esc stops."
     } else {
-        "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it, Ctrl+X, C and V cut, copy and paste (at the cursor)."
+        "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it, Ctrl+X, C and V cut, copy and paste (at the cursor), Ctrl+D plays its bars twice."
     });
 
     let chans = music::channels(v);
@@ -576,6 +598,9 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 }
                 if i.consume_key(Modifiers::COMMAND, Key::A) {
                     select_all = true;
+                }
+                if i.consume_key(Modifiers::COMMAND, Key::D) {
+                    acts.push(Act::DuplicateBars);
                 }
                 // Cut, copy and paste come as events of their own (the system's clipboard).
                 i.events.retain(|e| {

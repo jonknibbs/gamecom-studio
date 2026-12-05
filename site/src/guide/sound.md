@@ -126,8 +126,10 @@ Click the score to put the cursor there, then press **N** (or **Write notes**):
 Not writing, click a note to select it (Shift-click for all the notes up to it, Ctrl+A for
 every note): Up and Down move the selection, and Delete removes it. **Ctrl+X**, **Ctrl+C** and
 **Ctrl+V** cut, copy and paste it: click where it should go (on any stave, or in other music)
-and paste, and the notes replace what was there, rests between them included. Each change can
-be undone.
+and paste, and the notes replace what was there, rests between them included. **Ctrl+D** (or
+**Duplicate bar** above the score) plays a bar twice: the bar the cursor is in, or the bars
+holding the notes selected, are copied straight after, on every stave, and the rest of the
+music moves along. Each change can be undone.
 
 ## In the game
 

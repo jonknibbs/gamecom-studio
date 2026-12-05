@@ -455,7 +455,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   it; the rows the notes cover there become a rest first (a note running in is cut short),
   then take the notes, which are selected, with the cursor after them. An instrument the
   file doesn't have becomes the one being edited. Too few staves below, or text that isn't
-  notes, is refused with a message. Cut is a copy and a Delete.
+  notes, is refused with a message. Cut is a copy and a Delete. Ctrl+D (Duplicate bar)
+  plays the bars holding the selection, or the cursor's bar, twice (`roll::duplicate`): a
+  copy goes in straight after them on every stave, and what followed moves along. A note
+  held into the bars starts again at the copy's start; one held past their end is cut
+  there in the copy and goes on after it, starting again. The cursor goes to the copy.
   Each change is one undo step; a note written or moved sounds. The edits are `roll.rs`'s:
   `add` (a note over others removes those starting under it and cuts short one running in),
   `clear` (a rest, the rows growing to reach it), `free`, `transpose` and `delete_at`.
@@ -622,7 +626,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   click and Shift-click go up an octave and back; Delete leaves a rest that Undo takes back;
   in another test, D4 to F4 copied (and sent to the system's clipboard) paste later on the
   lead and over the bass's tune, which one Undo takes back, C4 cut is gone, and text that
-  isn't notes says so;
+  isn't notes says so; C4 selected and Ctrl+D plays the first bar twice on both staves
+  (the bass's note over the bar line cut in the copy), what followed a bar later, one undo
+  step, and Duplicate bar with nothing selected does the cursor's bar;
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2

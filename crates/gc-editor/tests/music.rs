@@ -652,6 +652,57 @@ fn notes_are_cut_copied_and_pasted_on_the_score() {
     assert!(h.state().music_ui().unwrap().problem.as_deref().is_some_and(|p| p.contains("no notes")));
 }
 
+/// Duplicating a bar: C4 selected and Ctrl+D plays the first bar twice on both staves (what
+/// followed moves along, the bass's note held over the bar line cut there in the copy), one undo step; Duplicate bar with nothing selected does the
+/// cursor's bar.
+#[test]
+fn a_bar_is_duplicated_on_the_score() {
+    use gc_editor::score::{Clef, position};
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::G, Key::Escape]);
+    let before = file(&h, "mu_1");
+    let notes = |v: &Value, ch: usize| gc_editor::roll::channel_notes(v, ch).into_iter().map(|n| (n.start, n.len, n.midi)).collect::<Vec<_>>();
+    // Bar 1 now: bar 0 again, and the old bar 1 (G4) at bar 2.
+    let check = |h: &Harness<App>| {
+        let after = file(h, "mu_1");
+        for ch in 0..2 {
+            let (old, new) = (notes(&before, ch), notes(&after, ch));
+            let bar0: Vec<_> = old.iter().filter(|n| n.0 < 16).collect();
+            let copy: Vec<_> = new.iter().filter(|n| (16..32).contains(&n.0)).map(|n| (n.0 - 16, n.1, n.2)).collect();
+            let bar0: Vec<_> = bar0.into_iter().map(|n| (n.0, n.1.min(16 - n.0), n.2)).collect();
+            assert_eq!(bar0, copy, "channel {ch}: bar 1 is bar 0 (a note held past it cut to it)");
+            if ch == 1 {
+                continue; // its last note is held into bar 1: it goes on after the copy
+            }
+            let later: Vec<_> = old.iter().filter(|n| n.0 >= 16).map(|n| (n.0 + 16, n.1, n.2)).collect();
+            let moved: Vec<_> = new.iter().filter(|n| n.0 >= 32).copied().collect();
+            assert_eq!(later, moved, "channel {ch}: what followed moved along a bar");
+        }
+        assert_eq!(row(h, 0, 32), "G4");
+    };
+    click_score(&mut h, 0, 0, position(60, Clef::Treble).0, Modifiers::NONE);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 0)]);
+    press(&mut h, Modifiers::COMMAND, &[Key::D]);
+    check(&h);
+    assert_eq!(h.state().music_ui().unwrap().cursor, (0, 16), "the cursor at the copy");
+    h.step();
+    shot(&mut h, "score-duplicated");
+    h.get_by_label("Undo").click();
+    h.step();
+    assert_eq!(file(&h, "mu_1"), before, "one undo step");
+
+    // The button, nothing selected: the cursor's bar.
+    click_score(&mut h, 0, 2, 12, Modifiers::NONE);
+    assert!(h.state().music_ui().unwrap().score_sel.is_empty());
+    h.get_by_label("Duplicate bar").click();
+    h.step();
+    check(&h);
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

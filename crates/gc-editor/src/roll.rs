@@ -186,6 +186,40 @@ pub fn delete_at(v: &mut Value, ch: usize, starts: &[usize]) {
     write(v, ch, &notes);
 }
 
+/// Play rows `start..start + len` twice: a copy of them goes in straight after, on every
+/// channel, and what came after moves along. A note running into them from before starts
+/// again at the copy's start (the copy is what they sound like), cut to their end; one held
+/// past their end goes on after the copy, starting again there.
+pub fn duplicate(v: &mut Value, start: usize, len: usize) {
+    if len == 0 {
+        return;
+    }
+    let end = start + len;
+    let mut chans = music::channels(v);
+    let total = chans.iter().map(Vec::len).max().unwrap_or(0).max(end) + len;
+    for ch in &mut chans {
+        let mut out = vec![];
+        for n in notes(ch) {
+            // What it plays within the rows, copied after them.
+            let (a, b) = (n.start.max(start), n.end().min(end));
+            if a < b {
+                out.push(Note { start: a + len, len: b - a, named: false, ..n.clone() });
+            }
+            if n.end() <= end {
+                out.push(n);
+            } else if n.start >= end {
+                out.push(Note { start: n.start + len, ..n });
+            } else {
+                out.push(Note { len: end - n.start, ..n.clone() });
+                out.push(Note { start: end + len, len: n.end() - end, named: false, ..n });
+            }
+        }
+        out.sort_by_key(|n| n.start);
+        *ch = rows(&out, total);
+    }
+    music::set_channels(v, chans);
+}
+
 /// Notes copied: each with its channel counted from the first channel copied and its start
 /// from the first note, and the rows from the first note to the end of the last (pasting
 /// makes them a rest first, so the gaps between the notes come too).
@@ -396,6 +430,39 @@ mod tests {
         assert_eq!(w, v);
         assert_eq!(Clip::from_text("C4 lead"), None);
         assert_eq!(Clip::from_text(r#"{"format":"gcs-notes","notes":[]}"#), None);
+    }
+
+    /// A bar played twice: the copy goes in after it on both channels and the rest moves
+    /// along; a note held into the bar starts again at the copy, one held out of it goes on
+    /// after the copy; it plays as the bar then the bar again, and still builds.
+    #[test]
+    fn a_bar_is_duplicated() {
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let mut v = music::find(&p, &mu).unwrap().value;
+        music::set_channels(
+            &mut v,
+            vec![
+                s(&["C4 lead", "-", "D4", "-", "E4", "-", "F4", "-", "G4", "off"]),
+                s(&["C3 bass", "-", "-", "-", "-", "-", "G2", "-", "-", "-"]),
+            ],
+        );
+        // Rows 2-5: D4 E4 on the lead; the bass's C3 held into them, G2 starting after.
+        let mut w = v.clone();
+        duplicate(&mut w, 2, 4);
+        let c = music::channels(&w);
+        assert_eq!(c[0], s(&["C4 lead", "-", "D4", "-", "E4", "-", "D4", "-", "E4", "-", "F4", "-", "G4", "off"]));
+        assert_eq!(c[1], s(&["C3 bass", "-", "-", "-", "-", "-", "C3", "-", "-", "-", "G2", "-", "-", "-"]));
+        // Rows 5-6, E4's end and F4's start: E4 F4 again, then the rest of F4 after the copy.
+        let mut w = v.clone();
+        duplicate(&mut w, 5, 2);
+        assert_eq!(music::channels(&w)[0], s(&["C4 lead", "-", "D4", "-", "E4", "-", "F4", "E4", "F4", "F4", "G4", "off"]));
+        // Past the end: the rows grow.
+        let mut w = v.clone();
+        duplicate(&mut w, 8, 4);
+        assert_eq!(music::channels(&w)[0], s(&["C4 lead", "-", "D4", "-", "E4", "-", "F4", "-", "G4", "off", "-", "-", "G4", "off", "-", "-"]));
+        let q = music::update(&p, &mu, |x| *x = w.clone());
+        let pq = crate::preview::preview_project(&q, &mu, 0).unwrap();
+        gc_studio::build(&pq.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     }
 
     #[test]
