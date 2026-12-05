@@ -1050,15 +1050,23 @@ impl Sc<'_, '_, '_> {
             return self.load(&v, v.str()?);
         }
         if let Some(c) = e.get("const") {
+            // A scene: the word the engine knows it by, to compare with engine.scene.
             let id = c.str()?;
-            return Err(c.err(format!("\"{id}\" is not a constant")));
+            if let Sym::Scene(label) = self.sym(&c, id)? {
+                self.op("PUSH", 1);
+                self.w(label);
+                return Ok(());
+            }
+            return Err(c.err(format!("\"{id}\" is not a constant or a scene")));
         }
         if let Some(v) = e.get("engine") {
             let n = match v.str()? {
                 "touch_col" => "ENGINE_TOUCH_COL",
                 "touch_row" => "ENGINE_TOUCH_ROW",
                 "tick" => "ENGINE_TICK",
-                other => return Err(v.err(format!("the engine value \"{other}\": {LATER}"))),
+                "scene" => "ENGINE_SCENE",
+                "choice" => "ENGINE_CHOICE",
+                other => return Err(v.err(format!("the engine has no value \"{other}\""))),
             };
             self.op("ENGINE", 1);
             self.b(n);

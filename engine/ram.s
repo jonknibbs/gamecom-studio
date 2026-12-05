@@ -276,6 +276,8 @@ shake_t:    .ds 1               ; ticks the screen still shakes (SHAKE)
 shake_s:    .ds 1               ; by this many pixels
 sh_x:       .ds 1               ; the shake's offset in the frame being drawn (signed)
 sh_y:       .ds 1
+cur_scene:  .ds 2               ; the scene playing (its word, as SCENE names it): engine.scene
+last_choice: .ds 1              ; the option last picked in a choice (B's cancel too): engine.choice
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)

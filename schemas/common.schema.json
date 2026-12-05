@@ -203,13 +203,14 @@
       "additionalProperties": false
     },
     "exprConst": {
+      "description": "A constant by its id, or a scene by its id (to compare with the engine value scene).",
       "type": "object",
       "properties": { "const": { "$ref": "#/$defs/id" } },
       "required": ["const"],
       "additionalProperties": false
     },
     "exprEngine": {
-      "description": "Read-only values the engine keeps.",
+      "description": "Read-only values the engine keeps: scene (the scene playing), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice, the cancel too).",
       "type": "object",
       "properties": {
         "engine": {

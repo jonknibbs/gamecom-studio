@@ -57,6 +57,8 @@ gold - price * 2
 | `player.x`, `self.y`, `old_man.direction`, `chest.visible` | an actor's position, facing or whether it's shown. `self` is the actor the script belongs to |
 | `engine.touch_col`, `engine.touch_row` | the cell of the last tap on the screen |
 | `engine.tick` | a count that goes up every tick |
+| `engine.scene` | the scene playing: `engine.scene == garden` is true in the scene called Garden |
+| `engine.choice` | the answer last picked in a question, counting from 0 (the cancel answer if B was pressed) |
 
 For conditions, 0 is false and anything else is true. A flag is 1 when on.
 

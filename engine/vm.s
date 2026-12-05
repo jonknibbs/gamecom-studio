@@ -96,6 +96,8 @@ VM_OP_COUNT = 66
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
+ENGINE_SCENE = 3                ; the scene playing (its word)
+ENGINE_CHOICE = 4               ; the option last picked in a choice
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -1007,6 +1009,12 @@ op_engine:
         jmp z, push_next
         mov r1, touch_row
         cmp r4, #ENGINE_TOUCH_ROW
+        jmp z, push_next
+        mov r1, last_choice
+        cmp r4, #ENGINE_CHOICE
+        jmp z, push_next
+        movw rr0, cur_scene
+        cmp r4, #ENGINE_SCENE
         jmp z, push_next
         cmp r4, #ENGINE_TICK
         br nz, .none

@@ -563,6 +563,7 @@ text_deps_end:
 ; where it is, with its bank mapped at MMU4 for each tick's logic. Every script thread ends;
 ; the player is unlocked; both pages are drawn afresh.
 scene_start:
+        movw cur_scene, rr2     ; engine.scene
         movw rr0, #actors       ; forget every actor, what it drew, and every thread
         clr r4
 .clr:   mov (rr0)+, r4

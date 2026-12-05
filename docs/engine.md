@@ -311,7 +311,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 41 | LOADSAVE | table | if the record holds a save: read them back, push 1; else change nothing, push 0 |
 | 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
 | 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
-| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on |
+| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any) |
 | 45 | MUSIC | song (word) | play it from the start on channels 0-2 (0: stop the music) |
 | 46 | SFX | effect (word) | play it on its channel, over the music |
 | 47 | PWSHOW | table (word), bytes, chars | show the password in the text box; wait for A (Passwords, below) |
@@ -665,6 +665,8 @@ one a line, written with two leading spaces; the engine puts the `>` cursor in c
 CHOICEG's 3 or 4 options are two a line, the second at column 16 (`GRID_COL`): Up and Down
 move a line, Left and Right across, and an option the D-pad would reach past the last stays
 put. The compiler pads them, so an option is up to 13 characters there and 29 with two.
+Whatever picks the option (A, B's cancel or a tap) also puts it in `last_choice`, which
+ENGINE 4 reads.
 
 **Numbers.** NUMBER shows its prompt (up to 2 lines) and `< n >` on the line after it. It
 starts at the value it pops (the variable's, which the compiler loads), kept between the

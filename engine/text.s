@@ -316,6 +316,7 @@ choice_tick:
 .pick:  call close_text
         clr r0
         mov r1, T_ARG(rr14)
+        mov last_choice, r1     ; engine.choice
         call vm_push
         mov r4, #1
         ret

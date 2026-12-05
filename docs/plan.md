@@ -10,9 +10,10 @@ a flash cart, on real hardware.
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
 Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 has started:
 the open BIOS is done, so Play works with no BIOS files, and so is the docs site (`site/`);
-the installers are left (put off). Phase 9, the engine's "not yet" list, has started: text at
+the installers are left (put off). Phase 9, the engine's "not yet" list, is done: text at
 the top, choices of 3-4 options, number entry, button scripts, scene transitions and
-shakes, and scripted moves that stop at walls are done. Phase 10, the user experience of the
+shakes, scripted moves that stop at walls, and the engine values `scene` and `choice` are done,
+so every schema event and option builds and plays. Phase 10, the user experience of the
 creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
 editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md` and has started: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline, walking a sprite in a scene, pictures from other programs (reload, Aseprite), the piano with mute and solo, the piano roll, the score (read and written), and MIDI files with sound effect presets are done; a MIDI keyboard is left. Hardware runs for 0-2 are waiting for a game.flash cart.
 
@@ -27,7 +28,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
 | 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
-| 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Milestones 1-5 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls |
+| 9 | The engine's "not yet" list | Done (2026-12-05; milestones in §4): what the schemas describe and the build refused. Milestones 1-6 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls, the engine values `scene` and `choice`. Every schema event and option builds and plays |
 | 10 | The music composer, the sprite editor and backgrounds | Started (`docs/ux-plan.md`, milestones in §4). Milestones 1-13 are done: the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview, pictures from other programs, the piano with mute and solo, the piano roll, the score (read and written), MIDI files and sound effect presets. Left: a MIDI keyboard (14) |
 
 ## 1. What exists today
@@ -260,7 +261,7 @@ emulator tests, an editor form and the book's pages.
 | 3 | `input.attach` and `input.detach`: a script that runs whenever a button is pressed | Done (2026-12-04): ATTACH and DETACH, `check_keys` (`docs/engine.md`, Input); the editor's When a button is pressed and Forget a button; `tests/buttons.rs` |
 | 4 | Scene transitions (`fade`, `flash`) and `scene.shake` | Done (2026-12-04): TRANS and SHAKE, every pen map through `scr_fx`, the shake a redraw with the camera moved (`docs/engine.md`, Drawing); the editor's Transition and Shake the screen; `crates/gc-studio/tests/screen.rs`. A missing `transition` is now a cut (the schema's default was `fade`) |
 | 5 | Scripted moves that stop at walls and solid actors (`collide`) | Done (2026-12-05): `F_COLLIDE`, AMOVEV's bit 1, each pixel through `try_move` (`docs/engine.md`, Scripted walks); the editor's Stop at walls; `tests/actors.rs`. A missing `collide` stays a walk through walls (the schema's default was `true`) |
-| 6 | The engine values `scene` and `choice` | |
+| 6 | The engine values `scene` and `choice` | Done (2026-12-05): ENGINE 3 and 4, `cur_scene` set by `scene_start` and `last_choice` by the choice's pick (`docs/engine.md`); a scene by its id in `const`, by its name in the editor (`engine.scene == garden`); `crates/gc-studio/tests/values.rs`. The list is empty: every schema event and option builds |
 
 ### Phase 10 milestones (planned 2026-12-05): the music composer, the sprite editor and backgrounds
 

@@ -43,6 +43,9 @@ pub struct Scope {
     pub consts: Vec<(String, String, i64)>,
     /// Actors by expression name: (name, actorRef, display name).
     pub actors: Vec<(String, String, String)>,
+    /// Scenes by expression name (`Big room` is `big_room`): (id, name), to compare with
+    /// `engine.scene`.
+    pub scenes: Vec<(String, String)>,
 }
 
 /// Words that can't be variable names.
@@ -96,6 +99,10 @@ impl Scope {
         }
         for (id, x) in pj["constants"].as_object().into_iter().flatten() {
             s.consts.push((id.clone(), x["name"].as_str().unwrap_or(id).to_owned(), x["value"].as_i64().unwrap_or(0)));
+        }
+        for sc in model::scenes(p) {
+            let name = sc.scene["name"].as_str().unwrap_or(sc.id()).to_owned();
+            s.scenes.push((sc.id().to_owned(), ident(&name)));
         }
         if at.actor.is_some() {
             s.actors.push(("self".into(), "$self".into(), "this actor".into()));
@@ -367,6 +374,9 @@ impl Parser<'_> {
         if let Some(c) = self.scope.consts.iter().find(|c| c.1 == n) {
             return Ok(json!({ "const": c.0 }));
         }
+        if let Some(sc) = self.scope.scenes.iter().find(|sc| sc.1 == n) {
+            return Ok(json!({ "const": sc.0 }));
+        }
         if self.scope.actors.iter().any(|a| a.0 == n) {
             return Err(format!("\"{n}\" is an actor: use {n}.x, {n}.y, {n}.direction or {n}.visible"));
         }
@@ -428,9 +438,10 @@ fn write(v: &Value, scope: &Scope, min: u8, out: &mut String) {
         return;
     }
     if let Some(id) = v["const"].as_str() {
-        match scope.consts.iter().find(|c| c.0 == id) {
-            Some(c) => out.push_str(&c.1),
-            None => out.push_str(&format!("?{id}")),
+        match (scope.consts.iter().find(|c| c.0 == id), scope.scenes.iter().find(|sc| sc.0 == id)) {
+            (Some(c), _) => out.push_str(&c.1),
+            (None, Some(sc)) => out.push_str(&sc.1),
+            _ => out.push_str(&format!("?{id}")),
         }
         return;
     }
@@ -534,6 +545,10 @@ mod tests {
         assert_eq!(p("old_man.y >= self.y"), json!({ "op": ">=", "args": [{ "actor": "a_old_man", "prop": "y" }, { "actor": "$self", "prop": "y" }] }));
         assert_eq!(p("!met_old_man && visits > 2"), p("not met_old_man and visits > 2"));
         assert_eq!(p("engine.tick"), json!({ "engine": "tick" }));
+        assert_eq!(p("engine.choice"), json!({ "engine": "choice" }));
+        // A scene by its name, to compare with engine.scene.
+        assert_eq!(p("engine.scene == garden"), json!({ "op": "==", "args": [{ "engine": "scene" }, { "const": "sc_garden" }] }));
+        assert_eq!(print(&p("engine.scene != room"), &s), "engine.scene != room");
         // Everything prints back to text that parses to the same tree.
         for t in [
             "talks + 1",

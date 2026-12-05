@@ -138,6 +138,11 @@ scripts, the scene's `touch` script for a tap outside them, `input.wait` with `"
 and the engine values `touch_col`, `touch_row` and `tick` in expressions (`engine.touch_col`
 in the editor).
 
+The engine value `scene` is the scene playing, compared with a scene by its id in `const`
+(`engine.scene == garden` in the editor, by the scene's name); `choice` is the option last
+picked in a choice, B's cancel too, kept across scenes (0 before any). A `const` that is
+neither a constant nor a scene is an error.
+
 Sound: music (`music/*.json`, format `gcs-music`) and sound effects (`sounds/*.json`,
 `gcs-sound`), with instruments (a 32-step waveform and a volume envelope) and rows of text:
 `C4 lead` (a note and its instrument), `C4`, `off`, `-` (hold). Music has up to three
@@ -161,12 +166,6 @@ loaded) and else branches. Both need a variable in the list.
 Expressions: numbers, variables, flags, script parameters, constants, actor `x`, `y`,
 `direction` and `visible`, and every operator in the schema. Constant parts are folded at
 compile time with the engine's 16-bit rules.
-
-### Not yet (each is a build error that says so)
-
-| What | When |
-|---|---|
-| engine values `scene` and `choice` | with the engine features they need |
 
 A scripted move with `"collide": true` stops at solid cells, solid actors and the player
 (AMOVEV's bit 1); left out, it goes through them, as moves always did (the schema's default
