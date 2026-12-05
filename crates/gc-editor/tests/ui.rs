@@ -411,6 +411,13 @@ fn click_at(h: &mut Harness<App>, pos: Pos2) {
     h.run();
 }
 
+/// Scroll the view under the middle of the window by `dy` points (negative: down the page).
+fn scroll(h: &mut Harness<App>, dy: f32) {
+    h.event(Event::PointerMoved(egui::pos2(500.0, 500.0)));
+    h.event(Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, dy), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+    h.run();
+}
+
 #[test]
 fn edits_a_sprite_and_imports_pictures() {
     use gc_editor::assets::Kind;
@@ -423,9 +430,12 @@ fn edits_a_sprite_and_imports_pictures() {
     assert_eq!((st.anim.as_str(), st.set.as_str(), st.frame), ("idle", "down", 0));
     shot(&mut h, "12-sprite");
 
-    // Click the third 16x16 cell of the picture: it's added after the selected frame.
+    // Click the third 16x16 cell of the picture (scrolled into view, below the frame and
+    // the previews): it's added after the selected frame.
+    scroll(&mut h, -400.0);
     let (r, z) = h.state().sprite_ui().unwrap().sheet.unwrap();
     click_at(&mut h, r.min + egui::vec2(40.0 * z, 8.0 * z));
+    scroll(&mut h, 400.0);
     let f = &hero(&h)["animations"]["idle"]["facings"]["down"];
     assert_eq!(f.as_array().unwrap().len(), 2);
     assert_eq!(f[1]["rect"], json!({ "x": 32, "y": 0, "w": 16, "h": 16 }));

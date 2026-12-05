@@ -75,6 +75,11 @@ game's speed, and the timeline, where each frame is as wide as it lasts. In the 
 - **Drag a frame's right edge** to make it last longer or shorter. Shift-click or Ctrl-click
   to pick several frames first, and they all change together.
 
+**Walking in a scene**, under the preview, shows the sprite over one of your backgrounds.
+Click it and walk it with the arrow keys: it picks the walk or idle animation and the facing
+just as the game will. **Walk it on the console** plays it in the emulator, for the exact
+look.
+
 **Make left from right** gives a character a left facing of its own, starting as the right
 frames flipped, for art that isn't the same both ways (a sword in one hand). **Start ... as
 a copy of** starts a facing from another's frames. Click a cell of the

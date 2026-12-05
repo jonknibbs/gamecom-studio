@@ -2,7 +2,9 @@
 //! makes a 16x24 Character from the mannequin, which opens ready to draw; a stroke, the hitbox
 //! resized and the origin moved on the canvas (each one undo step), a frame added and
 //! deleted in a walk facing; then it's made the player's sprite and walks in Play, its walk
-//! frames changing. Screenshots go to the temp folder as `gcstudio-sprites-*.png`.
+//! frames changing. Another makes a four-frame walk by dragging in the timeline, and another
+//! walks a new character in the preview with the arrow keys and then on the console.
+//! Screenshots go to the temp folder as `gcstudio-sprites-*.png`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -265,4 +267,83 @@ fn a_four_frame_walk_is_made_by_dragging() {
     assert_eq!(d, [8, 8, 8, 8]);
     shot(&mut h, "6-walk");
     gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+}
+
+/// A new character walks in the preview with the arrow keys once it's clicked: walking
+/// right, then right and up held (right wins, as on the console), then up alone, then
+/// standing facing up; plain or over a background; then on the console, where the engine
+/// walks it right with the walk animation.
+#[test]
+fn a_sprite_walks_in_the_preview_and_on_the_console() {
+    use gc_editor::walk;
+    let mut h = harness();
+    h.run();
+    click(&mut h, "+ Sprite");
+    click(&mut h, "Create");
+    let walker = |h: &Harness<App>| h.state().sprite_ui().unwrap().walk.expect("the walking preview");
+    let w0 = walker(&h);
+    assert_eq!((w0.anim, w0.dir), (walk::IDLE, walk::DIR_DOWN));
+    assert_eq!(h.state().sprite_ui().unwrap().walk_bg, Some(Some("bg_room".into())), "over the start scene's background");
+    assert!(h.query_by_label_contains("Standing, facing down").is_some());
+
+    // The arrows do nothing until it's clicked.
+    key(&mut h, Key::ArrowRight, true);
+    h.run();
+    h.step();
+    assert_eq!(walker(&h).anim, walk::IDLE);
+    key(&mut h, Key::ArrowRight, false);
+    click(&mut h, "Walking preview (click it, then use the arrow keys)");
+
+    key(&mut h, Key::ArrowRight, true);
+    for _ in 0..3 {
+        h.step();
+    }
+    let w = walker(&h);
+    assert_eq!((w.anim, w.dir), (walk::WALK, walk::DIR_RIGHT));
+    assert!(w.x > w0.x && w.y == w0.y, "it walked right: {} to {}", w0.x, w.x);
+    h.step();
+    assert!(h.query_by_label_contains("Walking right: walk").is_some());
+    shot(&mut h, "7-walking");
+    key(&mut h, Key::ArrowUp, true);
+    h.step();
+    assert_eq!(walker(&h).dir, walk::DIR_RIGHT, "right wins over up");
+    key(&mut h, Key::ArrowRight, false);
+    h.step();
+    let w = walker(&h);
+    assert_eq!((w.anim, w.dir), (walk::WALK, walk::DIR_UP));
+    key(&mut h, Key::ArrowUp, false);
+    h.step();
+    h.step();
+    let w = walker(&h);
+    assert_eq!((w.anim, w.dir), (walk::IDLE, walk::DIR_UP));
+    assert!(h.query_by_label_contains("Standing, facing up: idle").is_some());
+
+    // Plain, from the middle again.
+    click(&mut h, "Over");
+    click(&mut h, "Nothing (plain)");
+    assert_eq!(h.state().sprite_ui().unwrap().walk_bg, Some(None));
+    let w = walker(&h);
+    assert_eq!((w.x, w.y, w.anim, w.dir), (w0.x, w0.y, walk::IDLE, walk::DIR_DOWN));
+
+    // On the console: right walks it right, with the walk animation.
+    click(&mut h, "Over");
+    h.get_all_by_label("Room").last().unwrap().click();
+    h.run();
+    h.get_by_label("Walk it on the console").click(); // the console repaints every frame: step, don't run
+    h.step();
+    assert!(h.state().console().is_some(), "the console runs the sprite's cart: {}", h.state().note());
+    while !h.state().console().unwrap().launched() {
+        h.step();
+    }
+    let x0 = h.state().console().unwrap().sys.peek(0xE102);
+    key(&mut h, Key::ArrowRight, true);
+    for _ in 0..8 {
+        h.step();
+    }
+    let c = h.state().console().unwrap();
+    let (x, anim, dir) = (c.sys.peek(0xE102), c.sys.peek(0xE100 + 14), c.sys.peek(0xE100 + 15));
+    shot(&mut h, "8-console");
+    assert_eq!((anim, dir), (walk::WALK, walk::DIR_RIGHT));
+    assert!(x > x0, "the engine walked it right: {x0} to {x}");
+    key(&mut h, Key::ArrowRight, false);
 }

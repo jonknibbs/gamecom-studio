@@ -28,4 +28,5 @@ pub mod settings;
 pub mod sprites;
 pub mod template;
 pub mod variables;
+pub mod walk;
 pub mod world;

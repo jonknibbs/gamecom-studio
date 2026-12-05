@@ -471,6 +471,19 @@ impl App {
         }
     }
 
+    /// Walk sprite `id` on the console: its small cart (`walk::cart`), played as Play is.
+    pub fn walk_on_console(&mut self, id: &str, background: Option<&str>) {
+        match crate::walk::cart(self.project(), id, background) {
+            Ok(q) => {
+                self.play_project(&q);
+                if self.console.is_some() {
+                    self.note = "Walking the sprite on the console: the arrow keys walk it. Stop goes back to the sprite.".into();
+                }
+            }
+            Err(e) => self.note = format!("Couldn't walk it on the console: {e}"),
+        }
+    }
+
     fn play_project(&mut self, p: &Project) {
         self.stop_preview();
         let Some(rom) = self.compile(p) else { return };
@@ -1158,6 +1171,8 @@ impl eframe::App for App {
                         self.go(View::World);
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if let Some(bg) = st.walk_console.take() {
+                        self.walk_on_console(&id, bg.as_deref());
                     }
                 }
                 View::Background(id) => {

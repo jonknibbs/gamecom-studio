@@ -110,6 +110,7 @@ crates/gc-editor
 | 16 | Animated areas (phase 10, milestone 4; `ux-plan.md` §4.4): Animate this area, an area's frames drawn over the background with its timeline (add, delete, reorder, durations, playing), every scene using the background or one scene, the scene canvas playing them, the actor slots and DMA cost | done |
 | 17 | The sprite workspace (phase 10, milestone 5; `ux-plan.md` §3.3-3.5): New sprite (sizes, Character, Object or Projectile, the figure to draw over) opening ready to draw, Draw and Animate, pictures laid out by the editor (Tidy the picture for imported ones), + Frame, the origin and hitbox dragged on the canvas, the player's sprite in Game settings | done |
 | 18 | The sprite timeline (phase 10, milestone 6; `ux-plan.md` §3.5): drag to move, Alt-drag to copy, Alt-Shift-drag for a linked copy (shown "= n", one picture), a right edge dragged to time a frame or every frame picked (Shift- or Ctrl-click), Unlink; Make left from right and starting a facing as a copy of another | done |
+| 19 | Walking in a scene (phase 10, milestone 7; `ux-plan.md` §3.7): the sprite walks with the arrow keys over a background beside the frames, idle or walk and the facing picked as the engine picks them (`src/walk.rs`, checked tick by tick against the engine); Walk it on the console builds a small cart with it as the player | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -215,6 +216,16 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   origin; **Start ... as a copy of** another facing copies that facing's frames into this
   one (links kept). The picture to pick cells from is shown only for pictures the editor
   doesn't lay out.
+- **Walking in a scene** (under the preview, in Draw and Animate): the sprite over a
+  background (the start scene's at first, or plain), at actual size. Click it and the arrow
+  keys walk it as the engine walks a top-down player (`src/walk.rs` copies `move_player` and
+  the animation steps): walk while an arrow is held, idle after, facing the last way held
+  (right over left, left and right over up and down), left drawn mirrored unless the
+  animation has left frames of its own, at the game's speed, kept inside the background, the
+  screen following it. A line says what it shows ("Walking right: walk, frame 2"). **Back
+  to the middle** starts it again; **Walk it on the console** builds a small cart (a new
+  project's, its one scene that background with no walls, the sprite as the player, frame
+  events left out) and plays it as Play does; Stop comes back to the sprite.
 - **Sprites** (left): import a PNG sheet (asked for the frame size; every cell
   with something drawn becomes a frame of `idle`) or an Aseprite file (tags become animations;
   `walk_down`, `walk_up` and `walk_side` make one `walk` with three facings; durations are
@@ -412,7 +423,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   all four picked and timed by one frame's edge; it builds. `src/sprites.rs` also covers
   moving, linked and own copies (kept linked through a new layout, unlinked), timing several
   frames, Make left from right (flipped, origins mirrored), a facing copied from another, and
-  a new facing sharing nothing with its source.
+  a new facing sharing nothing with its source. A third walks a new character in the
+  preview (nothing until it's clicked; right, right and up, up, standing facing up; plain and
+  over a background) and then on the console, where the engine walks it right with its walk.
+  `src/walk.rs` plays the engine beside the walker, tick by tick, every way and two ways at
+  once at 1.5 pixels a tick, with a pingpong walk of uneven steps and its own left frames,
+  into the edges: the same animation, facing, step, ticks left, mirroring, position and
+  fraction every tick.
   `tests/areas.rs`: an area made from the Room's background with Animate this area, its two
   frames drawn (one undone and redone), a second area played only in the Room; in Play the
   first flickers on the console in the Room and in the Garden (given the same background)
