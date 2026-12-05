@@ -12,7 +12,9 @@ Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase
 the open BIOS is done, so Play works with no BIOS files, and so is the docs site (`site/`);
 the installers are left (put off). Phase 9, the engine's "not yet" list, has started: text at
 the top, choices of 3-4 options, number entry, button scripts, scene transitions and
-shakes, and scripted moves that stop at walls are done. Hardware runs for 0-2 are waiting for a game.flash cart.
+shakes, and scripted moves that stop at walls are done. Phase 10, the user experience of the
+creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
+editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md`. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -26,6 +28,7 @@ shakes, and scripted moves that stop at walls are done. Hardware runs for 0-2 ar
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
 | 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
 | 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Milestones 1-5 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls |
+| 10 | The music composer, the sprite editor and backgrounds | Planned (`docs/ux-plan.md`, milestones in §4) |
 
 ## 1. What exists today
 
@@ -210,6 +213,8 @@ before the editor exists.
 | 6 | Sound driver + tracker editor; touch / point-and-click scene type; save/load | |
 | 7 | Platformer and shmup scene types; scrolling if phase 2 shows it fits | |
 | 8 | Open BIOS subset; editor installers (signed); docs site and tutorials | Play works with no BIOS files present |
+| 9 | The engine's "not yet" list: what the schemas describe and the build refused | Every schema event and option builds and plays |
+| 10 | The music composer (score, piano roll, on-screen piano, MIDI) a dedicated sprite editor, and backgrounds drawn or imported with a preview, with animated areas (`docs/ux-plan.md`) | Someone new makes a walking character, a background from a photo with an animated torch, and a tune, and sees and hears them in Play, without reading any docs |
 
 Phases 1-2 are worth releasing separately: an open assembler plus calibration
 data are the two things the Game.com scene lacks most.
@@ -256,6 +261,32 @@ emulator tests, an editor form and the book's pages.
 | 4 | Scene transitions (`fade`, `flash`) and `scene.shake` | Done (2026-12-04): TRANS and SHAKE, every pen map through `scr_fx`, the shake a redraw with the camera moved (`docs/engine.md`, Drawing); the editor's Transition and Shake the screen; `crates/gc-studio/tests/screen.rs`. A missing `transition` is now a cut (the schema's default was `fade`) |
 | 5 | Scripted moves that stop at walls and solid actors (`collide`) | Done (2026-12-05): `F_COLLIDE`, AMOVEV's bit 1, each pixel through `try_move` (`docs/engine.md`, Scripted walks); the editor's Stop at walls; `tests/actors.rs`. A missing `collide` stays a walk through walls (the schema's default was `true`) |
 | 6 | The engine values `scene` and `choice` | |
+
+### Phase 10 milestones (planned 2026-12-05): the music composer, the sprite editor and backgrounds
+
+The design, the layouts and the open questions are in `docs/ux-plan.md`. Music stays rows in
+`music/*.json` and sprites stay PNGs, so the score, the piano roll and the tracker are views
+of the same data, and the compiler and engine don't change. Creating a sprite opens it in the
+sprite editor, ready to draw; so does creating a background. Backgrounds share the sprite
+editor's canvas and tools; animated areas (already in the engine and compiler) get an editor, on a background (shared
+by its scenes) and in a scene. Order (decided 2026-12-05): backgrounds, then sprites, then music.
+
+| # | What | State |
+|---|---|---|
+| 1 | Backgrounds: the import window (crop and size, shade histogram, brightness, contrast, gamma, dithering, live preview, presets), also for sprite sheets | |
+| 2 | Backgrounds: the picture editor's workspace, built for backgrounds (New background, collision grid over the canvas, stamps, pattern fill, large backgrounds) | |
+| 3 | The new tools for backgrounds and sprites (eraser, ellipse, dithering, mirrored drawing, brush sizes, pixel-perfect pencil) | |
+| 4 | Backgrounds: animated areas, on a background and in a scene, with the timeline (reorder, durations), played on the canvas, slot and DMA counts | |
+| 5 | Sprites: the workspace for sprites, New sprite (sizes, kinds, template) opening in it, the editor-owned picture layout, origin and hitbox on the canvas | |
+| 6 | Sprites: the rest of the timeline (linked frames, facings from each other) | |
+| 7 | Sprites: the preview in a scene with the D-pad, and in the console | |
+| 8 | Reload on save; Aseprite open, reload and convert | |
+| 9 | Music: audition (the chip model driven alone), the on-screen piano, mute and solo | |
+| 10 | Music: the piano roll | |
+| 11 | Music: the score, read-only, with the playhead | |
+| 12 | Music: entering notes on the score (palette, keys, step input from the piano, chords across channels) | |
+| 13 | Music: MIDI file import and export; sound effect presets | |
+| 14 | Music: a MIDI keyboard | |
 
 ## 5. Testing
 
