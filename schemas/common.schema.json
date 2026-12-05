@@ -489,7 +489,7 @@
         "x": { "$ref": "#/$defs/int16" },
         "y": { "$ref": "#/$defs/int16" },
         "direction": { "$ref": "#/$defs/direction" },
-        "transition": { "enum": ["none", "fade", "flash"], "default": "fade" }
+        "transition": { "enum": ["none", "fade", "flash"], "default": "none" }
       },
       "required": ["scene"]
     },

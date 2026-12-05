@@ -11,7 +11,8 @@ Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a per
 Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 has started:
 the open BIOS is done, so Play works with no BIOS files, and so is the docs site (`site/`);
 the installers are left (put off). Phase 9, the engine's "not yet" list, has started: text at
-the top, choices of 3-4 options, number entry and button scripts are done. Hardware runs for 0-2 are waiting for a game.flash cart.
+the top, choices of 3-4 options, number entry, button scripts, and scene transitions and
+shakes are done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -24,7 +25,7 @@ the top, choices of 3-4 options, number entry and button scripts are done. Hardw
 | 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
 | 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
-| 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Text at the top and 3-4 options (tapped too) are done |
+| 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Milestones 1-4 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes |
 
 ## 1. What exists today
 
@@ -252,7 +253,7 @@ emulator tests, an editor form and the book's pages.
 | 1a | Room for the rest: the text box's code and font moved out of the engine's 16 KB into a text bank run through MMU3 | Done (2026-12-04): 1.5 KB freed (a new game's code meter from 12.8 to 11.3 KiB); `docs/engine.md`, Banks |
 | 2 | `text.number`: a number entry, between a minimum and a maximum | Done (2026-12-04): NUMBER, in the text bank (`docs/engine.md`, Text); the editor's Ask for a number; `tests/text.rs` |
 | 3 | `input.attach` and `input.detach`: a script that runs whenever a button is pressed | Done (2026-12-04): ATTACH and DETACH, `check_keys` (`docs/engine.md`, Input); the editor's When a button is pressed and Forget a button; `tests/buttons.rs` |
-| 4 | Scene transitions (`fade`, `flash`) and `scene.shake` | |
+| 4 | Scene transitions (`fade`, `flash`) and `scene.shake` | Done (2026-12-04): TRANS and SHAKE, every pen map through `scr_fx`, the shake a redraw with the camera moved (`docs/engine.md`, Drawing); the editor's Transition and Shake the screen; `crates/gc-studio/tests/screen.rs`. A missing `transition` is now a cut (the schema's default was `fade`) |
 | 5 | Scripted moves that stop at walls and solid actors (`collide`) | |
 | 6 | The engine values `scene` and `choice` | |
 

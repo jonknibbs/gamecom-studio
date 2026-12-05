@@ -705,9 +705,34 @@ impl Sc<'_, '_, '_> {
                     Some(d) => dir_name(d.str()?).ok_or_else(|| d.err("not a direction"))?,
                     None => "$FF",
                 };
+                let fx = match e.get("transition") {
+                    None => None,
+                    Some(t) => match t.str()? {
+                        "none" => None,
+                        "fade" => Some("FX_FADE"),
+                        "flash" => Some("FX_FLASH"),
+                        _ => return Err(t.err("a transition is none, fade or flash")),
+                    },
+                };
+                if let Some(fx) = fx {
+                    self.op("TRANS", 0);
+                    self.b(fx);
+                }
                 self.op("SCENEV", -2);
                 self.w(label);
                 self.b(d);
+            }
+            "scene.shake" => {
+                let t = e.req("ticks")?.int_in(1, 255)?;
+                let s = match e.get("strength") {
+                    Some(s) => s.int_in(1, 4)?,
+                    None => 2,
+                };
+                self.op("SHAKE", 0);
+                self.b(t.to_string());
+                self.b(s.to_string());
+                self.op("WAIT", 0);
+                self.w(t.to_string());
             }
             "input.wait" => {
                 let (mut pad, mut pad2) = (0u8, 0u8);

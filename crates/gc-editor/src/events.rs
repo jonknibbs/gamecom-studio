@@ -51,6 +51,7 @@ pub const KINDS: &[Kind] = &[
     k("actor.launch", "Launch a projectile", "Actors"),
     k("actor.remove", "Remove", "Actors"),
     k("scene.change", "Go to a scene", "Scene"),
+    k("scene.shake", "Shake the screen", "Scene"),
     k("input.wait", "Wait for a button", "Input"),
     k("input.attach", "When a button is pressed", "Input"),
     k("input.detach", "Forget a button", "Input"),
@@ -137,6 +138,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
             json!({ "scene": s, "x": 100, "y": 80, "transition": "none" })
         }
+        "scene.shake" => json!({ "ticks": 30, "strength": 2 }),
         "input.wait" => json!({ "buttons": ["a"] }),
         "input.attach" => json!({ "button": "a", "script": [] }),
         "input.detach" => json!({ "button": "a" }),
@@ -262,8 +264,14 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "scene.change" => {
             let id = e["scene"].as_str().unwrap_or("");
             let name = model::scene_by_id(p, id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());
-            format!("Go to {name} at {}, {}", e["x"].as_i64().unwrap_or(0), e["y"].as_i64().unwrap_or(0))
+            let how = match e["transition"].as_str() {
+                Some("fade") => ", fading",
+                Some("flash") => ", with a flash",
+                _ => "",
+            };
+            format!("Go to {name} at {}, {}{how}", e["x"].as_i64().unwrap_or(0), e["y"].as_i64().unwrap_or(0))
         }
+        "scene.shake" => format!("Shake the screen for {} ticks", e["ticks"].as_i64().unwrap_or(0)),
         "input.wait" => {
             let b: Vec<&str> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str()).collect();
             format!("Wait for {}", b.join(" or "))

@@ -42,6 +42,4 @@ When something doesn't fit, the build says what and where, in the list of proble
 These are planned but the engine can't do them yet; using them is a build problem that says
 so:
 
-- Fades between scenes.
 - Scripted moves that stop at walls (they go through them for now).
-- Shaking the screen.

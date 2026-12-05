@@ -276,11 +276,13 @@ fn the_example_plays() {
     let tick = |c: &Console| u16::from_be_bytes([c.sys.peek(ticks), c.sys.peek(ticks + 1)]);
     let t0 = tick(&c);
     let mut busiest = 0;
+    let mut hit = false; // a game over puts the lives back to 3, so watch them as it plays
     for i in 0..1200 {
         let way = if (i / 90) % 2 == 0 { button::LEFT } else { button::RIGHT };
         c.sys.input_mut().buttons = button::A | way;
         c.frames(1);
         busiest = busiest.max((1..16).filter(|&a| c.active(a)).count());
+        hit |= c.var("v_lives") < 3;
         if c.sys.peek(text_open) != 0 {
             c.hold(button::A, 3); // game over: start again
         }
@@ -289,7 +291,18 @@ fn the_example_plays() {
     let elapsed = tick(&c).wrapping_sub(t0);
     assert!((1200..=1230).contains(&elapsed), "the logic kept up: {elapsed} ticks in 1200 frames");
     assert!(busiest >= 8, "busy: {busiest} actors at once");
-    let (score, lives) = (c.var("v_score"), c.var("v_lives"));
+    let score = c.var("v_score");
     assert!(score >= 100, "saucers and darts were shot: score {score}");
-    assert!(lives < 3, "and bombs hit the ship: lives {lives}");
+    // Whether a bomb found the ship in that sweep is down to timing; held fire, the saucers
+    // live to drop more, and one hits within half a minute.
+    for i in 0..1800 {
+        if hit {
+            break;
+        }
+        c.sys.input_mut().buttons = if (i / 90) % 2 == 0 { button::LEFT } else { button::RIGHT };
+        c.frames(1);
+        hit |= c.var("v_lives") < 3;
+    }
+    c.sys.input_mut().buttons = 0;
+    assert!(hit, "and bombs hit the ship");
 }

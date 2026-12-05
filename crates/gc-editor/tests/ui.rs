@@ -828,3 +828,39 @@ fn a_question_gets_more_answers_text_goes_to_the_top_and_a_number_is_asked() {
         panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
     }
 }
+
+#[test]
+fn a_scene_change_fades_and_the_screen_shakes() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h, 146.0, 60.0);
+    let add = |h: &mut Harness<App>, group: &str, event: &str| {
+        h.get_all_by_label("+ Event").last().unwrap().scroll_to_me();
+        h.run();
+        h.get_all_by_label("+ Event").last().unwrap().click();
+        h.run();
+        h.get_all_by_label(group).last().unwrap().click(); // the menu's, not the form's
+        h.run();
+        h.get_by_label(event).click();
+        h.run();
+    };
+    let n = talk_script(&h).len();
+    add(&mut h, "Scene", "Go to a scene");
+    assert_eq!(talk_script(&h)[n]["transition"], "none", "a cut, unless chosen");
+    press_label(&mut h, "Transition");
+    press_label(&mut h, "Fade through black");
+    assert_eq!(talk_script(&h)[n]["transition"], "fade");
+    assert!(h.query_by_label_contains(", fading").is_some(), "the summary says so");
+
+    add(&mut h, "Scene", "Shake the screen");
+    assert_eq!(talk_script(&h)[n + 1], json!({ "id": talk_script(&h)[n + 1]["id"], "type": "scene.shake", "ticks": 30, "strength": 2 }));
+    assert!(h.query_by_label("Shake the screen for 30 ticks").is_some());
+    assert!(h.query_by_label("Pixels").is_some());
+    shot(&mut h, "13-fade-and-shake");
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    if let Err(f) = gc_studio::build(&files) {
+        panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
+    }
+}

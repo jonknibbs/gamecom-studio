@@ -77,7 +77,8 @@ Scripted moves go through walls for now.
 
 | Event | What it does |
 |---|---|
-| Go to a scene | Goes to a scene, with the player arriving at an x and y, facing a direction |
+| Go to a scene | Goes to a scene, with the player arriving at an x and y, facing a direction. **Transition**: a cut, a fade through black, or a white flash |
+| Shake the screen | Shakes everything on the screen for a number of ticks (60 is about a second), by 1 to 4 pixels. The script waits until it's over |
 
 ## Input
 

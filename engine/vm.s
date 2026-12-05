@@ -89,7 +89,10 @@ OP_NUMBER = 61                  ; string, least (word), most (word): pop the sta
 OP_ATTACH = 62                  ; slot, pad mask, pad2 mask, script (word): a press of the
                                 ; button starts the script, owned by this thread's owner
 OP_DETACH = 63                  ; slot: no script for that button
-VM_OP_COUNT = 64
+OP_TRANS = 64                   ; transition (FX_FADE, FX_FLASH): the next scene change goes
+                                ; through it
+OP_SHAKE = 65                   ; ticks, pixels: shake the screen (doesn't wait)
+VM_OP_COUNT = 66
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -300,7 +303,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_starta, op_scenev, op_save, op_loadsave, op_hassave, op_erase, op_engine
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
-        .dw op_texttop, op_choiceg, op_number, op_attach, op_detach
+        .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
 
 ; ---------------------------------------------------------------- stack
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -334,6 +337,25 @@ stack_slot:
         adc r8, #0
         add r9, r4
         adc r8, #0
+        ret
+
+; Unsigned rr0 / rr2: quotient in rr0, remainder in rr8 (rr2 = 0: rr0 = 0, rr8 = a).
+udiv:   movw rr8, #0
+        cmpw rr2, #0
+        br nz, .go
+        movw rr8, rr0
+        movw rr0, #0
+        ret
+.go:    mov r4, #16
+.l:     sll r1                  ; shift the dividend's top bit into the remainder
+        rlc r0
+        rlc r9
+        rlc r8
+        cmpw rr8, rr2
+        br c, .n
+        subw rr8, rr2
+        inc r1                  ; quotient bit
+.n:     dbnz r4, .l
         ret
 
 ; rr0 = the word operand at the PC.
@@ -641,25 +663,6 @@ sdiv:   mov r10, r0             ; bit 7: the remainder's sign
         addw rr8, #1
 .r:     ret
 
-; Unsigned rr0 / rr2: quotient in rr0, remainder in rr8 (rr2 = 0: rr0 = 0, rr8 = a).
-udiv:   movw rr8, #0
-        cmpw rr2, #0
-        br nz, .go
-        movw rr8, rr0
-        movw rr0, #0
-        ret
-.go:    mov r4, #16
-.l:     sll r1                  ; shift the dividend's top bit into the remainder
-        rlc r0
-        rlc r9
-        rlc r8
-        cmpw rr8, rr2
-        br c, .n
-        subw rr8, rr2
-        inc r1                  ; quotient bit
-.n:     dbnz r4, .l
-        ret
-
 op_jmp: call vm_word
         movw rr12, rr0
         jmp vm_next
@@ -838,6 +841,16 @@ op_attach:
         movw 2(rr8), rr0        ; the script
         mov r0, T_OWNER(rr14)
         mov 4(rr8), r0
+        jmp vm_next
+op_trans:
+        mov r0, (rr12)+
+        mov next_fx, r0
+        jmp vm_next
+op_shake:
+        mov r0, (rr12)+
+        mov shake_t, r0
+        mov r0, (rr12)+
+        mov shake_s, r0
         jmp vm_next
 op_detach:
         call key_slot

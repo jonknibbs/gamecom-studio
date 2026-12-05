@@ -268,6 +268,13 @@ num_max:    .ds 2
 num_hold:   .ds 1               ; ticks a direction has been held (text.s, number_tick)
 keys:       .ds KEY_SIZE * KEY_SLOTS ; scripts attached to buttons (engine.s, check_keys)
 keys_end:
+scr_fx:     .ds 1               ; the screen effect every pen map goes through (pal_fx): 0
+                                ; none, 1-3 that many shades darker, FX_WHITE all white
+next_fx:    .ds 1               ; the transition into next_scene: 0 a cut, FX_FADE, FX_FLASH
+shake_t:    .ds 1               ; ticks the screen still shakes (SHAKE)
+shake_s:    .ds 1               ; by this many pixels
+sh_x:       .ds 1               ; the shake's offset in the frame being drawn (signed)
+sh_y:       .ds 1
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)

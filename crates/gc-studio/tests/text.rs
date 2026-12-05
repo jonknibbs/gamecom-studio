@@ -142,6 +142,10 @@ fn the_text_bank_reaches_only_what_stays_mapped() {
     let text_bank = at("show_text").0;
     assert!(at("show_text").1 >= 0x6000, "the text bank runs at 6000");
     assert!(at("tx_end").1 < 0x6000, "the tx_ routines are below 6000: {:04X}", at("tx_end").1);
+    for irq in ["tick_irq", "smp_irq"] {
+        let (bank, addr) = at(irq);
+        assert!(bank != text_bank && addr < 0x6000, "{irq} at {bank}:{addr:04X}: the BIOS stubs map only MMU2, and MMU3 may hold the text bank");
+    }
     let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == "text.s").unwrap().1;
     let own: Vec<&str> = src.lines().filter_map(|l| l.split_once(':').map(|(n, _)| n.trim())).filter(|n| !n.is_empty() && !n.starts_with(';') && !n.starts_with('.') && !n.contains(' ')).collect();
     let mut outside = 0;

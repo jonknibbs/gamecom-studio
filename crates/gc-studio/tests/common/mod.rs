@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use gc_core::{Bios, Cart, System, button};
+use gc_core::{Bios, Cart, System};
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::json::Value;
 use gc_studio::{Build, MemFiles, build};

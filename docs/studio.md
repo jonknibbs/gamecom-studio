@@ -98,7 +98,7 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.hide`, `actor.set_animation` (optionally waiting for it to end),
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
-`text.number` (a number between `min` and `max`, starting at the variable's value), `scene.change`, `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
+`text.number` (a number between `min` and `max`, starting at the variable's value), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `raw.bytecode`. Disabled events are left out.
 
 Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
@@ -162,8 +162,6 @@ compile time with the engine's 16-bit rules.
 | What | When |
 |---|---|
 | engine values `scene` and `choice` | with the engine features they need |
-| `scene.shake` | with the engine features they need |
-| scene transitions (`fade` is drawn as a cut) | engine drawing work |
 
 Scripted moves ignore collision in v0; an event that asks for `"collide": true` gets a
 warning. A script that plays an animation the actor's sprite doesn't have, waits for a

@@ -886,6 +886,24 @@ impl Cx<'_> {
                     })
                     .response
                     .labelled_by(l);
+                // No transition given is a cut.
+                let mut shown = e.clone();
+                if shown["transition"].is_null() {
+                    shown["transition"] = "none".into();
+                }
+                self.choose(ui, &shown, id, "transition", "Transition", &[("none", "Cut"), ("fade", "Fade through black"), ("flash", "Flash white")]);
+            }
+            "scene.shake" => {
+                ui.horizontal(|ui| {
+                    for (k, label, min, max, def) in [("ticks", "Ticks (60 is about a second)", 1, 255, 30), ("strength", "Pixels", 1, 4, 2)] {
+                        let mut v = e[k].as_i64().unwrap_or(def);
+                        let l = ui.label(label).id;
+                        if ui.add(DragValue::new(&mut v).range(min..=max)).labelled_by(l).changed() {
+                            self.set(id, k, |e| e[k] = v.into());
+                        }
+                    }
+                });
+                ui.weak("The script waits until the shake is over.");
             }
             "input.attach" | "input.detach" => {
                 let o: Vec<(&str, &str)> = BUTTONS.iter().map(|b| (*b, *b)).collect();

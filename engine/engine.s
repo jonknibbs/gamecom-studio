@@ -19,6 +19,11 @@ DMC_OPAQUE = $83                ; ROM image bank to VRAM, overwrite
 DMC_TRANSPARENT = $82           ; ROM image bank to VRAM, pen 0 transparent
 DMC_MIRROR = $10                ; read source lines backwards: mirror left-right on screen
 PALETTE = $E4                   ; DMA pen map 1:1
+FX_FADE = 1                     ; next_fx: fade through black
+FX_FLASH = 2                    ;   flash white
+FX_WHITE = $80                  ; scr_fx: everything white
+FADE_FRAMES = 4                 ; vblanks each shade of a fade shows for
+FLASH_FRAMES = 8                ; vblanks a flash shows for
 SCREEN_W = 200
 SCREEN_H = 160
 GRID_W = 25                     ; collision grid: 8x8-pixel cells, one byte each (0 = open)
@@ -92,7 +97,11 @@ main:   mov r0, ticks           ; ticks due = ticks - done_ticks
         call change_scene
         mov r0, ticks           ; the new scene starts now
         mov done_ticks, r0
-.draw:  call render
+.draw:  call frame
+        br main
+
+; Draw the back page and show it at the next vblank.
+frame:  call render
         call wait_vblank
         mov r0, back_page       ; show the page just drawn, draw on the other
         cmp r0, #0
@@ -103,7 +112,97 @@ main:   mov r0, ticks           ; ticks due = ticks - done_ticks
 .show0: bclr LCDC, #6
         mov r0, #1
 .flip:  mov back_page, r0
-        br main
+        ret
+
+; Make both pages draw everything again.
+redraw_all:
+        mov r4, #$FF
+        movw rr0, #page_cam
+        mov r7, #8
+.pc:    mov (rr0)+, r4
+        dbnz r7, .pc
+        ret
+
+; Show the screen through effect r0 (scr_fx) for r1 vblanks (at least 2): both pages are
+; drawn with it, then it is held. The game's logic waits meanwhile.
+fx_show:
+        mov scr_fx, r0
+        push r1
+        call redraw_all
+        call frame
+        call frame
+        pop r1
+        sub r1, #2
+        br z, .out
+.h:     push r1
+        call wait_vblank
+        pop r1
+        dbnz r1, .h
+.out:   ret
+
+; The way out of a scene, for next_fx: a fade to black a shade at a time, or white.
+fx_out: mov r0, next_fx
+        cmp r0, #FX_FLASH
+        br nz, .fade
+        mov r0, #FX_WHITE
+        mov r1, #FLASH_FRAMES
+        jmp fx_show
+.fade:  mov r0, #1
+.f:     push r0
+        mov r1, #FADE_FRAMES
+        call fx_show
+        pop r0
+        inc r0
+        cmp r0, #4
+        br nz, .f
+        ret
+
+; The way into the new scene: after a fade, its first tick runs while the screen is still
+; black, so it fades in already set up; then back a shade at a time. After a flash, a cut.
+fx_in:  mov r0, next_fx
+        clr r4
+        mov next_fx, r4
+        cmp r0, #FX_FADE
+        br nz, .cut
+        call update
+        mov r0, #2
+.f:     push r0
+        mov r1, #FADE_FRAMES
+        call fx_show
+        pop r0
+        dbnz r0, .f
+.cut:   clr r0
+        mov scr_fx, r0
+        jmp redraw_all
+
+; r4 = pen map r4 seen through the screen effect, scr_fx: 0 leaves it, 1-3 makes every
+; shade that much darker (3 is black), FX_WHITE makes everything white.
+pal_fx: push r0
+        mov r0, scr_fx
+        cmp r0, #0
+        br z, .out
+        cmp r0, #FX_WHITE
+        br nz, .dark
+        clr r4
+        br .out
+.dark:  push r1
+        push r2
+        mov r2, #4              ; four pens, two bits each
+.p:     mov r1, r4
+        and r1, #3
+        add r1, r0
+        cmp r1, #4
+        br c, .ok
+        mov r1, #3
+.ok:    and r4, #$FC
+        or r4, r1
+        rr r4
+        rr r4
+        dbnz r2, .p
+        pop r2
+        pop r1
+.out:   pop r0
+        ret
 
 ; Timer1, through the BIOS stub: PS0 = $38, MMU2 saved in this bank's r14.
 tick_irq:
@@ -111,6 +210,93 @@ tick_irq:
         inc r0
         mov ticks, r0
         jmp $2142               ; the BIOS's restore-MMU2-and-iret tail
+
+; Timer0, through the BIOS stub: one step of the sample. The stub calls it on the running
+; register bank (unlike Timer1's, which switches bank and keeps MMU2 in that bank's r14 for
+; the `jmp $2142` tail), then restores MMU2 and returns itself: so this keeps every register
+; it uses and ends with `ret`.
+; It sits below $6000, in bank $20 as tick_irq does: the stub maps its bank at MMU2 only, and
+; the text box maps its own bank at MMU3 while it works. Its state and smp_start are in sound.s.
+smp_irq:
+        push r0
+        push r1
+        pushw rr2
+        mov r0, smp_state
+        cmp r0, #SMP_UP
+        br nz, .play
+        mov r1, smp_level       ; up to the middle, or straight on if a cut-short sample left it higher
+        cmp r1, #$80
+        br nc, .top
+        add r1, #SMP_RAMP
+        mov smp_level, r1
+        mov SGDA, r1
+        jmp .out
+.top:   mov r0, #SMP_PLAY
+        mov smp_state, r0
+        jmp .out
+.play:  cmp r0, #SMP_PLAY
+        br nz, .down
+        movw rr2, smp_ptr
+        mov r1, MMU4
+        push r1
+        mov r1, smp_bank
+        mov MMU4, r1
+        mov r0, @rr2
+        pop r1
+        mov MMU4, r1
+        mov r1, smp_half
+        cmp r1, #0
+        br nz, .low
+        mov r1, r0              ; the high nibble: hhhh hhhh
+        and r1, #$F0
+        swap r0
+        and r0, #$0F
+        or r0, r1
+        mov r1, #1
+        mov smp_half, r1
+        br .write
+.low:   and r0, #$0F            ; the low nibble, then on to the next byte
+        mov r1, r0
+        swap r1
+        or r0, r1
+        clr r1
+        mov smp_half, r1
+        addw rr2, #1
+        cmpw rr2, #$A000
+        br nz, .same
+        movw rr2, #$8000        ; the next memory bank
+        mov r1, smp_bank
+        inc r1
+        mov smp_bank, r1
+.same:  movw smp_ptr, rr2
+        movw rr2, smp_count
+        subw rr2, #1
+        movw smp_count, rr2
+        cmpw rr2, #0
+        br nz, .write
+        mov r1, #SMP_DOWN
+        mov smp_state, r1
+.write: mov SGDA, r0
+        mov smp_level, r0
+        br .out
+.down:  cmp r0, #SMP_DOWN
+        br nz, .out
+        mov r1, smp_level
+        sub r1, #SMP_RAMP
+        br nc, .level
+        clr r1
+.level: mov smp_level, r1
+        mov SGDA, r1
+        cmp r1, #0
+        br nz, .out
+        mov TM0C, #0            ; done: the channels are the music's again
+        clr r0
+        mov smp_state, r0
+        mov SGC, r0
+.out:   popw rr2
+        pop r1
+        pop r0
+        ret                     ; to the stub, which restores MMU2 and returns from the interrupt
 
 ; Wait for the next vblank (LCDC request), or 2 ticks if none comes.
 wait_vblank:
@@ -224,11 +410,8 @@ scene_start:
         br nz, .clrk
         mov lock, r4
         mov text_open, r4
-        mov r4, #$FF            ; no page shows this scene yet
-        movw rr0, #page_cam
-        mov r7, #8
-.pc:    mov (rr0)+, r4
-        dbnz r7, .pc
+        mov shake_t, r4
+        call redraw_all         ; no page shows this scene yet
         mov r0, (rr2)+          ; the far pointer
         mov MMU4, r0
         movw rr2, @rr2
@@ -325,9 +508,13 @@ div8:   srl r0
         ret
 
 ; Start the queued scene with the player (actor 0) at next_x, next_y, facing next_dir or,
-; if that is $FF, the way it faced.
+; if that is $FF, the way it faced; through the transition in next_fx.
 change_scene:
-        movw rr10, #actors
+        mov r0, next_fx
+        cmp r0, #0
+        br z, .go
+        call fx_out
+.go:    movw rr10, #actors
         mov r0, A_DIR(rr10)
         push r0
         movw rr2, next_scene
@@ -352,13 +539,18 @@ change_scene:
         movw next_scene, rr0
         call trig_mask
         movw trig_in, rr10
-        ret
+        jmp fx_in
 
 ; ---------------------------------------------------------------- logic (one tick)
 update: mov r0, grid_bank       ; the collision grid, for the actors' moves
         mov MMU4, r0
         call read_input
-        movw rr10, #actors
+        mov r0, shake_t         ; the shake's countdown
+        cmp r0, #0
+        br z, .calm
+        dec r0
+        mov shake_t, r0
+.calm:  movw rr10, #actors
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
         bbc r0, #0, .next       ; F_ACTIVE
@@ -2332,7 +2524,85 @@ touch_cols:                     ; P1, P2 for each column
 ; cut at the screen's edges, and its rectangle remembered. While the text box is open, an
 ; actor whose old or new rectangle reaches into it is left as it is (its old rectangle kept,
 ; to be restored once the box has closed).
+; While the screen shakes (and the text box is shut), the background is drawn first as it
+; is, then again with the camera moved by sh_x, sh_y over the part the world covers, so
+; the edge it leaves shows the background still; then the actors, moved too.
 render: call camera_follow
+        mov r0, shake_t
+        cmp r0, #0
+        br z, .plain
+        mov r0, text_open
+        cmp r0, #0
+        br z, .shake
+.plain: jmp draw_page
+.shake: call dest_page
+        mov bl_page, r4
+        clr r0
+        clr r1
+        mov r2, #SCREEN_W
+        mov r3, #SCREEN_H
+        call bg_blit
+        movw rr0, cam_x
+        push r0
+        push r1
+        movw rr0, cam_y
+        push r0
+        push r1
+        mov r4, shake_t         ; this tick's way: bit 0 across, bit 1 down
+        mov r9, r4
+        movw rr0, cam_x
+        call shake_by
+        mov sh_x, r4
+        movw cam_x, rr0
+        rr r9
+        movw rr0, cam_y
+        call shake_by
+        mov sh_y, r4
+        movw cam_y, rr0
+        call redraw_all
+        call draw_page
+        pop r1
+        pop r0
+        movw cam_y, rr0
+        pop r1
+        pop r0
+        movw cam_x, rr0
+        clr r0
+        mov sh_x, r0
+        mov sh_y, r0
+        jmp redraw_all          ; the next frame without a shake redraws it all
+
+; r4 = shake_s, negated if bit 0 of r9 is clear; rr0 = camera rr0 moved the other way.
+shake_by:
+        mov r4, shake_s
+        bbs r9, #0, .pos
+        neg r4
+        clr r2
+        com r2
+        br .sub
+.pos:   clr r2
+.sub:   mov r3, r4
+        subw rr0, rr2
+        ret
+
+; Trim screen rectangle r0 (x), r1 (y), r2 (w), r3 (h) to the part the world covers with the
+; camera moved by sh_x, sh_y (0, 0 leaves it as it is).
+shake_rect:
+        mov r4, sh_x
+        bbs r4, #7, .xn
+        add r0, r4              ; moved right: the left r4 columns are uncovered
+        sub r2, r4
+        br .y
+.xn:    add r2, r4              ; moved left: the right ones
+.y:     mov r4, sh_y
+        bbs r4, #7, .yn
+        add r1, r4              ; moved down: the top r4 rows
+        sub r3, r4
+        ret
+.yn:    add r3, r4
+        ret
+
+draw_page:
         call dest_page
         mov bl_page, r4
         movw rr12, #page_cam    ; this page's camera: (x, y) at page_cam + 4 * page
@@ -2376,7 +2646,8 @@ render: call camera_follow
         br nz, .all
         mov r1, #BOX_H          ; or above it
         mov r3, #SCREEN_H - BOX_H
-.all:   call bg_blit
+.all:   call shake_rect
+        call bg_blit
         jmp .draw
 
 .dirty: movw rr10, #actors
@@ -2590,7 +2861,8 @@ actor_pal:
         cmp r4, #0
         br nz, .set
         mov r4, #PALETTE
-.set:   mov r8, r4
+.set:   call pal_fx
+        mov r8, r4
         ret
 
 ; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
@@ -2706,7 +2978,9 @@ bg_blit:
         mov DMX2, r4
         mov r4, bl_x
         mov DMY2, r4
-        mov DMPL, #PALETTE
+        mov r4, #PALETTE
+        call pal_fx
+        mov DMPL, r4
         mov r4, bl_page
         mov DMVP, r4
         push r3

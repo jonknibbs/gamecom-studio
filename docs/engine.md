@@ -60,6 +60,26 @@ they swap. All drawing is DMA from ROM image banks.
   rectangle per page. While the camera moves, every frame redraws the screen: in the
   emulator's DMA model that still takes under a frame (`tests/scrolling.rs`: 300 pictures in
   300 frames, scrolling a 2040-pixel scene); hardware numbers wait for the calibration ROM.
+- **Screen effects** (`scr_fx`, `pal_fx`). The LCD has no palette, brightness or scroll
+  register to use: LCDC bits 5-4 move only the two middle greys, and bit 7 (display off)
+  stops vblank on the FPGA core. So every effect is a redraw. Every pen map the engine draws
+  with (the background's and each actor's DMPL) goes through `scr_fx`: 0 leaves it, 1-3 makes
+  every shade that much darker (3 is black), `FX_WHITE` makes it all white.
+  - A **scene change's transition** (TRANS before SCENEV sets `next_fx`). A fade draws both
+    pages one shade darker every `FADE_FRAMES` (4) vblanks to black, cuts, runs the new
+    scene's first tick while the screen is still black (so it fades in already set up), then
+    steps back the same way: about 20 frames. A flash draws the screen white for
+    `FLASH_FRAMES` (8) vblanks, then cuts. The game's logic waits meanwhile, and
+    `done_ticks` starts again after.
+  - A **shake** (SHAKE: `shake_t` ticks, `shake_s` pixels; the compiler follows it with a
+    WAIT as long). Each frame while it lasts and the text box is shut, `render` draws the
+    background as it is, then again with the camera moved by +/- the strength (bit 0 of the
+    ticks left picks the way across, bit 1 the way down) over the part of the screen the
+    world covers, so the edge it uncovers shows the background unmoved; then the actors,
+    moved the same. Both pages are drawn in full while it shakes, and once more after.
+  `crates/gc-studio/tests/screen.rs` checks them on the screen a frame at a time: a fade's
+  shades in order there and back, a flash's white, a cut that changes no shade, and a shake
+  moving the background and an actor together by the strength both ways, then back.
 - **DMA call.** As the BIOS blit routine does: mask every interrupt but DMA, write DMC,
   `halt`, clear the DMA request, restore the masks.
 - **Positions** are 16-bit world pixels: an actor's low bytes stay at `A_X` and `A_Y` (with a
@@ -160,7 +180,8 @@ interrupt code maps its own banks there, Sound below) and the interrupt stubs le
 alone. So the `tx_` routines, and every engine routine the text code calls (`vm_pop`,
 `vm_push`, `udiv`, `bg_blit`), must sit below `$6000`, and the text code reads no tables in
 bank `$21`; `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
-call out of `text.s` against the build. The compiler gives the text bank a new image bank's first memory
+call out of `text.s` against the build, and that both interrupt handlers (`tick_irq`, and
+`smp_irq`, which lives in `engine.s` for this) sit below `$6000`. The compiler gives the text bank a new image bank's first memory
 bank after the pictures and recordings (data takes the other half); `demo.s` and
 `vmtest.s` put it in `$2A`. Scripts, their strings, scene data and collision grids are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
@@ -305,6 +326,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 61 | NUMBER | string, least (word), most (word) | pop the starting value; a number entry under the prompt; push the number picked (Text, below) |
 | 62 | ATTACH | slot, pad mask, pad2 mask, script (word) | from now on a press of the button starts the script, owned by this thread's owner (Input, above) |
 | 63 | DETACH | slot | the button starts nothing |
+| 64 | TRANS | transition | the next scene change fades (`FX_FADE`) or flashes (`FX_FLASH`) (Drawing, above) |
+| 65 | SHAKE | ticks, pixels | the screen shakes that long, by that much; doesn't wait (Drawing, above) |
 
 Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
 banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
