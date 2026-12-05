@@ -6,9 +6,13 @@ studio itself are in `docs/`.
 
 ```text
 cargo install mdbook
-mdbook serve site        # http://localhost:3000, rebuilt as the pages change
-mdbook build site        # the static site, in site/book
+mdbook build site --open   # builds site/book and opens site/book/index.html in the browser
 ```
+
+The built book is plain files: open `site/book/index.html` directly, no server needed (links,
+pictures and search all work from disk). Run `mdbook build site` again after changing a page.
+The pages in `src/` are ordinary Markdown with relative image links, so they also read fine in
+an editor's Markdown preview without building anything.
 
 ## Checks
 
