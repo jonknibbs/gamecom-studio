@@ -3,7 +3,8 @@
 //! envelope, drawn with the mouse), recordings (WAV), Preview, the piano (a key sounds at
 //! once with the instrument being edited, through `synth.rs`; while music plays, the keys
 //! playing light up), and the piano roll (the same rows as notes, `roll.rs`: click to add,
-//! drag to move, drag the end to lengthen, right-click to delete).
+//! drag to move, drag the end to lengthen, right-click to delete), and the score (to read,
+//! `score_ui.rs`).
 
 use egui::{Color32, Key, Pos2, Rect, RichText, Sense, Stroke, TextEdit, TextStyle, Ui, vec2};
 use serde_json::Value;
@@ -45,7 +46,7 @@ pub const PIANO_LOW: u8 = 36;
 pub const PIANO_HIGH: u8 = 96;
 const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 /// The channels' colours on the piano while music plays.
-const CHANNEL_COLOURS: [Color32; 3] = [Color32::from_rgb(0x5a, 0xa8, 0xf0), Color32::from_rgb(0xf0, 0xa0, 0x40), Color32::from_rgb(0xb0, 0x90, 0xe0)];
+pub(crate) const CHANNEL_COLOURS: [Color32; 3] = [Color32::from_rgb(0x5a, 0xa8, 0xf0), Color32::from_rgb(0xf0, 0xa0, 0x40), Color32::from_rgb(0xb0, 0x90, 0xe0)];
 
 /// A MIDI note's name: 60 is C4.
 pub fn note_name(midi: u8) -> String {
@@ -136,14 +137,27 @@ pub struct MusicUi {
     pressed_at: f64,
     /// Where each key was drawn (for tests).
     pub keys: Vec<(u8, Rect)>,
-    /// The piano roll shows instead of the tracker.
-    pub roll: bool,
+    /// The view of the rows: the tracker, the piano roll or the score.
+    pub view: View,
     /// How many rows a note added in the roll lasts.
     pub roll_len: usize,
     roll_drag: Option<RollDrag>,
     /// Where the roll was drawn: its top-left (row 0, the highest key), a row's width and a
     /// key's height (for tests).
     pub roll_at: Option<(Pos2, f32, f32)>,
+    /// The playing row the score last followed.
+    pub score_follow: Option<usize>,
+    /// Noteheads the score drew, a count for each stave, and where it was drawn (for tests).
+    pub score_drawn: Vec<usize>,
+    pub score_at: Option<Rect>,
+}
+
+/// The views of the rows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    Tracker,
+    Roll,
+    Score,
 }
 
 /// A note being dragged in the roll: moved (grabbed this many rows in), or lengthened.
@@ -179,10 +193,13 @@ impl MusicUi {
             release_at: None,
             pressed_at: 0.0,
             keys: vec![],
-            roll: false,
+            view: View::Tracker,
             roll_len: 2,
             roll_drag: None,
             roll_at: None,
+            score_follow: None,
+            score_drawn: vec![],
+            score_at: None,
         }
     }
 
@@ -197,7 +214,7 @@ const WAVE_CELL: Vec2 = Vec2 { x: 10.0, y: 7.0 };
 const VOLUME_W: f32 = 320.0;
 const VOLUME_H: f32 = 96.0;
 const BACKDROP: Color32 = Color32::from_rgb(0x1c, 0x22, 0x1e);
-const BAR: Color32 = Color32::from_rgb(0x7c, 0xc4, 0x8a);
+pub(crate) const BAR: Color32 = Color32::from_rgb(0x7c, 0xc4, 0x8a);
 type Vec2 = egui::Vec2;
 
 /// Edit the file and record it (one undo step per run of the same tag).
@@ -307,17 +324,24 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     };
     egui::Panel::bottom(egui::Id::unique(("music-piano", &id))).resizable(false).show(ui, |ui| piano(ui, st, &v, is_music, playing));
     ui.horizontal(|ui| {
-        if ui.selectable_label(!st.roll, "Tracker").on_hover_text("The rows as text: exact, a row at a time").clicked() {
-            st.roll = false;
-        }
-        if ui.selectable_label(st.roll, "Piano roll").on_hover_text("The rows as notes: time across, pitch up and down").clicked() {
-            st.roll = true;
+        for (view, name, tip) in [
+            (View::Score, "Score", "The rows as a score: a stave a channel (to read; change them in the other views)"),
+            (View::Roll, "Piano roll", "The rows as notes: time across, pitch up and down"),
+            (View::Tracker, "Tracker", "The rows as text: exact, a row at a time"),
+        ] {
+            if ui.selectable_label(st.view == view, name).on_hover_text(tip).clicked() {
+                st.view = view;
+            }
         }
     });
-    if st.roll {
-        roll_view(ui, h, st, &id, &v, is_music, playing);
-    } else if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
-        action = Some(Action::Preview(r));
+    match st.view {
+        View::Roll => roll_view(ui, h, st, &id, &v, is_music, playing),
+        View::Score => crate::score_ui::view(ui, st, &id, &v, is_music, playing),
+        View::Tracker => {
+            if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
+                action = Some(Action::Preview(r));
+            }
+        }
     }
     if std::mem::take(&mut st.restart) && matches!(preview, PreviewState::Playing(_) | PreviewState::Starting(_)) {
         action = Some(Action::Preview(playing.unwrap_or(0)));

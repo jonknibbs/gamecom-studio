@@ -341,6 +341,7 @@
   ],
   "scripts": {
     "init": [
+      { "id": "e_music", "type": "sound.music", "music": "mu_saucers" },
       {
         "id": "e_s37",
         "type": "text.show",

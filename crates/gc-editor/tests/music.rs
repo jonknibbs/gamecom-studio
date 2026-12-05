@@ -418,3 +418,52 @@ fn a_tune_is_entered_moved_and_lengthened_in_the_piano_roll() {
     let q = gc_editor::preview::preview_project(h.state().project(), "mu_1", 0).unwrap();
     gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 }
+
+/// The noteheads each stave of `v` should have: a note's parts, tied, each have one.
+fn heads(v: &Value) -> Vec<usize> {
+    let m = gc_editor::score::Meter::default();
+    music::channels(v).iter().enumerate().map(|(c, rows)| gc_editor::score::staff(rows, &m, c == 2).syms.iter().filter(|s| s.note.is_some()).count()).collect()
+}
+
+/// The score: every example's music (and new music in the demo) draws, a notehead for each
+/// part of each note on every stave; while Preview plays, the score follows the row playing.
+#[test]
+fn every_examples_music_draws_on_the_score() {
+    for (ex, name, id) in [("demo", "Music 1", "mu_1"), ("platformer", "Over the Hills", "mu_hills"), ("scroller", "Long Walk", "mu_trail"), ("shmup", "Saucer Attack", "mu_saucers")] {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(ex);
+        let mut h = Harness::builder().with_size((1300.0, 860.0)).wgpu().build_eframe(|_| App::new(Some(dir)));
+        h.run();
+        if ex == "demo" {
+            create(&mut h, "+ Music");
+        } else {
+            h.get_by_label(name).click();
+            h.run();
+        }
+        h.get_by_label("Score").click();
+        h.run();
+        assert!(h.query_by_label("The score").is_some(), "{ex}");
+        let want = heads(&file(&h, id));
+        assert!(want.iter().sum::<usize>() > 10, "{ex}: {want:?}");
+        assert_eq!(h.state().music_ui().unwrap().score_drawn, want, "{ex}: every note drawn");
+        shot(&mut h, &format!("score-{ex}"));
+        if ex == "shmup" {
+            h.get_by_label("Preview").click();
+            let mut followed = vec![];
+            for _ in 0..600 {
+                h.step();
+                if let Some(r) = h.state().music_ui().unwrap().score_follow
+                    && followed.last() != Some(&r)
+                {
+                    followed.push(r);
+                }
+                if followed.len() >= 4 {
+                    break;
+                }
+            }
+            assert!(followed.len() >= 4 && followed.windows(2).all(|w| w[1] == w[0] + 1), "the score follows the rows: {followed:?}");
+            shot(&mut h, "score-playing");
+            h.get_by_label("Stop").click();
+            h.run();
+        }
+    }
+}

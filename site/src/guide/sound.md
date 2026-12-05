@@ -78,6 +78,17 @@ piano; the other channels show faintly behind it.
 **Tracker** goes back to the rows, which show what you did: each note is its row, `-` while
 it holds, and `off` where it ends.
 
+## The score
+
+The **Score** tab shows music as written music: a stave for each channel. Tone channels get
+a treble or bass clef, whichever suits their notes, and Noise gets a single line with each
+instrument as a drum at its own height (their names are above it, top to bottom). A row is a
+sixteenth note, four rows make a beat and sixteen make a bar. Notes are drawn in their
+instrument's colour, and in red if the console can't play them. While Preview plays, a line
+follows the row playing.
+
+The score is for reading for now: change the notes in the Tracker or the Piano roll.
+
 ## In the game
 
 The **Play music**, **Stop the music** and **Play a sound effect** events play them (see

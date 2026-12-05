@@ -1273,6 +1273,7 @@ fn live_watch(ui: &mut Ui, c: &mut Console) {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        crate::score_ui::add_font(ui.ctx()); // the music font, before any text is laid out
         if self.dialog.is_none() && self.import.is_none() {
             self.shortcuts(ui);
             self.paste_picture(ui);

@@ -24,6 +24,8 @@ pub mod play;
 pub mod preview;
 pub mod project;
 pub mod roll;
+pub mod score;
+pub mod score_ui;
 pub mod scene;
 pub mod script_ui;
 pub mod settings;

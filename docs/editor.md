@@ -62,6 +62,8 @@ crates/gc-editor
   roll.rs      the piano roll's notes: a channel's rows read as notes and written back
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
+  score.rs     the score: a channel's rows as a stave (note values, ties, bar rests, clefs)
+  score_ui.rs  drawing the score with Bravura (fonts/: SIL Open Font License)
   music_ui.rs  the Music and Sounds views
   preview.rs   Preview: a small cart that plays the sound as it starts, in the emulator
   audio.rs     the speakers (cpal): the emulator's 48 kHz samples at the device's rate
@@ -120,6 +122,7 @@ crates/gc-editor
 | 20 | Pictures from other programs (phase 10, milestone 8; `ux-plan.md` §3.9, the watch `editor-plan.md` §5.2 promised): a project's PNG or Aseprite file reloads when another program saves it; Open in another program, Open in Aseprite; Make it a studio sprite | done |
 | 21 | The piano, mute and solo (phase 10, milestone 9; `ux-plan.md` §2.5): a key sounds the instrument at once through `src/synth.rs` (the chip's rules, checked against the emulator), keys playing light up during Preview; Mute and Solo shape Preview | done |
 | 22 | The piano roll (phase 10, milestone 10; `ux-plan.md` §2.3): the tracker's rows as notes, click to add, drag to move or lengthen, right-click to delete; the rows stay the truth | done |
+| 23 | The score, to read (phase 10, milestone 11; `ux-plan.md` §2.3): a stave a channel with clefs, bars, ties, beams and drum names, painted with the Bravura font; the playhead follows Preview. The platformer, scroller and shmup examples have a tune each | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -385,6 +388,21 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   named where it changes or where the file named it), holds, and `off` after it unless
   another note starts there; a note put over others removes those starting under it and cuts
   short one running into it. The tracker shows exactly what the roll wrote.
+- **The score** (the Score tab; to read for now, changed in the other views): a stave for
+  each channel, one long line that scrolls. `src/score.rs` turns a channel's rows into
+  symbols: a note row and its holds are one note, `off` and empty rows are rests, each cut at
+  the bar lines and written as the longest note values that fit (tied), starting on a
+  multiple of their length or a beat and not crossing a beat unless a beat long or more; an
+  empty bar is a whole-bar rest. The meter is 4 rows a beat, 4/4 (`Meter` also does 3 or 6
+  rows a beat as 12/8). The clef is treble or bass from the channel's mean pitch; Noise is
+  one line, each instrument a drum at its own height (the lowest-pitched lowest), named
+  above it from the top. `src/score_ui.rs` paints it with Bravura (SMuFL glyphs, SIL Open
+  Font License, unmodified in `fonts/` with its licence): clef, time signature, noteheads,
+  stems, flags, beams within a beat (flat, a level for each halving), dots, ties, ledger
+  lines, and sharps and naturals in C major (once a bar). Notes take their instrument's
+  colour, red where the chip can't play them; spacing follows the notes' lengths, the same in
+  every stave so beats line up. While Preview plays, a line marks the row playing and the
+  score scrolls to follow it.
 - **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
   `gcs studio build` does; a project not saved yet asks where to put it. Enter in a New
   dialog's name field is Create.
@@ -524,7 +542,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   turns the second tone channel on, and soloing the bass while it plays plays again with
   only the bass. The piano roll: C5, D5 and E5 added by clicking, D5 dragged to F5 later, E5's
   end dragged longer, each checked in the rows and in the Tracker's cells; Undo and Redo, a
-  right-click deleting C5, and the result builds. Screenshots are `gcstudio-music-*.png`.
+  right-click deleting C5, and the result builds. The score: every example's music (and new
+  music in the demo) draws a notehead for each part of each note on every stave, and while
+  Preview plays the shmup's tune it follows the rows. Screenshots are `gcstudio-music-*.png`.
+- `src/score.rs`: rows to the score and back give the rows (as the roll writes them) for
+  the template, odd rows, every example's music and a thousand made-up channels in four
+  meters, with the stave covering every row once, no part across a bar line, each part as
+  long as its value and tied to the next; values (a five-row note is a quarter tied to a
+  sixteenth), bar rests, clefs and places on the stave.
 - `src/roll.rs`: rows read as notes and written back play the same, row by row, as the
   compiler reads them (the templates, and rows with instruments changing, empty rows, two
   offs, holds before the first note, a note on the last row, notes back to back); adding over

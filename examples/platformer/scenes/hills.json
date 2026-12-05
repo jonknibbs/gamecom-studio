@@ -104,5 +104,8 @@
         ]
       }
     }
+  },
+  "scripts": {
+    "init": [{ "id": "e_music", "type": "sound.music", "music": "mu_hills" }]
   }
 }

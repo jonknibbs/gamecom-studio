@@ -59,7 +59,9 @@ are used.
 
 ## Licence
 
-MIT. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE). The editor bundles the Bravura music font (Steinberg Media
+Technologies GmbH), unmodified, under the SIL Open Font License: see
+[`crates/gc-editor/fonts/OFL.txt`](crates/gc-editor/fonts/OFL.txt).
 
 ## Trademarks
 

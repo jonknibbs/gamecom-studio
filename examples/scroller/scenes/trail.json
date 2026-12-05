@@ -182,6 +182,7 @@
   },
   "scripts": {
     "init": [
+      { "id": "e_music", "type": "sound.music", "music": "mu_trail" },
       {
         "id": "e_t12",
         "type": "text.show",
