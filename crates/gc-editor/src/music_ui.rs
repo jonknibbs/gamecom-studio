@@ -213,7 +213,7 @@ const ROLL_GUTTER: f32 = 34.0;
 
 impl MusicUi {
     /// With Loop selection on, the rows Preview repeats, `from` to `to` (not included): from the first
-    /// note selected on the score to the end of the last, or, with none selected, the bar the
+    /// note selected (on the score or in the roll) to the end of the last, or, with none selected, the bar the
     /// cursor is in.
     pub fn loop_range(&self, v: &serde_json::Value) -> Option<(usize, usize)> {
         if !self.looping {
@@ -354,7 +354,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         }
         if is_music {
             ui.toggle_value(&mut st.metronome, "Metronome").on_hover_text("Preview clicks on every beat, higher on a bar's first (in the editor only: the game doesn't)");
-            if ui.toggle_value(&mut st.looping, "Loop selection").on_hover_text("Preview plays the notes selected on the score over and over (with none selected, the bar the cursor is in)").changed() {
+            if ui.toggle_value(&mut st.looping, "Loop selection").on_hover_text("Preview plays the notes selected (on the score or in the piano roll) over and over; with none selected, the bar the cursor is in").changed() {
                 st.restart = true;
             }
         }
@@ -1132,7 +1132,7 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
         let l = ui.label("New notes last").id;
         ui.add(egui::DragValue::new(&mut st.roll_len).range(1..=64).suffix(" rows")).labelled_by(l);
     });
-    ui.weak("Click to add a note, drag it to move it, drag its end to make it longer, right-click it to delete it.");
+    ui.weak("Click to add a note, click a note to select it (Shift for more), drag it to move it, drag its end to make it longer, right-click it to delete it.");
     if st.inst.is_none() {
         ui.colored_label(ui.visuals().error_fg_color, "Add an instrument first: a note needs one.");
     }
@@ -1176,6 +1176,10 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             }
         }
         painter.rect_filled(Rect::from_min_max(Pos2::new(x_of(rows), grid.top()), grid.max), 0.0, Color32::from_black_alpha(70));
+        // Loop selection: the rows Preview repeats, shaded.
+        if let Some((a, b)) = st.loop_range(v).filter(|_| is_music) {
+            painter.rect_filled(Rect::from_min_max(Pos2::new(x_of(a), grid.top()), Pos2::new(x_of(b), grid.bottom())), 0.0, BAR.gamma_multiply(0.12));
+        }
         // The notes: the other channels faintly, then the one edited.
         let note_rect = |n: &crate::roll::Note| {
             Rect::from_min_size(Pos2::new(x_of(n.start), y_of(n.midi)), vec2(n.len as f32 * ROLL_W, ROLL_H)).shrink2(vec2(0.5, 0.5))
@@ -1195,6 +1199,9 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             let r = note_rect(n);
             let dragged = matches!(st.roll_drag, Some(RollDrag::Move { k: j, .. } | RollDrag::Resize { k: j }) if j == k);
             painter.rect_filled(r, 2.0, if dragged { colour.gamma_multiply(0.4) } else { colour });
+            if st.score_sel.contains(&(ch, n.start)) {
+                painter.rect_stroke(r, 2.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
+            }
             if n.named
                 && let Some(i) = &n.inst
                 && r.width() > 24.0
@@ -1242,6 +1249,10 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
                 RollDrag::Move { k, .. } => {
                     if (n.start, n.midi) != (notes[k].start, notes[k].midi) {
                         edit(h, id, None, |v| crate::roll::move_note(v, ch, k, n.start, n.midi));
+                        // The selection moves with it (the same selection as the score's).
+                        for q in st.score_sel.iter_mut().filter(|q| **q == (ch, notes[k].start)) {
+                            q.1 = n.start;
+                        }
                         sound_key(st, v, n.midi, now);
                         st.release_at = Some(now + MIN_NOTE);
                     }
@@ -1256,13 +1267,28 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
         if resp.clicked()
             && let Some(p) = resp.interact_pointer_pos()
         {
+            let shift = ui.input(|i| i.modifiers.shift || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if modifiers.shift)));
             match hit(p) {
                 Some(k) => {
+                    // Select it (Shift: add it or take it away), the score's selection too.
+                    let q = (ch, notes[k].start);
+                    if !shift {
+                        st.score_sel = vec![q];
+                    } else if let Some(j) = st.score_sel.iter().position(|x| *x == q) {
+                        st.score_sel.remove(j);
+                    } else {
+                        st.score_sel.push(q);
+                    }
+                    st.cursor = q;
                     sound_key(st, v, notes[k].midi, now);
                     st.release_at = Some(now + MIN_NOTE);
                 }
                 None => {
                     let (r, m) = at(p);
+                    if r >= 0 {
+                        st.score_sel.clear();
+                        st.cursor = (ch, r as usize);
+                    }
                     if r >= 0
                         && let Some(inst) = st.inst.clone()
                     {
@@ -1279,6 +1305,7 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             && let Some(k) = hit(p)
         {
             edit(h, id, None, |v| crate::roll::delete(v, ch, k));
+            st.score_sel.retain(|q| *q != (ch, notes[k].start));
         }
         if let Some(p) = resp.hover_pos()
             && st.roll_drag.is_none()

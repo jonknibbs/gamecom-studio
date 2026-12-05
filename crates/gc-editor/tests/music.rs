@@ -17,7 +17,12 @@ fn harness() -> Harness<'static, App> {
     Harness::builder().with_size((1300.0, 860.0)).wgpu().build_eframe(|_| App::new(Some(demo)))
 }
 
+/// One render at a time: on Windows without a GPU, wgpu runs on WARP (d3d10warp.dll), which
+/// crashes when tests render side by side.
+static RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn shot(h: &mut Harness<App>, name: &str) {
+    let _one = RENDER.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(img) = h.render() {
         let _ = img.save(std::env::temp_dir().join(format!("gcstudio-music-{name}.png")));
     }
@@ -360,11 +365,15 @@ fn roll_drag(h: &mut Harness<App>, a: (f32, u8), b: (f32, u8)) {
 
 /// A click in the middle of row `r` on key `m`.
 fn roll_click(h: &mut Harness<App>, r: usize, m: u8) {
+    roll_click_with(h, r, m, Modifiers::NONE);
+}
+
+fn roll_click_with(h: &mut Harness<App>, r: usize, m: u8, mods: Modifiers) {
     let (o, w, kh) = h.state().music_ui().unwrap().roll_at.expect("the roll is showing");
     let p = Pos2::new(o.x + (r as f32 + 0.5) * w, o.y + ((gc_editor::music_ui::PIANO_HIGH - m) as f32 + 0.5) * kh);
     h.event(Event::PointerMoved(p));
-    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: mods });
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: mods });
     h.step();
     h.step();
 }
@@ -884,6 +893,53 @@ fn loop_plays_the_selection_over_and_over() {
         }
     }
     assert!(after.contains(&10) && after.contains(&11), "off: it plays on past the selection: {after:?}");
+    h.get_by_label("Stop").click();
+    h.run();
+}
+
+/// Loop selection in the piano roll: G4 clicked and E4 Shift-clicked select them (outlined,
+/// the score's selection too), and Preview loops rows 4-7; F4 clicked instead while it plays
+/// moves the loop to rows 8-9; F4 Shift-clicked again leaves nothing selected, so the bar the
+/// cursor is in loops.
+#[test]
+fn loop_plays_the_selection_in_the_piano_roll() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    h.get_by_label("Piano roll").click();
+    h.run();
+    roll_click(&mut h, 4, 67);
+    roll_click_with(&mut h, 6, 64, Modifiers::SHIFT);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 4), (0, 6)]);
+    let before = file(&h, "mu_1");
+    h.get_by_label("Loop selection").click();
+    h.get_by_label("Preview").click();
+    let rows_seen = |h: &mut Harness<App>, n: usize| {
+        let mut seen: Vec<usize> = vec![];
+        for _ in 0..3000 {
+            h.step();
+            if let Some(r) = h.state().preview().and_then(|pv| pv.row())
+                && seen.last() != Some(&r)
+            {
+                seen.push(r);
+            }
+            if seen.len() >= n {
+                break;
+            }
+        }
+        seen
+    };
+    assert_eq!(rows_seen(&mut h, 9), [4, 5, 6, 7, 4, 5, 6, 7, 4], "the notes selected in the roll, over and over");
+    shot(&mut h, "roll-loop");
+    roll_click(&mut h, 8, 65);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 8)]);
+    assert_eq!(rows_seen(&mut h, 5), [8, 9, 8, 9, 8], "F4 selected instead: its rows");
+    assert_eq!(file(&h, "mu_1"), before, "selecting changes no notes");
+    // Shift-click F4 again: nothing selected, so the cursor's bar (rows 0-15, F4's) loops.
+    roll_click_with(&mut h, 8, 65, Modifiers::SHIFT);
+    assert!(h.state().music_ui().unwrap().score_sel.is_empty());
+    assert_eq!(h.state().music_ui().unwrap().loop_range(&file(&h, "mu_1")), Some((0, 16)));
     h.get_by_label("Stop").click();
     h.run();
 }

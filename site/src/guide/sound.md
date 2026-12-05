@@ -69,9 +69,9 @@ ones play. They aren't saved: the game plays every channel.
 on the first beat of each bar. Only you hear it: the game doesn't.
 
 **Loop selection** makes Preview play part of the tune over and over, which helps while you
-work on a few bars. Select notes on the score (click one, Shift-click another) and Preview
-repeats from the first to the end of the last. With nothing selected it repeats the bar the
-cursor is in. The rows it repeats are shaded on the score. Select other notes while it plays
+work on a few bars. Select notes on the score or in the piano roll (click one, Shift-click
+another) and Preview repeats from the first to the end of the last. With nothing selected it
+repeats the bar the cursor is in. The rows it repeats are shaded. Select other notes while it plays
 and the loop moves to them.
 
 ## The piano
@@ -103,6 +103,8 @@ piano; the other channels show faintly behind it.
 - Drag a note to move it, in time and pitch.
 - Drag a note's right end to make it longer or shorter.
 - Right-click a note to delete it.
+- Click a note to select it, and Shift-click to select more. The score shares the selection,
+  and **Loop selection** repeats it.
 
 **Tracker** goes back to the rows, which show what you did: each note is its row, `-` while
 it holds, and `off` where it ends.

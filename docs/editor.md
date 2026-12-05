@@ -379,9 +379,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   that has just started on a beat puts a click (`preview::click`, 30 ms dying away in 6)
   from that frame's first sample, so the clicks keep time with the notes the engine plays.
   It can be turned on and off while Preview plays. **Loop selection** (beside it; kept
-  from file to file too): Preview plays the rows from the first note selected on the score
-  to the end of the last, over and over, or, with none selected, the bar the cursor is in
-  (`MusicUi::loop_range`), shaded on the score. The preview cart gets only those rows, set
+  from file to file too): Preview plays the rows from the first note selected (on the score
+  or in the piano roll: they share the selection and the cursor) to the end of the last, over
+  and over, or, with none selected, the bar the cursor is in (`MusicUi::loop_range`), shaded
+  on the score and in the roll. The preview cart gets only those rows, set
   to loop (`music::loop_rows`: `start_at`, so the instrument and a held note carry in, then
   cut; a channel with nothing sounding at the start begins with `off`, so its last note
   doesn't ring into it). Turning it on or off while Preview plays plays again, and so does
@@ -425,6 +426,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   as **New notes last** and played by the instrument being edited; drag a note to move it
   (a white outline shows where it will go); drag its right end to lengthen or shorten it;
   right-click it to delete it. Each is one undo step, and a note added or moved sounds.
+  Click a note to select it (outlined; Shift-click adds or takes one away); the selection is
+  the score's, which Loop selection uses, and a click on an empty place clears it and puts
+  the score's cursor there.
   Notes come from the rows (`src/roll.rs`): a note row starts one, `-` and empty rows hold
   it, `off`, the next note or the end end it. Written back, a note is its row (the instrument
   named where it changes or where the file named it), holds, and `off` after it unless
@@ -661,7 +665,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   while the music goes on (`src/preview.rs` also plays the music with it and without, and
   finds only the clicks between them, each where its beat starts); G4 and E4 selected with
   Loop selection on, Preview plays rows 4, 5, 6, 7 and 4 again, F4 selected instead while it
-  plays, rows 8, 9, 8, 9, and turned off, plays on past row 10 (`src/preview.rs` loops rows 4-7 three times and never leaves them);
+  plays, rows 8, 9, 8, 9, and turned off, plays on past row 10 (`src/preview.rs` loops rows
+  4-7 three times and never leaves them); the same selected by clicking in the piano roll
+  loops the same rows, and F4 Shift-clicked off leaves the cursor's bar to loop;
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2
