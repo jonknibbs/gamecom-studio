@@ -824,7 +824,8 @@ fn the_metronome_clicks_while_preview_plays() {
 }
 
 /// Loop selection: G4 and E4 selected (rows 4-7 of the new tune), on, Preview plays only those rows
-/// over and over; off while it plays, it plays on through the rest.
+/// over and over; F4 selected instead while it plays, it loops F4's rows; off, it plays on
+/// through the rest.
 #[test]
 fn loop_plays_the_selection_over_and_over() {
     use gc_editor::score::{Clef, position};
@@ -853,6 +854,22 @@ fn loop_plays_the_selection_over_and_over() {
     }
     assert_eq!(seen, [4, 5, 6, 7, 4, 5, 6, 7, 4], "only the selection's rows, again and again");
     shot(&mut h, "music-loop");
+    // F4 (rows 8-9) selected instead, while it plays: the loop starts again on its rows.
+    click_score(&mut h, 0, 8, position(65, Clef::Treble).0, Modifiers::NONE);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 8)]);
+    let mut moved: Vec<usize> = vec![];
+    for _ in 0..3000 {
+        h.step();
+        if let Some(r) = h.state().preview().and_then(|pv| pv.row())
+            && moved.last() != Some(&r)
+        {
+            moved.push(r);
+        }
+        if moved.len() >= 5 {
+            break;
+        }
+    }
+    assert_eq!(moved, [8, 9, 8, 9, 8], "the new selection's rows, again and again");
     h.get_by_label("Loop selection").click();
     let mut after: Vec<usize> = vec![];
     for _ in 0..3000 {
@@ -862,11 +879,11 @@ fn loop_plays_the_selection_over_and_over() {
         {
             after.push(r);
         }
-        if after.contains(&9) {
+        if after.contains(&11) {
             break;
         }
     }
-    assert!(after.contains(&8) && after.contains(&9), "off: it plays on past the selection: {after:?}");
+    assert!(after.contains(&10) && after.contains(&11), "off: it plays on past the selection: {after:?}");
     h.get_by_label("Stop").click();
     h.run();
 }

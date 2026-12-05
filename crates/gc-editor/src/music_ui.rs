@@ -148,6 +148,9 @@ pub struct MusicUi {
     pub metronome: bool,
     /// Loop selection: Preview plays the selection's rows over and over (`loop_range`).
     pub looping: bool,
+    /// The rows the loop playing repeats (None when Preview plays straight through): when
+    /// the selection's change, the loop starts again on them.
+    looped: Option<(usize, usize)>,
     /// The octave its A key plays (C4: 4).
     pub kb_octave: u8,
     /// Its keys held, and the note each started (the octave may change while held).
@@ -255,6 +258,7 @@ impl MusicUi {
             kb_piano: false,
             metronome: false,
             looping: false,
+            looped: None,
             kb_octave: 4,
             kb_down: vec![],
             release_at: None,
@@ -461,11 +465,18 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
             }
         }
     }
-    if std::mem::take(&mut st.restart) && matches!(preview, PreviewState::Playing(_) | PreviewState::Starting(_)) {
-        action = Some(match st.loop_range(&v).filter(|_| is_music) {
+    let busy = matches!(preview, PreviewState::Playing(_) | PreviewState::Starting(_));
+    let range = st.loop_range(&v).filter(|_| is_music);
+    // A loop playing, and the notes selected (or the cursor's bar) moved: loop those instead.
+    let moved = st.looping && st.looped.is_some() && range != st.looped;
+    if (std::mem::take(&mut st.restart) || moved) && busy && action.is_none() {
+        action = Some(match range {
             Some((a, b)) => Action::Preview(a, Some(b)),
             None => Action::Preview(playing.unwrap_or(0), None),
         });
+    }
+    if let Some(Action::Preview(a, to)) = action {
+        st.looped = to.map(|b| (a, b));
     }
     action
 }

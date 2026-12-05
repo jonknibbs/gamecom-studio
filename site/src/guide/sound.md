@@ -71,7 +71,8 @@ on the first beat of each bar. Only you hear it: the game doesn't.
 **Loop selection** makes Preview play part of the tune over and over, which helps while you
 work on a few bars. Select notes on the score (click one, Shift-click another) and Preview
 repeats from the first to the end of the last. With nothing selected it repeats the bar the
-cursor is in. The rows it repeats are shaded on the score.
+cursor is in. The rows it repeats are shaded on the score. Select other notes while it plays
+and the loop moves to them.
 
 ## The piano
 

@@ -384,7 +384,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   (`MusicUi::loop_range`), shaded on the score. The preview cart gets only those rows, set
   to loop (`music::loop_rows`: `start_at`, so the instrument and a held note carry in, then
   cut; a channel with nothing sounding at the start begins with `off`, so its last note
-  doesn't ring into it). Turning it on or off while Preview plays plays again.
+  doesn't ring into it). Turning it on or off while Preview plays plays again, and so does
+  selecting other notes (or moving the cursor to another bar) while a loop plays: the loop
+  starts again on the new rows (`MusicUi::looped` keeps the rows playing).
 - **The piano** (under the rows, C2 to C7): a key held down sounds the instrument being
   edited on the channel chosen (an effect's own channel) until it's let go, and at least a
   quarter of a second; a press stops Preview. It doesn't wait for the emulator:
@@ -658,8 +660,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   step; the metronome on, Preview clicks at rows 0 (higher), 4 and 8, and off, it stops
   while the music goes on (`src/preview.rs` also plays the music with it and without, and
   finds only the clicks between them, each where its beat starts); G4 and E4 selected with
-  Loop selection on, Preview plays rows 4, 5, 6, 7 and 4 again, and turned off, plays on past
-  row 8 (`src/preview.rs` loops rows 4-7 three times and never leaves them);
+  Loop selection on, Preview plays rows 4, 5, 6, 7 and 4 again, F4 selected instead while it
+  plays, rows 8, 9, 8, 9, and turned off, plays on past row 10 (`src/preview.rs` loops rows 4-7 three times and never leaves them);
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2
