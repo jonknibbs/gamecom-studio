@@ -154,31 +154,98 @@ fn pens_of(file: &str, data: &[u8]) -> Result<(Pens, Option<gc_studio::FrameSize
     gc_studio::source_pens(file, data, &Import::default())
 }
 
-/// Check a picture can be a background: a PNG at least the size of the screen (200x160),
-/// at most 2040 pixels each way, in multiples of 8 (the collision cells). A bigger one
-/// scrolls.
-fn check_background(file: &str, data: &[u8]) -> Result<(), String> {
-    if extension(file) != "png" {
-        return Err("A background is a PNG picture.".into());
-    }
-    let (pens, _) = pens_of(file, data)?;
+/// Whether a size can be a background's: the screen (200x160) or bigger, up to 2040 each
+/// way, in multiples of 8 (the collision cells). A bigger one scrolls.
+pub fn background_size_ok(w: usize, h: usize) -> bool {
     let max = gc_studio::MAX_SCENE;
-    if !(200..=max).contains(&pens.w) || !(160..=max).contains(&pens.h) || pens.w % 8 != 0 || pens.h % 8 != 0 {
-        return Err(format!(
-            "A background is 200x160 pixels (the screen) or bigger, up to {max}x{max}, in multiples of 8; this picture is {}x{}.",
-            pens.w, pens.h
-        ));
+    (200..=max).contains(&w) && (160..=max).contains(&h) && w.is_multiple_of(8) && h.is_multiple_of(8)
+}
+
+/// Check a picture (a PNG or JPEG) can be a background once `settings` (an `import` object,
+/// or null) crop and scale it.
+fn check_background(file: &str, data: &[u8], settings: &Value) -> Result<(), String> {
+    if !gc_studio::image::is_picture(file) {
+        return Err("A background is a PNG or JPEG picture.".into());
+    }
+    let img = gc_studio::image::decode_image(data)?;
+    let (w, h) = gc_studio::image::reframed_size(img.w, img.h, &import_settings(settings));
+    if !background_size_ok(w, h) {
+        let max = gc_studio::MAX_SCENE;
+        return Err(format!("A background is 200x160 pixels (the screen) or bigger, up to {max}x{max}, in multiples of 8; this picture is {w}x{h}."));
     }
     Ok(())
 }
 
-/// Add a background from a PNG file called `file` (any folder; only its name is kept).
-pub fn import_background(p: &Project, file: &str, data: &[u8]) -> Result<(Project, String), String> {
-    check_background(file, data)?;
+/// Import settings from an `import` object (or null), as the compiler reads them.
+pub fn import_settings(settings: &Value) -> Import {
+    crate::images::import_of(&json!({ "import": settings }))
+}
+
+/// Put `settings` (an `import` object; empty or null: none) into an asset's JSON.
+fn put_import(v: &mut Value, settings: &Value) {
+    match (settings.as_object(), v.as_object_mut()) {
+        (Some(m), _) if !m.is_empty() => v["import"] = settings.clone(),
+        (_, Some(o)) => {
+            o.shift_remove("import");
+        }
+        _ => {}
+    }
+}
+
+/// Add a background from a PNG or JPEG called `file` (any folder; only its name is kept),
+/// with import settings (an `import` object, or null).
+pub fn import_background(p: &Project, file: &str, data: &[u8], settings: &Value) -> Result<(Project, String), String> {
+    check_background(file, data, settings)?;
     let id = new_id(p, "bg");
-    let (src, path) = free_paths(p, "backgrounds", &stem_of(file), "png");
-    let v = json!({ "format": "gcs-background", "version": 1, "id": id, "name": name_from_file(file), "source": src });
+    let (src, path) = free_paths(p, "backgrounds", &stem_of(file), &extension(file));
+    let mut v = json!({ "format": "gcs-background", "version": 1, "id": id, "name": name_from_file(file), "source": src });
+    put_import(&mut v, settings);
     Ok((p.with_file(&src, Some(data.to_vec())).with_json(&path, &v), id))
+}
+
+/// Change a sprite's or background's import settings (and, for a background, its picture
+/// to `new` = (file name, data) if given). Scenes using a background whose size changes have
+/// their collision fitted to it.
+pub fn set_import(p: &Project, kind: Kind, id: &str, settings: &Value, new: Option<(&str, &[u8])>) -> Result<Project, String> {
+    let Some(a) = find(p, kind, id) else { return Err("It's gone.".into()) };
+    let before = (kind == Kind::Background).then(|| model::background_size(p, id));
+    let mut np = p.clone();
+    let mut v = a.v.clone();
+    if let Some((file, data)) = new {
+        if kind == Kind::Background {
+            check_background(file, data, settings)?;
+        }
+        let old = a.source().to_owned();
+        let ext = extension(file);
+        let src = if extension(&old) == ext {
+            old.clone()
+        } else {
+            let stem = old.rsplit_once('.').map_or(old.as_str(), |(s, _)| s).rsplit('/').next().unwrap_or("picture").to_owned();
+            np = np.with_file(&old, None);
+            (1..)
+                .map(|n| if n == 1 { format!("{}/{stem}.{ext}", kind.dir()) } else { format!("{}/{stem}_{n}.{ext}", kind.dir()) })
+                .find(|f| !np.files.contains_key(f))
+                .unwrap()
+        };
+        np = np.with_file(&src, Some(data.to_vec()));
+        v["source"] = src.into();
+    } else if kind == Kind::Background {
+        let data = p.files.get(a.source()).ok_or("The picture is missing.")?;
+        check_background(a.source(), data, settings)?;
+    }
+    put_import(&mut v, settings);
+    np = np.with_json(&a.path, &v);
+    if let Some(before) = before {
+        let (w, h) = model::background_size(&np, id);
+        if (w, h) != before {
+            for s in scenes(&np) {
+                if s.scene["background"] == id {
+                    np = model::update_scene(&np, s.id(), |sc| model::fit_collision(sc, w / 8, h / 8));
+                }
+            }
+        }
+    }
+    Ok(np)
 }
 
 /// The frame size a PNG sheet probably uses: square frames as tall as the picture when they
@@ -216,7 +283,7 @@ pub const MAX_FRAMES: usize = 64;
 
 /// Add a sprite from a PNG sheet (cut into `frame`-sized cells: every drawn cell becomes a
 /// frame of "idle") or an Aseprite file (its tags become animations; see `anims_from_ase`).
-pub fn import_sprite(p: &Project, file: &str, data: &[u8], frame: (usize, usize)) -> Result<(Project, String), String> {
+pub fn import_sprite(p: &Project, file: &str, data: &[u8], frame: (usize, usize), settings: &Value) -> Result<(Project, String), String> {
     let ext = extension(file);
     let (animations, size) = match ext.as_str() {
         "aseprite" | "ase" => {
@@ -225,7 +292,7 @@ pub fn import_sprite(p: &Project, file: &str, data: &[u8], frame: (usize, usize)
             (anims_from_ase(&ase), (ase.w, ase.h))
         }
         "png" => {
-            let (pens, _) = pens_of(file, data)?;
+            let (pens, _) = gc_studio::source_pens(file, data, &import_settings(settings))?;
             let (fw, fh) = frame;
             if fw == 0 || fh == 0 || fw > pens.w || fh > pens.h {
                 return Err(format!("Frames of {fw}x{fh} don't fit in this {}x{} picture.", pens.w, pens.h));
@@ -242,7 +309,7 @@ pub fn import_sprite(p: &Project, file: &str, data: &[u8], frame: (usize, usize)
     };
     let id = new_id(p, "sp");
     let (src, path) = free_paths(p, "sprites", &stem_of(file), &ext);
-    let v = json!({
+    let mut v = json!({
         "format": "gcs-sprite",
         "version": 1,
         "id": id,
@@ -251,6 +318,7 @@ pub fn import_sprite(p: &Project, file: &str, data: &[u8], frame: (usize, usize)
         "hitbox": default_hitbox(size.0, size.1),
         "animations": animations,
     });
+    put_import(&mut v, settings);
     Ok((p.with_file(&src, Some(data.to_vec())).with_json(&path, &v), id))
 }
 
@@ -345,7 +413,7 @@ fn ordered(mut sets: Map<String, Value>) -> Map<String, Value> {
 pub fn replace_source(p: &Project, kind: Kind, id: &str, file: &str, data: &[u8]) -> Result<Project, String> {
     let Some(a) = find(p, kind, id) else { return Err("It's gone.".into()) };
     match kind {
-        Kind::Background => check_background(file, data)?,
+        Kind::Background => check_background(file, data, &a.v["import"])?,
         Kind::Sprite => {
             if is_aseprite(a.source()) != is_aseprite(file) {
                 return Err(if is_aseprite(a.source()) {
@@ -789,10 +857,10 @@ mod tests {
     #[test]
     fn imports_a_background_and_uses_it() {
         let p = blank_project("T");
-        let e = import_background(&p, "big.png", &bg_png(100, 80)).unwrap_err();
+        let e = import_background(&p, "big.png", &bg_png(100, 80), &Value::Null).unwrap_err();
         assert!(e.contains("200x160") && e.contains("100x80"), "{e}");
-        assert!(import_background(&p, "x.aseprite", &[]).is_err());
-        let (p, id) = import_background(&p, "C:/pics/Room.png", &bg_png(200, 160)).unwrap();
+        assert!(import_background(&p, "x.aseprite", &[], &Value::Null).is_err());
+        let (p, id) = import_background(&p, "C:/pics/Room.png", &bg_png(200, 160), &Value::Null).unwrap();
         let a = find(&p, Kind::Background, &id).unwrap();
         assert_eq!((a.path.as_str(), a.source(), a.name()), ("backgrounds/room_2.json", "backgrounds/room_2.png", "Room"));
         let p = model::update_scene(&p, "sc_start", |s| s["background"] = id.clone().into());
@@ -810,11 +878,40 @@ mod tests {
     }
 
     #[test]
+    fn import_settings_crop_scale_and_refit_scenes() {
+        let p = blank_project("T");
+        // A 100x80 picture can be a background once scaled to the screen.
+        let s = json!({ "size": { "w": 200, "h": 160 } });
+        let (p, id) = import_background(&p, "small.png", &bg_png(100, 80), &s).unwrap();
+        assert_eq!(model::background_size(&p, &id), (200, 160));
+        assert_eq!(find(&p, Kind::Background, &id).unwrap().v["import"], s);
+        let p = model::update_scene(&p, "sc_start", |sc| sc["background"] = id.clone().into());
+        build(&p);
+        // Made bigger, the scene's collision grows with it (new cells open).
+        let p = set_import(&p, Kind::Background, &id, &json!({ "size": { "w": 400, "h": 320 } }), None).unwrap();
+        assert_eq!(model::background_size(&p, &id), (400, 320));
+        let sc = model::scene_by_id(&p, "sc_start").unwrap().scene;
+        assert_eq!((sc["collision"].as_array().unwrap().len(), sc["collision"][0].as_str().unwrap().len()), (40, 50));
+        build(&p);
+        // A size that can't be a background is refused; no settings goes back to the picture's.
+        assert!(set_import(&p, Kind::Background, &id, &json!({ "size": { "w": 201, "h": 160 } }), None).unwrap_err().contains("201x160"));
+        assert!(set_import(&p, Kind::Background, &id, &Value::Null, None).unwrap_err().contains("100x80"));
+        // A new picture of another type takes a new file, and the old one goes.
+        let jpg = include_bytes!("../../gc-studio/testdata/two-tone.jpg");
+        let p = set_import(&p, Kind::Background, &id, &json!({ "size": { "w": 200, "h": 160 } }), Some(("photo.jpg", jpg))).unwrap();
+        let a = find(&p, Kind::Background, &id).unwrap();
+        assert_eq!(a.source(), "backgrounds/small.jpg");
+        assert!(!p.files.contains_key("backgrounds/small.png"));
+        assert_eq!(model::background_size(&p, &id), (200, 160));
+        build(&p);
+    }
+
+    #[test]
     fn imports_a_png_sheet_as_drawn_cells() {
         let p = blank_project("T");
-        assert!(import_sprite(&p, "s.png", &sheet(3), (100, 12)).unwrap_err().contains("don't fit"));
-        assert!(import_sprite(&p, "s.png", &encode_png(&Pens::new(16, 16), true), (16, 16)).unwrap_err().contains("Nothing"));
-        let (p, id) = import_sprite(&p, "bat.png", &sheet(3), (8, 12)).unwrap();
+        assert!(import_sprite(&p, "s.png", &sheet(3), (100, 12), &Value::Null).unwrap_err().contains("don't fit"));
+        assert!(import_sprite(&p, "s.png", &encode_png(&Pens::new(16, 16), true), (16, 16), &Value::Null).unwrap_err().contains("Nothing"));
+        let (p, id) = import_sprite(&p, "bat.png", &sheet(3), (8, 12), &Value::Null).unwrap();
         let s = find(&p, Kind::Sprite, &id).unwrap();
         let f = frames(&s.v, "idle", "all");
         assert_eq!(f.len(), 3, "the empty fourth cell is left out");
@@ -837,7 +934,7 @@ mod tests {
     fn imports_aseprite_tags_as_animations() {
         let p = blank_project("T");
         let data = ase(&[("Walk Down", 0, 1), ("walk_up", 2, 3), ("walk_side", 4, 5), ("hurt", 6, 6), ("jump_left", 7, 7)], 8);
-        let (p, id) = import_sprite(&p, "hero2.aseprite", &data, (0, 0)).unwrap();
+        let (p, id) = import_sprite(&p, "hero2.aseprite", &data, (0, 0), &Value::Null).unwrap();
         let s = find(&p, Kind::Sprite, &id).unwrap();
         assert_eq!(anim_names(&s.v), ["idle", "walk", "hurt", "jump_left"], "jump has only a left set: its own animation");
         assert_eq!(sets_of(&s.v["animations"]["walk"]), ["down", "up", "side"]);
@@ -847,7 +944,7 @@ mod tests {
         build(&p);
 
         // No tags: every frame is idle.
-        let (p, id) = import_sprite(&p, "torch.ase", &ase(&[], 3), (0, 0)).unwrap();
+        let (p, id) = import_sprite(&p, "torch.ase", &ase(&[], 3), (0, 0), &Value::Null).unwrap();
         let s = find(&p, Kind::Sprite, &id).unwrap();
         assert_eq!(anim_names(&s.v), ["idle"]);
         assert_eq!(frames(&s.v, "idle", "all").len(), 3);

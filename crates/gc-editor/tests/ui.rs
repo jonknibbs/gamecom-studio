@@ -454,14 +454,21 @@ fn edits_a_sprite_and_imports_pictures() {
     stripes.px.iter_mut().enumerate().for_each(|(i, v)| *v = (i / 3 % 4) as u8);
     h.state_mut().import(Kind::Background, "stripes.png", gc_studio::image::encode_png(&stripes, false));
     h.run();
+    // The import window comes first; a screen-sized picture is used as it is.
+    assert!(h.state().import_ui().is_some());
+    assert_eq!(h.state().import_ui().unwrap().size, gc_editor::import_ui::Size::Own);
+    shot(&mut h, "14-import-window");
+    h.get_by_label("Import").click();
+    h.run();
+    assert!(h.state().import_ui().is_none());
     assert_eq!(h.state().view(), "background:bg_1");
-    shot(&mut h, "14-background");
+    shot(&mut h, "14b-background");
     h.get_by_label("Delete background").click();
     h.run();
     assert_eq!(h.state().view(), "world");
     assert!(!h.state().project().files.contains_key("backgrounds/stripes.png"));
 
-    // A PNG sprite asks for its frame size first.
+    // A PNG sprite opens the import window, which asks for its frame size.
     let mut blocks = gc_studio::image::Pens::new(32, 16);
     blocks.px.iter_mut().enumerate().for_each(|(i, v)| *v = if i % 32 % 16 > 2 { 3 } else { 0 });
     h.state_mut().import(Kind::Sprite, "blocks.png", gc_studio::image::encode_png(&blocks, true));

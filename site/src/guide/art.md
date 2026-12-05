@@ -6,15 +6,33 @@ look beside the picture as you drew it.
 
 ## Backgrounds
 
-**+ Background** imports a PNG. A background of 200 by 160 fills the screen; a larger one,
-up to 2040 pixels each way in multiples of 8, makes a scene that scrolls. Pick a scene's
-background in its inspector.
+**+ Background** imports a PNG or a JPEG (a photo works), or paste a picture with Ctrl+V.
+Before anything is added, the **import window** shows the picture beside how the Game.com
+will show it, and both change as you adjust it:
+
+- **Size**: one screen (200 by 160), the picture's own size, or another size up to 2040
+  pixels each way in multiples of 8, which makes a scene that scrolls.
+- **Fit**: **Crop to fill** uses part of the picture in the screen's shape: drag the yellow
+  frame to move it and its corner to size it. **Fit with bars** uses all of it, with bars of
+  a shade round it; **Stretch** stretches it. **Scaling** is smooth for photos and sharp for
+  pixel art.
+- **Shades**: the bar shows the picture's pixels by brightness, dark on the left, coloured
+  by the shade each becomes. Drag the three marks to choose where each shade starts; **Auto**
+  gives each shade about a quarter of the picture.
+- **Brightness**, **contrast**, **gamma**, **sharpen** and **invert**, and **dithering**
+  (a regular pattern, scattered dots, or Atkinson's lighter dots) with its strength.
+- **Photo**, **Drawing** and **Pixel art** set these to a good start.
+- **Compare** splits the result with the picture; drag the line to move it.
+
+The picture is kept in the project as it was, with these settings, so **Adjust the
+picture...** in the background's view opens the window again to change them. **Replace
+picture...** opens it with a new picture. Pick a scene's background in its inspector.
 
 ## Shades
 
 A picture with 4 colours or fewer maps each colour to a shade, and you can change which
-colour gets which. A picture with more colours is turned into shades by brightness, with
-settings for **dithering**, brightness and contrast. Sprites have the same settings.
+colour gets which in its view. A picture with more colours is turned into shades in the
+import window, as above. Sprites have the same settings.
 
 In sprites, see-through pixels become the lightest shade, and the lightest shade isn't
 drawn: the background shows through it.
@@ -24,8 +42,8 @@ drawn: the background shows through it.
 A **sprite** is the picture of an actor: every frame of every animation it has.
 **+ Sprite** imports either:
 
-- **A PNG sheet**: frames in a grid. The editor asks for the frame size, and every cell with
-  something drawn in it becomes a frame of the `idle` animation.
+- **A PNG sheet**: frames in a grid. The import window asks for the frame size, and every
+  cell with something drawn in it becomes a frame of the `idle` animation.
 - **An Aseprite file**: each tag becomes an animation, with the frames' durations. Tags named
   `walk_down`, `walk_up` and `walk_side` make one `walk` animation with three facings.
 

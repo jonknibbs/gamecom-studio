@@ -147,7 +147,7 @@ pub fn frame_rect(frame: &Value, pic: &Picture) -> (usize, usize, usize, usize) 
 /// (as `gc_studio::source_pens` lays them out).
 fn original(path: &str, data: &[u8]) -> Result<Rgba, String> {
     if !crate::assets::is_aseprite(path) {
-        return gc_studio::image::decode_png(data);
+        return gc_studio::image::decode_image(data);
     }
     let ase = gc_studio::aseprite::decode(data)?;
     let n = ase.frames.len();

@@ -11,6 +11,7 @@ use crate::audio::Output;
 use crate::config::Config;
 use crate::history::History;
 use crate::images::Images;
+use crate::import_ui::{ImportUi, Outcome, Request, Target};
 use crate::music_ui::{MusicUi, PreviewState};
 use crate::play::{BiosChoice, Console, KEYS, watch_list};
 use crate::preview::Preview;
@@ -42,17 +43,6 @@ enum Dialog {
     NewSound(bool, String),
     /// Replacing the project would lose unsaved changes: ask first.
     Discard(Project, Option<PathBuf>),
-    /// A PNG sheet to import as a sprite: the size of its frames.
-    SpriteSheet(Sheet),
-}
-
-/// A PNG on its way to being a sprite.
-struct Sheet {
-    file: String,
-    data: Vec<u8>,
-    pens: gc_studio::image::Pens,
-    w: usize,
-    h: usize,
 }
 
 /// What a dialog's button does once the dialog is closed.
@@ -89,6 +79,8 @@ pub struct App {
     config: Config,
     note: String,
     dialog: Option<Dialog>,
+    /// The import window, while it's open.
+    import: Option<ImportUi>,
 }
 
 impl App {
@@ -118,6 +110,7 @@ impl App {
             config,
             note: "A new game: one room and the player. Press Play to try it.".into(),
             dialog: None,
+            import: None,
         };
         if let Some(dir) = open.or_else(|| app.config.last_project.clone()) {
             match read_folder(&dir) {
@@ -199,25 +192,98 @@ impl App {
         self.background_ui.as_ref()
     }
 
-    /// Import a picture as a sprite or background, as if picked in the file dialog: a
-    /// background or an Aseprite sprite is added and opened; a PNG sprite first asks for the
-    /// size of its frames.
+    /// Import a picture as a sprite or background, as if picked in the file dialog: an
+    /// Aseprite sprite is added and opened; a PNG or JPEG opens the import window first.
     pub fn import(&mut self, kind: Kind, file: &str, data: Vec<u8>) {
-        if kind == Kind::Sprite && !assets::is_aseprite(file) {
-            match gc_studio::source_pens(file, &data, &Default::default()) {
-                Ok((pens, _)) => {
-                    let (w, h) = assets::guess_frame(pens.w, pens.h);
-                    self.dialog = Some(Dialog::SpriteSheet(Sheet { file: file.to_owned(), data, pens, w, h }));
-                }
-                Err(e) => self.note = format!("Couldn't import {file}: {e}"),
-            }
+        if kind == Kind::Sprite && assets::is_aseprite(file) {
+            let done = assets::import_sprite(self.project(), file, &data, (0, 0), &serde_json::Value::Null);
+            self.imported(kind, file, done);
             return;
         }
-        let done = match kind {
-            Kind::Sprite => assets::import_sprite(self.project(), file, &data, (0, 0)),
-            Kind::Background => assets::import_background(self.project(), file, &data),
+        match ImportUi::open(kind, Target::New, file, data, Default::default(), None) {
+            Ok(w) => self.import = Some(w),
+            Err(e) => self.note = format!("Couldn't import {file}: {e}"),
+        }
+    }
+
+    /// The import window, while it's open.
+    pub fn import_ui(&self) -> Option<&ImportUi> {
+        self.import.as_ref()
+    }
+
+    pub fn import_ui_mut(&mut self) -> Option<&mut ImportUi> {
+        self.import.as_mut()
+    }
+
+    /// Open the import window as a picture's view asked.
+    pub fn open_import(&mut self, r: Request) {
+        let Some(a) = assets::find(self.project(), r.kind, match &r.target {
+            Target::Adjust(id) | Target::Replace(id) => id,
+            Target::New => return,
+        }) else {
+            return;
         };
-        self.imported(kind, file, done);
+        let mut settings = a.v["import"].as_object().cloned().unwrap_or_default();
+        let (file, data, want) = match r.file {
+            Some((f, d)) => {
+                // A new picture: keep the adjustments and the background's size, not the crop.
+                for k in ["crop", "colourOrder"] {
+                    settings.remove(k);
+                }
+                let want = (r.kind == Kind::Background).then(|| model::background_size(self.project(), a.id()));
+                (f, d, want)
+            }
+            None => {
+                let src = a.source().to_owned();
+                let Some(d) = self.project().files.get(&src) else { return };
+                (src, d.to_vec(), None)
+            }
+        };
+        match ImportUi::open(r.kind, r.target, &file, data, settings, want) {
+            Ok(w) => self.import = Some(w),
+            Err(e) => self.note = format!("Couldn't open {file}: {e}"),
+        }
+    }
+
+    fn import_window(&mut self, ui: &mut Ui) {
+        let Some(w) = &mut self.import else { return };
+        let p = self.history.present.clone();
+        let mut done = None;
+        egui::Modal::new(egui::Id::unique("import-window")).show(ui.ctx(), |ui| {
+            ui.set_width(830.0);
+            done = w.show(ui, &p, &mut self.images);
+        });
+        match done {
+            Some(Outcome::Done(np, note, open)) => {
+                let kind = w.kind;
+                self.import = None;
+                self.history.apply(np, None);
+                self.note = note;
+                if let Some(id) = open {
+                    self.go(match kind {
+                        Kind::Sprite => View::Sprite(id),
+                        Kind::Background => View::Background(id),
+                    });
+                }
+            }
+            Some(Outcome::Cancel) => self.import = None,
+            None => {}
+        }
+    }
+
+    /// A picture pasted (Ctrl+V with a picture on the clipboard) opens the import window:
+    /// as a sprite in a sprite's view, else as a background.
+    fn paste_picture(&mut self, ui: &Ui) {
+        let pasted = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::PasteImage(img) => Some(img.clone()),
+                _ => None,
+            })
+        });
+        let Some(img) = pasted else { return };
+        let rgba = gc_studio::image::Rgba { w: img.size[0], h: img.size[1], px: img.pixels.iter().map(|c| c.to_srgba_unmultiplied()).collect() };
+        let kind = if matches!(self.view, View::Sprite(_)) { Kind::Sprite } else { Kind::Background };
+        self.import(kind, "pasted picture.png", gc_studio::image::encode_rgba(&rgba));
     }
 
     fn imported(&mut self, kind: Kind, file: &str, done: Result<(Project, String), String>) {
@@ -237,7 +303,7 @@ impl App {
     fn pick_import(&mut self, kind: Kind) {
         let (title, exts): (&str, &[&str]) = match kind {
             Kind::Sprite => ("Import a sprite (PNG or Aseprite)", &["png", "aseprite", "ase"]),
-            Kind::Background => ("Import a background (a PNG: 200x160, or bigger to scroll)", &["png"]),
+            Kind::Background => ("Import a background (a PNG or JPEG)", &["png", "jpg", "jpeg"]),
         };
         match assets_ui::pick_file(title, exts) {
             Some(Ok((name, data))) => self.import(kind, &name, data),
@@ -284,6 +350,7 @@ impl App {
         self.sprite_ui = None;
         self.background_ui = None;
         self.music_ui = None;
+        self.import = None;
         self.scripts = ScriptUi::default();
         self.console = None;
         self.stop_preview();
@@ -784,33 +851,6 @@ impl App {
                         }
                     });
                 }
-                Dialog::SpriteSheet(sh) => {
-                    ui.heading("Import a sprite");
-                    ui.label(format!("{}: {}x{} pixels. How big is each frame?", sh.file, sh.pens.w, sh.pens.h));
-                    ui.horizontal(|ui| {
-                        let lw = ui.label("Width").id;
-                        ui.add(egui::DragValue::new(&mut sh.w).range(1..=sh.pens.w)).labelled_by(lw);
-                        let lh = ui.label("Height").id;
-                        ui.add(egui::DragValue::new(&mut sh.h).range(1..=sh.pens.h)).labelled_by(lh);
-                    });
-                    let n = assets::drawn_cells(&sh.pens, sh.w, sh.h).len();
-                    ui.weak(format!(
-                        "{n} frame(s) have something drawn in them. They play in order as \"idle\"; make other animations from them in the sprite's view."
-                    ));
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(n > 0, egui::Button::new("Import")).clicked() {
-                            action = Some(Box::new(|app: &mut App| {
-                                if let Some(Dialog::SpriteSheet(sh)) = app.dialog.take() {
-                                    let done = assets::import_sprite(app.project(), &sh.file, &sh.data, (sh.w, sh.h));
-                                    app.imported(Kind::Sprite, &sh.file, done);
-                                }
-                            }));
-                        }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
-                }
                 Dialog::Discard(..) => {
                     ui.heading("Unsaved changes");
                     ui.label("Your changes since the last save will be lost.");
@@ -830,7 +870,7 @@ impl App {
             }
         });
         if let Some(a) = action {
-            let keep = matches!(self.dialog, Some(Dialog::Discard(..) | Dialog::SpriteSheet(..)));
+            let keep = matches!(self.dialog, Some(Dialog::Discard(..)));
             if !keep {
                 self.dialog = None;
             }
@@ -930,8 +970,9 @@ fn live_watch(ui: &mut Ui, c: &mut Console) {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        if self.dialog.is_none() {
+        if self.dialog.is_none() && self.import.is_none() {
             self.shortcuts(ui);
+            self.paste_picture(ui);
         }
         self.build_when_idle(ui);
         self.run_preview(ui);
@@ -967,6 +1008,8 @@ impl eframe::App for App {
                     if let Some(note) = assets_ui::sprite(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
                         self.note = note;
                         self.go(View::World);
+                    } else if let Some(r) = st.open_import.take() {
+                        self.open_import(r);
                     }
                 }
                 View::Background(id) => {
@@ -974,6 +1017,8 @@ impl eframe::App for App {
                     if let Some(note) = assets_ui::background(ui, &mut self.history, &mut self.images, st) {
                         self.note = note;
                         self.go(View::World);
+                    } else if let Some(r) = st.open_import.take() {
+                        self.open_import(r);
                     }
                 }
                 View::Music(id) => {
@@ -1007,6 +1052,7 @@ impl eframe::App for App {
             }
         });
         self.dialogs(ui);
+        self.import_window(ui);
         // A deleted scene or script (or one gone after undo) sends the view back to the world.
         let gone = match &self.view {
             View::Scene(id) => model::scene_by_id(self.project(), id).is_none(),

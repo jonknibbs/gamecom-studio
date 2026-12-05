@@ -282,7 +282,7 @@ pub type FrameSize = (usize, usize, usize);
 /// draws scenes from this, so it shows what the cart will.
 pub fn source_pens(path: &str, data: &[u8], import: &image::Import) -> Result<(Pens, Option<FrameSize>), String> {
     if !(path.ends_with(".aseprite") || path.ends_with(".ase")) {
-        return Ok((image::to_pens(&image::decode_png(data)?, import)?, None));
+        return Ok((image::to_pens(&image::decode_image(data)?, import)?, None));
     }
     let ase = aseprite::decode(data)?;
     let n = ase.frames.len();
@@ -514,7 +514,7 @@ fn names(p: &Project, r: &mut Report) -> Names {
 
 fn load_pens(files: &dyn Files, path: &str, import: &image::Import) -> Result<Pens, String> {
     let data = files.read(path).map_err(|e| format!("{path}: {e}"))?;
-    let rgba = image::decode_png(&data).map_err(|e| format!("{path}: {e}"))?;
+    let rgba = image::decode_image(&data).map_err(|e| format!("{path}: {e}"))?;
     image::to_pens(&rgba, import).map_err(|e| format!("{path}: {e}"))
 }
 

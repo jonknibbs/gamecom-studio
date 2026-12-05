@@ -12,6 +12,7 @@ pub mod events;
 pub mod expr;
 pub mod history;
 pub mod images;
+pub mod import_ui;
 pub mod model;
 pub mod music;
 pub mod music_ui;

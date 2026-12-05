@@ -7,6 +7,7 @@ use gc_editor::model::{add_actor, update_scene};
 use gc_editor::play::{BiosChoice, Console};
 use gc_editor::template::blank_project;
 use gc_studio::image::{Import, Pens, decode_png, encode_png};
+use serde_json::Value;
 
 const W: usize = 200;
 
@@ -38,7 +39,7 @@ fn sheet() -> Pens {
 fn imported_pictures_show_on_the_console_as_in_the_editor() {
     let p = blank_project("Pictures");
     let bg_png = encode_png(&background(), false);
-    let (p, bg) = assets::import_background(&p, "stripes.png", &bg_png).unwrap();
+    let (p, bg) = assets::import_background(&p, "stripes.png", &bg_png, &Value::Null).unwrap();
     // Reverse the shades: the darkest colour becomes pen 0 and so on.
     let mut cols = assets::colours(&decode_png(&bg_png).unwrap());
     let before = gc_studio::source_pens("x.png", &bg_png, &Import::default()).unwrap().0;
@@ -56,7 +57,7 @@ fn imported_pictures_show_on_the_console_as_in_the_editor() {
         s["collision"] = serde_json::json!(vec![".".repeat(25); 20]);
     });
 
-    let (p, sp) = assets::import_sprite(&p, "blocks.png", &encode_png(&sheet(), true), (8, 12)).unwrap();
+    let (p, sp) = assets::import_sprite(&p, "blocks.png", &encode_png(&sheet(), true), (8, 12), &Value::Null).unwrap();
     let (p, _) = add_actor(&p, "sc_start", &sp, 40, 60);
 
     // What the editor shows: the background as converted with its settings.
@@ -105,4 +106,63 @@ fn imported_pictures_show_on_the_console_as_in_the_editor() {
         seen[which[0]] = true;
     }
     assert_eq!(seen, [true, true], "the animation plays");
+}
+
+/// A 400x300 "photo": smooth gradients, a bright disc and a little noise, so it has far
+/// more than 4 colours and the window's adjustments apply.
+pub fn photo() -> gc_studio::image::Rgba {
+    let (w, h) = (400usize, 300usize);
+    let mut seed = 12345u32;
+    let px = (0..w * h)
+        .map(|i| {
+            let (x, y) = ((i % w) as f32, (i / w) as f32);
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let noise = (seed >> 16) % 20;
+            let d = ((x - 260.0).powi(2) + (y - 120.0).powi(2)).sqrt();
+            let disc = if d < 60.0 { 90.0 } else { 0.0 };
+            let v = (x / w as f32 * 120.0 + y / h as f32 * 60.0 + disc + noise as f32).min(255.0) as u8;
+            [v, (v as u16 * 9 / 10) as u8, (v as u16 * 7 / 10) as u8, 255]
+        })
+        .collect();
+    gc_studio::image::Rgba { w, h, px }
+}
+
+#[test]
+fn a_photo_shows_on_the_console_as_the_import_window_showed_it() {
+    use gc_editor::import_ui::{ImportUi, Outcome, Target};
+    let p = blank_project("Photo");
+    let png = gc_studio::image::encode_rgba(&photo());
+    let mut w = ImportUi::open(Kind::Background, Target::New, "C:/pics/forest.png", png, Default::default(), None).unwrap();
+    // Cropped to the screen's shape: 375x300 from the middle, scaled to 200x160.
+    assert_eq!(w.settings["crop"], serde_json::json!({ "x": 12, "y": 0, "w": 375, "h": 300 }));
+    assert_eq!(w.settings["size"], serde_json::json!({ "w": 200, "h": 160 }));
+    assert!(!w.few_colours());
+    w.preset("photo");
+    assert_eq!(w.settings["dither"], "diffusion");
+    assert!(w.settings["levels"].is_array());
+    let shown = w.pens().as_ref().clone().unwrap();
+    assert!((0..4).all(|pen| shown.px.contains(&pen)), "every shade is used");
+    let Outcome::Done(p, _, Some(bg)) = w.finish(&p).unwrap() else { panic!("not done") };
+    let p = update_scene(&p, "sc_start", |s| {
+        s["background"] = bg.clone().into();
+        s["collision"] = serde_json::json!(vec![".".repeat(25); 20]);
+    });
+
+    let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    let bios = BiosChoice::find(None);
+    let mut c = Console::new(&bios, &b.rom).unwrap();
+    while !c.launched() {
+        c.launch_step();
+    }
+    for _ in 0..10 {
+        c.frame();
+    }
+    let pal = gc_core::system::lcd_palette(c.sys.peek(gc_core::regs::LCDC));
+    let fb = c.sys.framebuffer();
+    // Away from the player (at 100, 86).
+    for y in 100..160 {
+        for x in 0..W {
+            assert_eq!(fb[y * W + x], pal[shown.at(x, y) as usize], "background pixel ({x},{y})");
+        }
+    }
 }

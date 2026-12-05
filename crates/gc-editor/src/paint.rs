@@ -172,7 +172,8 @@ pub fn can_draw(source: &str) -> bool {
 /// Save drawn pens into the picture's PNG. Each pen keeps the colour the picture had for it
 /// (pens it had none for get a grey), the import settings pin the four colours to their pens,
 /// and a picture of more colours becomes one of four. In a sprite, pen 0 is see-through if
-/// the picture had see-through pixels, else its colour.
+/// the picture had see-through pixels, else its colour. A cropped or scaled picture, or a
+/// JPEG, becomes a PNG of the drawn pens with no import settings but the colours.
 pub fn save(p: &Project, kind: Kind, id: &str, pens: &Pens) -> Result<Project, String> {
     let a = assets::find(p, kind, id).ok_or("It's gone.")?;
     let source = a.source().to_owned();
@@ -180,14 +181,15 @@ pub fn save(p: &Project, kind: Kind, id: &str, pens: &Pens) -> Result<Project, S
         return Err("Drawing saves PNG pictures; this one is an Aseprite file.".into());
     }
     let data = p.files.get(&source).ok_or_else(|| format!("{source} is missing"))?;
-    let orig = gc_studio::image::decode_png(data)?;
+    let orig = gc_studio::image::decode_image(data)?;
     let import = crate::images::import_of(&a.v);
     let now = gc_studio::image::to_pens(&orig, &import)?;
     if (now.w, now.h) != (pens.w, pens.h) {
         return Err("The picture changed size.".into());
     }
-    // Each pen's colour, as the picture has it now, when it maps colours to pens exactly.
-    let exact = assets::colours(&orig).len() <= 4 || !import.colour_order.is_empty();
+    // Each pen's colour, as the picture has it now, when it maps colours to pens exactly
+    // (and pixel for pixel: not cropped or scaled).
+    let exact = (assets::colours(&orig).len() <= 4 || !import.colour_order.is_empty()) && !import.reframes();
     let mut colour: [Option<[u8; 3]>; 4] = [None; 4];
     if exact {
         for (c, &pen) in orig.px.iter().zip(&now.px) {
@@ -209,7 +211,7 @@ pub fn save(p: &Project, kind: Kind, id: &str, pens: &Pens) -> Result<Project, S
             })
         })
         .collect();
-    let see_through = kind == Kind::Sprite && orig.px.iter().any(|c| c[3] < 128);
+    let see_through = kind == Kind::Sprite && !import.reframes() && orig.px.iter().any(|c| c[3] < 128);
     let px = pens
         .px
         .iter()
@@ -220,15 +222,14 @@ pub fn save(p: &Project, kind: Kind, id: &str, pens: &Pens) -> Result<Project, S
         .collect();
     let png = gc_studio::image::encode_rgba(&Rgba { w: pens.w, h: pens.h, px });
     let order: Vec<Value> = colour.iter().map(|&c| assets::hex(c).into()).collect();
-    let next = p.with_file(&source, Some(png));
-    Ok(assets::update(&next, kind, id, |v| {
-        let mut m = v["import"].as_object().cloned().unwrap_or_default();
-        for k in ["dither", "brightness", "contrast"] {
-            m.shift_remove(k);
-        }
-        m.insert("colourOrder".into(), json!(order));
-        v["import"] = Value::Object(m);
-    }))
+    // Only the colours stay: the shades are drawn now, at the picture's size.
+    let settings = json!({ "colourOrder": order });
+    if source.to_ascii_lowercase().ends_with(".png") {
+        let next = p.with_file(&source, Some(png));
+        Ok(assets::update(&next, kind, id, |v| v["import"] = settings))
+    } else {
+        assets::set_import(p, kind, id, &settings, Some(("drawn.png", &png)))
+    }
 }
 
 #[cfg(test)]
@@ -251,6 +252,22 @@ mod tests {
     }
 
     const ALL: Area = (0, 0, 100, 100);
+
+    #[test]
+    fn drawing_on_a_scaled_jpeg_makes_it_a_png() {
+        let p = crate::template::blank_project("T");
+        let jpg = include_bytes!("../../gc-studio/testdata/two-tone.jpg");
+        let s = json!({ "size": { "w": 200, "h": 160 }, "dither": "ordered" });
+        let (p, id) = assets::import_background(&p, "two.jpg", jpg, &s).unwrap();
+        let mut pens = crate::images::convert_pens(&p, &assets::find(&p, Kind::Background, &id).unwrap().v).unwrap();
+        pens.px[0] = 1;
+        let q = save(&p, Kind::Background, &id, &pens).unwrap();
+        let a = assets::find(&q, Kind::Background, &id).unwrap();
+        assert!(a.source().ends_with(".png"), "{}", a.source());
+        assert!(!q.files.contains_key("backgrounds/two.jpg"));
+        assert_eq!(a.v["import"].as_object().unwrap().keys().collect::<Vec<_>>(), ["colourOrder"]);
+        assert_eq!(crate::images::convert_pens(&q, &a.v).unwrap(), pens, "drawn as it was shown");
+    }
 
     #[test]
     fn lines_rectangles_and_fills() {
@@ -313,7 +330,7 @@ mod tests {
         gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
         // A picture of many colours becomes one of four.
         let grad = Rgba { w: 200, h: 160, px: (0..200 * 160).map(|i| [(i % 200) as u8, (i / 200) as u8, 90, 255]).collect() };
-        let (q, id) = assets::import_background(&p, "grad.png", &gc_studio::image::encode_rgba(&grad)).unwrap();
+        let (q, id) = assets::import_background(&p, "grad.png", &gc_studio::image::encode_rgba(&grad), &Value::Null).unwrap();
         let bg = assets::find(&q, Kind::Background, &id).unwrap();
         let mut pens = crate::images::convert_pens(&q, &bg.v).unwrap();
         rect(&mut pens, (0, 0, 200, 160), (10, 10), (50, 40), 3);

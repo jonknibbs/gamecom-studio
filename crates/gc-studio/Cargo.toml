@@ -6,12 +6,14 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# Builds for WASM (the web editor's Play and Export): png is pure Rust.
+# Builds for WASM (the web editor's Play and Export): png and zune-jpeg are pure Rust.
 [dependencies]
 gc-pack.workspace = true
 gc-asm.workspace = true
 png = "0.18"
 miniz_oxide = "0.9"
+# Photos for backgrounds. Pure Rust, already in the lock through egui.
+zune-jpeg = "0.5"
 
 [dev-dependencies]
 gc-core.workspace = true

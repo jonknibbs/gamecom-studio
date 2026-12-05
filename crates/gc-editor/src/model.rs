@@ -163,14 +163,43 @@ pub fn png_size(png: &[u8]) -> Option<(usize, usize)> {
     Some((be(16), be(20)))
 }
 
+/// A JPEG's width and height, from its frame header.
+pub fn jpeg_size(d: &[u8]) -> Option<(usize, usize)> {
+    if !d.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut i = 2;
+    while i + 9 < d.len() {
+        if d[i] != 0xFF {
+            return None;
+        }
+        let m = d[i + 1];
+        let len = u16::from_be_bytes([d[i + 2], d[i + 3]]) as usize;
+        // SOF0-SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+        if (0xC0..=0xCF).contains(&m) && ![0xC4, 0xC8, 0xCC].contains(&m) {
+            let h = u16::from_be_bytes([d[i + 5], d[i + 6]]) as usize;
+            let w = u16::from_be_bytes([d[i + 7], d[i + 8]]) as usize;
+            return Some((w, h));
+        }
+        i += 2 + len;
+    }
+    None
+}
+
+/// A PNG's or JPEG's width and height.
+pub fn picture_size(d: &[u8]) -> Option<(usize, usize)> {
+    png_size(d).or_else(|| jpeg_size(d))
+}
+
+/// A background's size in pixels once its import settings crop and scale it.
+pub fn background_value_size(p: &Project, b: &Value) -> Option<(usize, usize)> {
+    let (w, h) = b["source"].as_str().and_then(|src| p.files.get(src)).and_then(|d| picture_size(d))?;
+    Some(gc_studio::image::reframed_size(w, h, &crate::images::import_of(b)))
+}
+
 /// The size of background `id` in pixels (one screen if it can't be read).
 pub fn background_size(p: &Project, id: &str) -> (usize, usize) {
-    backgrounds(p)
-        .iter()
-        .find(|b| b["id"] == id)
-        .and_then(|b| b["source"].as_str().and_then(|src| p.files.get(src)))
-        .and_then(|png| png_size(png))
-        .unwrap_or((200, 160))
+    backgrounds(p).iter().find(|b| b["id"] == id).and_then(|b| background_value_size(p, b)).unwrap_or((200, 160))
 }
 
 /// A scene's size in pixels: its background's.

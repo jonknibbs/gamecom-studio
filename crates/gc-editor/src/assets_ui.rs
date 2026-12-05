@@ -10,11 +10,11 @@ use serde_json::{Map, Value};
 use crate::assets::{self, Kind, Layout};
 use crate::history::History;
 use crate::images::{Images, Picture, color_image, rgba_image};
+use crate::import_ui::{Request, Target};
 use crate::project::Project;
 use crate::script_ui::{self, ScriptUi};
 
-const SHADES: [&str; 4] = ["Lightest (pen 0)", "Light (pen 1)", "Dark (pen 2)", "Darkest (pen 3)"];
-const DITHERS: [(&str, &str); 3] = [("none", "None"), ("ordered", "Ordered (a regular pattern)"), ("diffusion", "Diffusion (scattered dots)")];
+pub const SHADES: [&str; 4] = ["Lightest (pen 0)", "Light (pen 1)", "Dark (pen 2)", "Darkest (pen 3)"];
 /// Behind see-through pixels.
 const BACKDROP: Color32 = Color32::from_rgb(0x3a, 0x40, 0x48);
 
@@ -66,7 +66,9 @@ fn exts(kind: Kind) -> &'static [&'static str] {
 }
 
 /// The name field, Replace picture... and the import settings of a sprite or a background.
-fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value, problem: &mut Option<String>) {
+/// A request to open the import window goes in `open`.
+#[allow(clippy::too_many_arguments)]
+fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value, problem: &mut Option<String>, open: &mut Option<Request>) {
     let id = v["id"].as_str().unwrap_or("").to_owned();
     let ln = ui.label("Name").id;
     let mut name = v["name"].as_str().unwrap_or("").to_owned();
@@ -75,23 +77,41 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
     }
     ui.horizontal(|ui| {
         ui.weak(format!("Picture: {}", v["source"].as_str().unwrap_or("?")));
-        if ui.button("Replace picture...").on_hover_text("Pick a new version of the picture; the frames and settings stay").clicked()
+        let hint = match kind {
+            Kind::Sprite => "Pick a new version of the picture; the frames and settings stay",
+            Kind::Background => "Pick a new picture; you can crop and adjust it before it replaces this one",
+        };
+        if ui.button("Replace picture...").on_hover_text(hint).clicked()
             && let Some(file) = pick_file("A new picture", exts(kind))
         {
-            match file.and_then(|(name, data)| assets::replace_source(p, kind, &id, &name, &data)) {
-                Ok(np) => {
-                    h.apply(np, None);
-                    *problem = None;
-                }
-                Err(e) => *problem = Some(e),
+            match (kind, file) {
+                (Kind::Background, Ok(f)) => *open = Some(Request { kind, target: Target::Replace(id.clone()), file: Some(f) }),
+                (_, file) => match file.and_then(|(name, data)| assets::replace_source(p, kind, &id, &name, &data)) {
+                    Ok(np) => {
+                        h.apply(np, None);
+                        *problem = None;
+                    }
+                    Err(e) => *problem = Some(e),
+                },
             }
         }
     });
     import_settings(ui, h, p, images, kind, v);
+    if !assets::is_aseprite(v["source"].as_str().unwrap_or(""))
+        && ui
+            .button("Adjust the picture...")
+            .on_hover_text(match kind {
+                Kind::Background => "Its size and crop, and how its colours become the four shades, with a preview",
+                Kind::Sprite => "How its colours become the four shades, with a preview",
+            })
+            .clicked()
+    {
+        *open = Some(Request { kind, target: Target::Adjust(id), file: None });
+    }
 }
 
 /// How the picture becomes shades: a shade per colour for pictures of up to 4 colours, else
-/// dithering, brightness and contrast.
+/// a summary of the adjustments (changed in the import window).
 fn import_settings(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value) {
     let id = v["id"].as_str().unwrap_or("").to_owned();
     let path = v["source"].as_str().unwrap_or("").to_owned();
@@ -160,48 +180,28 @@ fn import_settings(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Image
         }
         return;
     }
-    ui.weak("The picture has more than 4 colours: it becomes 4 shades by brightness.");
-    let imp = &v["import"];
-    let dither = imp["dither"].as_str().unwrap_or("none").to_owned();
-    let ld = ui.label("Dithering").id;
-    let shown = DITHERS.iter().find(|d| d.0 == dither).map_or("None", |d| d.1);
-    let _ = ComboBox::from_id_salt(("dither", &id))
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            for (k, name) in DITHERS {
-                if ui.selectable_label(k == dither, name).clicked() {
-                    set(h, None, &|m| {
-                        if k == "none" {
-                            m.remove("dither");
-                        } else {
-                            m.insert("dither".into(), k.into());
-                        }
-                    });
-                }
-            }
-        })
-        .response
-        .labelled_by(ld);
-    for (key, label) in [("brightness", "Brightness"), ("contrast", "Contrast")] {
-        let mut x = imp[key].as_i64().unwrap_or(0);
-        let l = ui.label(label).id;
-        if ui.add(egui::Slider::new(&mut x, -100..=100)).labelled_by(l).changed() {
-            set(h, Some(&format!("import:{id}:{key}")), &|m| {
-                if x == 0 {
-                    m.remove(key);
-                } else {
-                    m.insert(key.into(), x.into());
-                }
-            });
+    let imp = assets::import_settings(&v["import"]);
+    let mut parts = vec![];
+    if imp.levels.is_some() {
+        parts.push("shades placed by hand".to_owned());
+    }
+    if imp.dither != gc_studio::image::Dither::None {
+        parts.push(format!("{:?} dithering", imp.dither).to_lowercase());
+    }
+    for (n, x, d) in [("brightness", imp.brightness, 0), ("contrast", imp.contrast, 0), ("gamma", imp.gamma, 100), ("sharpen", imp.sharpen, 0)] {
+        if x != d {
+            parts.push(format!("{n} {x}"));
         }
     }
-    if imp.is_object() && ui.button("Reset").clicked() {
-        set(h, None, &|m| {
-            m.remove("dither");
-            m.remove("brightness");
-            m.remove("contrast");
-        });
+    if imp.invert {
+        parts.push("inverted".into());
     }
+    ui.weak(if parts.is_empty() {
+        "The picture has more than 4 colours: it becomes 4 shades by brightness.".to_owned()
+    } else {
+        format!("The picture has more than 4 colours: it becomes 4 shades ({}).", parts.join(", "))
+    });
+    let _ = (h, &pic, &id);
 }
 
 /// The picture as the file has it beside how the cart shows it, `z` times size.
@@ -235,11 +235,13 @@ pub struct BackgroundUi {
     pub id: String,
     problem: Option<String>,
     pub paint: crate::paint_ui::PaintUi,
+    /// The import window to open (the app takes it).
+    pub open_import: Option<Request>,
 }
 
 impl BackgroundUi {
     pub fn new(id: &str) -> Self {
-        BackgroundUi { id: id.to_owned(), problem: None, paint: Default::default() }
+        BackgroundUi { id: id.to_owned(), problem: None, paint: Default::default(), open_import: None }
     }
 }
 
@@ -253,7 +255,7 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
     let mut out = None;
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Background");
-        common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem);
+        common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import);
         ui.add_space(6.0);
         ui.toggle_value(&mut st.paint.on, "Draw").on_hover_text("Draw on the picture: it's saved as you go, in the console's four shades");
         let pic = images.picture(&p, a.source(), &a.v);
@@ -267,7 +269,8 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
                 ui.colored_label(ui.visuals().error_fg_color, e);
             }
         }
-        ui.weak("8,000 bytes of ROM (a whole screen at 2 bits a pixel).");
+        let (bw, bh) = crate::model::background_size(&p, &st.id);
+        ui.weak(format!("{} bytes of ROM ({bw}x{bh} pixels at 2 bits a pixel).", bw * bh / 4));
         let uses = assets::background_uses(&p, &st.id);
         ui.weak(if uses.is_empty() { "No scene uses it yet: pick it in a scene's inspector.".into() } else { format!("Used by: {}", uses.join(", ")) });
         if ui.button("Delete background").clicked() {
@@ -305,6 +308,8 @@ pub struct SpriteUi {
     /// Where the selected frame was drawn in the frame view, and its zoom (for tests).
     pub frame_view: Option<(Rect, f32)>,
     pub paint: crate::paint_ui::PaintUi,
+    /// The import window to open (the app takes it).
+    pub open_import: Option<Request>,
 }
 
 impl SpriteUi {
@@ -322,6 +327,7 @@ impl SpriteUi {
             sheet: None,
             frame_view: None,
             paint: Default::default(),
+            open_import: None,
         }
     }
 
@@ -795,7 +801,7 @@ fn sheet(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Val
 fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Arc<Result<Picture, String>>, st: &mut SpriteUi) -> Option<String> {
     let sid = st.sprite.clone();
     ui.heading("Sprite");
-    common(ui, h, p, images, Kind::Sprite, s, &mut st.problem);
+    common(ui, h, p, images, Kind::Sprite, s, &mut st.problem, &mut st.open_import);
     ui.separator();
     ui.strong("Hitbox");
     ui.weak("Where it bumps into things, measured from its origin (the red cross, usually the feet). The same for every frame.");

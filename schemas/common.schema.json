@@ -27,6 +27,10 @@
     "pngPath": {
       "allOf": [{ "$ref": "#/$defs/path" }, { "pattern": "\\.png$" }]
     },
+    "picturePath": {
+      "description": "A PNG or a JPEG.",
+      "allOf": [{ "$ref": "#/$defs/path" }, { "pattern": "\\.(png|jpg|jpeg)$" }]
+    },
     "int16": { "type": "integer", "minimum": -32768, "maximum": 32767 },
     "pen": {
       "description": "One of the four shades. 0 is lightest. In sprites, pen 0 is transparent.",
@@ -76,12 +80,47 @@
       "pattern": "^(\\$self|\\$player|[A-Za-z0-9_]{1,40})$"
     },
     "imageImport": {
-      "description": "How a source image becomes four pens. A PNG with 4 or fewer opaque colours maps exactly by brightness (or by colourOrder); anything else is quantised by luminance. Alpha becomes pen 0 in sprites.",
+      "description": "How a source image becomes four pens. It is first cropped and scaled (crop, size, scale). Then a picture with 4 or fewer opaque colours maps exactly by brightness (or by colourOrder); anything else is quantised by luminance after brightness, contrast, gamma, invert and sharpen, cut into shades at the levels, optionally dithered. Alpha becomes the fill pen (0 unless set; sprites draw pen 0 as see-through).",
       "type": "object",
       "properties": {
-        "dither": { "enum": ["none", "ordered", "diffusion"], "default": "none" },
+        "crop": {
+          "description": "The part of the picture used, in its pixels. It may reach past the edges; what is outside becomes the fill pen.",
+          "type": "object",
+          "properties": {
+            "x": { "type": "integer", "minimum": -16384, "maximum": 16384 },
+            "y": { "type": "integer", "minimum": -16384, "maximum": 16384 },
+            "w": { "type": "integer", "minimum": 1, "maximum": 16384 },
+            "h": { "type": "integer", "minimum": 1, "maximum": 16384 }
+          },
+          "required": ["x", "y", "w", "h"],
+          "additionalProperties": false
+        },
+        "size": {
+          "description": "The size the crop is scaled to (default: the crop's size).",
+          "type": "object",
+          "properties": {
+            "w": { "type": "integer", "minimum": 1, "maximum": 4096 },
+            "h": { "type": "integer", "minimum": 1, "maximum": 4096 }
+          },
+          "required": ["w", "h"],
+          "additionalProperties": false
+        },
+        "scale": { "description": "smooth averages the pixels each output pixel covers (photos); nearest picks one (pixel art).", "enum": ["smooth", "nearest"], "default": "smooth" },
+        "fill": { "description": "The pen for see-through pixels and anything outside the picture.", "$ref": "#/$defs/pen", "default": 0 },
+        "dither": { "enum": ["none", "ordered", "diffusion", "atkinson"], "default": "none" },
+        "ditherStrength": { "type": "integer", "minimum": 0, "maximum": 100, "default": 100 },
         "brightness": { "type": "integer", "minimum": -100, "maximum": 100, "default": 0 },
         "contrast": { "type": "integer", "minimum": -100, "maximum": 100, "default": 0 },
+        "gamma": { "description": "Percent; above 100 lightens the middle tones.", "type": "integer", "minimum": 10, "maximum": 1000, "default": 100 },
+        "invert": { "type": "boolean", "default": false },
+        "sharpen": { "type": "integer", "minimum": 0, "maximum": 100, "default": 0 },
+        "levels": {
+          "description": "The lightness (0 black to 255 white) where pens 3|2, 2|1 and 1|0 meet, ascending. Default: evenly (about 43, 128, 213).",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "minItems": 3,
+          "maxItems": 3
+        },
         "colourOrder": {
           "description": "Exact mapping for a 4-colour source: colourOrder[i] becomes pen i.",
           "type": "array",

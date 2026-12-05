@@ -27,10 +27,15 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 2. **Names.** Every id gets a meaning: a global variable slot (0-255), a flag (0-1023), a
    constant, a scene, an actor index, and so on. Ids must be unique across the project.
    Scene variables take the slots after the globals, and every scene reuses the same ones.
-3. **Images.** PNGs are converted to the four pens (`image.rs`): up to 4 opaque colours map
-   exactly (by `colourOrder`, or by brightness), anything else is quantised by luminance with
-   brightness, contrast and optional ordered or error-diffusion dithering. Transparent pixels
-   are pen 0, which sprites don't draw. Backgrounds are 200x160 (one screen) or larger, up to 2040x2040 in multiples of 8: the scene is its background's size and scrolls, its collision a cell per 8x8 pixels, and the background goes into 256x256 blocks, an image bank each (`docs/engine.md`, Scrolling). Aseprite files
+3. **Images.** PNGs and JPEGs (`zune-jpeg`) are converted to the four pens (`image.rs`).
+   The import settings first crop and scale the picture (`crop`, which may reach past the
+   edges, `size`, `scale`: averaging or nearest). Then up to 4 opaque colours map exactly (by
+   `colourOrder`, or by brightness); anything else is quantised by luminance after
+   brightness, contrast, gamma, invert and sharpen, cut into shades at the `levels` (three
+   lightnesses; even steps without), with optional ordered, error-diffusion or Atkinson
+   dithering at a strength. Transparent pixels, and anything outside the picture, are the
+   `fill` pen (0 unless set), which sprites don't draw. The editor's import window shows
+   this same conversion. Backgrounds are 200x160 (one screen) or larger, up to 2040x2040 in multiples of 8: the scene is its background's size and scrolls, its collision a cell per 8x8 pixels, and the background goes into 256x256 blocks, an image bank each (`docs/engine.md`, Scrolling). Aseprite files
    (`aseprite.rs`, from the published format) are flattened frame by frame: visible normal
    layers composited bottom to top, hidden layers, hidden groups and reference layers left
    out; RGBA, greyscale and indexed files; linked cels. Their frames are converted as one

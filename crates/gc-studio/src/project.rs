@@ -562,11 +562,49 @@ pub fn import(n: &N) -> Result<Import, String> {
             "none" => Dither::None,
             "ordered" => Dither::Ordered,
             "diffusion" => Dither::Diffusion,
+            "atkinson" => Dither::Atkinson,
             s => return Err(d.err(format!("unknown dither \"{s}\""))),
         };
     }
+    out.dither_strength = i.opt_int_in("ditherStrength", 0, 100)?.unwrap_or(100) as i32;
     out.brightness = i.opt_int_in("brightness", -100, 100)?.unwrap_or(0) as i32;
     out.contrast = i.opt_int_in("contrast", -100, 100)?.unwrap_or(0) as i32;
+    out.gamma = i.opt_int_in("gamma", 10, 1000)?.unwrap_or(100) as i32;
+    out.invert = i.opt_bool("invert", false)?;
+    out.sharpen = i.opt_int_in("sharpen", 0, 100)?.unwrap_or(0) as i32;
+    out.fill = i.opt_int_in("fill", 0, 3)?.unwrap_or(0) as u8;
+    if let Some(l) = i.get("levels") {
+        let v = l.arr()?;
+        if v.len() != 3 {
+            return Err(l.err("levels are three numbers"));
+        }
+        let mut out_l = [0u8; 3];
+        for (k, x) in v.iter().enumerate() {
+            out_l[k] = x.int_in(0, 255)? as u8;
+        }
+        if !(out_l[0] < out_l[1] && out_l[1] < out_l[2]) {
+            return Err(l.err("levels go up: darkest first"));
+        }
+        out.levels = Some(out_l);
+    }
+    if let Some(c) = i.get("crop") {
+        out.crop = Some((
+            c.req("x")?.int_in(-16384, 16384)? as i32,
+            c.req("y")?.int_in(-16384, 16384)? as i32,
+            c.req("w")?.int_in(1, 16384)? as usize,
+            c.req("h")?.int_in(1, 16384)? as usize,
+        ));
+    }
+    if let Some(z) = i.get("size") {
+        out.size = Some((z.req("w")?.int_in(1, 4096)? as usize, z.req("h")?.int_in(1, 4096)? as usize));
+    }
+    if let Some(sc) = i.get("scale") {
+        out.nearest = match sc.str()? {
+            "smooth" => false,
+            "nearest" => true,
+            s => return Err(sc.err(format!("unknown scale \"{s}\""))),
+        };
+    }
     if let Some(order) = i.get("colourOrder") {
         for c in order.arr()? {
             let s = c.str()?;
@@ -1046,4 +1084,34 @@ fn load_sprite(file: &str, n: &N) -> Result<Sprite, String> {
         hitbox: rect(&n.req("hitbox")?)?,
         anims,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<Import, String> {
+        let v = crate::json::parse(text).map_err(|e| e.to_string())?;
+        import(&N::root(&v))
+    }
+
+    #[test]
+    fn import_settings_parse() {
+        let i = parse(
+            r#"{ "import": { "crop": { "x": -4, "y": 2, "w": 300, "h": 240 }, "size": { "w": 200, "h": 160 },
+                "scale": "nearest", "fill": 3, "dither": "atkinson", "ditherStrength": 40, "gamma": 150,
+                "invert": true, "sharpen": 20, "levels": [30, 100, 200] } }"#,
+        )
+        .unwrap();
+        assert_eq!(i.crop, Some((-4, 2, 300, 240)));
+        assert_eq!(i.size, Some((200, 160)));
+        assert!(i.nearest && i.invert);
+        assert_eq!((i.fill, i.dither, i.dither_strength, i.gamma, i.sharpen), (3, Dither::Atkinson, 40, 150, 20));
+        assert_eq!(i.levels, Some([30, 100, 200]));
+        assert_eq!(parse("{}").unwrap(), Import::default());
+        assert!(parse(r#"{ "import": { "levels": [100, 50, 200] } }"#).unwrap_err().contains("go up"));
+        assert!(parse(r#"{ "import": { "levels": [1, 2] } }"#).is_err());
+        assert!(parse(r#"{ "import": { "scale": "bicubic" } }"#).is_err());
+        assert!(parse(r#"{ "import": { "size": { "w": 0, "h": 1 } } }"#).is_err());
+    }
 }

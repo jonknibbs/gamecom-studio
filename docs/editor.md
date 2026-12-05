@@ -43,9 +43,11 @@ crates/gc-editor
   app.rs       the window: menu, navigation, dialogs, Play, Export, build problems
   script_ui.rs the event list and a form per event
   variables.rs the Variables view, scene and actor variables, custom scripts
-  assets.rs    sprites and backgrounds: import (PNG, Aseprite tags), import settings,
-               animations, facing layouts, frames, uses, the ROM cost, the preview's timing
+  assets.rs    sprites and backgrounds: import (PNG, JPEG, Aseprite tags), import settings
+               (and refitting scenes when a background's size changes), animations, facing
+               layouts, frames, uses, the ROM cost, the preview's timing
   assets_ui.rs the Sprites and Backgrounds views
+  import_ui.rs the import window: size, crop, shades and adjustments with a live preview
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   music_ui.rs  the Music and Sounds views
@@ -96,6 +98,7 @@ crates/gc-editor
 | 10 | Platformers (phase 7): the Platformer scene kind, Wall, One-way and Ladder brushes, the jump in Game settings | done |
 | 11 | Actors that move themselves (phase 7): Moves and Speed, the actor's group and Hit by, "when hit" and "when the player is hit", and the launch, remove and set speed events | done |
 | 12 | Shmups (phase 7): the Shoot-'em-up scene kind, the shot in Game settings, the fly and zigzag movements (with the sway), the diagonal launch directions | done |
+| 13 | The import window (phase 10, milestone 1; `ux-plan.md` §4.2): size, crop, fit, scaling, the shade marks, adjustments, dithering, presets, a live preview with Compare; for backgrounds (PNG or JPEG, pasted too) and sprite sheets; Adjust the picture and Replace picture open it again | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -199,10 +202,28 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   import settings pin the four colours to their shades (a picture of more colours becomes
   one of four). A stroke, a shape or a move is one undo step. An Aseprite sprite is drawn in
   Aseprite.
-- **Backgrounds** (left, **+ Background**): a PNG of 200x160, or larger (in multiples of 8, up to 2040 each way) for a scene that scrolls; the scene canvas, its walls and the world view take the background's size, and changing a scene's background fits its collision to it. Shown as the file has it beside how
+- **The import window** opens for a PNG or JPEG background, a PNG sprite sheet and a pasted
+  picture (Ctrl+V: a sprite in a sprite's view, else a background), before anything is added.
+  The picture (left) and how the cart shows it (right) change together. **Size** (one screen,
+  its own size rounded to 8, or another size up to 2040 in multiples of 8) and **Fit** (Crop
+  to fill: drag the frame to move it and its corner to size it, kept in the size's shape;
+  Fit with bars, of the **Bars and see-through** shade; Stretch) and **Scaling** (smooth or
+  sharp pixels) for backgrounds; the frame size for a sprite sheet. For a picture of more
+  than 4 colours: **Shades**, the picture's brightness histogram coloured by shade with three
+  marks to drag where shades meet (**Auto**: a quarter of the picture each; **Even**),
+  Brightness, Contrast, Gamma, Sharpen, Invert, Dithering (none, ordered, diffusion,
+  Atkinson) and its strength, and the starting points **Photo**, **Drawing** and **Pixel
+  art**. **Compare** splits the result with the picture at a line you drag. The picture is
+  kept as it was and the settings go into its `import`, so **Adjust the picture...** in a
+  picture's view opens the window again (Done is one undo step; a background's new size
+  refits the collision of scenes using it), and a background's **Replace picture...** opens
+  it with the new picture at the background's size. A picture over 4096 pixels is kept
+  shrunk to 4096. Drawing on a cropped, scaled or JPEG picture saves the drawn shades as a
+  PNG with no settings but the colours.
+- **Backgrounds** (left, **+ Background**): 200x160, or larger (in multiples of 8, up to 2040 each way) for a scene that scrolls, once the import settings crop and scale the picture; the scene canvas, its walls and the world view take the background's size, and changing a scene's background fits its collision to it. Shown as the file has it beside how
   the cart shows it. **Shades**: a picture of up to 4 colours maps each colour to a shade,
-  which can be changed (the colours swap); a picture of more colours has dithering,
-  brightness and contrast. Sprites have the same settings. A sprite or background that's used
+  which can be changed (the colours swap); a picture of more colours lists its adjustments,
+  changed in the import window. Sprites have the same settings. A sprite or background that's used
   can't be deleted; the message says where it's used.
 - **Music** and **Sounds** (left, **+ Music**, **+ Sound**): new music is a lead over a bass
   line, 16 rows; a new sound effect a rising blip. The tracker has a row per step and a
@@ -280,7 +301,17 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   frame order (ping-pong), colour orders, and each result building.
 - `tests/assets.rs`: a background imported and given reversed shades, and a two-frame sprite
   cut from a PNG sheet, in a game run in the emulator: the screen matches the editor's
-  conversion pixel for pixel, the actor stands on its origin, and both frames play.
+  conversion pixel for pixel, the actor stands on its origin, and both frames play. A
+  400x300 photo through the import window (cropped to the screen's shape, the Photo
+  starting point) shows on the console exactly as the window's preview did.
+- `tests/import.rs` (egui_kittest): the import window. A photo's crop dragged to the edge and
+  sized by its corner (kept 5:4), Photo, Even and Auto, Compare, Import; the background opens
+  and builds; Adjust the picture opens it as it was, Fit with bars, Done, and Undo takes it
+  back. A JPEG too small for a screen is scaled to one; Cancel adds nothing.
+  `gcstudio-import-*.png`. `src/assets.rs` also covers settings that scale a small picture to
+  a background, a size change refitting a scene's collision, sizes refused, and a JPEG
+  replacing a PNG (a new file, the old one gone); `src/paint.rs`, drawing on a scaled JPEG
+  saving a PNG that converts to what was drawn.
 - `tests/events.rs`: a game scripted only with the editor's operations and parsed
   expressions (a custom script with a parameter, a variable and a flag, an if with an else,
   text printing a variable) builds and runs in the emulator; the test reads the variables

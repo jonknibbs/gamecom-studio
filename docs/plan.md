@@ -5,7 +5,7 @@ scenes, placing actors and wiring up events, then press Play to run it in an
 embedded emulator and Export to get a `.tgc` that runs in emulators and, through
 a flash cart, on real hardware.
 
-## Status (2026-12-04)
+## Status (2026-12-05)
 
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
 Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 has started:
@@ -14,7 +14,7 @@ the installers are left (put off). Phase 9, the engine's "not yet" list, has sta
 the top, choices of 3-4 options, number entry, button scripts, scene transitions and
 shakes, and scripted moves that stop at walls are done. Phase 10, the user experience of the
 creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
-editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md`. Hardware runs for 0-2 are waiting for a game.flash cart.
+editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md` and has started: the import window is done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -28,7 +28,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
 | 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
 | 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Milestones 1-5 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls |
-| 10 | The music composer, the sprite editor and backgrounds | Planned (`docs/ux-plan.md`, milestones in §4) |
+| 10 | The music composer, the sprite editor and backgrounds | Started (`docs/ux-plan.md`, milestones in §4). Milestone 1 is done: the import window |
 
 ## 1. What exists today
 
@@ -214,7 +214,7 @@ before the editor exists.
 | 7 | Platformer and shmup scene types; scrolling if phase 2 shows it fits | |
 | 8 | Open BIOS subset; editor installers (signed); docs site and tutorials | Play works with no BIOS files present |
 | 9 | The engine's "not yet" list: what the schemas describe and the build refused | Every schema event and option builds and plays |
-| 10 | The music composer (score, piano roll, on-screen piano, MIDI) a dedicated sprite editor, and backgrounds drawn or imported with a preview, with animated areas (`docs/ux-plan.md`) | Someone new makes a walking character, a background from a photo with an animated torch, and a tune, and sees and hears them in Play, without reading any docs |
+| 10 | The music composer (score, piano roll, on-screen piano, MIDI), a dedicated sprite editor, and backgrounds drawn or imported with a preview, with animated areas (`docs/ux-plan.md`) | Someone new makes a walking character, a background from a photo with an animated torch, and a tune, and sees and hears them in Play, without reading any docs |
 
 Phases 1-2 are worth releasing separately: an open assembler plus calibration
 data are the two things the Game.com scene lacks most.
@@ -273,7 +273,7 @@ by its scenes) and in a scene. Order (decided 2026-12-05): backgrounds, then spr
 
 | # | What | State |
 |---|---|---|
-| 1 | Backgrounds: the import window (crop and size, shade histogram, brightness, contrast, gamma, dithering, live preview, presets), also for sprite sheets | |
+| 1 | Backgrounds: the import window (crop and size, shade histogram, brightness, contrast, gamma, dithering, live preview, presets), also for sprite sheets | Done (2026-12-05): `import_ui.rs`, the new `imageImport` settings in `gc_studio::image` (crop, size, scale, fill, levels, gamma, invert, sharpen, Atkinson, dither strength) and JPEG sources; pasted pictures; Adjust the picture and Replace picture reopen it (`docs/editor.md`). A photo shows on the console exactly as the window previewed it (`tests/assets.rs`); `tests/import.rs` drives the window |
 | 2 | Backgrounds: the picture editor's workspace, built for backgrounds (New background, collision grid over the canvas, stamps, pattern fill, large backgrounds) | |
 | 3 | The new tools for backgrounds and sprites (eraser, ellipse, dithering, mirrored drawing, brush sizes, pixel-perfect pencil) | |
 | 4 | Backgrounds: animated areas, on a background and in a scene, with the timeline (reorder, durations), played on the canvas, slot and DMA counts | |

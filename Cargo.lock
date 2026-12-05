@@ -1459,6 +1459,7 @@ dependencies = [
  "gc-pack",
  "miniz_oxide 0.9.1",
  "png",
+ "zune-jpeg",
 ]
 
 [[package]]
