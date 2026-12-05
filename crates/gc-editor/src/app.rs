@@ -41,6 +41,8 @@ enum Dialog {
     NewScript(String),
     /// New music (true) or a new sound effect (false), and its name.
     NewSound(bool, String),
+    /// A new background: its name, its size in screens across and down, and its shade.
+    NewBackground(String, usize, usize, u8),
     /// Replacing the project would lose unsaved changes: ask first.
     Discard(Project, Option<PathBuf>),
 }
@@ -638,13 +640,19 @@ impl App {
         }
         for (kind, title, button, hint) in [
             (Kind::Sprite, "SPRITES", "+ Sprite", "Import a PNG sheet or an Aseprite file"),
-            (Kind::Background, "BACKGROUNDS", "+ Background", "Import a PNG: 200x160 for one screen, or bigger for a scene that scrolls"),
+            (Kind::Background, "BACKGROUNDS", "+ Background", "A new background to draw, or import a picture"),
         ] {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).small().weak());
                 if ui.small_button(button).on_hover_text(hint).clicked() {
-                    self.pick_import(kind);
+                    match kind {
+                        Kind::Sprite => self.pick_import(kind),
+                        Kind::Background => {
+                            let n = assets::all(self.project(), Kind::Background).len() + 1;
+                            self.dialog = Some(Dialog::NewBackground(format!("Background {n}"), 1, 1, 0));
+                        }
+                    }
                 }
             });
             for a in assets::all(self.project(), kind) {
@@ -844,6 +852,62 @@ impl App {
                                 let (p, id) = if is_music { music::add_music(app.project(), &name) } else { music::add_sound(app.project(), &name) };
                                 app.history.apply(p, None);
                                 app.go(View::Music(id));
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewBackground(name, across, down, fill) => {
+                    ui.heading("New background");
+                    let l = ui.label("Its name:").id;
+                    ui.text_edit_singleline(name).labelled_by(l);
+                    ui.horizontal(|ui| {
+                        let la = ui.label("Screens across").id;
+                        ui.add(egui::DragValue::new(across).range(1..=assets::MAX_SCREENS.0)).labelled_by(la);
+                        let ld = ui.label("down").id;
+                        ui.add(egui::DragValue::new(down).range(1..=assets::MAX_SCREENS.1)).labelled_by(ld);
+                    });
+                    ui.weak(if (*across, *down) == (1, 1) {
+                        "200x160 pixels: one screen.".to_owned()
+                    } else {
+                        format!("{}x{} pixels: the scene scrolls.", *across * 200, *down * 160)
+                    });
+                    ui.horizontal(|ui| {
+                        let l = ui.label("Filled with").id;
+                        let mut f = *fill as usize;
+                        egui::ComboBox::from_id_salt("new-bg-fill")
+                            .selected_text(assets_ui::SHADES[f])
+                            .show_ui(ui, |ui| {
+                                for (k, n) in assets_ui::SHADES.iter().enumerate() {
+                                    ui.selectable_value(&mut f, k, *n);
+                                }
+                            })
+                            .response
+                            .labelled_by(l);
+                        *fill = f as u8;
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let (name, w, h, fill) = (name.clone(), *across * 200, *down * 160, *fill);
+                            action = Some(Box::new(move |app: &mut App| match assets::new_background(app.project(), &name, w, h, fill) {
+                                Ok((p, id)) => {
+                                    app.history.apply(p, None);
+                                    app.note = "A new background: draw on it, then pick it in a scene's inspector.".into();
+                                    app.go(View::Background(id.clone()));
+                                    // Ready to draw: the pencil and the darkest shade.
+                                    let st = app.background_ui.get_or_insert_with(|| BackgroundUi::new(&id));
+                                    st.paint.tool = crate::paint::Tool::Pencil;
+                                    st.paint.pen = 3;
+                                }
+                                Err(e) => app.note = e,
+                            }));
+                        }
+                        if ui.button("Import a picture instead...").clicked() {
+                            action = Some(Box::new(|app: &mut App| {
+                                app.dialog = None;
+                                app.pick_import(Kind::Background);
                             }));
                         }
                         if ui.button("Cancel").clicked() {

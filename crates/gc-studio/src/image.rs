@@ -420,9 +420,11 @@ pub fn auto_levels(hist: &[u32; 256]) -> [u8; 3] {
             q += 1;
         }
     }
-    // Keep them apart, so every shade can appear.
-    out[1] = out[1].max(out[0].saturating_add(1));
-    out[2] = out[2].max(out[1].saturating_add(1));
+    // Inside 1-254, so black and white stay the darkest and lightest shades, and apart, so
+    // every shade can appear.
+    out[0] = out[0].clamp(1, 252);
+    out[1] = out[1].clamp(out[0] + 1, 253);
+    out[2] = out[2].clamp(out[1] + 1, 254);
     out
 }
 
@@ -655,6 +657,17 @@ mod tests {
         let p = to_pens(&dark, &i).unwrap();
         assert!((0..4).all(|pen| p.px.contains(&pen)), "{:?}", p.px);
         assert_eq!(auto_levels(&[0; 256]), [43, 128, 213]);
+        // Black and white only: they stay the darkest and lightest shades.
+        let two = rgba(2, 1, |x, _| if x == 0 { [0, 0, 0, 255] } else { [255, 255, 255, 255] });
+        let mut h = histogram(&two, &Import::default());
+        h[0] = 500;
+        h[255] = 500;
+        let l = auto_levels(&h);
+        assert!(l[0] >= 1 && l[2] <= 254, "{l:?}");
+        let i = Import { levels: Some(l), ..Default::default() };
+        let many = rgba(4, 1, |x, _| [[0, 0, 0, 255], [255, 255, 255, 255], [1, 0, 0, 255], [0, 1, 0, 255]][x]);
+        let p = convert(&many, &i).unwrap();
+        assert_eq!((p.at(0, 0), p.at(1, 0)), (3, 0));
     }
 
     #[test]

@@ -21,16 +21,22 @@ pub enum Tool {
     Fill,
     Pick,
     Select,
+    /// Draw the chosen stamp at the pointer.
+    Stamp,
+    /// Fill with the chosen stamp repeated, lined up from the picture's top-left.
+    Pattern,
 }
 
 /// Each tool, its name and its key.
-pub const TOOLS: [(Tool, &str, egui::Key); 6] = [
+pub const TOOLS: [(Tool, &str, egui::Key); 8] = [
     (Tool::Pencil, "Pencil", egui::Key::B),
     (Tool::Line, "Line", egui::Key::L),
     (Tool::Rect, "Rectangle", egui::Key::R),
     (Tool::Fill, "Fill", egui::Key::F),
     (Tool::Pick, "Pick a shade", egui::Key::I),
     (Tool::Select, "Select", egui::Key::S),
+    (Tool::Stamp, "Stamp", egui::Key::T),
+    (Tool::Pattern, "Pattern fill", egui::Key::P),
 ];
 
 fn inside(p: &Pens, area: Area, x: i64, y: i64) -> bool {
@@ -104,6 +110,61 @@ pub fn fill(p: &mut Pens, area: Area, at: (i64, i64), pen: u8) {
         put(p, area, x, y, pen);
         todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
     }
+}
+
+/// Fill the run of same-pen pixels around `at` with `pat` repeated, lined up so its top-left
+/// falls on multiples of its size (so fills next to each other join up).
+pub fn pattern_fill(p: &mut Pens, area: Area, at: (i64, i64), pat: &Pens) {
+    if !inside(p, area, at.0, at.1) || pat.w == 0 || pat.h == 0 {
+        return;
+    }
+    let from = get(p, at.0, at.1);
+    let mut seen = vec![false; p.w * p.h];
+    let mut todo = vec![at];
+    while let Some((x, y)) = todo.pop() {
+        if !inside(p, area, x, y) || seen[y as usize * p.w + x as usize] || get(p, x, y) != from {
+            continue;
+        }
+        seen[y as usize * p.w + x as usize] = true;
+        todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+    }
+    for (i, s) in seen.iter().enumerate() {
+        if *s {
+            let (x, y) = (i % p.w, i / p.w);
+            p.px[i] = pat.at(x % pat.w, y % pat.h);
+        }
+    }
+}
+
+/// Collision rows (`#` a wall, `.` open) for a picture: a cell is a wall when at least half
+/// of its 8x8 pixels are `shade`.
+pub fn walls_from_picture(p: &Pens, shade: u8) -> Vec<String> {
+    (0..p.h / 8)
+        .map(|cy| {
+            (0..p.w / 8)
+                .map(|cx| {
+                    let n = (0..8).flat_map(|y| (0..8).map(move |x| (x, y))).filter(|&(x, y)| p.at(cx * 8 + x, cy * 8 + y) == shade).count();
+                    if n >= 32 { '#' } else { '.' }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Whether drawing on a picture keeps it as it is: a PNG, not cropped or scaled, whose
+/// colours each map to a shade. Anything else is turned into its shades first
+/// (`assets::make_drawn`).
+pub fn exact(p: &Project, owner: &Value) -> bool {
+    let source = owner["source"].as_str().unwrap_or("");
+    if !source.to_ascii_lowercase().ends_with(".png") {
+        return assets::is_aseprite(source);
+    }
+    let import = crate::images::import_of(owner);
+    if import.reframes() {
+        return false;
+    }
+    let Some(img) = p.files.get(source).and_then(|d| gc_studio::image::decode_png(d).ok()) else { return true };
+    !import.colour_order.is_empty() || assets::colours(&img).len() <= 4
 }
 
 /// The part of `sel` inside both the area and the picture.
@@ -252,6 +313,51 @@ mod tests {
     }
 
     const ALL: Area = (0, 0, 100, 100);
+
+    #[test]
+    fn pattern_fill_lines_up_and_walls_come_from_a_shade() {
+        let mut p = Pens::new(8, 4);
+        // A wall of shade 3 down column 4 splits the picture.
+        for y in 0..4 {
+            p.px[y * 8 + 4] = 3;
+        }
+        let pat = pens(&["12", "21"]);
+        pattern_fill(&mut p, (0, 0, 8, 4), (0, 0), &pat);
+        assert_eq!(&p.px[..8], &[1, 2, 1, 2, 3, 0, 0, 0], "the left side, lined up from 0,0");
+        assert_eq!(&p.px[8..16], &[2, 1, 2, 1, 3, 0, 0, 0]);
+        pattern_fill(&mut p, (0, 0, 8, 4), (6, 1), &pat);
+        assert_eq!(&p.px[8..16], &[2, 1, 2, 1, 3, 1, 2, 1], "the right side lines up with it");
+
+        let mut q = Pens::new(16, 16);
+        for y in 0..16 {
+            for x in 0..8 {
+                q.px[y * 16 + x] = 3; // the left column of cells
+            }
+        }
+        q.px[8 * 16 + 9] = 3; // one pixel in a right-hand cell isn't enough
+        assert_eq!(walls_from_picture(&q, 3), ["#.", "#."]);
+        assert_eq!(walls_from_picture(&q, 0), [".#", ".#"]);
+    }
+
+    #[test]
+    fn a_photo_is_made_drawable_keeping_the_original() {
+        let p = crate::template::blank_project("T");
+        let mut grad = Rgba { w: 200, h: 160, px: vec![] };
+        grad.px = (0..200 * 160).map(|i| [(i % 200) as u8, 0, 0, 255]).collect();
+        let png = gc_studio::image::encode_rgba(&grad);
+        let (p, id) = assets::import_background(&p, "grad.png", &png, &json!({ "dither": "ordered" })).unwrap();
+        let a = assets::find(&p, Kind::Background, &id).unwrap();
+        assert!(!exact(&p, &a.v), "a picture of many colours is turned into shades first");
+        let shown = crate::images::convert_pens(&p, &a.v).unwrap();
+        let q = assets::make_drawn(&p, Kind::Background, &id).unwrap();
+        let a = assets::find(&q, Kind::Background, &id).unwrap();
+        assert!(exact(&q, &a.v));
+        assert_eq!(a.source(), "backgrounds/grad.png");
+        assert!(a.v.get("import").is_none());
+        assert_eq!(q.files["backgrounds/grad-original.png"].as_slice(), png.as_slice(), "the original is kept");
+        assert_eq!(crate::images::convert_pens(&q, &a.v).unwrap(), shown, "it looks as it did");
+        gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
 
     #[test]
     fn drawing_on_a_scaled_jpeg_makes_it_a_png() {

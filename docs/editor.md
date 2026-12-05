@@ -48,6 +48,9 @@ crates/gc-editor
                layouts, frames, uses, the ROM cost, the preview's timing
   assets_ui.rs the Sprites and Backgrounds views
   import_ui.rs the import window: size, crop, shades and adjustments with a live preview
+  paint.rs     the pixel editor's drawing: shapes, fills, pattern fill, selections, walls
+               from a picture, saving the shades into the PNG
+  paint_ui.rs  the canvas and its tools: zoom and pan, strokes, stamps, overlays
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   music_ui.rs  the Music and Sounds views
@@ -99,6 +102,7 @@ crates/gc-editor
 | 11 | Actors that move themselves (phase 7): Moves and Speed, the actor's group and Hit by, "when hit" and "when the player is hit", and the launch, remove and set speed events | done |
 | 12 | Shmups (phase 7): the Shoot-'em-up scene kind, the shot in Game settings, the fly and zigzag movements (with the sway), the diagonal launch directions | done |
 | 13 | The import window (phase 10, milestone 1; `ux-plan.md` §4.2): size, crop, fit, scaling, the shade marks, adjustments, dithering, presets, a live preview with Compare; for backgrounds (PNG or JPEG, pasted too) and sprite sheets; Adjust the picture and Replace picture open it again | done |
+| 14 | The background workspace (phase 10, milestone 2; `ux-plan.md` §4.3): New background (screens across and down, a fill), the canvas with the inspector beside it, zoom about the pointer and panning, stamps, pattern fill, a scene's walls and the screens' edges over the picture, walls from the picture, Turn it into shades | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -190,8 +194,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   happens when it shows (+ Sound, + Signal, + Shades: a sound effect, a signal scripts can
   wait for, a flash or other shades), move, duplicate and delete. Renaming an animation
   updates actors that start in it and animations that go on to it.
-- **Draw** (a sprite's view, by the facing tabs, and a background's): the pixel editor. Pencil,
-  Line, Rectangle, Fill, Pick a shade and Select (keys B, L, R, F, I, S), the four shades
+- **Draw** (a sprite's view, by the facing tabs; a background's view is always the editor):
+  the pixel editor. Pencil, Line, Rectangle, Fill, Pick a shade, Select, Stamp and Pattern
+  fill (keys B, L, R, F, I, S, T, P), the four shades
   (keys 1-4; shade 0 is see-through in sprites), Zoom (fits unless set), a pixel grid and a
   tile grid every so many pixels, and for a sprite the frames before and after as an onion
   skin (red before, blue after). Select drags out a rectangle; dragging inside it moves what
@@ -220,6 +225,23 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   it with the new picture at the background's size. A picture over 4096 pixels is kept
   shrunk to 4096. Drawing on a cropped, scaled or JPEG picture saves the drawn shades as a
   PNG with no settings but the colours.
+- **A background's view** is the canvas with an inspector on the right (name, picture,
+  shades, size and ROM, the scenes using it, Delete). **+ Background** asks for a name, the
+  screens across and down (up to 10x12; 200x160 each) and the shade to fill it with, and
+  opens the new picture (a PNG of greys) with the pencil and the darkest shade; **Import a
+  picture instead...** goes to the import window. The wheel and the zoom gesture zoom about
+  the pointer (the wheel pans when the picture is larger than the view); the middle button or
+  Space-drag pans; **Fit** fits it again, below 1x for a large background. A stroke is drawn
+  on the canvas and saved once when the button is let go; only the changed 256-pixel blocks
+  of the texture are rebuilt. **Make a stamp** turns the selection into `stamps/stamp_N.png`
+  (shared by every background and sprite, chosen in the Stamp list, drawn centred on the
+  pointer with a ghost of it); **Pattern fill** fills an area with the stamp, lined up from
+  the picture's top-left. **Screens** draws dashed lines at the screens' edges; **Show the
+  walls of** a scene draws its walls in red on an 8-pixel grid, and **Walls from the
+  picture** makes that scene's walls from the cells at least half of the chosen shade (one
+  undo step). A picture of more than four colours, or one cropped or scaled, is shown as the
+  cart shows it and can't be drawn on until **Turn it into shades**, which saves the shades
+  as `<name>.png` and keeps the picture as `<name>-original.<ext>`.
 - **Backgrounds** (left, **+ Background**): 200x160, or larger (in multiples of 8, up to 2040 each way) for a scene that scrolls, once the import settings crop and scale the picture; the scene canvas, its walls and the world view take the background's size, and changing a scene's background fits its collision to it. Shown as the file has it beside how
   the cart shows it. **Shades**: a picture of up to 4 colours maps each colour to a shade,
   which can be changed (the colours swap); a picture of more colours lists its adjustments,
@@ -312,6 +334,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   a background, a size change refitting a scene's collision, sizes refused, and a JPEG
   replacing a PNG (a new file, the old one gone); `src/paint.rs`, drawing on a scaled JPEG
   saving a PNG that converts to what was drawn.
+- `tests/background.rs` (egui_kittest): + Background, Create, a pencil stroke, a stamp made
+  from a selection and drawn centred, a pattern fill, Undo and Redo, zooming about the
+  pointer and the wheel panning, the background given to the Room, its walls shown, then
+  made from a dark band; in Play the console's screen matches the drawing. A photo can't be
+  drawn on until Turn it into shades (the original kept, the look the same). A 3x2-screen
+  background is made and drawn across a screen's edge. `gcstudio-background-*.png`.
+  `src/paint.rs` covers pattern fill and walls from a picture; `src/assets.rs` new
+  backgrounds (sizes refused) and stamps.
 - `tests/events.rs`: a game scripted only with the editor's operations and parsed
   expressions (a custom script with a parameter, a variable and a flag, an if with an else,
   text printing a variable) builds and runs in the emulator; the test reads the variables

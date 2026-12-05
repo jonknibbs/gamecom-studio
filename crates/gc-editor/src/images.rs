@@ -165,3 +165,11 @@ pub fn rgba_image(img: &Rgba) -> ColorImage {
     let px = img.px.iter().map(|c| Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])).collect();
     ColorImage::new([img.w, img.h], px)
 }
+
+/// A number that changes when `p` does (a texture's version).
+pub fn hash_pens(p: &Pens) -> usize {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    p.hash(&mut h);
+    h.finish() as usize
+}

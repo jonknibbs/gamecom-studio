@@ -741,8 +741,6 @@ fn draws_on_a_frame_and_a_background() {
     h.get_all_by_label("Garden").last().unwrap().click(); // the background, listed after the scene
     h.run();
     assert_eq!(h.state().view(), "background:bg_garden");
-    h.get_by_label("Draw").click();
-    h.run();
     h.get_by_label("Line").click();
     h.run();
     paint_drag(&mut h, (10, 150), (190, 150), false);

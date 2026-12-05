@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::assets::{self, Kind, Layout};
 use crate::history::History;
-use crate::images::{Images, Picture, color_image, rgba_image};
+use crate::images::{Images, Picture, color_image};
 use crate::import_ui::{Request, Target};
 use crate::project::Project;
 use crate::script_ui::{self, ScriptUi};
@@ -75,7 +75,7 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
     if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
         h.apply(assets::update(p, kind, &id, |v| v["name"] = name.clone().into()), Some(&format!("asset:{id}:name")));
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.weak(format!("Picture: {}", v["source"].as_str().unwrap_or("?")));
         let hint = match kind {
             Kind::Sprite => "Pick a new version of the picture; the frames and settings stay",
@@ -204,31 +204,6 @@ fn import_settings(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Image
     let _ = (h, &pic, &id);
 }
 
-/// The picture as the file has it beside how the cart shows it, `z` times size.
-fn before_after(ui: &mut Ui, p: &Project, images: &mut Images, v: &Value, pic: &Picture, z: f32, transparent: bool) {
-    let path = v["source"].as_str().unwrap_or("");
-    let orig = images.original(p, path);
-    let size = vec2(pic.pens.w as f32 * z, pic.pens.h as f32 * z);
-    ui.horizontal(|ui| {
-        if let Ok(o) = orig.as_ref() {
-            let t = images.texture(ui.ctx(), &format!("orig:{path}"), version(p, path), || rgba_image(o));
-            ui.vertical(|ui| {
-                ui.weak("The picture");
-                let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-                ui.painter().rect_filled(r, 0.0, BACKDROP);
-                ui.painter().image(t.id(), r, uv(), Color32::WHITE);
-            });
-        }
-        let t = pens_texture(ui, images, p, v, pic, transparent);
-        ui.vertical(|ui| {
-            ui.weak("On the Game.com");
-            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-            ui.painter().rect_filled(r, 0.0, BACKDROP);
-            ui.painter().image(t.id(), r, uv(), Color32::WHITE);
-        });
-    });
-}
-
 // ---------------------------------------------------------------- backgrounds
 
 pub struct BackgroundUi {
@@ -237,15 +212,20 @@ pub struct BackgroundUi {
     pub paint: crate::paint_ui::PaintUi,
     /// The import window to open (the app takes it).
     pub open_import: Option<Request>,
+    /// The scene whose walls are drawn over the picture.
+    pub walls_of: Option<String>,
+    /// The shade "Walls from the picture" makes walls of.
+    pub wall_shade: u8,
 }
 
 impl BackgroundUi {
     pub fn new(id: &str) -> Self {
-        BackgroundUi { id: id.to_owned(), problem: None, paint: Default::default(), open_import: None }
+        BackgroundUi { id: id.to_owned(), problem: None, paint: Default::default(), open_import: None, walls_of: None, wall_shade: 3 }
     }
 }
 
-/// The Backgrounds view. Returns Some(note) when the background was deleted.
+/// The Backgrounds view: the picture editor, with the background's settings beside it.
+/// Returns Some(note) when the background was deleted.
 pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut BackgroundUi) -> Option<String> {
     let p = h.present.clone();
     let Some(a) = assets::find(&p, Kind::Background, &st.id) else {
@@ -253,40 +233,96 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
         return None;
     };
     let mut out = None;
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.heading("Background");
-        common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import);
-        ui.add_space(6.0);
-        ui.toggle_value(&mut st.paint.on, "Draw").on_hover_text("Draw on the picture: it's saved as you go, in the console's four shades");
-        let pic = images.picture(&p, a.source(), &a.v);
-        match pic.as_ref() {
-            Ok(pic) if st.paint.on => {
-                let area = (0, 0, pic.pens.w as i64, pic.pens.h as i64);
-                crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Background, &a.v, area, &[]);
-            }
-            Ok(pic) => before_after(ui, &p, images, &a.v, pic, 2.0, false),
-            Err(e) => {
-                ui.colored_label(ui.visuals().error_fg_color, e);
-            }
-        }
-        let (bw, bh) = crate::model::background_size(&p, &st.id);
-        ui.weak(format!("{} bytes of ROM ({bw}x{bh} pixels at 2 bits a pixel).", bw * bh / 4));
-        let uses = assets::background_uses(&p, &st.id);
-        ui.weak(if uses.is_empty() { "No scene uses it yet: pick it in a scene's inspector.".into() } else { format!("Used by: {}", uses.join(", ")) });
-        if ui.button("Delete background").clicked() {
-            match assets::delete(&p, Kind::Background, &st.id) {
-                Ok(np) => {
-                    h.apply(np, None);
-                    out = Some("Background deleted.".into());
+    let users: Vec<crate::model::SceneFile> = crate::model::scenes(&p).into_iter().filter(|s| s.scene["background"] == st.id.as_str()).collect();
+    if st.walls_of.as_ref().is_some_and(|w| !users.iter().any(|s| s.id() == w)) {
+        st.walls_of = None;
+    }
+    egui::Panel::right(("bg-inspector", &st.id)).resizable(false).exact_size(300.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.heading("Background");
+            common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import);
+            let (bw, bh) = crate::model::background_size(&p, &st.id);
+            ui.add_space(6.0);
+            ui.weak(format!("{bw}x{bh} pixels; {} bytes of ROM (2 bits a pixel).", bw * bh / 4));
+            ui.weak(if users.is_empty() {
+                "No scene uses it yet: pick it in a scene's inspector.".into()
+            } else {
+                format!("Used by: {}", users.iter().map(|s| s.name()).collect::<Vec<_>>().join(", "))
+            });
+            if !users.is_empty() {
+                ui.add_space(6.0);
+                ui.strong("Walls");
+                let l = ui.label("Show the walls of").id;
+                let shown = st.walls_of.as_ref().and_then(|w| users.iter().find(|s| s.id() == w)).map_or("No scene".to_owned(), |s| s.name().to_owned());
+                ComboBox::from_id_salt(("walls-of", &st.id))
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut st.walls_of, None, "No scene");
+                        for s in &users {
+                            ui.selectable_value(&mut st.walls_of, Some(s.id().to_owned()), s.name());
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                if let Some(sid) = st.walls_of.clone() {
+                    ui.horizontal(|ui| {
+                        let l = ui.label("Where it's").id;
+                        ComboBox::from_id_salt(("wall-shade", &st.id))
+                            .selected_text(SHADES[st.wall_shade as usize & 3])
+                            .show_ui(ui, |ui| {
+                                for (k, n) in SHADES.iter().enumerate() {
+                                    ui.selectable_value(&mut st.wall_shade, k as u8, *n);
+                                }
+                            })
+                            .response
+                            .labelled_by(l);
+                    });
+                    if ui
+                        .button("Walls from the picture")
+                        .on_hover_text("Make each 8x8 cell that's at least half this shade a wall, and the rest open, in the scene shown")
+                        .clicked()
+                        && let Ok(pens) = crate::images::convert_pens(&p, &a.v)
+                    {
+                        let rows = crate::paint::walls_from_picture(&pens, st.wall_shade);
+                        h.apply(crate::model::update_scene(&p, &sid, |s| s["collision"] = serde_json::json!(rows)), None);
+                    }
                 }
-                Err(e) => st.problem = Some(e),
             }
-        }
-        if let Some(m) = &st.problem {
-            ui.colored_label(ui.visuals().error_fg_color, m);
-        }
+            ui.add_space(8.0);
+            if ui.button("Delete background").clicked() {
+                match assets::delete(&p, Kind::Background, &st.id) {
+                    Ok(np) => {
+                        h.apply(np, None);
+                        out = Some("Background deleted.".into());
+                    }
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+            if let Some(m) = &st.problem {
+                ui.colored_label(ui.visuals().error_fg_color, m);
+            }
+        });
     });
-    out
+    if out.is_some() {
+        return out;
+    }
+    let p = h.present.clone();
+    let a = assets::find(&p, Kind::Background, &st.id)?;
+    st.paint.walls = st.walls_of.as_ref().and_then(|w| crate::model::scene_by_id(&p, w)).and_then(|s| {
+        s.scene["collision"].as_array().map(|rows| rows.iter().map(|r| r.as_str().unwrap_or("").to_owned()).collect())
+    });
+    st.paint.max_h = (ui.available_height() - 110.0).max(200.0);
+    let pic = images.picture(&p, a.source(), &a.v);
+    match pic.as_ref() {
+        Ok(pic) => {
+            let area = (0, 0, pic.pens.w as i64, pic.pens.h as i64);
+            crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Background, &a.v, area, &[]);
+        }
+        Err(e) => {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------- sprites

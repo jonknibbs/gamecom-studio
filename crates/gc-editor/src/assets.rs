@@ -203,6 +203,79 @@ pub fn import_background(p: &Project, file: &str, data: &[u8], settings: &Value)
     Ok((p.with_file(&src, Some(data.to_vec())).with_json(&path, &v), id))
 }
 
+/// The sizes a new background can be, in screens across and down (200x160 each).
+pub const MAX_SCREENS: (usize, usize) = (gc_studio::MAX_SCENE / 200, gc_studio::MAX_SCENE / 160);
+
+/// A new background called `name`, `w` x `h` pixels of `fill`. Its picture is a PNG of the
+/// four greys, so drawing keeps it exactly.
+pub fn new_background(p: &Project, name: &str, w: usize, h: usize, fill: u8) -> Result<(Project, String), String> {
+    if !background_size_ok(w, h) {
+        return Err(format!("A background is 200x160 or bigger, up to 2040 each way, in multiples of 8 ({w}x{h})."));
+    }
+    let mut pens = Pens::new(w, h);
+    pens.px.fill(fill & 3);
+    let id = new_id(p, "bg");
+    let name = if name.trim().is_empty() { "Background" } else { name.trim() };
+    let (src, path) = free_paths(p, "backgrounds", &stem_of(name), "png");
+    let v = json!({ "format": "gcs-background", "version": 1, "id": id, "name": name, "source": src });
+    Ok((p.with_file(&src, Some(gc_studio::image::encode_png(&pens, false))).with_json(&path, &v), id))
+}
+
+/// Turn a picture into its four shades, so it can be drawn on: the pens as the cart shows
+/// them are saved as a PNG of greys in its place, with no import settings, and the original
+/// picture is kept beside it as `<name>-original.<ext>` (not used by the game).
+pub fn make_drawn(p: &Project, kind: Kind, id: &str) -> Result<Project, String> {
+    let a = find(p, kind, id).ok_or("It's gone.")?;
+    if is_aseprite(a.source()) {
+        return Err("An Aseprite sprite is drawn in Aseprite.".into());
+    }
+    let pens = crate::images::convert_pens(p, &a.v)?;
+    let old = a.source().to_owned();
+    let (stem, ext) = old.rsplit_once('.').map_or((old.as_str(), "png"), |(s, e)| (s, e));
+    let kept = (1..)
+        .map(|n| if n == 1 { format!("{stem}-original.{ext}") } else { format!("{stem}-original_{n}.{ext}") })
+        .find(|f| !p.files.contains_key(f))
+        .unwrap();
+    let data = p.files.get(&old).ok_or("The picture is missing.")?.to_vec();
+    let src = format!("{stem}.png");
+    let transparent = kind == Kind::Sprite;
+    let mut np = p.with_file(&old, None).with_file(&kept, Some(data)).with_file(&src, Some(gc_studio::image::encode_png(&pens, transparent)));
+    let mut v = a.v.clone();
+    v["source"] = src.into();
+    put_import(&mut v, &Value::Null);
+    np = np.with_json(&a.path, &v);
+    Ok(np)
+}
+
+/// A stamp: a piece of picture kept to draw with (`stamps/*.png`).
+pub struct Stamp {
+    pub path: String,
+    pub name: String,
+    pub pens: Pens,
+}
+
+/// The project's stamps, by name.
+pub fn stamps(p: &Project) -> Vec<Stamp> {
+    let mut out: Vec<Stamp> = p
+        .files_in("stamps")
+        .into_iter()
+        .filter(|f| f.ends_with(".png"))
+        .filter_map(|path| {
+            let pens = gc_studio::source_pens(&path, p.files.get(&path)?, &Import::default()).ok()?.0;
+            let name = base(&path).trim_end_matches(".png").replace('_', " ");
+            Some(Stamp { path, name, pens })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// Keep `pens` as a new stamp; returns its path.
+pub fn add_stamp(p: &Project, pens: &Pens) -> (Project, String) {
+    let path = (1..).map(|n| format!("stamps/stamp_{n}.png")).find(|f| !p.files.contains_key(f)).unwrap();
+    (p.with_file(&path, Some(gc_studio::image::encode_png(pens, false))), path)
+}
+
 /// Change a sprite's or background's import settings (and, for a background, its picture
 /// to `new` = (file name, data) if given). Scenes using a background whose size changes have
 /// their collision fitted to it.
@@ -903,6 +976,34 @@ mod tests {
         assert_eq!(a.source(), "backgrounds/small.jpg");
         assert!(!p.files.contains_key("backgrounds/small.png"));
         assert_eq!(model::background_size(&p, &id), (200, 160));
+        build(&p);
+    }
+
+    #[test]
+    fn new_backgrounds_and_stamps() {
+        let p = blank_project("T");
+        assert!(new_background(&p, "Odd", 210, 160, 0).is_err());
+        let (p, id) = new_background(&p, "Big field", 400, 320, 1).unwrap();
+        let a = find(&p, Kind::Background, &id).unwrap();
+        assert_eq!((a.source(), a.name()), ("backgrounds/big_field.png", "Big field"));
+        let pens = crate::images::convert_pens(&p, &a.v).unwrap();
+        assert_eq!((pens.w, pens.h), (400, 320));
+        assert!(pens.px.iter().all(|&v| v == 1));
+        assert!(crate::paint::exact(&p, &a.v));
+        assert_eq!(MAX_SCREENS, (10, 12));
+        // Stamps are kept in stamps/, numbered, and the build doesn't mind them.
+        let mut st = Pens::new(3, 2);
+        st.px = vec![0, 1, 2, 3, 2, 1];
+        let (p, path) = add_stamp(&p, &st);
+        let (p, path2) = add_stamp(&p, &st);
+        assert_eq!((path.as_str(), path2.as_str()), ("stamps/stamp_1.png", "stamps/stamp_2.png"));
+        let all = stamps(&p);
+        assert_eq!(all.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["stamp 1", "stamp 2"]);
+        assert_eq!(all[0].pens, st);
+        let p = model::update_scene(&p, "sc_start", |s| {
+            s["background"] = id.clone().into();
+            model::fit_collision(s, 50, 40);
+        });
         build(&p);
     }
 

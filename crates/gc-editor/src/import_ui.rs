@@ -181,6 +181,11 @@ impl ImportUi {
             // Pixel art: keep its pixels sharp when scaled.
             w.settings.insert("scale".into(), "nearest".into());
         }
+        if new && !few {
+            // A photo or a drawing: shades spread over its brightness, so it never comes out
+            // as one or two flat shades.
+            w.auto_levels();
+        }
         let imp = w.import();
         let now = want.unwrap_or_else(|| img::reframed_size(sw, sh, &imp));
         w.custom = now;
@@ -459,7 +464,8 @@ impl ImportUi {
             });
         });
         ui.add_space(6.0);
-        egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+        // A fixed height, so the buttons below don't move as settings come and go.
+        egui::ScrollArea::vertical().max_height(300.0).min_scrolled_height(300.0).auto_shrink([false, false]).show(ui, |ui| {
             self.controls(ui);
         });
         ui.separator();

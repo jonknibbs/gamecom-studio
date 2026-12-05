@@ -1,12 +1,15 @@
-//! The pixel editor's canvas and tools (editor-plan.md §5.3), for a sprite's frame or a
-//! background. Drawing saves into the picture's PNG as it goes (`paint::save`); a stroke, a
-//! shape or a move is one undo step.
+//! The pixel editor's canvas and tools (`ux-plan.md` §3.6 and §4.3), for a sprite's frame
+//! or a background: zoom about the pointer, panning (the middle button, or Space and drag,
+//! or the wheel when the picture is bigger than the view), textures in blocks so a large
+//! background stays quick, stamps and pattern fills, and a scene's walls and the screens'
+//! edges over a background. A stroke, a shape or a move is drawn on a working copy and saved
+//! into the picture's PNG once, when the button is released: one undo step.
 
-use egui::{Color32, ColorImage, DragValue, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, vec2};
+use egui::{Color32, ColorImage, ComboBox, DragValue, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, vec2};
 use gc_studio::image::Pens;
 use serde_json::Value;
 
-use crate::assets::Kind;
+use crate::assets::{self, Kind};
 use crate::history::History;
 use crate::images::{Images, LCD};
 use crate::paint::{self, Area, TOOLS, Tool};
@@ -18,6 +21,9 @@ pub struct PaintUi {
     pub pen: u8,
     /// Screen pixels per picture pixel (0: as large as fits).
     pub zoom: f32,
+    /// Where the picture's top-left is from the view's top-left, in screen pixels, when it
+    /// is bigger than the view.
+    pub pan: Vec2,
     pub grid: bool,
     /// The tile grid's spacing in pixels (0: none).
     pub tiles: i64,
@@ -25,11 +31,22 @@ pub struct PaintUi {
     pub onion: bool,
     /// The selection, in picture pixels.
     pub sel: Option<Area>,
+    /// The tallest the view may be (0: 420 pixels).
+    pub max_h: f32,
+    /// A scene's collision rows, drawn over a background.
+    pub walls: Option<Vec<String>>,
+    /// Lines where screens (200x160) meet, over a background bigger than one.
+    pub screens: bool,
+    /// The stamp chosen: its path in the project.
+    pub stamp: Option<String>,
     drag: Option<Drag>,
     strokes: u32,
-    tex: Option<(Vec<u8>, Area, TextureHandle)>,
+    /// A stroke being drawn, shown until it's saved at the release.
+    work: Option<Pens>,
+    blocks: Vec<Block>,
     pub problem: Option<String>,
-    /// Where the canvas was drawn: its rectangle, the zoom and the area's top-left (for tests).
+    /// Where the canvas was drawn: the picture's rectangle on screen (it may reach past the
+    /// view), the zoom and the area's top-left (for tests).
     pub canvas: Option<(Rect, f32, (i64, i64))>,
 }
 
@@ -40,24 +57,43 @@ impl Default for PaintUi {
             tool: Tool::Pencil,
             pen: 3,
             zoom: 0.0,
+            pan: Vec2::ZERO,
             grid: true,
             tiles: 0,
             onion: false,
             sel: None,
+            max_h: 0.0,
+            walls: None,
+            screens: true,
+            stamp: None,
             drag: None,
             strokes: 0,
-            tex: None,
+            work: None,
+            blocks: vec![],
             problem: None,
             canvas: None,
         }
     }
 }
 
+/// A block of the picture's texture: its area and the pens it was made from.
+struct Block {
+    at: Area,
+    pens: Vec<u8>,
+    tex: TextureHandle,
+}
+
+/// Blocks are this many pixels each way.
+const BLOCK: i64 = 256;
+
 enum Drag {
     Paint { last: (i64, i64) },
     Shape { from: (i64, i64), base: Pens },
     Select { from: (i64, i64) },
     Move { from: (i64, i64), base: Pens, lifted: Pens, sel: Area },
+    Stamp { last: (i64, i64) },
+    /// Moving the view.
+    Pan,
     /// A press whose work is done (fill, pick): wait for the release.
     Done,
 }
@@ -80,8 +116,26 @@ fn pens_image(p: &Pens, a: Area, transparent: bool) -> ColorImage {
     crate::images::color_image(p, (a.0 as usize, a.1 as usize, a.2 as usize, a.3 as usize), false, transparent)
 }
 
+/// The pens of `a` in `p`, row by row.
+fn region(p: &Pens, a: Area) -> Vec<u8> {
+    let mut out = Vec::with_capacity((a.2 * a.3) as usize);
+    for y in a.1..a.1 + a.3 {
+        let i = y as usize * p.w + a.0 as usize;
+        out.extend_from_slice(&p.px[i..i + a.2 as usize]);
+    }
+    out
+}
+
+fn same_region(p: &Pens, a: Area, pens: &[u8]) -> bool {
+    (0..a.3).all(|r| {
+        let i = (a.1 + r) as usize * p.w + a.0 as usize;
+        p.px[i..i + a.2 as usize] == pens[(r * a.2) as usize..((r + 1) * a.2) as usize]
+    })
+}
+
 /// The tools, the shades and the view settings, then the canvas for `area` of the picture of
 /// `owner` (a sprite's or background's JSON).
+#[allow(clippy::too_many_arguments)]
 pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, kind: Kind, owner: &Value, area: Area, onions: &[Onion]) {
     let p = h.present.clone();
     let id = owner["id"].as_str().unwrap_or("").to_owned();
@@ -94,6 +148,25 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         ps.sel = None;
     }
     let target = ps.sel.unwrap_or(area);
+    let stamps = assets::stamps(&p);
+    if ps.stamp.as_ref().is_some_and(|s| !stamps.iter().any(|t| &t.path == s)) {
+        ps.stamp = None;
+    }
+    let stamp = ps.stamp.as_ref().and_then(|s| stamps.iter().find(|t| &t.path == s)).map(|t| t.pens.clone());
+
+    // A picture that isn't kept as shades is turned into them before it's drawn on.
+    let locked = !paint::exact(&p, owner);
+    if locked {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(ui.visuals().warn_fg_color, "This picture is turned into the four shades as it's imported, so drawing on it saves those shades in its place. The original picture is kept in the project beside it.");
+            if ui.button("Turn it into shades").on_hover_text("Then draw on it; Adjust the picture... won't apply any more").clicked() {
+                match assets::make_drawn(&p, kind, &id) {
+                    Ok(np) => h.apply(np, None),
+                    Err(e) => ps.problem = Some(e),
+                }
+            }
+        });
+    }
 
     // Keys, unless a text field is being typed in.
     if !ui.ctx().egui_wants_keyboard_input() {
@@ -160,31 +233,78 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 act(&|n| paint::shift(n, target, dx, dy));
             }
         }
-        if ps.sel.is_some() {
+        if let Some(s) = ps.sel {
             if ui.button("Clear").on_hover_text("Shade 0 in the selection").clicked() {
                 act(&|n| paint::clear(n, area, target, 0));
+            }
+            if ui.button("Make a stamp").on_hover_text("Keep the selection as a stamp, to draw with (Stamp) or fill with (Pattern fill)").clicked() {
+                let (np, path) = assets::add_stamp(&p, &paint::copy(&pens, s));
+                h.apply(np, None);
+                ps.stamp = Some(path);
+                ps.tool = Tool::Stamp;
             }
             if ui.button("Deselect").clicked() {
                 ps.sel = None;
             }
         }
     });
-    if let Some(n) = changed {
+    if let Some(n) = changed
+        && !locked
+    {
         save(h, ps, kind, &id, &n, None);
     }
+    if !stamps.is_empty() || matches!(ps.tool, Tool::Stamp | Tool::Pattern) {
+        ui.horizontal_wrapped(|ui| {
+            let l = ui.label("Stamp").id;
+            let shown = ps.stamp.as_ref().and_then(|s| stamps.iter().find(|t| &t.path == s)).map_or("None chosen".to_owned(), |t| t.name.clone());
+            ComboBox::from_id_salt(("stamp", &id))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for t in &stamps {
+                        if ui.selectable_label(ps.stamp.as_deref() == Some(t.path.as_str()), format!("{} ({}x{})", t.name, t.pens.w, t.pens.h)).clicked() {
+                            ps.stamp = Some(t.path.clone());
+                        }
+                    }
+                })
+                .response
+                .labelled_by(l);
+            if let Some(st) = &stamp {
+                let t = images.texture(ui.ctx(), &format!("stamp:{}", ps.stamp.as_deref().unwrap_or("")), crate::images::hash_pens(st), || pens_image(st, (0, 0, st.w as i64, st.h as i64), false));
+                let z = (24.0 / st.w.max(st.h) as f32).clamp(1.0, 4.0);
+                ui.image((t.id(), vec2(st.w as f32 * z, st.h as f32 * z)));
+            }
+            if let Some(path) = ps.stamp.clone()
+                && ui.button("Delete stamp").clicked()
+            {
+                h.apply(p.with_file(&path, None), None);
+                ps.stamp = None;
+            }
+            if stamps.is_empty() {
+                ui.weak("Select part of the picture, then Make a stamp.");
+            }
+        });
+    }
+    let fit = |ui: &Ui, ps: &PaintUi| {
+        let max_h = if ps.max_h > 0.0 { ps.max_h } else { 420.0 };
+        let f = ((ui.available_width() - 24.0) / area.2.max(1) as f32).min(max_h / area.3.max(1) as f32);
+        if f >= 1.0 { f.floor().min(24.0) } else { f.max(0.1) }
+    };
     ui.horizontal_wrapped(|ui| {
-        let fit = ((ui.available_width() - 8.0) / area.2.max(1) as f32).min(420.0 / area.3.max(1) as f32).floor().clamp(1.0, 24.0);
-        let mut z = if ps.zoom > 0.0 { ps.zoom } else { fit };
+        let mut z = if ps.zoom > 0.0 { ps.zoom } else { fit(ui, ps) };
         let l = ui.label("Zoom").id;
-        if ui.add(DragValue::new(&mut z).range(1.0..=32.0).speed(0.1)).labelled_by(l).changed() {
-            ps.zoom = z.round();
+        if ui.add(DragValue::new(&mut z).range(0.25..=32.0).speed(0.1).max_decimals(2)).labelled_by(l).changed() {
+            ps.zoom = if z >= 1.0 { z.round() } else { z };
         }
         if ps.zoom > 0.0 && ui.button("Fit").clicked() {
             ps.zoom = 0.0;
+            ps.pan = Vec2::ZERO;
         }
         ui.checkbox(&mut ps.grid, "Pixel grid");
         let l = ui.label("Tile grid every").id;
         ui.add(DragValue::new(&mut ps.tiles).range(0..=64).suffix(" px")).labelled_by(l);
+        if kind == Kind::Background && (area.2 > 200 || area.3 > 160) {
+            ui.checkbox(&mut ps.screens, "Screens").on_hover_text("Lines where one screen (200x160) ends and the next starts");
+        }
         if !onions.is_empty() {
             ui.checkbox(&mut ps.onion, "Onion skin (the frames before and after)");
         }
@@ -193,38 +313,74 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         ui.colored_label(ui.visuals().error_fg_color, m);
     }
 
-    // The canvas.
-    let z = if ps.zoom > 0.0 {
-        ps.zoom
-    } else {
-        ((ui.available_width() - 8.0) / area.2.max(1) as f32).min(420.0 / area.3.max(1) as f32).floor().clamp(1.0, 24.0)
-    };
+    // The view, and the picture in it.
+    let mut z = if ps.zoom > 0.0 { ps.zoom } else { fit(ui, ps) };
+    let max_h = if ps.max_h > 0.0 { ps.max_h } else { 420.0 };
+    let full = vec2(area.2 as f32 * z, area.3 as f32 * z);
+    // Kept clear of a panel beside it, whose frame reaches a little past its size.
+    let view_size = vec2(full.x.min((ui.available_width() - 24.0).max(64.0)), full.y.min(max_h));
     // A fixed id: the first save can add a button above (Shades by brightness), and a drag
     // must survive that.
-    let (rect, _) = ui.allocate_exact_size(vec2(area.2 as f32 * z, area.3 as f32 * z), Sense::hover());
-    let resp = ui.interact(rect, egui::Id::unique(("paint-canvas", &id)), Sense::click_and_drag());
+    let (view, _) = ui.allocate_exact_size(view_size, Sense::hover());
+    let resp = ui.interact(view, egui::Id::unique(("paint-canvas", &id)), Sense::click_and_drag());
     let tool_name = TOOLS.iter().find(|t| t.0 == ps.tool).map_or("", |t| t.1);
     let label = format!("Drawing ({tool_name})");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &label));
-    ps.canvas = Some((rect, z, (area.0, area.1)));
-    let painter = ui.painter_at(rect);
-    let region: Vec<u8> = (area.1..area.1 + area.3).flat_map(|y| (area.0..area.0 + area.2).map(move |x| (x, y))).map(|(x, y)| paint::get(&pens, x, y)).collect();
-    let stale = !matches!(&ps.tex, Some((r, a, _)) if *r == region && *a == area);
-    if stale {
-        let img = pens_image(&pens, area, false);
-        match &mut ps.tex {
-            Some((r, a, t)) => {
-                t.set(img, TextureOptions::NEAREST);
-                *r = region;
-                *a = area;
+
+    // Zoom about the pointer (Ctrl and the wheel, or a pinch); the wheel pans a picture
+    // bigger than the view.
+    let clamp_pan = |pan: Vec2, full: Vec2| vec2(pan.x.clamp((view.width() - full.x).min(0.0), 0.0), pan.y.clamp((view.height() - full.y).min(0.0), 0.0));
+    if let Some(hover) = resp.hover_pos() {
+        let zd = ui.input(|i| i.zoom_delta());
+        if zd != 1.0 {
+            let nz = (z * zd).clamp(0.25, 32.0);
+            let rel = hover - view.min - ps.pan;
+            ps.pan = hover - view.min - rel * (nz / z);
+            z = nz;
+            ps.zoom = nz;
+        }
+        let full = vec2(area.2 as f32 * z, area.3 as f32 * z);
+        if full.x > view.width() || full.y > view.height() {
+            let d = ui.input(|i| i.smooth_scroll_delta);
+            if d != Vec2::ZERO {
+                ps.pan += d;
+                ui.input_mut(|i| i.smooth_scroll_delta = Vec2::ZERO);
             }
-            None => ps.tex = Some((region, area, ui.ctx().load_texture(format!("paint:{id}"), img, TextureOptions::NEAREST))),
         }
     }
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    if let Some((_, _, t)) = &ps.tex {
-        painter.image(t.id(), rect, uv, Color32::WHITE);
+    let full = vec2(area.2 as f32 * z, area.3 as f32 * z);
+    ps.pan = clamp_pan(ps.pan, full);
+    let rect = Rect::from_min_size(view.min + ps.pan, full);
+    ps.canvas = Some((rect, z, (area.0, area.1)));
+    let painter = ui.painter_at(view);
+    let shown = ps.work.clone().unwrap_or_else(|| pens.clone());
+
+    // The picture, a block at a time: only blocks that changed are made again.
+    if ps.blocks.first().is_some_and(|b| b.at.0 < area.0 || b.at.1 < area.1) || ps.blocks.iter().any(|b| b.at.0 + b.at.2 > area.0 + area.2 || b.at.1 + b.at.3 > area.1 + area.3) {
+        ps.blocks.clear();
     }
+    let mut k = 0;
+    for by in (0..area.3).step_by(BLOCK as usize) {
+        for bx in (0..area.2).step_by(BLOCK as usize) {
+            let at = (area.0 + bx, area.1 + by, BLOCK.min(area.2 - bx), BLOCK.min(area.3 - by));
+            let on = Rect::from_min_size(rect.min + vec2(bx as f32 * z, by as f32 * z), vec2(at.2 as f32 * z, at.3 as f32 * z));
+            if k >= ps.blocks.len() {
+                let tex = ui.ctx().load_texture(format!("paint:{id}:{k}"), pens_image(&shown, at, false), TextureOptions::NEAREST);
+                ps.blocks.push(Block { at, pens: region(&shown, at), tex });
+            } else if ps.blocks[k].at != at || !same_region(&shown, at, &ps.blocks[k].pens) {
+                let b = &mut ps.blocks[k];
+                b.tex.set(pens_image(&shown, at, false), TextureOptions::NEAREST);
+                b.pens = region(&shown, at);
+                b.at = at;
+            }
+            if on.intersects(view) {
+                painter.image(ps.blocks[k].tex.id(), on, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+            }
+            k += 1;
+        }
+    }
+    ps.blocks.truncate(k);
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     if ps.onion {
         for (k, (oa, (dx, dy))) in onions.iter().enumerate() {
             let img = pens_image(&pens, *oa, true);
@@ -234,26 +390,69 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             painter.image(t.id(), at, uv, tint);
         }
     }
-    if ps.grid && z >= 6.0 {
-        let s = Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 40));
-        for x in 1..area.2 {
+    // Lines every `step` pixels, only where they're in view.
+    let lines = |step: i64, stroke: Stroke, dashed: bool| {
+        if step <= 0 {
+            return;
+        }
+        let x0 = (((view.min.x - rect.min.x) / z).floor() as i64 / step).max(1) * step;
+        let x1 = (((view.max.x - rect.min.x) / z).ceil() as i64).min(area.2);
+        let mut x = x0;
+        while x < x1 {
             let sx = rect.min.x + x as f32 * z;
-            painter.line_segment([Pos2::new(sx, rect.min.y), Pos2::new(sx, rect.max.y)], s);
+            let (a, b) = (Pos2::new(sx, view.min.y.max(rect.min.y)), Pos2::new(sx, view.max.y.min(rect.max.y)));
+            if dashed {
+                painter.extend(Shape::dashed_line(&[a, b], stroke, 6.0, 4.0));
+            } else {
+                painter.line_segment([a, b], stroke);
+            }
+            x += step;
         }
-        for y in 1..area.3 {
+        let y0 = (((view.min.y - rect.min.y) / z).floor() as i64 / step).max(1) * step;
+        let y1 = (((view.max.y - rect.min.y) / z).ceil() as i64).min(area.3);
+        let mut y = y0;
+        while y < y1 {
             let sy = rect.min.y + y as f32 * z;
-            painter.line_segment([Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)], s);
+            let (a, b) = (Pos2::new(view.min.x.max(rect.min.x), sy), Pos2::new(view.max.x.min(rect.max.x), sy));
+            if dashed {
+                painter.extend(Shape::dashed_line(&[a, b], stroke, 6.0, 4.0));
+            } else {
+                painter.line_segment([a, b], stroke);
+            }
+            y += step;
         }
+    };
+    if ps.grid && z >= 6.0 {
+        lines(1, Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 40)), false);
     }
     if ps.tiles > 0 {
-        let s = Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 60, 160, 160));
-        for x in (ps.tiles..area.2).step_by(ps.tiles as usize) {
-            let sx = rect.min.x + x as f32 * z;
-            painter.line_segment([Pos2::new(sx, rect.min.y), Pos2::new(sx, rect.max.y)], s);
+        lines(ps.tiles, Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 60, 160, 160)), false);
+    }
+    if let Some(rows) = &ps.walls {
+        if z >= 2.0 {
+            lines(8, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30)), false);
         }
-        for y in (ps.tiles..area.3).step_by(ps.tiles as usize) {
+        for (cy, row) in rows.iter().enumerate() {
+            for (cx, c) in row.bytes().enumerate() {
+                if c != b'.' {
+                    let r = Rect::from_min_size(rect.min + vec2((cx as i64 * 8 - area.0) as f32 * z, (cy as i64 * 8 - area.1) as f32 * z), vec2(8.0 * z, 8.0 * z));
+                    if r.intersects(view) {
+                        painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(220, 40, 40, 70));
+                    }
+                }
+            }
+        }
+    }
+    if kind == Kind::Background && ps.screens {
+        // Each screen's edge, if there is more than one.
+        let stroke = Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 220, 0, 200));
+        for x in (200..area.2).step_by(200) {
+            let sx = rect.min.x + x as f32 * z;
+            painter.extend(Shape::dashed_line(&[Pos2::new(sx, rect.min.y), Pos2::new(sx, rect.max.y)], stroke, 6.0, 4.0));
+        }
+        for y in (160..area.3).step_by(160) {
             let sy = rect.min.y + y as f32 * z;
-            painter.line_segment([Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)], s);
+            painter.extend(Shape::dashed_line(&[Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)], stroke, 6.0, 4.0));
         }
     }
     if let Some(s) = ps.sel {
@@ -262,16 +461,54 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
     }
 
-    // Drawing with the pointer.
+    // The pointer.
     let at = |pos: Pos2| (area.0 + ((pos.x - rect.min.x) / z).floor() as i64, area.1 + ((pos.y - rect.min.y) / z).floor() as i64);
-    let Some(px) = resp.interact_pointer_pos().or(resp.hover_pos()).map(at) else {
-        if ui.input(|i| i.pointer.any_released()) {
+    let stamp_at = |px: (i64, i64), st: &Pens| (px.0 - st.w as i64 / 2, px.1 - st.h as i64 / 2);
+    // Where the stamp would go, faintly.
+    if ps.tool == Tool::Stamp
+        && !locked
+        && let (Some(st), Some(hp)) = (&stamp, resp.hover_pos())
+    {
+        let (sx, sy) = stamp_at(at(hp), st);
+        let t = images.texture(ui.ctx(), "stamp:ghost", crate::images::hash_pens(st), || pens_image(st, (0, 0, st.w as i64, st.h as i64), false));
+        let r = Rect::from_min_size(rect.min + vec2((sx - area.0) as f32 * z, (sy - area.1) as f32 * z), vec2(st.w as f32 * z, st.h as f32 * z));
+        painter.image(t.id(), r, uv, Color32::from_white_alpha(150));
+    }
+    let released = ui.input(|i| i.pointer.any_released());
+    let finish = |h: &mut History, ps: &mut PaintUi| {
+        ps.drag = None;
+        if let Some(w) = ps.work.take()
+            && w != pens
+        {
+            let t = Some(format!("paint:{id}:{}", ps.strokes));
+            save(h, ps, kind, &id, &w, t);
+        }
+    };
+    // Panning: the middle button, or Space with the left.
+    let space = ui.input(|i| i.key_down(egui::Key::Space));
+    if resp.dragged_by(PointerButton::Middle) || (space && resp.dragged_by(PointerButton::Primary)) || matches!(ps.drag, Some(Drag::Pan)) {
+        if resp.dragged() {
+            ps.drag = Some(Drag::Pan);
+            ps.pan = clamp_pan(ps.pan + resp.drag_delta(), full);
+        }
+        if released {
             ps.drag = None;
         }
         return;
+    }
+    let Some(px) = resp.interact_pointer_pos().or(resp.hover_pos()).map(at) else {
+        if released {
+            finish(h, ps);
+        }
+        return;
     };
+    if locked {
+        return;
+    }
     let pen = ps.pen;
-    let tag = |ps: &PaintUi| Some(format!("paint:{id}:{}", ps.strokes));
+    let need_stamp = |ps: &mut PaintUi| {
+        ps.problem = Some("Choose a stamp first: select part of a picture, then Make a stamp.".into());
+    };
     if resp.clicked() && ps.drag.is_none() {
         // A press and release in one frame.
         let mut n = pens.clone();
@@ -280,6 +517,14 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             Tool::Fill => paint::fill(&mut n, area, px, pen),
             Tool::Pick => ps.pen = paint::get(&pens, px.0, px.1),
             Tool::Select => ps.sel = None,
+            Tool::Stamp => match &stamp {
+                Some(st) => paint::paste(&mut n, area, st, stamp_at(px, st)),
+                None => need_stamp(ps),
+            },
+            Tool::Pattern => match &stamp {
+                Some(st) => paint::pattern_fill(&mut n, area, px, st),
+                None => need_stamp(ps),
+            },
         }
         if n != pens {
             save(h, ps, kind, &id, &n, None);
@@ -290,6 +535,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     if down && ps.drag.is_none() {
         ps.strokes += 1;
         let mut n = pens.clone();
+        let mut now: Option<Pens> = None;
         ps.drag = Some(match ps.tool {
             Tool::Pencil => {
                 paint::put(&mut n, area, px.0, px.1, pen);
@@ -301,7 +547,23 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             }
             Tool::Fill => {
                 paint::fill(&mut n, area, px, pen);
+                now = Some(n.clone());
                 Drag::Done
+            }
+            Tool::Pattern => {
+                match &stamp {
+                    Some(st) => paint::pattern_fill(&mut n, area, px, st),
+                    None => need_stamp(ps),
+                }
+                now = Some(n.clone());
+                Drag::Done
+            }
+            Tool::Stamp => {
+                match &stamp {
+                    Some(st) => paint::paste(&mut n, area, st, stamp_at(px, st)),
+                    None => need_stamp(ps),
+                }
+                Drag::Stamp { last: px }
             }
             Tool::Pick => {
                 ps.pen = paint::get(&pens, px.0, px.1);
@@ -328,19 +590,32 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 }
             },
         });
-        if n != pens {
-            let t = tag(ps);
-            save(h, ps, kind, &id, &n, t);
+        match now {
+            // Fills are saved at once.
+            Some(n) if n != pens => save(h, ps, kind, &id, &n, None),
+            Some(_) => {}
+            None if n != pens => ps.work = Some(n),
+            None => {}
         }
     } else if down && let Some(d) = &mut ps.drag {
-        let mut work: Option<Pens> = None;
+        let base = ps.work.clone().unwrap_or_else(|| pens.clone());
         match d {
             Drag::Paint { last } => {
                 if *last != px {
-                    let mut n = pens.clone();
+                    let mut n = base;
                     paint::line(&mut n, area, *last, px, pen);
                     *last = px;
-                    work = Some(n);
+                    ps.work = Some(n);
+                }
+            }
+            Drag::Stamp { last } => {
+                if *last != px
+                    && let Some(st) = &stamp
+                {
+                    let mut n = base;
+                    paint::paste(&mut n, area, st, stamp_at(px, st));
+                    *last = px;
+                    ps.work = Some(n);
                 }
             }
             Drag::Shape { from, base } => {
@@ -350,7 +625,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 } else {
                     paint::rect(&mut n, area, *from, px, pen);
                 }
-                work = Some(n);
+                ps.work = Some(n);
             }
             Drag::Select { from } => {
                 let s = paint::clip(&pens, area, paint::corners(*from, px));
@@ -361,18 +636,12 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 let mut n = base.clone();
                 paint::paste(&mut n, area, lifted, (nx, ny));
                 ps.sel = Some(paint::clip(&pens, area, (nx, ny, sel.2, sel.3)));
-                work = Some(n);
+                ps.work = Some(n);
             }
-            Drag::Done => {}
-        }
-        if let Some(n) = work
-            && n != pens
-        {
-            let t = tag(ps);
-            save(h, ps, kind, &id, &n, t);
+            Drag::Pan | Drag::Done => {}
         }
     }
-    if !down && ui.input(|i| i.pointer.any_released()) {
-        ps.drag = None;
+    if !down && released {
+        finish(h, ps);
     }
 }

@@ -6,8 +6,12 @@ look beside the picture as you drew it.
 
 ## Backgrounds
 
-**+ Background** imports a PNG or a JPEG (a photo works), or paste a picture with Ctrl+V.
-Before anything is added, the **import window** shows the picture beside how the Game.com
+**+ Background** makes a new background to draw: give it a name, how many screens across
+and down (one screen is 200 by 160; more makes a scene that scrolls) and the shade to fill
+it with. It opens ready to draw (see [Drawing](#drawing)).
+
+**Import a picture instead...** imports a PNG or a JPEG (a photo works), or paste a picture
+with Ctrl+V. Before anything is added, the **import window** shows the picture beside how the Game.com
 will show it, and both change as you adjust it:
 
 - **Size**: one screen (200 by 160), the picture's own size, or another size up to 2040
@@ -89,7 +93,8 @@ signal** (the moment a sword swing lands), and **+ Shades** changes the actor's 
 
 ## Drawing
 
-**Draw**, in a sprite's view or a background's, opens the pixel editor:
+A background's view is the pixel editor, with the background's settings on the right.
+**Draw**, in a sprite's view, opens it for a sprite:
 
 | Tool | Key |
 |---|---|
@@ -99,12 +104,29 @@ signal** (the moment a sword swing lands), and **+ Shades** changes the actor's 
 | Fill | F |
 | Pick a shade | I |
 | Select | S |
+| Stamp | T |
+| Pattern fill | P |
 | The four shades, lightest to darkest | 1 to 4 |
 
 With **Select**, drag out a rectangle, then drag inside it to move what it holds (Ctrl-drag
 copies it). **Flip left-right**, **Flip top-bottom** and **Shift** work on the selection, or
 on the whole frame. When drawing a sprite, the frames before and after show faintly behind
 it (red before, blue after).
+
+Zoom with the mouse wheel or a pinch, about the pointer; when the picture is bigger than
+the view the wheel scrolls it instead. Drag with the middle button, or hold Space and drag,
+to move it. **Fit** shows it all again.
+
+**Make a stamp** turns the selection into a stamp, kept with the project and shared by every
+picture. Pick one in the **Stamp** list: the **Stamp** tool draws it centred where you
+click, and **Pattern fill** fills an area with it, repeated.
+
+For backgrounds, **Screens** shows where each screen ends, and **Show the walls of** draws a
+scene's walls over the picture in red. **Walls from the picture** makes that scene's walls
+from the picture: every 8 by 8 cell that's at least half the chosen shade becomes a wall.
+
+A photo or a cropped picture is shown in the Game.com's shades, but it can't be drawn on
+until you press **Turn it into shades**; the picture as it was is kept beside it.
 
 Every change is saved into the PNG as you draw, so you can open it in another program too.
 Sprites imported from Aseprite are drawn in Aseprite.
