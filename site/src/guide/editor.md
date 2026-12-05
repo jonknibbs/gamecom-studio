@@ -61,6 +61,7 @@ starts your game from the console's own menu. See [Getting started](../getting-s
 | Name on the cart | The name in the cartridge, 1 to 9 letters, digits or symbols (made capitals) |
 | Program id | Four hex digits that tell your game's saves apart from other games'. 0000 means the game doesn't save |
 | Start in, Starting point, Facing at the start | Where the game begins |
+| Player's sprite | The sprite the player is drawn with |
 | Player speed | How fast the player walks, in pixels a tick |
 
 Platformers and shoot-'em-ups add their own settings: see

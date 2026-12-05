@@ -18,6 +18,10 @@
       ]
     },
     "import": { "$ref": "common.schema.json#/$defs/imageImport" },
+    "layout": {
+      "description": "frames: the editor lays the picture out, a row per animation and facing and a frame per cell, and writes it again as frames change.",
+      "enum": ["frames"]
+    },
     "kind": {
       "description": "area: an animated area's frames, drawn over a background in the editor and listed under it rather than with the characters.",
       "enum": ["area"]

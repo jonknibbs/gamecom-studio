@@ -52,6 +52,8 @@ crates/gc-editor
                from a picture, saving the shades into the PNG
   paint_ui.rs  the canvas and its tools: zoom and pan, strokes, stamps, overlays
   areas.rs     animated areas: made from a background, placed on it or in a scene, frames
+  sprites.rs   New sprite (sizes, kinds, the figure to draw over) and pictures the editor
+               lays out: a row per animation and facing, written again as frames change
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   music_ui.rs  the Music and Sounds views
@@ -106,6 +108,7 @@ crates/gc-editor
 | 14 | The background workspace (phase 10, milestone 2; `ux-plan.md` §4.3): New background (screens across and down, a fill), the canvas with the inspector beside it, zoom about the pointer and panning, stamps, pattern fill, a scene's walls and the screens' edges over the picture, walls from the picture, Turn it into shades | done |
 | 15 | The new drawing tools (phase 10, milestone 3; `ux-plan.md` §3.6): eraser, ellipse, filled shapes, brush sizes, the pixel-perfect pencil, dithering, mirrored drawing, rotate, outline, replace a shade | done |
 | 16 | Animated areas (phase 10, milestone 4; `ux-plan.md` §4.4): Animate this area, an area's frames drawn over the background with its timeline (add, delete, reorder, durations, playing), every scene using the background or one scene, the scene canvas playing them, the actor slots and DMA cost | done |
+| 17 | The sprite workspace (phase 10, milestone 5; `ux-plan.md` §3.3-3.5): New sprite (sizes, Character, Object or Projectile, the figure to draw over) opening ready to draw, Draw and Animate, pictures laid out by the editor (Tidy the picture for imported ones), + Frame, the origin and hitbox dragged on the canvas, the player's sprite in Game settings | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -181,7 +184,24 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   entering it) and an actor's (up to 4) are in their inspectors.
 - **Scripts** (left, **+ Script**): scripts any script can call (Control > Call a script),
   with up to 4 parameters, which are variables inside the script.
-- **Sprites** (left, **+ Sprite**): import a PNG sheet (asked for the frame size; every cell
+- **New sprite** (left, **+ Sprite**): a name; a size (8x8, 16x16, 16x24, 24x32, 32x32, or
+  another up to 64 each way); a kind: **Character** (`idle` with one frame and `walk` with
+  four, each facing down, up and right, mirrored for left; the origin at the feet, a hitbox
+  over them), **Object** (`idle`, one frame, every way) or **Projectile** (`idle`, two
+  frames looping, the origin in the middle); and for a Character **Start from a figure to
+  draw over**, a plain figure in the light shade drawn from shapes, standing and walking.
+  **Create** opens it in Draw on its first frame with the pencil and the darkest shade;
+  **Import a picture instead...** goes to the import window. Its picture is the editor's
+  (`"layout": "frames"`): a row for each animation and facing, a frame in each cell, written
+  again whenever frames are added, deleted or moved (each frame its own cell, so Duplicate,
+  a new animation and a new facing are copies to draw on). **+ Frame** adds a blank frame.
+  An imported PNG keeps its layout until **Tidy the picture** (every frame looks the same).
+  **Draw** shows the canvas with the preview beside it; **Animate** shows the frame with its
+  origin to click and the preview. In Draw, the **Origin and hitbox** tool (key H, sprites
+  only) drags the origin (the hitbox moves with it), the hitbox (inside it) or its size (its
+  corner, a handle); each drag is one undo step. **Game settings** chooses the player's
+  sprite.
+- **Sprites** (left): import a PNG sheet (asked for the frame size; every cell
   with something drawn becomes a frame of `idle`) or an Aseprite file (tags become animations;
   `walk_down`, `walk_up` and `walk_side` make one `walk` with three facings; durations are
   kept, in ticks). A sprite's view: its animations (+ Animation, rename, how it plays: loop,
@@ -364,6 +384,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   made from a dark band; in Play the console's screen matches the drawing. A photo can't be
   drawn on until Turn it into shades (the original kept, the look the same). A 3x2-screen
   background is made and drawn across a screen's edge. `gcstudio-background-*.png`.
+  `tests/sprites.rs`: New sprite makes a 16x24 Character from the figure, which opens in
+  Draw on its first frame with the pencil and the darkest shade; a stroke, the hitbox widened
+  by its corner and the origin dragged (undone alone), a blank frame added to the walk facing
+  right and deleted; it's made the player's sprite in Game settings and walks right in Play,
+  facing right, its walk frames changing. `src/sprites.rs`: a new Character's rows and
+  origins, the figure's steps, frames added (copied and blank) and deleted with the picture
+  laid out again and back as it was, Objects and Projectiles, and the example's hero tidied
+  with every frame the same; each builds.
   `tests/areas.rs`: an area made from the Room's background with Animate this area, its two
   frames drawn (one undone and redone), a second area played only in the Room; in Play the
   first flickers on the console in the Room and in the Garden (given the same background)

@@ -28,10 +28,12 @@ pub enum Tool {
     Stamp,
     /// Fill with the chosen stamp repeated, lined up from the picture's top-left.
     Pattern,
+    /// A sprite's origin and hitbox, dragged on the canvas.
+    Origin,
 }
 
 /// Each tool, its name and its key.
-pub const TOOLS: [(Tool, &str, egui::Key); 10] = [
+pub const TOOLS: [(Tool, &str, egui::Key); 11] = [
     (Tool::Pencil, "Pencil", egui::Key::B),
     (Tool::Eraser, "Eraser", egui::Key::E),
     (Tool::Line, "Line", egui::Key::L),
@@ -42,6 +44,7 @@ pub const TOOLS: [(Tool, &str, egui::Key); 10] = [
     (Tool::Select, "Select", egui::Key::S),
     (Tool::Stamp, "Stamp", egui::Key::T),
     (Tool::Pattern, "Pattern fill", egui::Key::P),
+    (Tool::Origin, "Origin and hitbox", egui::Key::H),
 ];
 
 fn inside(p: &Pens, area: Area, x: i64, y: i64) -> bool {

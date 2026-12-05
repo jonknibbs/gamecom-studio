@@ -35,6 +35,24 @@ enum View {
     Music(String),
 }
 
+/// The New sprite dialog's choices.
+#[derive(Clone)]
+pub struct NewSprite {
+    pub name: String,
+    /// One of `sprites::SIZES`, or None: `w` and `h` as typed.
+    pub size: Option<usize>,
+    pub w: usize,
+    pub h: usize,
+    pub kind: crate::sprites::NewKind,
+    pub template: bool,
+}
+
+impl NewSprite {
+    fn new(name: &str) -> Self {
+        NewSprite { name: name.to_owned(), size: Some(1), w: 16, h: 16, kind: crate::sprites::NewKind::Character, template: true }
+    }
+}
+
 enum Dialog {
     NewProject(String),
     NewScene(String),
@@ -43,6 +61,8 @@ enum Dialog {
     NewSound(bool, String),
     /// A new background: its name, its size in screens across and down, and its shade.
     NewBackground(String, usize, usize, u8),
+    /// New sprite: its name, size, kind and whether to start from the mannequin.
+    NewSprite(NewSprite),
     /// Replacing the project would lose unsaved changes: ask first.
     Discard(Project, Option<PathBuf>),
 }
@@ -639,7 +659,7 @@ impl App {
             }
         }
         for (kind, title, button, hint) in [
-            (Kind::Sprite, "SPRITES", "+ Sprite", "Import a PNG sheet or an Aseprite file"),
+            (Kind::Sprite, "SPRITES", "+ Sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file"),
             (Kind::Background, "BACKGROUNDS", "+ Background", "A new background to draw, or import a picture"),
         ] {
             ui.add_space(8.0);
@@ -647,7 +667,10 @@ impl App {
                 ui.label(RichText::new(title).small().weak());
                 if ui.small_button(button).on_hover_text(hint).clicked() {
                     match kind {
-                        Kind::Sprite => self.pick_import(kind),
+                        Kind::Sprite => {
+                            let n = assets::all(self.project(), Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v)).count() + 1;
+                            self.dialog = Some(Dialog::NewSprite(NewSprite::new(&format!("Sprite {n}"))));
+                        }
                         Kind::Background => {
                             let n = assets::all(self.project(), Kind::Background).len() + 1;
                             self.dialog = Some(Dialog::NewBackground(format!("Background {n}"), 1, 1, 0));
@@ -909,6 +932,66 @@ impl App {
                             action = Some(Box::new(|app: &mut App| {
                                 app.dialog = None;
                                 app.pick_import(Kind::Background);
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewSprite(f) => {
+                    ui.heading("New sprite");
+                    let l = ui.label("Its name:").id;
+                    ui.text_edit_singleline(&mut f.name).labelled_by(l);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Size");
+                        for (k, (w, h)) in crate::sprites::SIZES.iter().enumerate() {
+                            if ui.selectable_label(f.size == Some(k), format!("{w}x{h}")).clicked() {
+                                f.size = Some(k);
+                                (f.w, f.h) = (*w, *h);
+                            }
+                        }
+                        if ui.selectable_label(f.size.is_none(), "Other").clicked() {
+                            f.size = None;
+                        }
+                    });
+                    if f.size.is_none() {
+                        ui.horizontal(|ui| {
+                            let lw = ui.label("Width").id;
+                            ui.add(egui::DragValue::new(&mut f.w).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lw);
+                            let lh = ui.label("height").id;
+                            ui.add(egui::DragValue::new(&mut f.h).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lh);
+                        });
+                    }
+                    ui.label("Kind");
+                    for (k, name, about) in crate::sprites::KINDS {
+                        ui.radio_value(&mut f.kind, k, name).on_hover_text(about);
+                    }
+                    ui.weak(crate::sprites::KINDS.iter().find(|k| k.0 == f.kind).map_or("", |k| k.2));
+                    if f.kind == crate::sprites::NewKind::Character {
+                        ui.checkbox(&mut f.template, "Start from a figure to draw over").on_hover_text("A plain figure in the light shade, walking, in each frame");
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let f = f.clone();
+                            action = Some(Box::new(move |app: &mut App| match crate::sprites::new_sprite(app.project(), &f.name, f.w, f.h, f.kind, f.template) {
+                                Ok((p, id)) => {
+                                    app.history.apply(p, None);
+                                    app.note = "A new sprite: draw its frames, then give it to an actor or the player.".into();
+                                    app.go(View::Sprite(id.clone()));
+                                    // Ready to draw the first frame: the pencil and the darkest shade.
+                                    let st = app.sprite_ui.get_or_insert_with(|| SpriteUi::new(&id));
+                                    st.paint.on = true;
+                                    st.paint.tool = crate::paint::Tool::Pencil;
+                                    st.paint.pen = 3;
+                                }
+                                Err(e) => app.note = e,
+                            }));
+                        }
+                        if ui.button("Import a picture instead...").clicked() {
+                            action = Some(Box::new(|app: &mut App| {
+                                app.dialog = None;
+                                app.pick_import(Kind::Sprite);
                             }));
                         }
                         if ui.button("Cancel").clicked() {

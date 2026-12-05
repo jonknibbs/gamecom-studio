@@ -85,6 +85,20 @@ pub fn show(ui: &mut Ui, h: &mut History) {
         }).response.labelled_by(lc2);
         ui.end_row();
 
+        let lps = ui.label("Player's sprite").id;
+        let all = sprites(&p);
+        let cur = j["player"]["sprite"].as_str().unwrap_or("").to_owned();
+        let shown = all.iter().find(|s| s["id"] == cur.as_str()).and_then(|s| s["name"].as_str()).unwrap_or(&cur).to_owned();
+        let _ = ComboBox::from_id_salt("player-sprite").selected_text(shown).show_ui(ui, |ui| {
+            for s in all.iter().filter(|s| !crate::areas::is_area(s)) {
+                let id = s["id"].as_str().unwrap_or("").to_owned();
+                if ui.selectable_label(id == cur, s["name"].as_str().unwrap_or(&id)).clicked() {
+                    h.apply(update_project_json(&p, |j| j["player"]["sprite"] = id.clone().into()), None);
+                }
+            }
+        }).response.labelled_by(lps);
+        ui.end_row();
+
         let lc3 = ui.label("Player speed (pixels a tick)").id;
         let speed = j["player"]["speed"].as_f64().unwrap_or(1.0);
         let _ = ComboBox::from_id_salt("speed").selected_text(speed.to_string()).show_ui(ui, |ui| {

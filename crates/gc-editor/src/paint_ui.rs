@@ -63,6 +63,13 @@ pub struct PaintUi {
     pub animate: Option<Area>,
     /// Rectangles outlined and named over the picture: its animated areas.
     pub marks: Vec<(Area, String)>,
+    /// A sprite frame's origin and hitbox, in picture pixels: drawn over it, and dragged with
+    /// the Origin and hitbox tool.
+    pub origin: Option<(i64, i64)>,
+    pub hitbox: Option<Area>,
+    /// Where they were dragged to (the caller takes them).
+    pub new_origin: Option<(i64, i64)>,
+    pub new_hitbox: Option<Area>,
     drag: Option<Drag>,
     strokes: u32,
     /// A stroke being drawn, shown until it's saved at the release.
@@ -75,6 +82,12 @@ pub struct PaintUi {
 }
 
 impl PaintUi {
+    /// How many drags have started on the canvas: undo tags that count them keep each drag
+    /// one step.
+    pub fn strokes(&self) -> u32 {
+        self.strokes
+    }
+
     /// What the tool lays down: the eraser lays shade 0, plainly.
     pub fn brush(&self) -> Brush {
         let eraser = self.tool == Tool::Eraser;
@@ -115,6 +128,10 @@ impl Default for PaintUi {
             can_animate: false,
             animate: None,
             marks: vec![],
+            origin: None,
+            hitbox: None,
+            new_origin: None,
+            new_hitbox: None,
             drag: None,
             strokes: 0,
             work: None,
@@ -143,6 +160,9 @@ enum Drag {
     Select { from: (i64, i64) },
     Move { from: (i64, i64), base: Pens, lifted: Pens, sel: Area },
     Stamp { last: (i64, i64) },
+    /// The origin, or the hitbox moved or (by its corner) resized.
+    Origin,
+    Hitbox { from: (i64, i64), start: Area, resize: bool },
     /// Moving the view.
     Pan,
     /// A press whose work is done (fill, pick): wait for the release.
@@ -228,7 +248,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 }
             }
             for (t, _, key) in TOOLS {
-                if i.key_pressed(key) && i.modifiers.is_none() {
+                if i.key_pressed(key) && i.modifiers.is_none() && (t != Tool::Origin || ps.origin.is_some()) {
                     ps.tool = t;
                 }
             }
@@ -254,6 +274,9 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
 
     ui.horizontal_wrapped(|ui| {
         for (t, name, key) in TOOLS {
+            if t == Tool::Origin && ps.origin.is_none() {
+                continue;
+            }
             if ui.selectable_label(ps.tool == t, name).on_hover_text(format!("Key {}", key.name())).clicked() {
                 ps.tool = t;
             }
@@ -613,6 +636,24 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         let sy = rect.min.y + area.3 as f32 * z / 2.0;
         painter.line_segment([Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)], axis);
     }
+    // A sprite's hitbox (yellow, its corner a handle) and origin (a red cross).
+    let px_rect = |a: Area| Rect::from_min_size(rect.min + vec2((a.0 - area.0) as f32 * z, (a.1 - area.1) as f32 * z), vec2(a.2 as f32 * z, a.3 as f32 * z));
+    let strong = ps.tool == Tool::Origin;
+    if let Some(hb) = ps.new_hitbox.or(ps.hitbox) {
+        let r = px_rect(hb);
+        let c = Color32::from_rgba_unmultiplied(240, 200, 40, if strong { 255 } else { 140 });
+        painter.rect_stroke(r, 0.0, Stroke::new(1.5, c), StrokeKind::Inside);
+        if strong {
+            painter.rect_filled(Rect::from_center_size(r.max - vec2(z / 2.0, z / 2.0), vec2(z.max(6.0), z.max(6.0))), 1.0, c);
+        }
+    }
+    if let Some(o) = ps.new_origin.or(ps.origin) {
+        let c = px_rect((o.0, o.1, 1, 1)).center();
+        let red = Stroke::new(2.0, Color32::from_rgba_unmultiplied(230, 60, 60, if strong { 255 } else { 150 }));
+        let k = (z * 1.5).max(6.0);
+        painter.line_segment([c - vec2(k, 0.0), c + vec2(k, 0.0)], red);
+        painter.line_segment([c - vec2(0.0, k), c + vec2(0.0, k)], red);
+    }
     if let Some(s) = ps.sel {
         let r = Rect::from_min_size(rect.min + vec2((s.0 - area.0) as f32 * z, (s.1 - area.1) as f32 * z), vec2(s.2 as f32 * z, s.3 as f32 * z));
         painter.rect_stroke(r, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
@@ -675,6 +716,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             Tool::Fill => paint::fill_brush(&mut n, area, px, &brush),
             Tool::Pick => ps.pen = paint::get(&pens, px.0, px.1),
             Tool::Select => ps.sel = None,
+            Tool::Origin => ps.new_origin = Some(px),
             Tool::Stamp => match &stamp {
                 Some(st) => paint::paste(&mut n, area, st, stamp_at(px, st)),
                 None => need_stamp(ps),
@@ -727,6 +769,15 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 ps.pen = paint::get(&pens, px.0, px.1);
                 Drag::Done
             }
+            Tool::Origin => match ps.hitbox {
+                // The hitbox's corner resizes it; inside it moves it; anywhere else is the origin.
+                Some(hb) if (px.0 - (hb.0 + hb.2 - 1)).abs() <= 1 && (px.1 - (hb.1 + hb.3 - 1)).abs() <= 1 => Drag::Hitbox { from: px, start: hb, resize: true },
+                Some(hb) if px.0 >= hb.0 && px.1 >= hb.1 && px.0 < hb.0 + hb.2 && px.1 < hb.1 + hb.3 && Some(px) != ps.origin => Drag::Hitbox { from: px, start: hb, resize: false },
+                _ => {
+                    ps.new_origin = Some(px);
+                    Drag::Origin
+                }
+            },
             Tool::Select => match ps.sel {
                 Some(s) if px.0 >= s.0 && px.1 >= s.1 && px.0 < s.0 + s.2 && px.1 < s.1 + s.3 => {
                     // Lift it; a Ctrl-drag copies, leaving it where it was.
@@ -797,6 +848,11 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 paint::paste(&mut n, area, lifted, (nx, ny));
                 ps.sel = Some(paint::clip(&pens, area, (nx, ny, sel.2, sel.3)));
                 ps.work = Some(n);
+            }
+            Drag::Origin => ps.new_origin = Some(px),
+            Drag::Hitbox { from, start, resize } => {
+                let (dx, dy) = (px.0 - from.0, px.1 - from.1);
+                ps.new_hitbox = Some(if *resize { (start.0, start.1, (start.2 + dx).clamp(1, 255), (start.3 + dy).clamp(1, 255)) } else { (start.0 + dx, start.1 + dy, start.2, start.3) });
             }
             Drag::Pan | Drag::Done => {}
         }

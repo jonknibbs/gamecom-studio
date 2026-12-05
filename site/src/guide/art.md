@@ -44,7 +44,20 @@ drawn: the background shows through it.
 ## Sprites
 
 A **sprite** is the picture of an actor: every frame of every animation it has.
-**+ Sprite** imports either:
+**+ Sprite** makes a new sprite to draw. Give it a name, a size and a kind:
+
+- **Character**: `idle` and `walk`, facing down, up and right (left is right, mirrored).
+  Tick **Start from a figure to draw over** for a plain figure in a light shade, already
+  walking, to draw your character on.
+- **Object**: one frame, the same every way.
+- **Projectile**: two frames that loop.
+
+It opens ready to draw its first frame. The editor keeps its picture tidy: a row for each
+animation and facing, a frame in each cell, however you add, move and delete frames.
+**+ Frame** adds a blank frame and **Duplicate** a copy of the one you're on. To make it the
+player, choose it as the **Player's sprite** in Game settings.
+
+**Import a picture instead...** imports either:
 
 - **A PNG sheet**: frames in a grid. The import window asks for the frame size, and every
   cell with something drawn in it becomes a frame of the `idle` animation.
@@ -56,8 +69,10 @@ game's speed, and the timeline, where each frame is as wide as it lasts. Click a
 picture to add it as a frame after the selected one.
 
 On the selected frame, the red cross is the **origin**: the point that stands at the actor's
-position. Click to move it. The yellow box is the **hitbox**, the part that bumps into walls
-and other actors.
+position. The yellow box is the **hitbox**, the part that bumps into walls and other actors.
+In **Animate**, click to move the origin. In **Draw**, the **Origin and hitbox** tool (key H)
+drags either: drag the cross, drag inside the box to move it, or drag its corner to size it.
+**Tidy the picture** lays an imported picture out the editor's way.
 
 ### Animations
 

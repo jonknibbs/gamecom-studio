@@ -693,7 +693,7 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
             let name = (1..).map(|i| if i == 1 { "new".to_owned() } else { format!("new_{i}") }).find(|n| s["animations"].get(n).is_none()).unwrap();
             match assets::add_animation(p, &sid, &name) {
                 Ok(np) => {
-                    h.apply(np, None);
+                    h.apply(crate::sprites::tidy_if_owned(&np, &sid), None);
                     st.anim = name;
                     st.frame = 0;
                 }
@@ -744,7 +744,7 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
             .show_ui(ui, |ui| {
                 for (k, name) in assets::LAYOUTS {
                     if ui.selectable_label(k == layout, name).clicked() {
-                        h.apply(assets::set_layout(p, &sid, &an, k, left), None);
+                        h.apply(crate::sprites::tidy_if_owned(&assets::set_layout(p, &sid, &an, k, left), &sid), None);
                     }
                 }
             })
@@ -753,12 +753,12 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
         if layout != Layout::All {
             let mut l2 = left;
             if ui.checkbox(&mut l2, "Its own left frames").on_hover_text("For art that isn't symmetrical, such as a sword in one hand").changed() {
-                h.apply(assets::set_layout(p, &sid, &an, layout, l2), None);
+                h.apply(crate::sprites::tidy_if_owned(&assets::set_layout(p, &sid, &an, layout, l2), &sid), None);
             }
         }
         if ui.button("Delete animation").clicked() {
             match assets::delete_animation(p, &sid, &an) {
-                Ok(np) => h.apply(np, None),
+                Ok(np) => h.apply(crate::sprites::tidy_if_owned(&np, &sid), None),
                 Err(e) => st.problem = Some(e),
             }
         }
@@ -805,12 +805,15 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
         ui.separator();
         let r = ui.add_enabled(drawable, egui::Button::selectable(st.paint.on, "Draw"));
         let r = if drawable {
-            r.on_hover_text("Draw on this frame: the picture is saved as you go")
+            r.on_hover_text("Draw on this frame, with the animation playing beside it: the picture is saved as you go")
         } else {
             r.on_disabled_hover_text("Its picture is an Aseprite file: draw in Aseprite")
         };
         if r.clicked() {
-            st.paint.on = !st.paint.on;
+            st.paint.on = true;
+        }
+        if ui.selectable_label(!st.paint.on, "Animate").on_hover_text("The frames and the preview: set where each frame stands (its origin) and how long it lasts").clicked() {
+            st.paint.on = false;
         }
     });
     let fr = assets::frames(s, &an, &st.set);
@@ -833,6 +836,14 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
                 onions.push(((r.0 as i64, r.1 as i64, r.2 as i64, r.3 as i64), (ox - gx, oy - gy)));
             }
         }
+        // The origin and hitbox, in picture pixels, to drag with the Origin and hitbox tool.
+        let (hx, hy, hw, hh) = {
+            let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0);
+            (g("x"), g("y"), g("w"), g("h"))
+        };
+        let o = (area.0 + ox, area.1 + oy);
+        st.paint.origin = Some(o);
+        st.paint.hitbox = Some((o.0 + hx, o.1 + hy, hw, hh));
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_max_width((ui.available_width() - 200.0).max(300.0));
@@ -851,6 +862,24 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
                 preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
             });
         });
+    }
+    // Dragged on the canvas: the frame's origin (the hitbox goes with it), or the hitbox.
+    if let Some((x, y)) = st.paint.new_origin.take() {
+        let r = crate::images::frame_rect(&fr[st.frame], pic);
+        let (nx, ny) = (x - r.0 as i64, y - r.1 as i64);
+        if (nx, ny) != origin(&fr[st.frame]) {
+            let i = st.frame;
+            let np = assets::update_frames(p, &st.sprite, &st.anim, &st.set, |v| v[i]["origin"] = serde_json::json!({ "x": nx, "y": ny }));
+            h.apply(np, Some(&format!("origin:{}:{}:{}:{i}:{}", st.sprite, st.anim, st.set, st.paint.strokes())));
+        }
+    }
+    if let Some((x, y, w, hh)) = st.paint.new_hitbox.take()
+        && let Some(o) = st.paint.origin
+    {
+        let v = serde_json::json!({ "x": (x - o.0).clamp(-128, 127), "y": (y - o.1).clamp(-128, 127), "w": w, "h": hh });
+        if s["hitbox"] != v {
+            h.apply(assets::update(p, Kind::Sprite, &sid, |s| s["hitbox"] = v.clone()), Some(&format!("hitbox:{sid}:drag:{}", st.paint.strokes())));
+        }
     }
     ui.add_space(4.0);
     timeline(ui, p, images, s, pic, st, &fr);
@@ -1108,6 +1137,15 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
     if let Ok(pic) = pic.as_ref() {
         ui.weak(format!("About {} bytes of ROM.", assets::sprite_cost(s, &pic.pens, pic.frame)));
     }
+    if !crate::sprites::is_owned(s)
+        && crate::paint::can_draw(s["source"].as_str().unwrap_or(""))
+        && ui.button("Tidy the picture").on_hover_text("Lay the picture out as a row for each animation and facing, a frame in each cell, and keep it that way as frames change. Every frame looks the same.").clicked()
+    {
+        match crate::sprites::relayout(p, &sid) {
+            Ok(np) => h.apply(np, None),
+            Err(e) => st.problem = Some(e),
+        }
+    }
     let uses = assets::sprite_uses(p, &sid);
     ui.weak(if uses.is_empty() { "Not used yet: give it to an actor in a scene.".into() } else { format!("Used by: {}", uses.join(", ")) });
     let mut out = None;
@@ -1128,6 +1166,11 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
     let edit = |h: &mut History, tag: Option<String>, g: &dyn Fn(&mut Vec<Value>)| {
         h.apply(assets::update_frames(p, &sid, &an, &set, |v| g(v)), tag.as_deref());
     };
+    // Changes to the frames' order or number lay out a picture the editor owns again.
+    let reorder = |h: &mut History, g: &dyn Fn(&mut Vec<Value>)| {
+        h.apply(crate::sprites::edit_frames(p, &sid, &an, &set, |v| g(v)), None);
+    };
+    let owned = crate::sprites::is_owned(s);
     ui.strong(format!("Frame {} of {}", i + 1, fr.len()));
     let tag = |k: &str| Some(format!("frame:{sid}:{an}:{set}:{i}:{k}"));
     let d = f["duration"].as_i64().unwrap_or(1);
@@ -1150,7 +1193,9 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
     if ui.button("Same origin for every frame").on_hover_text("Give this origin to every frame of the sprite").clicked() {
         h.apply(assets::set_all_origins(p, &sid, ox, oy), None);
     }
-    if f["rect"].is_object() {
+    if owned {
+        ui.weak("The editor lays out its picture: a row for each animation and facing.");
+    } else if f["rect"].is_object() {
         let r = |k: &str| f["rect"][k].as_i64().unwrap_or(0);
         ui.label("Where it is in the picture");
         for row in [["x", "y"], ["w", "h"]] {
@@ -1174,19 +1219,35 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
     }, &tag("events").unwrap());
     ui.horizontal_wrapped(|ui| {
         if ui.add_enabled(i > 0, egui::Button::new("Move earlier")).clicked() {
-            edit(h, None, &|fr| fr.swap(i, i - 1));
+            reorder(h, &|fr| fr.swap(i, i - 1));
             st.frame = i - 1;
         }
         if ui.add_enabled(i + 1 < fr.len(), egui::Button::new("Move later")).clicked() {
-            edit(h, None, &|fr| fr.swap(i, i + 1));
+            reorder(h, &|fr| fr.swap(i, i + 1));
             st.frame = i + 1;
         }
-        if ui.add_enabled(fr.len() < assets::MAX_FRAMES, egui::Button::new("Duplicate")).clicked() {
-            edit(h, None, &|fr| fr.insert(i + 1, fr[i].clone()));
-            st.frame = i + 1;
+        let room = fr.len() < assets::MAX_FRAMES;
+        let hint = if owned { "A copy of this frame after it, to draw on" } else { "This frame again after it (the same place in the picture)" };
+        if ui.add_enabled(room, egui::Button::new("Duplicate")).on_hover_text(hint).clicked() {
+            match crate::sprites::add_frame(p, &sid, &an, &set, i, true) {
+                Ok(np) => {
+                    h.apply(np, None);
+                    st.frame = i + 1;
+                }
+                Err(e) => st.problem = Some(e),
+            }
+        }
+        if owned && ui.add_enabled(room, egui::Button::new("+ Frame")).on_hover_text("A blank frame after this one").clicked() {
+            match crate::sprites::add_frame(p, &sid, &an, &set, i, false) {
+                Ok(np) => {
+                    h.apply(np, None);
+                    st.frame = i + 1;
+                }
+                Err(e) => st.problem = Some(e),
+            }
         }
         if ui.add_enabled(fr.len() > 1, egui::Button::new("Delete frame")).clicked() {
-            edit(h, None, &|fr| {
+            reorder(h, &|fr| {
                 fr.remove(i);
             });
         }
