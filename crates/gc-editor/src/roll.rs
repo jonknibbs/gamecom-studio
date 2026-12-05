@@ -179,6 +179,23 @@ pub fn transpose(v: &mut Value, ch: usize, starts: &[usize], by: i32) {
     write(v, ch, &notes);
 }
 
+/// Move the notes of channel `ch` starting at these rows `by` rows later (earlier if
+/// negative, never before row 0) and `semis` semitones up, within MIDI's range. Where they
+/// land, notes starting under them go and one running in is cut short. Gives where they now
+/// start.
+pub fn move_notes(v: &mut Value, ch: usize, starts: &[usize], by: i64, semis: i32) -> Vec<usize> {
+    let (moved, mut rest): (Vec<Note>, Vec<Note>) = channel_notes(v, ch).into_iter().partition(|n| starts.contains(&n.start));
+    let by = by.max(-(moved.iter().map(|n| n.start).min().unwrap_or(0) as i64));
+    let mut at = vec![];
+    for n in moved {
+        let start = (n.start as i64 + by) as usize;
+        at.push(start);
+        rest = place(rest, Note { start, midi: (n.midi as i32 + semis).clamp(0, 127) as u8, ..n });
+    }
+    write(v, ch, &rest);
+    at
+}
+
 /// Give the notes of channel `ch` starting at these rows instrument `inst`. The notes after
 /// them keep theirs (named in their rows where it now changes).
 pub fn set_instrument(v: &mut Value, ch: usize, starts: &[usize], inst: &str) {
@@ -477,6 +494,25 @@ mod tests {
 
     /// D4 and E4 given the bass: the rows name it at D4, and F4 after them stays the lead
     /// (named again there); then E4 alone back to the lead: named, and D4 stays the bass.
+    /// D4 and E4 moved a beat later and up a tone: E4 F#4 where E4 and F4 were (F4 goes),
+    /// and D4's rows a rest; moved back before row 0 they stop at it; out of the rows, the
+    /// rows grow.
+    #[test]
+    fn notes_are_moved_in_time_and_pitch() {
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let mut v = music::find(&p, &mu).unwrap().value;
+        music::set_channels(&mut v, vec![s(&["C4 lead", "-", "D4", "-", "E4", "-", "F4", "-", "off"])]);
+        let mut w = v.clone();
+        assert_eq!(move_notes(&mut w, 0, &[2, 4], 2, 2), [4, 6]);
+        assert_eq!(music::channels(&w)[0], s(&["C4 lead", "-", "off", "-", "E4", "-", "F#4", "-", "off"]));
+        let mut w = v.clone();
+        assert_eq!(move_notes(&mut w, 0, &[2, 4], -5, 0), [0, 2], "stops at row 0");
+        assert_eq!(music::channels(&w)[0][..5], s(&["D4 lead", "-", "E4", "-", "off"]), "C4 under D4 goes");
+        let mut w = v.clone();
+        assert_eq!(move_notes(&mut w, 0, &[6], 4, -12), [10]);
+        assert_eq!(music::channels(&w)[0][6..], s(&["off", "-", "-", "-", "F3", "-"]));
+    }
+
     #[test]
     fn notes_change_instrument() {
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");

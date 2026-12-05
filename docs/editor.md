@@ -464,6 +464,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   jumps) shows the selection's instrument, or Mixed, and picking one gives it to every note
   selected (`roll::set_instrument`): the rows name it where it changes, and the notes after
   the selection keep theirs, named again where needed.
+  Dragging a note (writing or not) moves it, with the notes selected if it's one of them:
+  up and down by the stave's places (a natural note, the same change in semitones for
+  every note; Noise's notes don't change pitch), left and right by the palette's note value,
+  never before the start. Hollow noteheads show where they'd go and the grabbed note sounds
+  as its pitch changes; on release they move (`roll::move_notes`: notes where they land go,
+  one running in is cut short, the rows they left are rests), as one undo step, and stay
+  selected.
   Each change is one undo step; a note written or moved sounds. The edits are `roll.rs`'s:
   `add` (a note over others removes those starting under it and cuts short one running in),
   `clear` (a rest, the rows growing to reach it), `free`, `transpose` and `delete_at`.
@@ -635,6 +642,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   step, and Duplicate bar with nothing selected does the cursor's bar; with nothing
   selected Plays is greyed, D4 and E4 selected show lead, picking bass gives them the bass
   (F4 after stays the lead, named), one undo step, and every note selected is Mixed;
+  D4 dragged a beat right and a place up lands as E4 where E4 was, heard as it moves, and
+  C4 and E4 selected, C4 dragged seven places down, go down an octave together, one undo
+  step;
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2

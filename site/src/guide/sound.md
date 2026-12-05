@@ -131,7 +131,9 @@ and paste, and the notes replace what was there, rests between them included. **
 holding the notes selected, are copied straight after, on every stave, and the rest of the
 music moves along. **Plays**, at the end of the buttons above the score, shows the instrument
 the selected notes play; pick another and they all play it, while the notes after them keep
-theirs. Each change can be undone.
+theirs. Drag a note to move it: up and down changes its pitch, left and right moves it by the
+note length picked above the score. If it's selected, the other selected notes move with it.
+Each change can be undone.
 
 ## In the game
 

@@ -10,7 +10,9 @@
 //!
 //! Writing (N): letters write notes at a cursor in the nearest octave, as long as the palette
 //! says, Shift and a letter a note over the last on the other tone channel; a click writes
-//! at the pointer's place, a piano key at the cursor. Notes selected by clicking move with
+//! at the pointer's place, a piano key at the cursor. A note dragged moves (with the notes
+//! selected, if it's one), up and down in pitch and across by the note value. Notes
+//! selected by clicking move with
 //! Up and Down and go with Delete; cut, copy and paste them (the system's clipboard, as
 //! `roll::Clip`'s text, so they paste into other music), pasted at the cursor. The edits are
 //! `roll.rs`'s, each one undo step. Ctrl+D (Duplicate bar) plays the bars holding the
@@ -222,6 +224,24 @@ impl Geom {
     }
 }
 
+/// A note being dragged: its stave, start and pitch, its notehead's place, and the row and
+/// place it was grabbed at; the pitch last sounded.
+#[derive(Clone, Copy, Debug)]
+pub struct ScoreDrag {
+    s: usize,
+    start: usize,
+    midi: u8,
+    head: i32,
+    row: usize,
+    pos: i32,
+    sounded: u8,
+}
+
+/// The note on stave `l` at `row` whose notehead is near place `pos`.
+fn note_at(l: &Laid, row: usize, pos: i32) -> Option<&roll::Note> {
+    l.staff.syms.iter().find(|y| y.start <= row && row < y.start + y.len).and_then(|y| y.note).map(|k| &l.staff.notes[k]).filter(|n| (l.pos(n) - pos).abs() <= 2)
+}
+
 /// What a key, a click or the piano asks of the score.
 enum Act {
     /// Write the note a letter names at the cursor.
@@ -241,6 +261,8 @@ enum Act {
     DuplicateBars,
     /// The selection played by this instrument.
     Instrument(String),
+    /// The selection moved this many rows later and semitones up (not on Noise).
+    Move(i64, i32),
 }
 
 /// The selection's notes, by stave.
@@ -382,6 +404,24 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
                 });
                 st.score_sel.clear();
                 st.last_note = None;
+            }
+        }
+        Act::Move(by, semis) => {
+            let groups = by_stave(&st.score_sel);
+            let first = st.score_sel.iter().map(|p| p.1).min().unwrap_or(0) as i64;
+            let by = by.max(-first);
+            let mut sel = vec![];
+            edit(h, id, None, |v| {
+                sel.clear();
+                for (s, starts) in &groups {
+                    let up = if laid.get(*s).is_some_and(|l| l.staff.clef == Clef::Percussion) { 0 } else { semis };
+                    sel.extend(roll::move_notes(v, *s, starts, by, up).into_iter().map(|r| (*s, r)));
+                }
+            });
+            st.score_sel = sel;
+            st.last_note = None;
+            if let Some(&(s, r)) = st.score_sel.iter().min_by_key(|p| p.1) {
+                st.cursor = (s, r);
             }
         }
         Act::Instrument(i) => {
@@ -566,7 +606,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         let size = vec2(x_of[shown] + SP * 2.0, heights.iter().sum::<f32>() + SP * 2.0);
         // A fixed id, so the score keeps the keyboard as messages above it come and go.
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
-        let resp = ui.interact(area, egui::Id::unique(("score-canvas", id)), Sense::click());
+        let resp = ui.interact(area, egui::Id::unique(("score-canvas", id)), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "The score"));
         st.score_at = Some(area);
         let x0 = area.left();
@@ -692,8 +732,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 };
                 acts.push(Act::Pitch(midi, inst, true));
             } else {
-                let hit = l.staff.syms.iter().find(|y| y.start <= row && row < y.start + y.len).and_then(|y| y.note).map(|k| &l.staff.notes[k]).filter(|n| (l.pos(n) - pos).abs() <= 2);
-                match hit {
+                match note_at(l, row, pos) {
                     Some(n) => {
                         // Shift held, or on the click itself.
                         let shift = ui.input(|i| i.modifiers.shift || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if modifiers.shift)));
@@ -718,6 +757,57 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             if s != was {
                 to_stave(st, l, st.cursor.1, is_music);
             }
+        }
+        // Dragging a note (and the notes selected with it): up and down by the stave's places
+        // (a natural note; on Noise, not at all), left and right by the palette's note value.
+        // Where they'd go is drawn as they move; they move on release, as one undo step.
+        if resp.drag_started()
+            && let Some(p) = ui.input(|i| i.pointer.press_origin())
+            && let Some(s) = geom.stave_at(p.y)
+            && let Some(n) = note_at(&laid[s], geom.row_at(p.x), geom.pos_at(s, p.y))
+        {
+            if !st.score_sel.contains(&(s, n.start)) {
+                st.score_sel = vec![(s, n.start)];
+            }
+            st.score_drag = Some(ScoreDrag { s, start: n.start, midi: n.midi, head: laid[s].pos(n), row: geom.row_at(p.x), pos: geom.pos_at(s, p.y), sounded: n.midi });
+        }
+        let unit = (m.row_den() >> st.value.base).max(1) as i64;
+        let moved = |d: &ScoreDrag, p: Pos2| -> (i64, i32) {
+            let by = geom.row_at(p.x) as i64 - d.row as i64;
+            let by = (by as f64 / unit as f64).round() as i64 * unit;
+            let dp = geom.pos_at(d.s, p.y) - d.pos;
+            let clef = laid[d.s].staff.clef;
+            let semis = if dp == 0 || clef == Clef::Percussion { 0 } else { score::pitch_at(d.head + dp, clef) as i32 - d.midi as i32 };
+            (by.max(-(d.start as i64)), semis)
+        };
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        let mut ghosts: Vec<(usize, usize, u8)> = vec![];
+        if let (Some(d), Some(p)) = (st.score_drag, pointer) {
+            let (by, semis) = moved(&d, p);
+            let first = st.score_sel.iter().map(|q| q.1).min().unwrap_or(0) as i64;
+            let by = by.max(-first);
+            for &(s, r) in &st.score_sel {
+                if let Some(n) = laid[s].staff.notes.iter().find(|n| n.start == r) {
+                    let up = if laid[s].staff.clef == Clef::Percussion { 0 } else { semis };
+                    ghosts.push((s, (r as i64 + by) as usize, (n.midi as i32 + up).clamp(0, 127) as u8));
+                }
+            }
+            // Hear the grabbed note as its pitch changes.
+            let now_midi = (d.midi as i32 + semis).clamp(0, 127) as u8;
+            if now_midi != d.sounded && laid[d.s].staff.clef != Clef::Percussion {
+                sound(st, laid[d.s].ch, now_midi, v, now);
+                if let Some(dd) = &mut st.score_drag {
+                    dd.sounded = now_midi;
+                }
+            }
+            if resp.drag_stopped() {
+                st.score_drag = None;
+                if (by, semis) != (0, 0) {
+                    acts.push(Act::Move(by, semis));
+                }
+            }
+        } else if resp.drag_stopped() {
+            st.score_drag = None;
         }
         // The piano, writing: each key pressed is written at the cursor (it has sounded).
         for midi in std::mem::take(&mut st.step_keys) {
@@ -944,6 +1034,19 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             let s = &geom.staves[st.cursor.0];
             ui.scroll_to_rect(Rect::from_min_max(Pos2::new(x0 + x_of[r], s.top), Pos2::new(x0 + x_of[r + 1], s.top + s.height)), None);
         }
+        // Where the notes dragged would go: hollow noteheads.
+        for (s, r, midi) in ghosts {
+            let pos = if laid[s].staff.clef == Clef::Percussion { laid[s].staff.notes.iter().find(|n| n.midi == midi).map_or(4, |n| laid[s].pos(n)) } else { score::position(midi, laid[s].staff.clef).0 };
+            let x = geom.x_of[r.min(geom.x_of.len() - 1)] + SP * 0.4 + head_w / 2.0;
+            painter.circle_stroke(Pos2::new(x, geom.y(s, pos)), SP * 0.55, Stroke::new(1.5, Color32::WHITE));
+        }
         st.score_geom = Some(geom);
     });
+}
+
+/// Sound `midi` on channel `ch` for a moment (a note moved or written).
+fn sound(st: &mut MusicUi, ch: usize, midi: u8, v: &Value, now: f64) {
+    st.piano_ch = ch;
+    sound_key(st, v, midi, now);
+    st.release_at = Some(now + MIN_NOTE);
 }

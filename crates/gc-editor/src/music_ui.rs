@@ -180,6 +180,8 @@ pub struct MusicUi {
     pub(crate) score_seen_cursor: Option<(usize, usize)>,
     /// Where the score was drawn (for the mouse and tests).
     pub score_geom: Option<crate::score_ui::Geom>,
+    /// A note being dragged on the score.
+    pub(crate) score_drag: Option<crate::score_ui::ScoreDrag>,
 }
 
 /// The views of the rows.
@@ -244,6 +246,7 @@ impl MusicUi {
             focus_score: false,
             score_seen_cursor: None,
             score_geom: None,
+            score_drag: None,
         }
     }
 

@@ -737,6 +737,59 @@ fn the_selection_changes_instrument() {
     assert_eq!(combo(&h), "Mixed");
 }
 
+/// Drag on the score from (stave, row, place) to (row, place), in steps (a screenshot
+/// before letting go if `mid` names it).
+fn score_drag(h: &mut Harness<App>, s: usize, from: (usize, i32), to: (usize, i32), mid: Option<&str>) {
+    let g = h.state().music_ui().unwrap().score_geom.clone().expect("the score is showing");
+    let (a, b) = (g.point(s, from.0, from.1), g.point(s, to.0, to.1));
+    h.event(Event::PointerMoved(a));
+    h.event(Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    for k in 1..=6 {
+        h.event(Event::PointerMoved(a + (b - a) * (k as f32 / 6.0)));
+        h.step();
+    }
+    if let Some(name) = mid {
+        h.step();
+        shot(h, name);
+    }
+    h.event(Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    h.step();
+}
+
+/// Dragging notes on the score: D4 dragged a beat right and a place up lands as E4 where E4
+/// was (the rows it left a rest), sounding as it goes; C4 and that E4 selected and C4 dragged
+/// seven places down move both an octave down; one undo step each.
+#[test]
+fn notes_are_dragged_on_the_score() {
+    use gc_editor::score::{Clef, position};
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::Escape]);
+    let lead = |h: &Harness<App>| gc_editor::roll::channel_notes(&file(h, "mu_1"), 0).into_iter().map(|n| (n.start, n.len, n.midi)).collect::<Vec<_>>();
+    let d4 = position(62, Clef::Treble).0;
+    score_drag(&mut h, 0, (4, d4), (8, d4 + 1), None);
+    assert_eq!(lead(&h), [(0, 4, 60), (8, 4, 64), (12, 4, 65)]);
+    assert_eq!(h.state().audition().synth.voices[0].period, gc_studio::sound::period("E4").unwrap(), "heard as it moved");
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 8)], "the note moved is selected");
+    let one = file(&h, "mu_1");
+
+    click_score(&mut h, 0, 0, position(60, Clef::Treble).0, Modifiers::NONE);
+    click_score(&mut h, 0, 8, position(64, Clef::Treble).0, Modifiers::SHIFT);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 0), (0, 8)]);
+    let c4 = position(60, Clef::Treble).0;
+    score_drag(&mut h, 0, (0, c4), (0, c4 - 7), Some("score-dragging"));
+    assert_eq!(lead(&h), [(0, 4, 48), (8, 4, 52), (12, 4, 65)]);
+    shot(&mut h, "score-dragged");
+    h.get_by_label("Undo").click();
+    h.step();
+    assert_eq!(file(&h, "mu_1"), one, "one undo step");
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
