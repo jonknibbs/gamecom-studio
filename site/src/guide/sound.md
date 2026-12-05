@@ -119,7 +119,10 @@ Click the score to put the cursor there, then press **N** (or **Write notes**):
 - **Esc** stops writing.
 
 Not writing, click a note to select it (Shift-click for all the notes up to it, Ctrl+A for
-every note): Up and Down move the selection, and Delete removes it. Each change can be undone.
+every note): Up and Down move the selection, and Delete removes it. **Ctrl+X**, **Ctrl+C** and
+**Ctrl+V** cut, copy and paste it: click where it should go (on any stave, or in other music)
+and paste, and the notes replace what was there, rests between them included. Each change can
+be undone.
 
 ## In the game
 

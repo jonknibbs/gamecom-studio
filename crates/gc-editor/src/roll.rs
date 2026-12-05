@@ -186,6 +186,91 @@ pub fn delete_at(v: &mut Value, ch: usize, starts: &[usize]) {
     write(v, ch, &notes);
 }
 
+/// Notes copied: each with its channel counted from the first channel copied and its start
+/// from the first note, and the rows from the first note to the end of the last (pasting
+/// makes them a rest first, so the gaps between the notes come too).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub rows: usize,
+    pub notes: Vec<(usize, Note)>,
+}
+
+/// What the clipboard's text says it is.
+const CLIP_FORMAT: &str = "gcs-notes";
+
+impl Clip {
+    /// The notes of `v` starting at these rows, by channel; None if there are none.
+    pub fn copy(v: &Value, sel: &std::collections::BTreeMap<usize, Vec<usize>>) -> Option<Clip> {
+        let picked: Vec<(usize, Note)> =
+            sel.iter().flat_map(|(ch, starts)| channel_notes(v, *ch).into_iter().filter(|n| starts.contains(&n.start)).map(|n| (*ch, n))).collect();
+        let ch0 = picked.iter().map(|p| p.0).min()?;
+        let row0 = picked.iter().map(|p| p.1.start).min()?;
+        let end = picked.iter().map(|p| p.1.end()).max()?;
+        let notes = picked.into_iter().map(|(ch, n)| (ch - ch0, Note { start: n.start - row0, named: false, ..n })).collect();
+        Some(Clip { rows: end - row0, notes })
+    }
+
+    /// As text for the system clipboard (JSON), so it pastes into other music too.
+    pub fn text(&self) -> String {
+        let notes: Vec<Value> = self
+            .notes
+            .iter()
+            .map(|(ch, n)| serde_json::json!({ "channel": ch, "start": n.start, "len": n.len, "midi": n.midi, "instrument": n.inst }))
+            .collect();
+        serde_json::json!({ "format": CLIP_FORMAT, "rows": self.rows, "notes": notes }).to_string()
+    }
+
+    /// Back from the clipboard's text: None if it isn't notes.
+    pub fn from_text(t: &str) -> Option<Clip> {
+        let v: Value = serde_json::from_str(t.trim()).ok()?;
+        if v["format"] != CLIP_FORMAT {
+            return None;
+        }
+        let mut notes = vec![];
+        for n in v["notes"].as_array()? {
+            let u = |k: &str| n[k].as_u64().map(|x| x as usize);
+            let midi = u("midi").filter(|m| *m < 128)? as u8;
+            let note = Note { start: u("start")?, len: u("len")?.max(1), midi, inst: n["instrument"].as_str().map(str::to_owned), named: false };
+            notes.push((u("channel")?, note));
+        }
+        let rows = notes.iter().map(|(_, n)| n.end()).max().unwrap_or(0).max(v["rows"].as_u64().unwrap_or(0) as usize);
+        (!notes.is_empty()).then_some(Clip { rows, notes })
+    }
+
+    /// Paste at row `row` of channel `ch` (the first channel copied goes there, the others
+    /// below it): the rows it covers on each of those channels become a rest, then take its
+    /// notes. An instrument the file doesn't have becomes `fallback` (the one being edited). Gives where each note
+    /// now starts (channel, row), or why it can't.
+    pub fn paste(&self, v: &mut Value, ch: usize, row: usize, fallback: Option<&str>) -> Result<Vec<(usize, usize)>, String> {
+        let chans = music::channels(v).len();
+        let span = self.notes.iter().map(|n| n.0).max().unwrap_or(0) + 1;
+        if ch + span > chans {
+            return Err(format!("What's copied takes {span} staves: there aren't that many from this one down."));
+        }
+        let have = music::instrument_ids(v);
+        let inst = |i: &Option<String>| match i {
+            Some(i) if have.contains(i) => Ok(i.clone()),
+            _ => fallback.map(str::to_owned).ok_or_else(|| match i {
+                Some(i) if !have.is_empty() => format!("There's no instrument \"{i}\" here: pick one to paste with."),
+                _ => "Add an instrument first: a note needs one.".to_owned(),
+            }),
+        };
+        let insts = self.notes.iter().map(|(_, n)| inst(&n.inst)).collect::<Result<Vec<_>, _>>()?;
+        let mut used: Vec<usize> = self.notes.iter().map(|n| n.0).collect();
+        used.sort_unstable();
+        used.dedup();
+        for c in used {
+            clear(v, ch + c, row, self.rows);
+        }
+        let mut at = vec![];
+        for ((c, n), i) in self.notes.iter().zip(insts) {
+            add(v, ch + c, row + n.start, n.len, n.midi, Some(&i));
+            at.push((ch + c, row + n.start));
+        }
+        Ok(at)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +342,60 @@ mod tests {
             let pq = crate::preview::preview_project(&q, id, 0).unwrap();
             gc_studio::build(&pq.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
         }
+    }
+
+    /// Copied, a selection keeps its gaps and its channels; as text it comes back the same;
+    /// pasted, the rows it covers are cleared first, a note running into them is cut short,
+    /// instruments the file doesn't have become the fallback, and too few staves below, a
+    /// file with no instruments or text that isn't notes are refused, changing nothing.
+    #[test]
+    fn notes_are_copied_and_pasted() {
+        use std::collections::BTreeMap;
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let mut v = music::find(&p, &mu).unwrap().value;
+        music::set_channels(
+            &mut v,
+            vec![
+                s(&["C4 lead", "-", "D4", "-", "off", "-", "E4", "-", "off", "", "", "", "", "", "", ""]),
+                s(&["", "", "G2 bass", "-", "-", "-", "off", "", "", "", "", "", "", "", "", ""]),
+            ],
+        );
+        // D4, E4 and the bass's G2: the rest between them comes too.
+        let sel: BTreeMap<usize, Vec<usize>> = [(0, vec![2, 6]), (1, vec![2])].into();
+        let clip = Clip::copy(&v, &sel).unwrap();
+        assert_eq!(clip.rows, 6);
+        let got: Vec<(usize, usize, usize, u8)> = clip.notes.iter().map(|(c, n)| (*c, n.start, n.len, n.midi)).collect();
+        assert_eq!(got, [(0, 0, 2, 62), (0, 4, 2, 64), (1, 0, 4, 43)]);
+        assert_eq!(Clip::from_text(&clip.text()), Some(clip.clone()));
+        assert_eq!(Clip::copy(&v, &BTreeMap::new()), None);
+        assert_eq!(Clip::copy(&v, &[(0, vec![1])].into()), None, "no note starts there");
+
+        // At row 9: C4 ran to row 1, and the rows 9-14 are D4, a rest, E4 on Tone 1; G2 on Tone 2.
+        let mut w = v.clone();
+        assert_eq!(clip.paste(&mut w, 0, 9, None), Ok(vec![(0, 9), (0, 13), (1, 9)]));
+        let c = music::channels(&w);
+        assert_eq!(c[0][8..16], s(&["off", "D4", "-", "off", "-", "E4", "-", "off"]));
+        assert_eq!(c[1][8..14], s(&["-", "G2", "-", "-", "-", "off"]));
+        assert_eq!(channel_notes(&w, 0)[..3], channel_notes(&v, 0)[..], "what was there stays");
+        // Over a note: it's cut short where the paste starts.
+        let one = Clip::copy(&v, &[(0, vec![6])].into()).unwrap();
+        let mut w = v.clone();
+        one.paste(&mut w, 0, 1, None).unwrap();
+        assert_eq!(music::channels(&w)[0][..5], s(&["C4 lead", "E4", "-", "off", "-"]));
+        // Into a file whose instruments are called something else: the fallback.
+        let mut other = v.clone();
+        music::rename_instrument(&mut other, "lead", "flute").unwrap();
+        let mut w = other.clone();
+        let only_e = Clip::copy(&v, &[(0, vec![6])].into()).unwrap();
+        assert!(only_e.paste(&mut w, 0, 14, None).unwrap_err().contains("no instrument \"lead\""));
+        only_e.paste(&mut w, 1, 0, Some("bass")).unwrap();
+        assert_eq!(music::channels(&w)[1][0], "E4 bass");
+        // Refused, changing nothing.
+        let mut w = v.clone();
+        assert!(clip.paste(&mut w, 1, 0, None).unwrap_err().contains("2 staves"));
+        assert_eq!(w, v);
+        assert_eq!(Clip::from_text("C4 lead"), None);
+        assert_eq!(Clip::from_text(r#"{"format":"gcs-notes","notes":[]}"#), None);
     }
 
     #[test]

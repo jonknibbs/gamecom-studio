@@ -165,6 +165,8 @@ pub struct MusicUi {
     pub(crate) last_note: Option<(usize, usize, usize, u8)>,
     /// Piano keys pressed this frame, for writing on the score.
     pub(crate) step_keys: Vec<u8>,
+    /// The notes last copied from the score, as the clipboard's text.
+    pub copied: Option<String>,
     /// Give the score the keyboard next frame (after a palette button).
     pub(crate) focus_score: bool,
     pub(crate) score_seen_cursor: Option<(usize, usize)>,
@@ -227,6 +229,7 @@ impl MusicUi {
             score_sel: vec![],
             last_note: None,
             step_keys: vec![],
+            copied: None,
             focus_score: false,
             score_seen_cursor: None,
             score_geom: None,

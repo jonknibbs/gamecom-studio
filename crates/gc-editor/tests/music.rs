@@ -596,6 +596,62 @@ fn a_melody_and_bass_are_written_on_the_score_by_keyboard_and_preview_plays_them
     h.run();
 }
 
+/// Cut, copy and paste on the score: D4 to F4 selected and copied (the system's clipboard
+/// gets them as text) and pasted later on the same stave and on the bass's, each paste one
+/// undo step; C4 cut leaves a rest; text that isn't notes says so.
+#[test]
+fn notes_are_cut_copied_and_pasted_on_the_score() {
+    use gc_editor::score::{Clef, position};
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::Escape]);
+    click_score(&mut h, 0, 4, position(62, Clef::Treble).0, Modifiers::NONE);
+    click_score(&mut h, 0, 12, position(65, Clef::Treble).0, Modifiers::SHIFT);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 4), (0, 8), (0, 12)]);
+    h.event(Event::Copy);
+    h.step();
+    let text = h.state().music_ui().unwrap().copied.clone().expect("copied");
+    assert!(text.contains("gcs-notes"), "{text}");
+    let sent = h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if *t == text));
+    assert!(sent, "to the system's clipboard");
+
+    // Pasted at row 16: D4 E4 F4 again, selected, the cursor after them.
+    click_score(&mut h, 0, 16, 4, Modifiers::NONE);
+    h.event(Event::Paste(text.clone()));
+    h.step();
+    let lead: Vec<String> = (16..28).step_by(4).map(|r| row(&h, 0, r)).collect();
+    assert_eq!(lead, ["D4", "E4", "F4"]);
+    let st = h.state().music_ui().unwrap();
+    assert_eq!((st.score_sel.clone(), st.cursor), (vec![(0, 16), (0, 20), (0, 24)], (0, 28)));
+    h.step();
+    shot(&mut h, "score-pasted");
+
+    // On the bass's stave, over its tune: one undo step takes it back.
+    let before = file(&h, "mu_1");
+    click_score(&mut h, 1, 0, 4, Modifiers::NONE);
+    h.event(Event::Paste(text));
+    h.step();
+    assert_eq!(row(&h, 1, 0), "D4 lead");
+    assert_eq!(row(&h, 1, 8), "F4");
+    h.get_by_label("Undo").click();
+    h.step();
+    assert_eq!(file(&h, "mu_1"), before);
+
+    // C4 cut: a rest, and on the clipboard.
+    click_score(&mut h, 0, 0, position(60, Clef::Treble).0, Modifiers::NONE);
+    h.event(Event::Cut);
+    h.step();
+    assert_eq!(gc_editor::roll::channel_notes(&file(&h, "mu_1"), 0)[0].start, 4, "C4 is gone: D4 comes first");
+    assert!(h.state().music_ui().unwrap().copied.as_deref().is_some_and(|t| t.contains("\"midi\":60")));
+
+    h.event(Event::Paste("hello".into()));
+    h.step();
+    assert!(h.state().music_ui().unwrap().problem.as_deref().is_some_and(|p| p.contains("no notes")));
+}
+
 /// A MIDI keyboard (its messages sent from the test; no device is opened): a key sounds while
 /// it's held, of two held the last sounds, and letting it go goes back to the first; writing
 /// on the score, each key is written at the cursor, and one the chip can't play is not. Keys

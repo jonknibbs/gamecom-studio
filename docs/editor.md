@@ -438,6 +438,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   Noise, the drum at that height), snapped to the length, and a piano key pressed is
   written at the cursor. Not writing, a click on a note selects it (Shift-click: every note
   on the stave from the first selected, Ctrl+A every note), and Delete makes rests of them.
+  Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste them (`roll::Clip`): copied, the notes keep
+  their staves (counted from the first) and the gaps between them, and go to the system's
+  clipboard as JSON text (`"format": "gcs-notes"`), so they paste into other music too.
+  Pasted at the cursor, the first stave copied goes on the cursor's stave and the rest below
+  it; the rows the notes cover there become a rest first (a note running in is cut short),
+  then take the notes, which are selected, with the cursor after them. An instrument the
+  file doesn't have becomes the one being edited. Too few staves below, or text that isn't
+  notes, is refused with a message. Cut is a copy and a Delete.
   Each change is one undo step; a note written or moved sounds. The edits are `roll.rs`'s:
   `add` (a note over others removes those starting under it and cuts short one running in),
   `clear` (a rest, the rows growing to reach it), `free`, `transpose` and `delete_at`.
@@ -602,6 +610,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   Home, 2, C G F G, in the nearest octaves), each checked row by row; Shift+B writes B2 over
   the last bass note on Tone 1 and Shift+D is refused with the message; D4 to F4 selected by
   click and Shift-click go up an octave and back; Delete leaves a rest that Undo takes back;
+  in another test, D4 to F4 copied (and sent to the system's clipboard) paste later on the
+  lead and over the bass's tune, which one Undo takes back, C4 cut is gone, and text that
+  isn't notes says so;
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2

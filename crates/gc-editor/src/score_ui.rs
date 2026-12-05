@@ -11,7 +11,9 @@
 //! Writing (N): letters write notes at a cursor in the nearest octave, as long as the palette
 //! says, Shift and a letter a note over the last on the other tone channel; a click writes
 //! at the pointer's place, a piano key at the cursor. Notes selected by clicking move with
-//! Up and Down and go with Delete. The edits are `roll.rs`'s, each one undo step.
+//! Up and Down and go with Delete; cut, copy and paste them (the system's clipboard, as
+//! `roll::Clip`'s text, so they paste into other music), pasted at the cursor. The edits are
+//! `roll.rs`'s, each one undo step.
 
 use egui::epaint::CubicBezierShape;
 use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, vec2};
@@ -230,6 +232,10 @@ enum Act {
     Rest,
     Transpose(i32),
     Delete,
+    /// The selection to the clipboard (and, cutting, removed).
+    Copy(bool),
+    /// The clipboard's text, at the cursor.
+    Paste(String),
 }
 
 /// The selection's notes, by stave.
@@ -359,6 +365,38 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
             st.score_sel.clear();
             st.last_note = None;
         }
+        Act::Copy(cut) => {
+            let groups = by_stave(&st.score_sel);
+            let Some(clip) = roll::Clip::copy(v, &groups) else { return };
+            st.copied = Some(clip.text());
+            if cut {
+                edit(h, id, None, |v| {
+                    for (s, starts) in &groups {
+                        roll::delete_at(v, *s, starts);
+                    }
+                });
+                st.score_sel.clear();
+                st.last_note = None;
+            }
+        }
+        Act::Paste(text) => {
+            let Some(clip) = roll::Clip::from_text(&text) else {
+                st.problem = Some("The clipboard holds no notes: select some and copy them (Ctrl+C) first.".into());
+                return;
+            };
+            let mut probe = v.clone();
+            match clip.paste(&mut probe, s, row, inst.as_deref()) {
+                Err(e) => st.problem = Some(e),
+                Ok(at) => {
+                    edit(h, id, None, |v| {
+                        let _ = clip.paste(v, s, row, inst.as_deref());
+                    });
+                    st.score_sel = at;
+                    st.cursor.1 = row + clip.rows;
+                    st.last_note = None;
+                }
+            }
+        }
     }
 }
 
@@ -395,7 +433,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
     ui.weak(if st.writing {
         "Writing: A-G write a note at the cursor (Shift adds one over it on the other tone channel), 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below. Esc stops."
     } else {
-        "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it."
+        "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it, Ctrl+X, C and V cut, copy and paste (at the cursor)."
     });
 
     let chans = music::channels(v);
@@ -537,6 +575,16 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 if i.consume_key(Modifiers::COMMAND, Key::A) {
                     select_all = true;
                 }
+                // Cut, copy and paste come as events of their own (the system's clipboard).
+                i.events.retain(|e| {
+                    match e {
+                        egui::Event::Copy => acts.push(Act::Copy(false)),
+                        egui::Event::Cut => acts.push(Act::Copy(true)),
+                        egui::Event::Paste(t) => acts.push(Act::Paste(t.clone())),
+                        _ => return true,
+                    }
+                    false
+                });
             });
             if cursor != st.cursor {
                 if cursor.0 != st.cursor.0 {
@@ -605,8 +653,17 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 acts.push(Act::Pitch(midi, None, false));
             }
         }
+        // What's copied goes to the system's clipboard (each time, the same notes too).
+        let before = st.copied.take();
+        if !acts.is_empty() {
+            ui.ctx().request_repaint(); // this frame drew the notes before the edit
+        }
         for act in acts {
             apply(act, h, st, id, v, &laid, is_music, &m, now);
+        }
+        match &st.copied {
+            Some(t) => ui.ctx().copy_text(t.clone()),
+            None => st.copied = before,
         }
 
         let painter = ui.painter_at(area);
