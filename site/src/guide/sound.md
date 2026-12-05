@@ -5,11 +5,13 @@ effect takes one of them over while it plays.
 
 ## Music
 
-**+ Music** makes a new tune: a lead over a bass line, 16 rows long. Music is written in a
-**tracker**: a row for each step, read from top to bottom, and a column for each channel:
-**Tone 1**, **Tone 2**, and **Noise** if you add it with **+ Channel**.
+**+ Music** makes a new tune: a lead over a bass line, 16 rows long. It opens on the
+**score** (see [The score](#the-score) below); the **Piano roll** and **Tracker** tabs show the
+same music other ways. Underneath it all, music is rows: a row for each step, read from top
+to bottom, and a column for each channel: **Tone 1**, **Tone 2**, and **Noise** if you add it
+with **+ Channel** (in the Tracker).
 
-Each cell is a little text:
+In the **Tracker**, each cell is a little text:
 
 | Type | Means |
 |---|---|
@@ -52,7 +54,7 @@ seconds, and the music is silent while it plays.
 **Preview** plays the tune or sound effect through your speakers, as the console will. A ▶
 marks the row playing. The first preview takes a couple of seconds to start.
 
-**M** (mute) and **S** (solo), next to each channel's name above the rows, choose what
+**M** (mute) and **S** (solo), next to each channel's name beside the view tabs, choose what
 Preview plays: a muted channel is silent, and once any channel is soloed only the soloed
 ones play. They aren't saved: the game plays every channel.
 
@@ -87,7 +89,23 @@ sixteenth note, four rows make a beat and sixteen make a bar. Notes are drawn in
 instrument's colour, and in red if the console can't play them. While Preview plays, a line
 follows the row playing.
 
-The score is for reading for now: change the notes in the Tracker or the Piano roll.
+### Writing notes
+
+Click the score to put the cursor there, then press **N** (or **Write notes**):
+
+- **A** to **G** write that note at the cursor, in the octave closest to the note before, and
+  move the cursor on. **0** writes a rest.
+- **1** to **5** pick the length (whole, half, quarter, eighth, sixteenth), and **.** makes it
+  dotted. The buttons above the score do the same.
+- **Up** and **Down** move the note you just wrote a semitone (with **Ctrl**, an octave).
+- **Shift** and a letter adds a note above the last one, on the other tone channel, to make a
+  chord. If that channel is already playing then, the editor says so.
+- **Alt+Up** and **Alt+Down** move to the stave above or below, and pick its instrument.
+- Clicking writes a note where you click, and the piano writes the key you press.
+- **Esc** stops writing.
+
+Not writing, click a note to select it (Shift-click for all the notes up to it, Ctrl+A for
+every note): Up and Down move the selection, and Delete removes it. Each change can be undone.
 
 ## In the game
 

@@ -231,6 +231,45 @@ pub fn position(midi: u8, clef: Clef) -> (i32, bool) {
     (s - bottom, sharp)
 }
 
+/// The semitone of a note letter above C.
+fn letter_semitone(letter: char) -> Option<i32> {
+    Some(match letter.to_ascii_uppercase() {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    })
+}
+
+/// The note `letter` names closest to `near` (as a score program picks the octave; a tie
+/// goes down).
+pub fn letter_pitch(letter: char, near: u8) -> Option<u8> {
+    let s = letter_semitone(letter)?;
+    (0..11).map(|o| o * 12 + s).filter(|m| (0..=127).contains(m)).min_by_key(|&m| ((m - near as i32).abs(), m)).map(|m| m as u8)
+}
+
+/// The note `letter` names just above `below` (a note added over another).
+pub fn letter_above(letter: char, below: u8) -> Option<u8> {
+    let s = letter_semitone(letter)?;
+    (0..11).map(|o| o * 12 + s).find(|&m| m > below as i32 && m <= 127).map(|m| m as u8)
+}
+
+/// The natural note at `pos` half-spaces above the bottom line.
+pub fn pitch_at(pos: i32, clef: Clef) -> u8 {
+    let bottom = match clef {
+        Clef::Treble => 30,
+        Clef::Bass => 18,
+        Clef::Percussion => 32,
+    };
+    let s = pos + bottom;
+    const WHITE: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+    ((s.div_euclid(7) + 1) * 12 + WHITE[s.rem_euclid(7) as usize]).clamp(0, 127) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,5 +376,24 @@ mod tests {
         assert_eq!(position(60, Clef::Bass), (10, false));
         assert_eq!(position(78, Clef::Treble), (8, true));
         assert_eq!(step(61), (28, true));
+    }
+
+    /// Letters take the octave nearest the note before; Shift's chord note goes above; a
+    /// place on the stave is its natural note.
+    #[test]
+    fn pitches_from_letters_and_places() {
+        assert_eq!(letter_pitch('D', 60), Some(62));
+        assert_eq!(letter_pitch('B', 60), Some(59));
+        assert_eq!(letter_pitch('G', 48), Some(43), "G below C3, not above");
+        assert_eq!(letter_pitch('F', 59), Some(53), "a tie (a tritone) goes down");
+        assert_eq!(letter_pitch('H', 60), None);
+        assert_eq!(letter_above('E', 60), Some(64));
+        assert_eq!(letter_above('C', 60), Some(72));
+        for m in [36u8, 43, 48, 55, 60, 64, 71, 77, 84, 96] {
+            for clef in [Clef::Treble, Clef::Bass] {
+                assert_eq!(pitch_at(position(m, clef).0, clef), m, "{m} {clef:?}");
+            }
+        }
+        assert_eq!(pitch_at(position(61, Clef::Treble).0, Clef::Treble), 60, "C# sits on C's place");
     }
 }

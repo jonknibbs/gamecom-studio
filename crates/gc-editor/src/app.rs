@@ -863,7 +863,13 @@ impl App {
         if let View::Music(id) = &v
             && self.music_ui.as_ref().is_none_or(|s| &s.id != id)
         {
-            self.music_ui = Some(MusicUi::new(id));
+            // The view of the rows (score, roll or tracker) stays as chosen.
+            let view = self.music_ui.as_ref().map(|s| s.view);
+            let mut st = MusicUi::new(id);
+            if let Some(view) = view {
+                st.view = view;
+            }
+            self.music_ui = Some(st);
         }
         if let View::Scene(id) = &v
             && self.scene_ui.as_ref().is_none_or(|s| &s.scene != id)

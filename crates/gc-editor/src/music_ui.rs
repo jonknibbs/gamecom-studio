@@ -3,8 +3,8 @@
 //! envelope, drawn with the mouse), recordings (WAV), Preview, the piano (a key sounds at
 //! once with the instrument being edited, through `synth.rs`; while music plays, the keys
 //! playing light up), and the piano roll (the same rows as notes, `roll.rs`: click to add,
-//! drag to move, drag the end to lengthen, right-click to delete), and the score (to read,
-//! `score_ui.rs`).
+//! drag to move, drag the end to lengthen, right-click to delete), and the score (the default
+//! view, `score_ui.rs`: written with the keyboard, the mouse and the piano).
 
 use egui::{Color32, Key, Pos2, Rect, RichText, Sense, Stroke, TextEdit, TextStyle, Ui, vec2};
 use serde_json::Value;
@@ -39,7 +39,7 @@ pub enum PianoEvent {
 }
 
 /// The shortest a key sounds, however quick the click (seconds).
-const MIN_NOTE: f64 = 0.25;
+pub(crate) const MIN_NOTE: f64 = 0.25;
 
 /// The piano's keys: C2 to C7.
 pub const PIANO_LOW: u8 = 36;
@@ -132,7 +132,7 @@ pub struct MusicUi {
     pub piano: Vec<PianoEvent>,
     /// The key held down, and when a clicked key (not held) lets go.
     pub held: Option<u8>,
-    release_at: Option<f64>,
+    pub(crate) release_at: Option<f64>,
     /// When the held key was pressed (a key sounds for at least `MIN_NOTE`).
     pressed_at: f64,
     /// Where each key was drawn (for tests).
@@ -150,6 +150,23 @@ pub struct MusicUi {
     /// Noteheads the score drew, a count for each stave, and where it was drawn (for tests).
     pub score_drawn: Vec<usize>,
     pub score_at: Option<Rect>,
+    /// Writing notes on the score (N): letters, clicks and the piano write at the cursor.
+    pub writing: bool,
+    /// The note value written (the palette).
+    pub value: crate::score::Value,
+    /// Where the next note goes: a stave (a channel of the file) and a row.
+    pub cursor: (usize, usize),
+    /// The notes selected on the score: (stave, the row each starts).
+    pub score_sel: Vec<(usize, usize)>,
+    /// The last note written or selected: (stave, row, length, pitch), for chords.
+    pub(crate) last_note: Option<(usize, usize, usize, u8)>,
+    /// Piano keys pressed this frame, for writing on the score.
+    pub(crate) step_keys: Vec<u8>,
+    /// Give the score the keyboard next frame (after a palette button).
+    pub(crate) focus_score: bool,
+    pub(crate) score_seen_cursor: Option<(usize, usize)>,
+    /// Where the score was drawn (for the mouse and tests).
+    pub score_geom: Option<crate::score_ui::Geom>,
 }
 
 /// The views of the rows.
@@ -193,13 +210,22 @@ impl MusicUi {
             release_at: None,
             pressed_at: 0.0,
             keys: vec![],
-            view: View::Tracker,
+            view: View::Score,
             roll_len: 2,
             roll_drag: None,
             roll_at: None,
             score_follow: None,
             score_drawn: vec![],
             score_at: None,
+            writing: false,
+            value: crate::score::Value { base: 2, dotted: false },
+            cursor: (0, 0),
+            score_sel: vec![],
+            last_note: None,
+            step_keys: vec![],
+            focus_score: false,
+            score_seen_cursor: None,
+            score_geom: None,
         }
     }
 
@@ -218,7 +244,7 @@ pub(crate) const BAR: Color32 = Color32::from_rgb(0x7c, 0xc4, 0x8a);
 type Vec2 = egui::Vec2;
 
 /// Edit the file and record it (one undo step per run of the same tag).
-fn edit(h: &mut History, id: &str, tag: Option<&str>, f: impl FnOnce(&mut Value)) {
+pub(crate) fn edit(h: &mut History, id: &str, tag: Option<&str>, f: impl FnOnce(&mut Value)) {
     let next = music::update(&h.present, id, f);
     h.apply(next, tag);
 }
@@ -333,10 +359,28 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 st.view = view;
             }
         }
+        // Mute and solo, for Preview (not saved), in every view.
+        if is_music {
+            ui.separator();
+            for (c, n) in CHANNEL_NAMES.iter().enumerate().take(music::channels(&v).len().min(3)) {
+                ui.label(*n);
+                let m = ui.add(egui::Button::selectable(st.mute[c], "M").small()).accessible_name(format!("Mute {n}")).on_hover_text("Mute: Preview leaves this channel silent");
+                if m.clicked() {
+                    st.mute[c] = !st.mute[c];
+                    st.restart = true;
+                }
+                let s = ui.add(egui::Button::selectable(st.solo[c], "S").small()).accessible_name(format!("Solo {n}")).on_hover_text("Solo: Preview plays only the channels soloed");
+                if s.clicked() {
+                    st.solo[c] = !st.solo[c];
+                    st.restart = true;
+                }
+                ui.add_space(8.0);
+            }
+        }
     });
     match st.view {
         View::Roll => roll_view(ui, h, st, &id, &v, is_music, playing),
-        View::Score => crate::score_ui::view(ui, st, &id, &v, is_music, playing),
+        View::Score => crate::score_ui::view(ui, h, st, &id, &v, is_music, playing),
         View::Tracker => {
             if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
                 action = Some(Action::Preview(r));
@@ -426,25 +470,6 @@ fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, 
         }
     });
     ui.weak("A row: a note and an instrument (C4 lead), a note (C4), off, or - to hold. Down and Enter go to the next row; right-click a row number to preview from it, and more.");
-    // Mute and solo, for Preview (not saved).
-    if is_music {
-        ui.horizontal(|ui| {
-            for (c, n) in names.iter().enumerate().take(3) {
-                ui.label(n);
-                let m = ui.add(egui::Button::selectable(st.mute[c], "M").small()).accessible_name(format!("Mute {n}")).on_hover_text("Mute: Preview leaves this channel silent");
-                if m.clicked() {
-                    st.mute[c] = !st.mute[c];
-                    st.restart = true;
-                }
-                let s = ui.add(egui::Button::selectable(st.solo[c], "S").small()).accessible_name(format!("Solo {n}")).on_hover_text("Solo: Preview plays only the channels soloed");
-                if s.clicked() {
-                    st.solo[c] = !st.solo[c];
-                    st.restart = true;
-                }
-                ui.add_space(12.0);
-            }
-        });
-    }
     let first = errors.iter().enumerate().find_map(|(ch, e)| e.iter().enumerate().find_map(|(r, x)| x.as_ref().map(|x| (ch, r, x))));
     if let Some((ch, r, e)) = first {
         ui.colored_label(ui.visuals().error_fg_color, format!("{}, row {r}: {e}", names[ch]));
@@ -710,7 +735,7 @@ fn instruments(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Val
 }
 
 /// Sound key `m` with the instrument being edited on the piano's channel (until let go).
-fn sound_key(st: &mut MusicUi, v: &Value, m: u8, now: f64) {
+pub(crate) fn sound_key(st: &mut MusicUi, v: &Value, m: u8, now: f64) {
     let (Some(i), Ok(period)) = (st.inst.clone(), gc_studio::sound::period(&note_name(m))) else { return };
     let mut wave = [0i8; 32];
     for (k, w) in music::wave(v, &i).into_iter().take(32).enumerate() {
@@ -808,7 +833,13 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         }
         st.keys.push((*m, *r));
     }
-    let start = |st: &mut MusicUi, m: u8| sound_key(st, v, m, now);
+    // A key pressed sounds; on the score, writing, it's also written at the cursor.
+    let start = |st: &mut MusicUi, m: u8| {
+        sound_key(st, v, m, now);
+        if st.writing && st.view == View::Score {
+            st.step_keys.push(m);
+        }
+    };
     // Held with the pointer: from the press to the release, but at least MIN_NOTE.
     let mut let_go = false;
     match (down, st.held) {

@@ -7,13 +7,20 @@
 //! above it say which, from the top. While Preview plays, a line marks the row playing and
 //! the score follows it. Spacing follows the notes' lengths, the same in every stave, so the
 //! beats line up.
+//!
+//! Writing (N): letters write notes at a cursor in the nearest octave, as long as the palette
+//! says, Shift and a letter a note over the last on the other tone channel; a click writes
+//! at the pointer's place, a piano key at the cursor. Notes selected by clicking move with
+//! Up and Down and go with Delete. The edits are `roll.rs`'s, each one undo step.
 
 use egui::epaint::CubicBezierShape;
 use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, vec2};
 use serde_json::Value;
 
 use crate::music::{self, CHANNEL_NAMES};
-use crate::music_ui::{BAR, CHANNEL_COLOURS, MusicUi, note_name};
+use crate::history::History;
+use crate::music_ui::{BAR, CHANNEL_COLOURS, MIN_NOTE, MusicUi, edit, note_name, sound_key};
+use crate::roll;
 use crate::score::{self, Clef, Meter, Staff};
 
 /// The music font's family name.
@@ -46,6 +53,7 @@ const TIME_DIGITS: u32 = 0xE080;
 /// A staff space, in points.
 const SP: f32 = 7.0;
 const STAFF_COLOUR: Color32 = Color32::from_gray(110);
+const SELECTED: Color32 = Color32::WHITE;
 const OUT_OF_RANGE: Color32 = Color32::from_rgb(0xe8, 0x50, 0x50);
 const INSTRUMENT_COLOURS: [Color32; 6] = [
     Color32::from_rgb(0x5a, 0xa8, 0xf0),
@@ -89,14 +97,14 @@ struct Laid {
     /// Groups of symbols (indices) beamed together.
     beams: Vec<Vec<usize>>,
     /// On the noise line, each instrument (drum) has a height, the lowest-pitched lowest.
-    drums: Vec<(Option<String>, i32)>,
+    drums: Vec<(Option<String>, i32, u8)>,
 }
 
 impl Laid {
     /// Where a note goes, in half-spaces above the bottom line.
     fn pos(&self, n: &crate::roll::Note) -> i32 {
         match self.staff.clef {
-            Clef::Percussion => self.drums.iter().find(|(i, _)| *i == n.inst).map_or(4, |d| d.1),
+            Clef::Percussion => self.drums.iter().find(|d| d.0 == n.inst).map_or(4, |d| d.1),
             c => score::position(n.midi, c).0,
         }
     }
@@ -158,7 +166,7 @@ fn lay(ch: usize, staff: Staff, m: &Meter) -> Laid {
         3 => &[2, 4, 6],
         _ => &[0, 2, 4, 6, 8],
     };
-    let drums = drums.into_iter().enumerate().map(|(k, (i, _))| (i, at[k % at.len()])).collect();
+    let drums = drums.into_iter().enumerate().map(|(k, (i, mean))| (i, at[k % at.len()], mean.round() as u8)).collect();
     Laid { ch, staff, accidentals, beams, drums }
 }
 
@@ -170,10 +178,226 @@ fn instrument_colour(v: &Value, inst: Option<&str>) -> Color32 {
     INSTRUMENT_COLOURS[k % INSTRUMENT_COLOURS.len()]
 }
 
-/// The score of `v`, read-only, with the row `playing` marked.
-pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, playing: Option<usize>) {
-    ui.weak("The score shows the rows as notes. Change them in the Tracker or the Piano roll.");
+/// Where the score was drawn, for the mouse (and tests): each row's x, each stave's place.
+#[derive(Clone, Debug, Default)]
+pub struct Geom {
+    pub x_of: Vec<f32>,
+    pub staves: Vec<StaveGeom>,
+}
+
+#[derive(Clone, Debug)]
+pub struct StaveGeom {
+    pub clef: Clef,
+    pub top: f32,
+    pub height: f32,
+    /// The bottom line's y (for Noise, two half-spaces below its line).
+    pub bottom: f32,
+}
+
+impl Geom {
+    /// The row under `x` (in the room after the end too).
+    pub fn row_at(&self, x: f32) -> usize {
+        self.x_of.iter().rposition(|&rx| rx <= x).unwrap_or(0).min(self.x_of.len().saturating_sub(2))
+    }
+
+    pub fn stave_at(&self, y: f32) -> Option<usize> {
+        self.staves.iter().position(|s| y >= s.top && y < s.top + s.height)
+    }
+
+    pub fn y(&self, s: usize, pos: i32) -> f32 {
+        self.staves[s].bottom - pos as f32 * SP / 2.0
+    }
+
+    /// The nearest place on stave `s` to `y`, in half-spaces above the bottom line.
+    pub fn pos_at(&self, s: usize, y: f32) -> i32 {
+        ((self.staves[s].bottom - y) / (SP / 2.0)).round() as i32
+    }
+
+    /// Where to click for row `row` at place `pos` of stave `s` (over a notehead there).
+    pub fn point(&self, s: usize, row: usize, pos: i32) -> Pos2 {
+        Pos2::new(self.x_of[row] + SP, self.y(s, pos))
+    }
+}
+
+/// What a key, a click or the piano asks of the score.
+enum Act {
+    /// Write the note a letter names at the cursor.
+    Letter(char),
+    /// Add the note a letter names above the last one, on the other tone channel.
+    Chord(char),
+    /// Write this note at the cursor (from the piano, or a click with the instrument given).
+    Pitch(u8, Option<String>, bool),
+    Rest,
+    Transpose(i32),
+    Delete,
+}
+
+/// The selection's notes, by stave.
+fn by_stave(sel: &[(usize, usize)]) -> std::collections::BTreeMap<usize, Vec<usize>> {
+    let mut out: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for &(s, r) in sel {
+        out.entry(s).or_default().push(r);
+    }
+    out
+}
+
+/// The cursor moves to stave `l`: the piano plays its channel, and notes written there take
+/// the instrument in use at `row` (the last note's there, else its first).
+fn to_stave(st: &mut MusicUi, l: &Laid, row: usize, is_music: bool) {
+    if is_music {
+        st.piano_ch = l.ch;
+    }
+    let notes = &l.staff.notes;
+    if let Some(i) = notes.iter().rev().find(|n| n.start <= row).or(notes.first()).and_then(|n| n.inst.clone()) {
+        st.inst = Some(i);
+    }
+}
+
+/// Do `act` on the file. `laid` is the score as drawn this frame.
+#[allow(clippy::too_many_arguments)]
+fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid: &[Laid], is_music: bool, m: &Meter, now: f64) {
+    let len = st.value.rows(m).unwrap_or(1);
+    let (s, row) = st.cursor;
+    let Some(l) = laid.get(s) else { return };
+    let inst = st.inst.clone();
+    let sound = |st: &mut MusicUi, ch: usize, midi: u8| {
+        st.piano_ch = ch;
+        sound_key(st, v, midi, now);
+        st.release_at = Some(now + MIN_NOTE);
+    };
+    let write = |h: &mut History, st: &mut MusicUi, midi: u8, inst: Option<String>, audition: bool| {
+        let Some(inst) = inst else {
+            st.problem = Some("Add an instrument first: a note needs one.".into());
+            return;
+        };
+        edit(h, id, None, |v| roll::add(v, s, row, len, midi, Some(&inst)));
+        st.last_note = Some((s, row, len, midi));
+        st.score_sel = vec![(s, row)];
+        st.cursor.1 = row + len;
+        if audition {
+            sound(st, l.ch, midi);
+        }
+    };
+    match act {
+        Act::Letter(c) => {
+            // The octave nearest the note before, or the middle of the stave.
+            let near = l.staff.notes.iter().rev().find(|n| n.start < row).map_or(
+                match l.staff.clef {
+                    Clef::Bass => 48,
+                    _ => 60,
+                },
+                |n| n.midi,
+            );
+            if let Some(midi) = score::letter_pitch(c, near) {
+                write(h, st, midi, inst, true);
+            }
+        }
+        Act::Pitch(midi, i, audition) => write(h, st, midi, i.or(inst), audition),
+        Act::Chord(c) => {
+            let Some((ls, start, n, below)) = st.last_note else {
+                st.problem = Some("Write a note first, then Shift and a letter adds one over it.".into());
+                return;
+            };
+            let other = match (is_music, laid.get(ls).map(|l| l.ch)) {
+                (false, _) => return st.problem = Some("A sound effect plays one note at a time.".into()),
+                (true, Some(0)) => 1,
+                (true, Some(1)) => 0,
+                _ => return st.problem = Some("Chords are for the two tone channels.".into()),
+            };
+            if other >= laid.len() {
+                st.problem = Some("Add the second tone channel (+ Channel) to write chords.".into());
+                return;
+            }
+            let (Some(midi), Some(inst)) = (score::letter_above(c, below), inst) else { return };
+            if !roll::free(v, other, start, n) {
+                st.problem = Some("Both tone channels are busy here.".into());
+                return;
+            }
+            edit(h, id, None, |v| roll::add(v, other, start, n, midi, Some(&inst)));
+            st.last_note = Some((other, start, n, midi));
+            st.score_sel.push((other, start));
+            sound(st, other, midi);
+        }
+        Act::Rest => {
+            edit(h, id, None, |v| roll::clear(v, s, row, len));
+            st.cursor.1 = row + len;
+            st.score_sel.clear();
+            st.last_note = None;
+        }
+        Act::Transpose(by) => {
+            if st.score_sel.is_empty() {
+                return;
+            }
+            let groups = by_stave(&st.score_sel);
+            edit(h, id, None, |v| {
+                for (s, starts) in &groups {
+                    roll::transpose(v, *s, starts, by);
+                }
+            });
+            if let Some(last) = &mut st.last_note
+                && st.score_sel.contains(&(last.0, last.1))
+            {
+                last.3 = (last.3 as i32 + by).clamp(0, 127) as u8;
+            }
+            // Hear the first: its new pitch.
+            let (s0, r0) = st.score_sel[0];
+            if let Some(n) = laid.get(s0).and_then(|l| l.staff.notes.iter().find(|n| n.start == r0)) {
+                let ch = laid[s0].ch;
+                sound(st, ch, (n.midi as i32 + by).clamp(0, 127) as u8);
+            }
+        }
+        Act::Delete => {
+            let groups = by_stave(&st.score_sel);
+            if groups.is_empty() {
+                return;
+            }
+            edit(h, id, None, |v| {
+                for (s, starts) in &groups {
+                    roll::delete_at(v, *s, starts);
+                }
+            });
+            st.score_sel.clear();
+            st.last_note = None;
+        }
+    }
+}
+
+/// The score of `v`: the palette, the staves with the row `playing` marked, and writing on
+/// them with the keyboard, the mouse and the piano.
+pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, playing: Option<usize>) {
     let m = Meter::default();
+    let mut acts: Vec<Act> = vec![];
+    // The palette.
+    ui.horizontal_wrapped(|ui| {
+        if ui.selectable_label(st.writing, "Write notes").on_hover_text("N: letters, clicks and the piano write notes at the cursor").clicked() {
+            st.writing = !st.writing;
+            st.focus_score = true;
+        }
+        ui.separator();
+        for (base, name) in [(0u8, "Whole"), (1, "Half"), (2, "Quarter"), (3, "Eighth"), (4, "16th")] {
+            if ui.selectable_label(st.value.base == base, name).on_hover_text(format!("{}: a {} note", base + 1, name.to_lowercase())).clicked() {
+                st.value.base = base;
+                st.focus_score = true;
+            }
+        }
+        if ui.selectable_label(st.value.dotted, "Dotted").on_hover_text(".: half as long again").clicked() {
+            st.value.dotted = !st.value.dotted;
+            st.focus_score = true;
+        }
+        if ui.button("Rest").on_hover_text("0: a rest at the cursor").clicked() {
+            acts.push(Act::Rest);
+            st.focus_score = true;
+        }
+    });
+    if st.value.rows(&m).is_none() {
+        st.value.dotted = false;
+    }
+    ui.weak(if st.writing {
+        "Writing: A-G write a note at the cursor (Shift adds one over it on the other tone channel), 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below. Esc stops."
+    } else {
+        "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it."
+    });
+
     let chans = music::channels(v);
     let total = chans.iter().map(Vec::len).max().unwrap_or(0);
     let effect_ch = v["channel"].as_u64().unwrap_or(0) as usize;
@@ -185,9 +409,18 @@ pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, 
             lay(ch, score::staff(rows, &m, ch == 2), &m)
         })
         .collect();
+    if laid.is_empty() {
+        return;
+    }
+    st.cursor.0 = st.cursor.0.min(laid.len() - 1);
 
-    // Spacing: each row gets the room the longest-living symbol over it needs, per row.
-    let mut row_w = vec![SP * 0.9; total];
+    // Spacing: each row gets the room the longest-living symbol over it needs, per row; and
+    // a bar after the end to write into.
+    let shown = total + m.bar();
+    let mut row_w = vec![SP * 0.9; shown];
+    for r in &mut row_w[total..] {
+        *r = SP * 1.6;
+    }
     for l in &laid {
         for (k, y) in l.staff.syms.iter().enumerate() {
             let mut w = if y.bar_rest { SP * 6.0 } else { SP * (2.2 + 1.4 * (y.len as f32).log2()) };
@@ -205,7 +438,7 @@ pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, 
     }
     let bar_gap = SP * 1.2;
     let start_x = SP * 9.0;
-    let mut x_of = Vec::with_capacity(total + 1);
+    let mut x_of = Vec::with_capacity(shown + 1);
     let mut x = start_x;
     for (r, w) in row_w.iter().enumerate() {
         if r > 0 && r % m.bar() == 0 {
@@ -215,33 +448,193 @@ pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, 
         x += w;
     }
     x_of.push(x);
-    let end_x = x + SP;
+    let end_x = x_of[total] + SP;
     let heights: Vec<f32> = laid.iter().map(|l| if l.staff.clef == Clef::Percussion { SP * 12.0 } else { SP * 16.0 }).collect();
 
     let follow = playing.filter(|_| playing != st.score_follow);
     st.score_follow = playing;
     st.score_drawn.clear();
+    let now = ui.input(|i| i.time);
     egui::ScrollArea::both().auto_shrink(false).id_salt(("score", id)).show(ui, |ui| {
-        let size = vec2(end_x + SP * 2.0, heights.iter().sum::<f32>() + SP * 2.0);
-        let (area, resp) = ui.allocate_exact_size(size, Sense::hover());
+        let size = vec2(x_of[shown] + SP * 2.0, heights.iter().sum::<f32>() + SP * 2.0);
+        // A fixed id, so the score keeps the keyboard as messages above it come and go.
+        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+        let resp = ui.interact(area, egui::Id::unique(("score-canvas", id)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "The score"));
         st.score_at = Some(area);
+        let x0 = area.left();
+        let mut top = area.top() + SP;
+        let staves: Vec<StaveGeom> = laid
+            .iter()
+            .zip(&heights)
+            .map(|(l, h)| {
+                let g = StaveGeom { clef: l.staff.clef, top, height: *h, bottom: top + if l.staff.clef == Clef::Percussion { SP * 9.0 } else { SP * 11.0 } };
+                top += h;
+                g
+            })
+            .collect();
+        let geom = Geom { x_of: x_of.iter().map(|x| x0 + x).collect(), staves };
+
+        // The keyboard, while the score has it; writing, it keeps it unless a field is typed in.
+        let typing = ui.ctx().egui_wants_keyboard_input() && !resp.has_focus();
+        if std::mem::take(&mut st.focus_score) || resp.clicked() || (st.writing && !typing && !resp.has_focus()) {
+            resp.request_focus();
+        }
+        if resp.has_focus() {
+            ui.memory_mut(|mem| mem.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape: true }));
+            let len = st.value.rows(&m).unwrap_or(1);
+            let writing = st.writing;
+            let mut cursor = st.cursor;
+            let mut select_all = false;
+            ui.input_mut(|i| {
+                use egui::{Key, Modifiers};
+                for (key, c) in [(Key::A, 'A'), (Key::B, 'B'), (Key::C, 'C'), (Key::D, 'D'), (Key::E, 'E'), (Key::F, 'F'), (Key::G, 'G')] {
+                    if i.consume_key(Modifiers::SHIFT, key) {
+                        acts.push(Act::Chord(c));
+                    } else if writing && i.consume_key(Modifiers::NONE, key) {
+                        acts.push(Act::Letter(c));
+                    }
+                }
+                if i.consume_key(Modifiers::NONE, Key::N) {
+                    st.writing = !st.writing;
+                }
+                for (key, base) in [(Key::Num1, 0), (Key::Num2, 1), (Key::Num3, 2), (Key::Num4, 3), (Key::Num5, 4)] {
+                    if i.consume_key(Modifiers::NONE, key) {
+                        st.value.base = base;
+                    }
+                }
+                if i.consume_key(Modifiers::NONE, Key::Period) {
+                    st.value.dotted = !st.value.dotted;
+                }
+                if writing && i.consume_key(Modifiers::NONE, Key::Num0) {
+                    acts.push(Act::Rest);
+                }
+                for (key, dir) in [(Key::ArrowUp, 1i32), (Key::ArrowDown, -1)] {
+                    if i.consume_key(Modifiers::ALT, key) {
+                        cursor.0 = (cursor.0 as i32 - dir).clamp(0, laid.len() as i32 - 1) as usize;
+                    } else if i.consume_key(Modifiers::COMMAND, key) {
+                        acts.push(Act::Transpose(12 * dir));
+                    } else if i.consume_key(Modifiers::NONE, key) {
+                        acts.push(Act::Transpose(dir));
+                    }
+                }
+                if i.consume_key(Modifiers::NONE, Key::ArrowLeft) {
+                    cursor.1 = cursor.1.saturating_sub(len);
+                }
+                if i.consume_key(Modifiers::NONE, Key::ArrowRight) {
+                    cursor.1 = (cursor.1 + len).min(shown - 1);
+                }
+                if i.consume_key(Modifiers::NONE, Key::Home) {
+                    cursor.1 = 0;
+                }
+                if i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace) {
+                    acts.push(Act::Delete);
+                }
+                if i.consume_key(Modifiers::NONE, Key::Escape) {
+                    st.writing = false;
+                    st.score_sel.clear();
+                }
+                if i.consume_key(Modifiers::COMMAND, Key::A) {
+                    select_all = true;
+                }
+            });
+            if cursor != st.cursor {
+                if cursor.0 != st.cursor.0 {
+                    to_stave(st, &laid[cursor.0], cursor.1, is_music);
+                }
+                st.cursor = cursor;
+            }
+            if select_all {
+                st.score_sel = laid.iter().enumerate().flat_map(|(s, l)| l.staff.notes.iter().map(move |n| (s, n.start))).collect();
+            }
+        }
+        // The mouse: writing, a note at the pointer's place, snapped to the length; else a
+        // click on a note selects it (Shift: all on the stave from the first selected), and
+        // elsewhere puts the cursor there.
+        if resp.clicked()
+            && let Some(p) = resp.interact_pointer_pos()
+            && let Some(s) = geom.stave_at(p.y)
+        {
+            let l = &laid[s];
+            let was = st.cursor.0;
+            let row = geom.row_at(p.x);
+            let pos = geom.pos_at(s, p.y);
+            if st.writing {
+                let unit = (m.row_den() >> st.value.base).max(1);
+                st.cursor = (s, row - row % unit);
+                let (midi, inst) = if l.staff.clef == Clef::Percussion {
+                    match l.drums.iter().min_by_key(|d| (d.1 - pos).abs()) {
+                        Some(d) => (d.2, d.0.clone()),
+                        None => (60, None),
+                    }
+                } else {
+                    (score::pitch_at(pos, l.staff.clef), None)
+                };
+                acts.push(Act::Pitch(midi, inst, true));
+            } else {
+                let hit = l.staff.syms.iter().find(|y| y.start <= row && row < y.start + y.len).and_then(|y| y.note).map(|k| &l.staff.notes[k]).filter(|n| (l.pos(n) - pos).abs() <= 2);
+                match hit {
+                    Some(n) => {
+                        // Shift held, or on the click itself.
+                        let shift = ui.input(|i| i.modifiers.shift || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if modifiers.shift)));
+                        let anchor = st.score_sel.iter().find(|(ss, _)| *ss == s).map(|a| a.1);
+                        match (shift, anchor) {
+                            (true, Some(a)) => {
+                                let (lo, hi) = (a.min(n.start), a.max(n.start));
+                                st.score_sel.retain(|(ss, _)| *ss != s);
+                                st.score_sel.extend(l.staff.notes.iter().filter(|m| m.start >= lo && m.start <= hi).map(|m| (s, m.start)));
+                            }
+                            _ => st.score_sel = vec![(s, n.start)],
+                        }
+                        st.last_note = Some((s, n.start, n.len, n.midi));
+                        st.cursor = (s, n.start);
+                    }
+                    None => {
+                        st.cursor = (s, row);
+                        st.score_sel.clear();
+                    }
+                }
+            }
+            if s != was {
+                to_stave(st, l, st.cursor.1, is_music);
+            }
+        }
+        // The piano, writing: each key pressed is written at the cursor (it has sounded).
+        for midi in std::mem::take(&mut st.step_keys) {
+            if st.writing {
+                acts.push(Act::Pitch(midi, None, false));
+            }
+        }
+        for act in acts {
+            apply(act, h, st, id, v, &laid, is_music, &m, now);
+        }
+
         let painter = ui.painter_at(area);
         let e = Engraver { painter: &painter };
         let head_w = e.width(HEADS[2]);
-        let mut top = area.top() + SP;
         let mut first_line = f32::MAX;
         let mut last_line = 0.0f32;
-        for (l, h) in laid.iter().zip(&heights) {
+        let sel = st.score_sel.clone();
+        for (si, l) in laid.iter().enumerate() {
             let perc = l.staff.clef == Clef::Percussion;
-            // The bottom line's y; a position is half-spaces above it.
-            let bottom = if perc { top + SP * 9.0 } else { top + SP * 11.0 };
-            let y = |pos: i32| bottom - pos as f32 * SP / 2.0;
-            let x0 = area.left();
+            let top = geom.staves[si].top;
+            let y = |pos: i32| geom.y(si, pos);
+            // The cursor: where the next note goes, as long as it would be.
+            if si == st.cursor.0 && (st.writing || resp.has_focus()) {
+                let r0 = st.cursor.1.min(shown - 1);
+                let r1 = (r0 + st.value.rows(&m).unwrap_or(1)).min(shown);
+                let fill = if st.writing { Color32::from_rgba_unmultiplied(0x5a, 0xa8, 0xf0, 60) } else { Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 20) };
+                let r = Rect::from_min_max(Pos2::new(x0 + x_of[r0], y(10)), Pos2::new(x0 + x_of[r1].max(x_of[r0] + SP), y(-2)));
+                painter.rect_filled(r, 2.0, fill);
+            }
             // The channel's name, its instruments in their colours.
             let mut lx = x0 + SP;
-            let name = if is_music { CHANNEL_NAMES[l.ch] } else { "Sound effect" };
-            let g = painter.layout_no_wrap(name.to_owned(), FontId::proportional(12.0), CHANNEL_COLOURS[l.ch.min(2)]);
+            let name = match CHANNEL_NAMES.get(l.ch) {
+                _ if !is_music => "Sound effect".to_owned(),
+                Some(n) => (*n).to_owned(),
+                None => format!("Channel {}", l.ch + 1),
+            };
+            let g = painter.layout_no_wrap(name, FontId::proportional(12.0), CHANNEL_COLOURS[l.ch.min(2)]);
             let gw = g.size().x;
             painter.galley(Pos2::new(lx, top), g, CHANNEL_COLOURS[l.ch.min(2)]);
             lx += gw + 8.0;
@@ -261,10 +654,11 @@ pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, 
                     lx += gw + 6.0;
                 }
             }
-            // The lines, the clef and the time signature.
+            // The lines (on past the end, to write into), the clef and the time signature.
             let lines: &[i32] = if perc { &[4] } else { &[0, 2, 4, 6, 8] };
             for &p in lines {
                 painter.line_segment([Pos2::new(x0 + SP, y(p)), Pos2::new(x0 + end_x, y(p))], Stroke::new(1.0, STAFF_COLOUR));
+                painter.line_segment([Pos2::new(x0 + end_x, y(p)), Pos2::new(x0 + x_of[shown], y(p))], Stroke::new(1.0, STAFF_COLOUR.gamma_multiply(0.35)));
             }
             first_line = first_line.min(y(*lines.last().unwrap()));
             last_line = last_line.max(y(lines[0]));
@@ -324,7 +718,7 @@ pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, 
                 };
                 let n = &l.staff.notes[ni];
                 let pos = l.pos(n);
-                let colour = colour_of(k);
+                let colour = if sel.contains(&(si, n.start)) { SELECTED } else { colour_of(k) };
                 let heads = if perc { &X_HEADS } else { &HEADS };
                 let head = heads[(s.value.base as usize).min(2)];
                 e.glyph(head, Pos2::new(hx, y(pos)), colour);
@@ -404,7 +798,6 @@ pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, 
                 }
             }
             st.score_drawn.push(drawn);
-            top += h;
         }
         // The row playing.
         if let Some(r) = playing.filter(|&r| r < total) {
@@ -415,5 +808,13 @@ pub fn view(ui: &mut Ui, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, 
                 ui.scroll_to_rect(line.expand2(vec2(SP * 20.0, 0.0)), Some(egui::Align::Center));
             }
         }
+        // Keep the cursor in view as it moves.
+        if st.score_seen_cursor != Some(st.cursor) {
+            st.score_seen_cursor = Some(st.cursor);
+            let r = st.cursor.1.min(shown - 1);
+            let s = &geom.staves[st.cursor.0];
+            ui.scroll_to_rect(Rect::from_min_max(Pos2::new(x0 + x_of[r], s.top), Pos2::new(x0 + x_of[r + 1], s.top + s.height)), None);
+        }
+        st.score_geom = Some(geom);
     });
 }

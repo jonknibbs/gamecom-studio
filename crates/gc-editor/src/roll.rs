@@ -145,6 +145,47 @@ pub fn delete(v: &mut Value, ch: usize, k: usize) {
     }
 }
 
+/// Make rows `start..start + len` of channel `ch` a rest: notes starting there go, one
+/// running into it is cut short, and the rows grow to reach its end.
+pub fn clear(v: &mut Value, ch: usize, start: usize, len: usize) {
+    let mut notes = channel_notes(v, ch);
+    notes.retain(|m| !(m.start >= start && m.start < start + len));
+    for m in &mut notes {
+        if m.start < start && m.end() > start {
+            m.len = start - m.start;
+        }
+    }
+    let mut chans = music::channels(v);
+    if ch >= chans.len() {
+        return;
+    }
+    let total = chans.iter().map(Vec::len).max().unwrap_or(0).max(start + len);
+    chans[ch] = rows(&notes, total);
+    music::set_channels(v, chans);
+}
+
+/// No note of channel `ch` sounds in rows `start..start + len`.
+pub fn free(v: &Value, ch: usize, start: usize, len: usize) -> bool {
+    channel_notes(v, ch).iter().all(|n| n.end() <= start || n.start >= start + len)
+}
+
+/// Move the notes of channel `ch` starting at these rows up `by` semitones (down if
+/// negative), within MIDI's range.
+pub fn transpose(v: &mut Value, ch: usize, starts: &[usize], by: i32) {
+    let mut notes = channel_notes(v, ch);
+    for n in notes.iter_mut().filter(|n| starts.contains(&n.start)) {
+        n.midi = (n.midi as i32 + by).clamp(0, 127) as u8;
+    }
+    write(v, ch, &notes);
+}
+
+/// Delete the notes of channel `ch` starting at these rows.
+pub fn delete_at(v: &mut Value, ch: usize, starts: &[usize]) {
+    let mut notes = channel_notes(v, ch);
+    notes.retain(|n| !starts.contains(&n.start));
+    write(v, ch, &notes);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,5 +279,23 @@ mod tests {
         assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "D4", "off", "-", "-", "F4", "-", "-", "-", "-"]));
         delete(&mut v, 0, 1);
         assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "off", "-", "-", "-", "F4", "-", "-", "-", "-"]));
+    }
+
+    #[test]
+    fn rests_chords_room_transposing_and_deleting_by_row() {
+        let mut v = json!({ "format": "gcs-music", "channels": [["C4 lead", "-", "-", "-", "E4", "-", "G4", "-"], ["C3 bass", "-", "-", "-"]] });
+        // A rest over the C's end and the E: the C is cut short, the E goes.
+        clear(&mut v, 0, 2, 4);
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "off", "-", "-", "-", "G4", "-"]));
+        // A rest past the end makes the rows longer (the bass, as long as the lead, held C3 to
+        // row 8: the rest cuts it short).
+        clear(&mut v, 1, 6, 4);
+        assert_eq!(music::channels(&v)[1], s(&["C3 bass", "-", "-", "-", "-", "-", "off", "-", "-", "-"]));
+        assert!(free(&v, 0, 2, 4) && !free(&v, 0, 1, 2) && !free(&v, 0, 7, 3) && free(&v, 1, 6, 4) && !free(&v, 1, 4, 3));
+        transpose(&mut v, 0, &[0, 6], 12);
+        assert_eq!(music::channels(&v)[0], s(&["C5 lead", "-", "off", "-", "-", "-", "G5", "-", "-", "-"]));
+        transpose(&mut v, 0, &[6], -1);
+        delete_at(&mut v, 0, &[0]);
+        assert_eq!(music::channels(&v)[0], s(&["-", "-", "-", "-", "-", "-", "F#5 lead", "-", "-", "-"]));
     }
 }

@@ -35,6 +35,12 @@ fn create(h: &mut Harness<App>, button: &str) {
     h.run();
 }
 
+/// Show the tracker (the score is the first view).
+fn tracker(h: &mut Harness<App>) {
+    h.get_by_label("Tracker").click();
+    h.run();
+}
+
 /// Select all in a field and type over it.
 fn retype(h: &mut Harness<App>, label: &str, text: &str) {
     h.get_by_label(label).focus();
@@ -66,6 +72,7 @@ fn rows_are_typed_into_the_tracker_and_checked() {
     let mut h = harness();
     h.run();
     create(&mut h, "+ Music");
+    tracker(&mut h);
     assert_eq!(h.state().view(), "music:mu_1");
     assert!(h.state().project().files.contains_key("music/music_1.json"));
     shot(&mut h, "1-new");
@@ -177,6 +184,7 @@ fn a_file_the_build_refuses_still_opens() {
     h.run();
     h.get_by_label("Odd").click();
     h.run();
+    tracker(&mut h);
     assert!(h.query_by_label("Channel 4 row 0").is_some());
     drag(&mut h, "Volume envelope (draw on it)", &[(0.5, 0.5)]);
     assert_eq!(music::volume(&file(&h, &id), "lead").len(), 1, "drawing starts a level");
@@ -188,6 +196,7 @@ fn a_sound_effect_takes_a_channel() {
     let mut h = harness();
     h.run();
     create(&mut h, "+ Sound");
+    tracker(&mut h);
     assert_eq!(h.state().view(), "sound:sf_1");
     assert!(h.query_by_label("Tone 1 row 0").is_some(), "one channel: the effect's");
     h.get_by_label("Channel").click();
@@ -213,6 +222,7 @@ fn preview_from_a_row_shows_the_playhead() {
     let mut h = harness();
     h.run();
     create(&mut h, "+ Music");
+    tracker(&mut h);
     h.get_by_label(" 08").click_secondary();
     h.run();
     h.get_by_label("Preview from here").click();
@@ -466,4 +476,122 @@ fn every_examples_music_draws_on_the_score() {
             h.run();
         }
     }
+}
+
+/// Press a key (with modifiers) and let the window take it.
+fn press(h: &mut Harness<App>, mods: Modifiers, keys: &[Key]) {
+    for k in keys {
+        h.key_press_modifiers(mods, *k);
+        h.step();
+    }
+}
+
+/// Click stave `s` at row `r`, place `pos` (half-spaces above its bottom line).
+fn click_score(h: &mut Harness<App>, s: usize, r: usize, pos: i32, mods: Modifiers) {
+    let p = h.state().music_ui().unwrap().score_geom.as_ref().expect("the score is showing").point(s, r, pos);
+    h.event(Event::PointerMoved(p));
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: mods });
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: mods });
+    h.step();
+    h.step();
+}
+
+fn row(h: &Harness<App>, ch: usize, r: usize) -> String {
+    music::channels(&file(h, "mu_1"))[ch].get(r).cloned().unwrap_or_default()
+}
+
+/// Writing on the score by keyboard: a melody (N, 3 for quarters, C D E F G and 0 a rest, Up
+/// and Down a semitone) and a bass line (Alt+Down to its stave, which takes its instrument; Home, 2 for
+/// halves, C G F G, each in the octave nearest the note before); Shift and a letter puts a
+/// note over the last on the other tone channel, and says so when both are busy; notes
+/// selected by clicking (Shift for a range) move an octave with Ctrl+Up and Ctrl+Down, and
+/// Delete leaves a rest; the piano writes at the cursor. Preview plays both lines.
+#[test]
+fn a_melody_and_bass_are_written_on_the_score_by_keyboard_and_preview_plays_them() {
+    use gc_editor::score::{Clef, position};
+    let mut h = harness();
+    h.run();
+    create(&mut h, "+ Music");
+    assert_eq!(h.state().music_ui().unwrap().view, gc_editor::music_ui::View::Score, "the score comes first");
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::G]);
+    // The note just written is selected: Up and Down move it.
+    press(&mut h, Modifiers::NONE, &[Key::ArrowUp]);
+    assert_eq!(row(&h, 0, 16), "G#4");
+    press(&mut h, Modifiers::NONE, &[Key::ArrowDown, Key::Num0]);
+    let lead: Vec<String> = (0..24).map(|r| row(&h, 0, r)).collect();
+    assert_eq!(lead, ["C4 lead", "-", "-", "-", "D4", "-", "-", "-", "E4", "-", "-", "-", "F4", "-", "-", "-", "G4", "-", "-", "-", "off", "-", "-", "-"]);
+    shot(&mut h, "score-melody");
+
+    press(&mut h, Modifiers::ALT, &[Key::ArrowDown]);
+    assert_eq!(h.state().music_ui().unwrap().inst.as_deref(), Some("bass"), "the bass stave's instrument");
+    press(&mut h, Modifiers::NONE, &[Key::Home, Key::Num2, Key::C, Key::G, Key::F, Key::G]);
+    let bass: Vec<String> = (0..32).step_by(8).map(|r| row(&h, 1, r)).collect();
+    assert_eq!(bass, ["C3 bass", "G2", "F2", "G2"]);
+    assert!((1..8).all(|r| row(&h, 1, r) == "-"), "halves");
+
+    // A chord: B2 over the last G2, on Tone 1 (free after the rest); then no room for another.
+    press(&mut h, Modifiers::SHIFT, &[Key::B]);
+    assert_eq!(row(&h, 0, 24).split_whitespace().next(), Some("B2"));
+    press(&mut h, Modifiers::SHIFT, &[Key::D]);
+    assert_eq!(h.state().music_ui().unwrap().problem.as_deref(), Some("Both tone channels are busy here."));
+
+    // Select D4 to F4 and move them up an octave and back; delete E4 and undo it.
+    press(&mut h, Modifiers::NONE, &[Key::Escape]);
+    click_score(&mut h, 0, 4, position(62, Clef::Treble).0, Modifiers::NONE);
+    click_score(&mut h, 0, 12, position(65, Clef::Treble).0, Modifiers::SHIFT);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 4), (0, 8), (0, 12)]);
+    press(&mut h, Modifiers::COMMAND, &[Key::ArrowUp]);
+    assert_eq!([row(&h, 0, 4), row(&h, 0, 8), row(&h, 0, 12), row(&h, 0, 0)], ["D5", "E5", "F5", "C4 lead"]);
+    shot(&mut h, "score-selected");
+    press(&mut h, Modifiers::COMMAND, &[Key::ArrowDown]);
+    assert_eq!(row(&h, 0, 8), "E4");
+    click_score(&mut h, 0, 8, position(64, Clef::Treble).0, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::Delete]);
+    assert_eq!(row(&h, 0, 8), "off", "a rest");
+    h.get_by_label("Undo").click();
+    h.step();
+    assert_eq!(row(&h, 0, 8), "E4");
+
+    // The piano writes at the cursor: A4 after the end of the lead.
+    click_score(&mut h, 0, 32, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N]);
+    assert!(h.state().music_ui().unwrap().writing);
+    h.state_mut().without_speakers();
+    h.get_by_label("A4").click();
+    h.step();
+    h.step();
+    assert_eq!(row(&h, 0, 32).split_whitespace().next(), Some("A4"));
+    shot(&mut h, "score-written");
+
+    // Preview plays the melody on the first tone channel and the bass on the second.
+    let period = |n: &str| gc_studio::sound::period(n).unwrap();
+    h.get_by_label("Preview").click();
+    let (mut one, mut two): (Vec<u16>, Vec<u16>) = (vec![], vec![]);
+    let want_one: Vec<u16> = ["C4", "D4", "E4", "F4", "G4"].map(period).to_vec();
+    let want_two: Vec<u16> = ["C3", "G2", "F2", "G2"].map(period).to_vec();
+    let has = |seen: &[u16], want: &[u16]| seen.windows(want.len()).any(|w| w == want);
+    for _ in 0..2000 {
+        h.step();
+        let Some(pv) = h.state().preview() else { continue };
+        if pv.progress() < 1.0 {
+            continue;
+        }
+        let sys = &pv.console.sys;
+        let t = |a: u16| ((sys.peek(a) as u16 & 15) << 8) | sys.peek(a + 1) as u16;
+        let sgc = sys.peek(gc_core::regs::SGC);
+        for (on, reg, seen) in [(sgc & 1 != 0, gc_core::regs::SG0TH, &mut one), (sgc & 2 != 0, gc_core::regs::SG1TH, &mut two)] {
+            let p = t(reg);
+            if on && seen.last() != Some(&p) {
+                seen.push(p);
+            }
+        }
+        if has(&one, &want_one) && has(&two, &want_two) {
+            break;
+        }
+    }
+    assert!(has(&one, &want_one), "the melody: {one:?}, want {want_one:?}");
+    assert!(has(&two, &want_two), "the bass: {two:?}, want {want_two:?}");
+    h.get_by_label("Stop").click();
+    h.run();
 }
