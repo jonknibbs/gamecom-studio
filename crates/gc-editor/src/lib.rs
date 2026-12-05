@@ -4,6 +4,7 @@
 //! The binary is `gcstudio` (main.rs). Design: docs/editor-plan.md; progress: docs/editor.md.
 
 pub mod app;
+pub mod areas;
 pub mod assets;
 pub mod assets_ui;
 pub mod audio;

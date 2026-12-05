@@ -284,6 +284,25 @@ fn canvas(
             painter.text(resp.rect.center(), Align2::CENTER_CENTER, format!("no background \"{}\"", scene["background"]), FontId::proportional(14.0), Color32::WHITE);
         }
     }
+    // Animated areas (the background's, then the scene's own), playing as in the game.
+    let playing = crate::areas::of_scene(p, scene);
+    if !playing.is_empty() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+    }
+    let tick = (ui.input(|i| i.time) * 60.0) as u64;
+    for a in &playing {
+        let Some(s) = sprites.iter().find(|s| s["id"] == a.sprite.as_str()) else { continue };
+        let Some((_, f)) = crate::areas::frame_at(s, tick) else { continue };
+        let Some(path) = s["source"].as_str() else { continue };
+        let pic = images.picture(p, path, s);
+        let Ok(pic) = pic.as_ref() else { continue };
+        let Some(data) = p.files.get(path) else { continue };
+        let r = frame_rect(&f, pic);
+        let (ox, oy) = (f["origin"]["x"].as_i64().unwrap_or(0), f["origin"]["y"].as_i64().unwrap_or(0));
+        let key = format!("frame:{path}:{r:?}:false:{}", s["import"]);
+        let tex = images.texture(ui.ctx(), &key, std::sync::Arc::as_ptr(data) as usize, || color_image(&pic.pens, r, false, true));
+        painter.image(tex.id(), rect((a.x - ox, a.y - oy, r.2 as i64, r.3 as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
     if st.show_walls {
         let platform = Color32::from_rgb(240, 160, 30);
         let ladder = Stroke::new(z.max(1.0), Color32::from_rgb(60, 200, 90));
@@ -595,7 +614,7 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
             let cur = a["sprite"].as_str().unwrap_or("").to_owned();
             let shown = sprites.iter().find(|s| s["id"] == cur.as_str()).and_then(|s| s["name"].as_str()).unwrap_or(&cur).to_owned();
             let _ = ComboBox::from_id_salt("actor-sprite").selected_text(shown).show_ui(ui, |ui| {
-                for s in sprites {
+                for s in sprites.iter().filter(|s| !crate::areas::is_area(s)) {
                     let sid2 = s["id"].as_str().unwrap_or("").to_owned();
                     if ui.selectable_label(sid2 == cur, s["name"].as_str().unwrap_or(&sid2)).clicked() {
                         set(h, "sprite", &|a| a["sprite"] = sid2.clone().into());
@@ -930,6 +949,17 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                 count("triggers"),
                 count("touchRegions")
             ));
+            // The engine's actor slots: the player (its slot is kept in every scene), the
+            // actors and the animated areas.
+            let areas = crate::areas::of_scene(p, scene).len();
+            let used = 1 + count("actors") + areas;
+            let max = gc_studio::engine::ram::MAX_ACTORS;
+            let text = format!("Actor slots: {used} of {max} (the player, {} actor(s), {areas} animated area(s)).", count("actors"));
+            if used > max {
+                ui.colored_label(ui.visuals().error_fg_color, text);
+            } else {
+                ui.weak(text);
+            }
             if kind != "pointclick" {
                 let groups = &script_ui::GROUP_NAMES[1..];
                 if let Some(v) = script_ui::groups_form(ui, "The player's \"When the player is hit\" runs when it is touched by:", &scene["playerHitBy"], &["1", "2", "3"], groups) {

@@ -419,3 +419,33 @@ fn usage_counts_what_the_game_takes() {
     let f = with("project.json", r#""programId": "7A01""#, r#""programId": "0000""#);
     assert_eq!(compiled(&f).usage.image_bank_limit, 110);
 }
+
+#[test]
+fn a_backgrounds_animated_areas_play_in_every_scene_using_it() {
+    // The torch moved from the scene to its background, and a second scene on that background.
+    let mut f = with("scenes/main.json", r#""animatedAreas": { "aa_torch": { "name": "Torch", "x": 20, "y": 20, "sprite": "sp_torch", "animation": "burn" } },"#, "");
+    f.0.insert(
+        "backgrounds/plain.json".into(),
+        br#"{ "format": "gcs-background", "version": 1, "id": "bg_plain", "name": "Plain", "source": "backgrounds/plain.png",
+              "animatedAreas": { "aa_torch": { "name": "Torch", "x": 20, "y": 20, "sprite": "sp_torch", "animation": "burn" } } }"#
+            .to_vec(),
+    );
+    f.0.insert(
+        "scenes/other.json".into(),
+        br#"{ "format": "gcs-scene", "version": 1, "id": "sc_other", "name": "Other", "type": "topdown", "background": "bg_plain",
+              "animatedAreas": { "aa_lamp": { "name": "Lamp", "x": 60, "y": 20, "sprite": "sp_torch", "animation": "burn" } } }"#
+            .to_vec(),
+    );
+    let mut r = gc_studio::project::Report { errors: vec![], warnings: vec![] };
+    let p = gc_studio::project::load(&f, &mut r).expect("loads");
+    assert!(r.errors.is_empty(), "{:?}", r.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
+    let ids = |id: &str| p.scenes.iter().find(|s| s.id == id).unwrap().areas.iter().map(|a| (a.id.clone(), a.shared)).collect::<Vec<_>>();
+    assert_eq!(ids("sc_main"), [("aa_torch".to_owned(), true)]);
+    assert_eq!(ids("sc_other"), [("aa_torch".to_owned(), true), ("aa_lamp".to_owned(), false)], "the background's first");
+    // The shared id is one name, not one a scene; it builds.
+    compiled(&f);
+    // An id used by a background's area and a scene's is still caught.
+    let clash = String::from_utf8(f.0["scenes/other.json"].clone()).unwrap().replace("aa_lamp", "aa_torch");
+    f.0.insert("scenes/other.json".into(), clash.into_bytes());
+    assert!(errors_of(&f).contains("\"aa_torch\" is used for two things"), "{}", errors_of(&f));
+}

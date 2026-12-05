@@ -73,7 +73,7 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 |---|---|
 | the player | actor 0 in every scene, moved by the D-pad at `player.speed` |
 | scene actors | actors 1-15, in file order |
-| animated areas | actors after them: visible, not solid, playing their animation |
+| animated areas | actors after them (a background's areas first, in every scene using it, then the scene's own): visible, not solid, playing their animation |
 | actor `interact` | its talk script: locks the player, which is unlocked when the script ends |
 | actor `init`, `update`; scene `update` | threads the scene's init script starts (`update` runs its events, waits a tick and repeats) |
 | actor `palette`, `animationEnd` | set by the scene's init script (APAL, AEND) |

@@ -54,6 +54,15 @@ pub struct PaintUi {
     pub replace_from: u8,
     /// Replace in the whole picture (every frame of a sprite).
     pub every_frame: bool,
+    /// Pixels shown beneath the picture where it's see-through (shade 0): the background
+    /// under an animated area. The size of the area drawn.
+    pub backdrop: Option<Pens>,
+    /// Offer "Animate this area" for a selection (backgrounds).
+    pub can_animate: bool,
+    /// The selection to make an animated area of (the caller takes it).
+    pub animate: Option<Area>,
+    /// Rectangles outlined and named over the picture: its animated areas.
+    pub marks: Vec<(Area, String)>,
     drag: Option<Drag>,
     strokes: u32,
     /// A stroke being drawn, shown until it's saved at the release.
@@ -102,6 +111,10 @@ impl Default for PaintUi {
             mirror: (false, false),
             replace_from: 0,
             every_frame: false,
+            backdrop: None,
+            can_animate: false,
+            animate: None,
+            marks: vec![],
             drag: None,
             strokes: 0,
             work: None,
@@ -116,6 +129,7 @@ impl Default for PaintUi {
 struct Block {
     at: Area,
     pens: Vec<u8>,
+    transparent: bool,
     tex: TextureHandle,
 }
 
@@ -351,6 +365,9 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             if ui.button("Clear").on_hover_text("Shade 0 in the selection").clicked() {
                 act(&|n| paint::clear(n, area, target, 0));
             }
+            if ps.can_animate && ui.button("Animate this area").on_hover_text("Make the selection an animated area: frames drawn over the background, played in the game (water, torches)").clicked() {
+                ps.animate = Some(s);
+            }
             if ui.button("Make a stamp").on_hover_text("Keep the selection as a stamp, to draw with (Stamp) or fill with (Pattern fill)").clicked() {
                 let (np, path) = assets::add_stamp(&p, &paint::copy(&pens, s));
                 h.apply(np, None);
@@ -469,6 +486,12 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     let painter = ui.painter_at(view);
     let shown = ps.work.clone().unwrap_or_else(|| pens.clone());
 
+    // What shows through shade 0: an animated area's background.
+    let transparent = ps.backdrop.is_some();
+    if let Some(b) = &ps.backdrop {
+        let t = images.texture(ui.ctx(), &format!("backdrop:{id}"), crate::images::hash_pens(b), || pens_image(b, (0, 0, b.w as i64, b.h as i64), false));
+        painter.image(t.id(), Rect::from_min_size(rect.min, vec2(b.w as f32 * z, b.h as f32 * z)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    }
     // The picture, a block at a time: only blocks that changed are made again.
     if ps.blocks.first().is_some_and(|b| b.at.0 < area.0 || b.at.1 < area.1) || ps.blocks.iter().any(|b| b.at.0 + b.at.2 > area.0 + area.2 || b.at.1 + b.at.3 > area.1 + area.3) {
         ps.blocks.clear();
@@ -479,13 +502,14 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             let at = (area.0 + bx, area.1 + by, BLOCK.min(area.2 - bx), BLOCK.min(area.3 - by));
             let on = Rect::from_min_size(rect.min + vec2(bx as f32 * z, by as f32 * z), vec2(at.2 as f32 * z, at.3 as f32 * z));
             if k >= ps.blocks.len() {
-                let tex = ui.ctx().load_texture(format!("paint:{id}:{k}"), pens_image(&shown, at, false), TextureOptions::NEAREST);
-                ps.blocks.push(Block { at, pens: region(&shown, at), tex });
-            } else if ps.blocks[k].at != at || !same_region(&shown, at, &ps.blocks[k].pens) {
+                let tex = ui.ctx().load_texture(format!("paint:{id}:{k}"), pens_image(&shown, at, transparent), TextureOptions::NEAREST);
+                ps.blocks.push(Block { at, pens: region(&shown, at), transparent, tex });
+            } else if ps.blocks[k].at != at || ps.blocks[k].transparent != transparent || !same_region(&shown, at, &ps.blocks[k].pens) {
                 let b = &mut ps.blocks[k];
-                b.tex.set(pens_image(&shown, at, false), TextureOptions::NEAREST);
+                b.tex.set(pens_image(&shown, at, transparent), TextureOptions::NEAREST);
                 b.pens = region(&shown, at);
                 b.at = at;
+                b.transparent = transparent;
             }
             if on.intersects(view) {
                 painter.image(ps.blocks[k].tex.id(), on, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
@@ -567,6 +591,16 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         for y in (160..area.3).step_by(160) {
             let sy = rect.min.y + y as f32 * z;
             painter.extend(Shape::dashed_line(&[Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)], stroke, 6.0, 4.0));
+        }
+    }
+    // Animated areas, outlined and named.
+    for (m, name) in &ps.marks {
+        let r = Rect::from_min_size(rect.min + vec2((m.0 - area.0) as f32 * z, (m.1 - area.1) as f32 * z), vec2(m.2 as f32 * z, m.3 as f32 * z));
+        if r.intersects(view) {
+            let c = Color32::from_rgb(120, 230, 160);
+            let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            painter.extend(Shape::dashed_line(&pts, Stroke::new(1.5, c), 4.0, 3.0));
+            painter.text(r.left_top() + vec2(2.0, 1.0), egui::Align2::LEFT_TOP, name, egui::FontId::proportional(11.0), c);
         }
     }
     // The mirror's axes.

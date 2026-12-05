@@ -50,6 +50,8 @@ music ones, which come with those features.
 - Collision has one row per 8 pixels of the background's height, each one cell per 8 pixels of
   its width.
 - A background is 200x160; source images and Aseprite frame numbers exist.
+- A background's `animatedAreas` are added to every scene using it, before the scene's own;
+  their ids are one name each, so a scene's own area can't reuse one.
 - `min <= max`, `initial` lies inside the range, `text.choice.cancel` is less than the number
   of options.
 - An animation's `then` names an animation in the same sprite.

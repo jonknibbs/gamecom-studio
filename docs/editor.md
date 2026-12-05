@@ -51,6 +51,7 @@ crates/gc-editor
   paint.rs     the pixel editor's drawing: shapes, fills, pattern fill, selections, walls
                from a picture, saving the shades into the PNG
   paint_ui.rs  the canvas and its tools: zoom and pan, strokes, stamps, overlays
+  areas.rs     animated areas: made from a background, placed on it or in a scene, frames
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   music_ui.rs  the Music and Sounds views
@@ -104,6 +105,7 @@ crates/gc-editor
 | 13 | The import window (phase 10, milestone 1; `ux-plan.md` §4.2): size, crop, fit, scaling, the shade marks, adjustments, dithering, presets, a live preview with Compare; for backgrounds (PNG or JPEG, pasted too) and sprite sheets; Adjust the picture and Replace picture open it again | done |
 | 14 | The background workspace (phase 10, milestone 2; `ux-plan.md` §4.3): New background (screens across and down, a fill), the canvas with the inspector beside it, zoom about the pointer and panning, stamps, pattern fill, a scene's walls and the screens' edges over the picture, walls from the picture, Turn it into shades | done |
 | 15 | The new drawing tools (phase 10, milestone 3; `ux-plan.md` §3.6): eraser, ellipse, filled shapes, brush sizes, the pixel-perfect pencil, dithering, mirrored drawing, rotate, outline, replace a shade | done |
+| 16 | Animated areas (phase 10, milestone 4; `ux-plan.md` §4.4): Animate this area, an area's frames drawn over the background with its timeline (add, delete, reorder, durations, playing), every scene using the background or one scene, the scene canvas playing them, the actor slots and DMA cost | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -251,6 +253,19 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   undo step). A picture of more than four colours, or one cropped or scaled, is shown as the
   cart shows it and can't be drawn on until **Turn it into shades**, which saves the shades
   as `<name>.png` and keeps the picture as `<name>-original.<ext>`.
+- **Animated areas** (a background's inspector): select part of the picture and **Animate
+  this area**. It becomes a sprite of kind `area` (listed under its background, not with the
+  sprites) whose first frame is the picture there, and the canvas draws its frame over the
+  background (shade 0 shows it through), with the onion skin and every tool. Below, its
+  frames are a timeline, each as wide as it lasts: **+ Frame** copies the frame after
+  itself, **Delete frame**, **Earlier** and **Later** reorder, **Lasts** sets the ticks, and
+  the area plays beside it over its background. **Plays in**: every scene using the
+  background (the area is kept in the background's `animatedAreas`, and the compiler adds it
+  to each of them) or only one of them (it moves to that scene's `animatedAreas`). The
+  inspector shows its size, frames, the actor slot it takes and the DMA bytes and changes a
+  second; **Back to the background** returns to drawing it, where areas are outlined. The
+  scene canvas plays every area at true speed, and the scene's inspector counts its actor
+  slots (the player, actors and areas, of 16). Deleting a background deletes its areas.
 - **Backgrounds** (left, **+ Background**): 200x160, or larger (in multiples of 8, up to 2040 each way) for a scene that scrolls, once the import settings crop and scale the picture; the scene canvas, its walls and the world view take the background's size, and changing a scene's background fits its collision to it. Shown as the file has it beside how
   the cart shows it. **Shades**: a picture of up to 4 colours maps each colour to a shade,
   which can be changed (the colours swap); a picture of more colours lists its adjustments,
@@ -349,6 +364,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   made from a dark band; in Play the console's screen matches the drawing. A photo can't be
   drawn on until Turn it into shades (the original kept, the look the same). A 3x2-screen
   background is made and drawn across a screen's edge. `gcstudio-background-*.png`.
+  `tests/areas.rs`: an area made from the Room's background with Animate this area, its two
+  frames drawn (one undone and redone), a second area played only in the Room; in Play the
+  first flickers on the console in the Room and in the Garden (given the same background)
+  and the second only in the Room; the Room counts 4 actor slots. `src/areas.rs`: an area's
+  sprite is the picture under it, frames added, timed, moved and deleted, placed in a scene
+  and back (each building), renamed and deleted with its picture.
   `src/paint.rs` covers pattern fill and walls from a picture; `src/assets.rs` new
   backgrounds (sizes refused) and stamps. Another drives the new tools: a filled ellipse,
   the eraser with a 2-pixel brush, a dithered and mirrored pencil stroke, a selection turned

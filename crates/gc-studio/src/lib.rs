@@ -568,7 +568,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         for t in &s.triggers {
             add(r, &s.file, &t.id, Sym::Other("trigger"));
         }
-        for a in &s.areas {
+        for a in s.areas.iter().filter(|a| !a.shared) {
             add(r, &s.file, &a.id, Sym::Other("animated area"));
         }
         for t in &s.touch_regions {
@@ -580,6 +580,9 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     }
     for b in &p.backgrounds {
         add(r, &b.file, &b.id, Sym::Other("background"));
+        for a in &b.areas {
+            add(r, &b.file, &a.id, Sym::Other("animated area"));
+        }
     }
     for s in &p.sounds {
         add(r, &s.file, &s.id, Sym::Other(if s.effect.is_some() { "sound effect" } else { "music" }));

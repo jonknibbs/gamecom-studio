@@ -146,6 +146,21 @@ until you press **Turn it into shades**; the picture as it was is kept beside it
 Every change is saved into the PNG as you draw, so you can open it in another program too.
 Sprites imported from Aseprite are drawn in Aseprite.
 
+## Animated areas
+
+Water that ripples, a torch that flickers: part of a background can animate. Select it and
+press **Animate this area**. Its first frame is the picture there; draw on it, and add
+frames with **+ Frame** (a copy of the frame you're on). Each frame is drawn over the
+background, and the lightest shade lets the background show through. Under the canvas the
+frames sit in a row, each as wide as it lasts: click one to draw it, move it with
+**Earlier** and **Later**, and set how long it shows with **Lasts** (60 ticks are a second).
+The area plays beside them.
+
+An area plays in every scene that uses the background, or choose **Plays in** to keep it
+to one scene. Scenes show their areas playing in the editor too. Each area takes one of a
+scene's 16 actor slots (the scene's inspector counts them), and an area that changes often
+keeps the console busier, so slow flickers and small areas are best.
+
 ## The cartridge icon
 
 The `icon.png` in your game's folder, 64 by 64 pixels, is the cartridge's icon. The console

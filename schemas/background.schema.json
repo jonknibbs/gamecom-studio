@@ -11,7 +11,13 @@
     "id": { "$ref": "common.schema.json#/$defs/id" },
     "name": { "$ref": "common.schema.json#/$defs/name" },
     "source": { "$ref": "common.schema.json#/$defs/picturePath" },
-    "import": { "$ref": "common.schema.json#/$defs/imageImport" }
+    "import": { "$ref": "common.schema.json#/$defs/imageImport" },
+    "animatedAreas": {
+      "description": "Spots of animation drawn on the background (water, torches): every scene using it shows them, before its own. Each takes one of a scene's 16 actor slots.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": { "$ref": "scene.schema.json#/$defs/animatedArea" }
+    }
   },
   "required": ["format", "version", "id", "name", "source"],
   "additionalProperties": false

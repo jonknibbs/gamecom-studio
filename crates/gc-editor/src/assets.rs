@@ -536,7 +536,16 @@ pub fn delete(p: &Project, kind: Kind, id: &str) -> Result<Project, String> {
         return Err(format!("It's used by {}: change those first.", uses.join(", ")));
     }
     let Some(a) = find(p, kind, id) else { return Ok(p.clone()) };
-    let next = p.with_file(&a.path, None);
+    let mut next = p.with_file(&a.path, None);
+    // A background's animated areas go with it.
+    if kind == Kind::Background {
+        for sp in crate::areas::sprites_of(p, id) {
+            if let Some(s) = find(&next, Kind::Sprite, &sp) {
+                let src = s.source().to_owned();
+                next = next.with_file(&s.path, None).with_file(&src, None);
+            }
+        }
+    }
     let src = a.source().to_owned();
     let shared = [Kind::Sprite, Kind::Background].iter().any(|&k| all(&next, k).iter().any(|o| o.source() == src))
         || project_json(&next)["cart"]["icon"]["source"] == src.as_str();

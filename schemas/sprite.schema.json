@@ -18,6 +18,14 @@
       ]
     },
     "import": { "$ref": "common.schema.json#/$defs/imageImport" },
+    "kind": {
+      "description": "area: an animated area's frames, drawn over a background in the editor and listed under it rather than with the characters.",
+      "enum": ["area"]
+    },
+    "background": {
+      "description": "For an area: the background it was drawn on.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
     "hitbox": {
       "description": "Relative to the frame origin (usually the feet). The same for every frame, so movement doesn't jitter with the art.",
       "$ref": "common.schema.json#/$defs/rect"

@@ -390,12 +390,33 @@ pub struct Trigger {
     pub leave: Option<Script>,
 }
 
+#[derive(Clone)]
 pub struct Area {
     pub id: String,
     pub x: i32,
     pub y: i32,
     pub sprite: String,
     pub animation: String,
+    /// Drawn on the scene's background (and so in every scene using it), not the scene's own.
+    pub shared: bool,
+}
+
+/// A scene's or background's `animatedAreas`.
+fn areas(n: &N) -> Result<Vec<Area>, String> {
+    let mut out = vec![];
+    if let Some(a) = n.get("animatedAreas") {
+        for (id, a) in a.obj()? {
+            out.push(Area {
+                id: id.to_owned(),
+                x: a.req("x")?.int_in(-32768, 32767)? as i32,
+                y: a.req("y")?.int_in(-32768, 32767)? as i32,
+                sprite: a.req("sprite")?.str()?.to_owned(),
+                animation: a.req("animation")?.str()?.to_owned(),
+                shared: false,
+            });
+        }
+    }
+    Ok(out)
 }
 
 pub struct Sprite {
@@ -497,6 +518,8 @@ pub struct Background {
     pub id: String,
     pub source: String,
     pub import: Import,
+    /// Animated areas drawn on it: every scene using it shows them, before its own.
+    pub areas: Vec<Area>,
 }
 
 pub struct Custom {
@@ -685,6 +708,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 id: n.req("id")?.str()?.to_owned(),
                 source: n.req("source")?.str()?.to_owned(),
                 import: import(&n)?,
+                areas: areas(&n)?.into_iter().map(|a| Area { shared: true, ..a }).collect(),
             })
         })();
         match bg {
@@ -713,6 +737,12 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
         match c {
             Ok(c) => project.customs.push(c),
             Err(e) => r.error(&path, e),
+        }
+    }
+    // A background's animated areas play in every scene using it.
+    for s in &mut project.scenes {
+        if let Some(b) = project.backgrounds.iter().find(|b| b.id == s.background) {
+            s.areas.splice(0..0, b.areas.iter().cloned());
         }
     }
     Some(project)
@@ -980,18 +1010,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     if triggers.len() > 16 {
         return Err(n.err("a scene has at most 16 triggers"));
     }
-    let mut areas = vec![];
-    if let Some(a) = n.get("animatedAreas") {
-        for (id, a) in a.obj()? {
-            areas.push(Area {
-                id: id.to_owned(),
-                x: a.req("x")?.int_in(-32768, 32767)? as i32,
-                y: a.req("y")?.int_in(-32768, 32767)? as i32,
-                sprite: a.req("sprite")?.str()?.to_owned(),
-                animation: a.req("animation")?.str()?.to_owned(),
-            });
-        }
-    }
+    let areas = areas(n)?;
     let scripts = n.get("scripts");
     let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
     let _ = r;

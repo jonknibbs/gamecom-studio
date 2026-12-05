@@ -655,7 +655,8 @@ impl App {
                     }
                 }
             });
-            for a in assets::all(self.project(), kind) {
+            // Animated areas are listed under their background, not with the sprites.
+            for a in assets::all(self.project(), kind).into_iter().filter(|a| !crate::areas::is_area(&a.v)) {
                 let v = match kind {
                     Kind::Sprite => View::Sprite(a.id().to_owned()),
                     Kind::Background => View::Background(a.id().to_owned()),
