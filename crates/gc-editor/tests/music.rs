@@ -823,6 +823,54 @@ fn the_metronome_clicks_while_preview_plays() {
     h.run();
 }
 
+/// Loop selection: G4 and E4 selected (rows 4-7 of the new tune), on, Preview plays only those rows
+/// over and over; off while it plays, it plays on through the rest.
+#[test]
+fn loop_plays_the_selection_over_and_over() {
+    use gc_editor::score::{Clef, position};
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    click_score(&mut h, 0, 4, position(67, Clef::Treble).0, Modifiers::NONE);
+    click_score(&mut h, 0, 6, position(64, Clef::Treble).0, Modifiers::SHIFT);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 4), (0, 6)]);
+    h.get_by_label("Loop selection").click();
+    h.step();
+    assert_eq!(h.state().music_ui().unwrap().loop_range(&file(&h, "mu_1")), Some((4, 8)));
+    h.get_by_label("Preview").click();
+    let mut seen: Vec<usize> = vec![];
+    for _ in 0..3000 {
+        h.step();
+        if let Some(r) = h.state().preview().and_then(|pv| pv.row())
+            && seen.last() != Some(&r)
+        {
+            seen.push(r);
+        }
+        if seen.len() >= 9 {
+            break;
+        }
+    }
+    assert_eq!(seen, [4, 5, 6, 7, 4, 5, 6, 7, 4], "only the selection's rows, again and again");
+    shot(&mut h, "music-loop");
+    h.get_by_label("Loop selection").click();
+    let mut after: Vec<usize> = vec![];
+    for _ in 0..3000 {
+        h.step();
+        if let Some(r) = h.state().preview().and_then(|pv| pv.row())
+            && after.last() != Some(&r)
+        {
+            after.push(r);
+        }
+        if after.contains(&9) {
+            break;
+        }
+    }
+    assert!(after.contains(&8) && after.contains(&9), "off: it plays on past the selection: {after:?}");
+    h.get_by_label("Stop").click();
+    h.run();
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

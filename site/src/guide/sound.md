@@ -68,6 +68,11 @@ ones play. They aren't saved: the game plays every channel.
 **Metronome**, beside Preview, clicks on every beat while Preview plays, with a higher click
 on the first beat of each bar. Only you hear it: the game doesn't.
 
+**Loop selection** makes Preview play part of the tune over and over, which helps while you
+work on a few bars. Select notes on the score (click one, Shift-click another) and Preview
+repeats from the first to the end of the last. With nothing selected it repeats the bar the
+cursor is in. The rows it repeats are shaded on the score.
+
 ## The piano
 
 The piano under the rows plays the instrument you're editing, at once, for as long as you

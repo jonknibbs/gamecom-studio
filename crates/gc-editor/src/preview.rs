@@ -13,14 +13,18 @@ use crate::template::blank_project;
 
 /// The cart that plays `id` (music or a sound effect) from row `from` as it starts.
 pub fn preview_project(p: &Project, id: &str, from: usize) -> Option<Project> {
-    preview_project_muted(p, id, from, [false; 3])
+    preview_project_muted(p, id, from, None, [false; 3])
 }
 
-/// The same, with the music's `muted` channels silent: their rows emptied (an `off`, then
-/// holds), so they keep time and the others play as they would.
-pub fn preview_project_muted(p: &Project, id: &str, from: usize, muted: [bool; 3]) -> Option<Project> {
+/// The same, looping rows `from` to `to` (not included) when `to` is given, with the music's
+/// `muted` channels silent: their rows emptied (an `off`, then holds), so they keep time and
+/// the others play as they would.
+pub fn preview_project_muted(p: &Project, id: &str, from: usize, to: Option<usize>, muted: [bool; 3]) -> Option<Project> {
     let mut s = music::find(p, id)?;
-    music::start_at(&mut s.value, from);
+    match to {
+        Some(to) => music::loop_rows(&mut s.value, from, to),
+        None => music::start_at(&mut s.value, from),
+    }
     if s.is_music()
         && let Some(chans) = s.value["channels"].as_array_mut()
     {
@@ -51,8 +55,10 @@ struct Follow {
     /// The player's PL_PTR and PL_START (engine/sound.s), big-endian words.
     player: u16,
     rows: Vec<String>,
-    /// The preview's row r is the file's row (r + from) % len.
+    /// The preview's row r is the file's row (from + r % span) % len: `span` is the rows it
+    /// plays (all of them, or a loop's).
     from: usize,
+    span: usize,
     len: usize,
 }
 
@@ -99,18 +105,19 @@ fn row_of(c: &Console, f: Option<&Follow>) -> Option<usize> {
         return None;
     }
     let r = music::row_at(&f.rows, (ptr - start) as usize)?;
-    Some((r + f.from) % f.len.max(1))
+    Some((f.from + r % f.span.max(1)) % f.len.max(1))
 }
 
 impl Preview {
     /// Build the preview cart for `id`, from row `from`, and power the console on.
     pub fn new(bios: &BiosChoice, p: &Project, id: &str, from: usize) -> Result<Preview, String> {
-        Preview::muted(bios, p, id, from, [false; 3])
+        Preview::muted(bios, p, id, from, None, [false; 3])
     }
 
-    /// The same, with the music's `muted` channels silent.
-    pub fn muted(bios: &BiosChoice, p: &Project, id: &str, from: usize, muted: [bool; 3]) -> Result<Preview, String> {
-        let q = preview_project_muted(p, id, from, muted).ok_or("it's gone")?;
+    /// The same, looping rows `from` to `to` when `to` is given, with the music's `muted`
+    /// channels silent.
+    pub fn muted(bios: &BiosChoice, p: &Project, id: &str, from: usize, to: Option<usize>, muted: [bool; 3]) -> Result<Preview, String> {
+        let q = preview_project_muted(p, id, from, to, muted).ok_or("it's gone")?;
         let b = gc_studio::build(&q.mem_files()).map_err(|f| f.errors.first().map_or("it doesn't build".into(), |e| e.to_string()))?;
         let mut console = Console::new(bios, &b.rom)?;
         console.sys.audio_mut().set_capture(true);
@@ -130,7 +137,8 @@ impl Preview {
             };
             let player = crate::play::symbol(&b.sym, "players")? + PL_SIZE * index as u16;
             let len = music::row_count(&music::find(p, id)?.value);
-            Some(Follow { player, rows: music::channels(&s.value).swap_remove(ch), from, len })
+            let span = music::row_count(&s.value);
+            Some(Follow { player, rows: music::channels(&s.value).swap_remove(ch), from, span, len })
         })();
         Ok(Preview { id: id.to_owned(), follow, console, stage: OutputStage::default(), last: vec![], metronome: false, last_row: None, click: vec![], clicked: vec![] })
     }
@@ -265,6 +273,30 @@ mod tests {
         assert_eq!(clicks[..want.len()], want[..], "every beat, the bar's first higher, and again from the top");
     }
 
+    /// Looping rows 4-7: the playhead goes 4, 5, 6, 7 and back to 4, three times over, and
+    /// never leaves them.
+    #[test]
+    fn a_loop_plays_only_its_rows() {
+        let bios = BiosChoice::find(None);
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let ticks = music::find(&p, &mu).unwrap().value["ticksPerRow"].as_u64().unwrap() as usize;
+        let mut pv = Preview::muted(&bios, &p, &mu, 4, Some(8), [false; 3]).unwrap();
+        while !pv.console.launched() {
+            pv.console.launch_step();
+        }
+        let mut seen: Vec<usize> = vec![];
+        for _ in 0..12 * ticks + 2 {
+            pv.console.frame();
+            if let Some(r) = pv.row()
+                && seen.last() != Some(&r)
+            {
+                seen.push(r);
+            }
+        }
+        assert_eq!(seen[..12], [4, 5, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7], "only rows 4-7, over and over");
+        assert!(seen.iter().all(|r| (4..8).contains(r)), "never outside the loop: {seen:?}");
+    }
+
     /// From row 4, the playhead starts at 4, moves on a row every
     /// ticksPerRow ticks, and wraps to row 0 after the last, as the music loops. An effect's
     /// playhead ends with it.
@@ -311,14 +343,14 @@ mod tests {
     fn a_muted_channel_is_silent() {
         let bios = BiosChoice::find(None);
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
-        let q = preview_project_muted(&p, &mu, 0, [false, true, false]).unwrap();
+        let q = preview_project_muted(&p, &mu, 0, None, [false, true, false]).unwrap();
         let v = music::find(&q, &mu).unwrap().value;
         let (lead, bass) = (music::channels(&v)[0].clone(), music::channels(&v)[1].clone());
         assert_eq!(lead, music::channels(&music::find(&p, &mu).unwrap().value)[0]);
         assert_eq!(bass.len(), lead.len());
         assert!(bass[0] == "off" && bass[1..].iter().all(|r| r == "-"));
         for (muted, on, off) in [([false, true, false], 0x01, 0x02), ([true, false, false], 0x02, 0x01)] {
-            let mut pv = Preview::muted(&bios, &p, &mu, 0, muted).unwrap();
+            let mut pv = Preview::muted(&bios, &p, &mu, 0, None, muted).unwrap();
             while !pv.console.launched() {
                 pv.console.launch_step();
             }

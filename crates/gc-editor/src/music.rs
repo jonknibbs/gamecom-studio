@@ -327,6 +327,31 @@ pub fn start_at(v: &mut Value, from: usize) {
     set_channels(v, chans);
 }
 
+/// Only rows `from` to `to` (not included), looping, for Preview's Loop: `start_at`, so the
+/// instrument and a note sounding at `from` carry over, cut after `to`. A channel with notes
+/// that starts on a hold with nothing sounding starts with `off`, so its last note doesn't
+/// ring on into the loop's start. The result's row r is the file's row `from + r`.
+pub fn loop_rows(v: &mut Value, from: usize, to: usize) {
+    let len = row_count(v);
+    let to = to.min(len);
+    if from >= to {
+        return;
+    }
+    start_at(v, from);
+    let mut chans = channels(v);
+    for c in &mut chans {
+        c.resize(len, "-".into());
+        c.truncate(to - from);
+        if is_hold(&c[0]) && c.iter().any(|r| !is_hold(r) && r.trim() != "off") {
+            c[0] = "off".into();
+        }
+    }
+    set_channels(v, chans);
+    if is_music(v) {
+        v["loop"] = true.into();
+    }
+}
+
 /// Bytes each row takes in the compiled stream (gc_studio::sound: a hold or `off` one, a note
 /// three, and three more when it names an instrument).
 fn row_bytes(text: &str) -> usize {
@@ -580,6 +605,27 @@ mod tests {
         start_at(&mut v, 0);
         start_at(&mut v, 9);
         assert_eq!(v, before, "row 0, or past the end: as it is");
+    }
+
+    #[test]
+    fn looping_rows_keeps_only_them_and_loops() {
+        let mut v = music(&[&["C4 lead", "D4", "-", "E4", "off", "F4"], &["C2 bass", "-", "-", "-", "G2", "-"], &["-", "-", "-", "-", "-", "-"]], false);
+        loop_rows(&mut v, 2, 5);
+        assert_eq!(
+            channels(&v),
+            [vec!["D4 lead", "E4", "off"], vec!["C2 bass", "-", "G2"], vec!["-", "-", "-"]],
+            "rows 2-4, the held notes started again with their instruments; an empty channel stays empty"
+        );
+        assert_eq!(v["loop"], true, "it loops, though the file doesn't");
+        let mut v = music(&[&["C4 lead", "off", "-", "E4", "-"]], true);
+        loop_rows(&mut v, 2, 5);
+        assert_eq!(channels(&v), [vec!["off", "E4 lead", "-"]], "nothing sounding at the start: off, so E4 doesn't ring into it");
+        let mut v = music(&[&["C4 lead", "D4"]], true);
+        loop_rows(&mut v, 0, 9);
+        assert_eq!(channels(&v), [vec!["C4 lead", "D4"]], "past the end: to the end");
+        let before = v.clone();
+        loop_rows(&mut v, 1, 1);
+        assert_eq!(v, before, "no rows: as it is");
     }
 
     /// The row mapping matches the compiler's stream: every prefix of rows, compiled, is as

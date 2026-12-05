@@ -5,8 +5,8 @@
 //! the chip can't play them. The noise channel is one line, its instruments named as drums
 //! (kick, snare...): each has a height on the line, the lowest-pitched lowest, and the names
 //! above it say which, from the top. While Preview plays, a line marks the row playing and
-//! the score follows it. Spacing follows the notes' lengths, the same in every stave, so the
-//! beats line up.
+//! the score follows it; with Loop selection on, the rows it repeats are shaded. Spacing
+//! follows the notes' lengths, the same in every stave, so the beats line up.
 //!
 //! Writing (N): letters write notes at a cursor in the nearest octave, as long as the palette
 //! says, Shift and a letter a note over the last on the other tone channel; a click writes
@@ -1017,6 +1017,14 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 }
             }
             st.score_drawn.push(drawn);
+        }
+        // Loop selection: the rows Preview repeats, shaded.
+        if let Some((a, b)) = st.loop_range(v).filter(|_| is_music)
+            && a < x_of.len()
+        {
+            let (xa, xb) = (x0 + x_of[a], x0 + x_of[b.min(x_of.len() - 1)]);
+            let band = Rect::from_min_max(Pos2::new(xa, first_line - SP * 3.0), Pos2::new(xb, last_line + SP * 3.0));
+            painter.rect_filled(band, 2.0, BAR.gamma_multiply(0.12));
         }
         // The row playing.
         if let Some(r) = playing.filter(|&r| r < total) {

@@ -221,10 +221,10 @@ impl App {
     }
 
     /// Hear music or a sound effect: its preview cart in the emulator, sent to the speakers.
-    pub fn start_preview(&mut self, id: &str, from: usize) {
+    pub fn start_preview(&mut self, id: &str, from: usize, to: Option<usize>) {
         self.stop_preview();
         let muted = self.music_ui.as_ref().filter(|m| m.id == id).map_or([false; 3], |m| m.muted());
-        match Preview::muted(&self.bios(), self.project(), id, from, muted) {
+        match Preview::muted(&self.bios(), self.project(), id, from, to, muted) {
             Ok(pv) => {
                 self.console = None;
                 if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
@@ -901,11 +901,11 @@ impl App {
             && self.music_ui.as_ref().is_none_or(|s| &s.id != id)
         {
             // The view of the rows (score, roll or tracker) stays as chosen, and so does the
-            // keyboard as a piano and the metronome.
-            let kept = self.music_ui.as_ref().map(|s| (s.view, s.kb_piano, s.kb_octave, s.metronome));
+            // keyboard as a piano, the metronome and Loop.
+            let kept = self.music_ui.as_ref().map(|s| (s.view, s.kb_piano, s.kb_octave, s.metronome, s.looping));
             let mut st = MusicUi::new(id);
-            if let Some((view, kb, octave, metronome)) = kept {
-                (st.view, st.kb_piano, st.kb_octave, st.metronome) = (view, kb, octave, metronome);
+            if let Some((view, kb, octave, metronome, looping)) = kept {
+                (st.view, st.kb_piano, st.kb_octave, st.metronome, st.looping) = (view, kb, octave, metronome, looping);
             }
             self.music_ui = Some(st);
         }
@@ -1462,7 +1462,7 @@ impl eframe::App for App {
                     let keys = std::mem::take(&mut st.piano);
                     self.piano(keys);
                     match shown {
-                        Some(music_ui::Action::Preview(from)) => self.start_preview(&id, from),
+                        Some(music_ui::Action::Preview(from, to)) => self.start_preview(&id, from, to),
                         Some(music_ui::Action::Stop) => self.stop_preview(),
                         Some(music_ui::Action::Deleted(note)) => {
                             self.note = note;

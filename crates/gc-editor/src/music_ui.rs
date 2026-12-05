@@ -17,8 +17,8 @@ use crate::project::Project;
 
 /// What the view asks of the window.
 pub enum Action {
-    /// Hear it from this row.
-    Preview(usize),
+    /// Hear it from this row; to the second (not included), looping, when given.
+    Preview(usize, Option<usize>),
     Stop,
     /// The file was deleted: a note for the status line.
     Deleted(String),
@@ -146,6 +146,8 @@ pub struct MusicUi {
     pub kb_piano: bool,
     /// Preview clicks on every beat.
     pub metronome: bool,
+    /// Loop selection: Preview plays the selection's rows over and over (`loop_range`).
+    pub looping: bool,
     /// The octave its A key plays (C4: 4).
     pub kb_octave: u8,
     /// Its keys held, and the note each started (the octave may change while held).
@@ -207,6 +209,31 @@ const ROLL_H: f32 = 8.0;
 const ROLL_GUTTER: f32 = 34.0;
 
 impl MusicUi {
+    /// With Loop selection on, the rows Preview repeats, `from` to `to` (not included): from the first
+    /// note selected on the score to the end of the last, or, with none selected, the bar the
+    /// cursor is in.
+    pub fn loop_range(&self, v: &serde_json::Value) -> Option<(usize, usize)> {
+        if !self.looping {
+            return None;
+        }
+        let len = music::row_count(v);
+        let notes: Vec<crate::roll::Note> = self
+            .score_sel
+            .iter()
+            .filter_map(|&(s, r)| crate::roll::channel_notes(v, s).into_iter().find(|n| n.start == r))
+            .collect();
+        let (a, b) = match (notes.iter().map(|n| n.start).min(), notes.iter().map(|n| n.end()).max()) {
+            (Some(a), Some(b)) => (a, b),
+            _ => {
+                let bar = crate::score::Meter::default().bar();
+                let a = self.cursor.1 / bar * bar;
+                (a, a + bar)
+            }
+        };
+        let b = b.min(len);
+        (a < b).then_some((a, b))
+    }
+
     pub fn new(id: &str) -> Self {
         MusicUi {
             id: id.to_owned(),
@@ -227,6 +254,7 @@ impl MusicUi {
             midi_down: vec![],
             kb_piano: false,
             metronome: false,
+            looping: false,
             kb_octave: 4,
             kb_down: vec![],
             release_at: None,
@@ -301,7 +329,10 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
             PreviewState::Off => {
                 let tip = if is_music { "Hear it as the game will play it (it loops)" } else { "Hear it as the game will play it" };
                 if ui.button("Preview").on_hover_text(tip).clicked() {
-                    action = Some(Action::Preview(0));
+                    action = Some(match st.loop_range(&v).filter(|_| is_music) {
+                        Some((a, b)) => Action::Preview(a, Some(b)),
+                        None => Action::Preview(0, None),
+                    });
                 }
             }
             PreviewState::Starting(f) => {
@@ -319,6 +350,9 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         }
         if is_music {
             ui.toggle_value(&mut st.metronome, "Metronome").on_hover_text("Preview clicks on every beat, higher on a bar's first (in the editor only: the game doesn't)");
+            if ui.toggle_value(&mut st.looping, "Loop selection").on_hover_text("Preview plays the notes selected on the score over and over (with none selected, the bar the cursor is in)").changed() {
+                st.restart = true;
+            }
         }
         if ui.button("Export MIDI...").on_hover_text("A MIDI file of it, for other music programs").clicked()
             && let Some(path) = rfd::FileDialog::new().set_title("Export MIDI").add_filter("MIDI", &["mid"]).set_file_name(format!("{name}.mid")).save_file()
@@ -423,12 +457,15 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         View::Score => crate::score_ui::view(ui, h, st, &id, &v, is_music, playing),
         View::Tracker => {
             if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
-                action = Some(Action::Preview(r));
+                action = Some(Action::Preview(r, None));
             }
         }
     }
     if std::mem::take(&mut st.restart) && matches!(preview, PreviewState::Playing(_) | PreviewState::Starting(_)) {
-        action = Some(Action::Preview(playing.unwrap_or(0)));
+        action = Some(match st.loop_range(&v).filter(|_| is_music) {
+            Some((a, b)) => Action::Preview(a, Some(b)),
+            None => Action::Preview(playing.unwrap_or(0), None),
+        });
     }
     action
 }
