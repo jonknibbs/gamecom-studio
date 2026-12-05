@@ -129,7 +129,9 @@ every note): Up and Down move the selection, and Delete removes it. **Ctrl+X**, 
 and paste, and the notes replace what was there, rests between them included. **Ctrl+D** (or
 **Duplicate bar** above the score) plays a bar twice: the bar the cursor is in, or the bars
 holding the notes selected, are copied straight after, on every stave, and the rest of the
-music moves along. Each change can be undone.
+music moves along. **Plays**, at the end of the buttons above the score, shows the instrument
+the selected notes play; pick another and they all play it, while the notes after them keep
+theirs. Each change can be undone.
 
 ## In the game
 

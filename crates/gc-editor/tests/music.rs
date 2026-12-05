@@ -703,6 +703,40 @@ fn a_bar_is_duplicated_on_the_score() {
     check(&h);
 }
 
+/// The selection's instrument: D4 and E4 selected show "lead"; Plays: bass changes
+/// them (F4 after them stays the lead), one undo step; every note (Ctrl+A) is Mixed.
+#[test]
+fn the_selection_changes_instrument() {
+    use gc_editor::score::{Clef, position};
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::Escape]);
+    assert!(egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Plays")).is_disabled(), "nothing selected");
+    click_score(&mut h, 0, 4, position(62, Clef::Treble).0, Modifiers::NONE);
+    click_score(&mut h, 0, 8, position(64, Clef::Treble).0, Modifiers::SHIFT);
+    let combo = |h: &Harness<App>| h.get_by_label("Plays").value().unwrap_or_default();
+    assert_eq!(combo(&h), "lead");
+    let before = file(&h, "mu_1");
+    h.get_by_label("Plays").click();
+    h.run();
+    h.get_all_by_label("bass").last().expect("the list").click(); // the chip on the right is "bass" too
+    h.step();
+    h.step();
+    assert_eq!([row(&h, 0, 4), row(&h, 0, 8), row(&h, 0, 12)], ["D4 bass", "E4", "F4 lead"]);
+    assert_eq!(combo(&h), "bass");
+    shot(&mut h, "score-instrument");
+    h.get_by_label("Undo").click();
+    h.step();
+    assert_eq!(file(&h, "mu_1"), before);
+    // Every note, the bass's too: Mixed.
+    click_score(&mut h, 0, 2, 12, Modifiers::NONE);
+    press(&mut h, Modifiers::COMMAND, &[Key::A]);
+    assert_eq!(combo(&h), "Mixed");
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

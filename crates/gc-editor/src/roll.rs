@@ -179,6 +179,16 @@ pub fn transpose(v: &mut Value, ch: usize, starts: &[usize], by: i32) {
     write(v, ch, &notes);
 }
 
+/// Give the notes of channel `ch` starting at these rows instrument `inst`. The notes after
+/// them keep theirs (named in their rows where it now changes).
+pub fn set_instrument(v: &mut Value, ch: usize, starts: &[usize], inst: &str) {
+    let mut notes = channel_notes(v, ch);
+    for n in notes.iter_mut().filter(|n| starts.contains(&n.start)) {
+        n.inst = Some(inst.to_owned());
+    }
+    write(v, ch, &notes);
+}
+
 /// Delete the notes of channel `ch` starting at these rows.
 pub fn delete_at(v: &mut Value, ch: usize, starts: &[usize]) {
     let mut notes = channel_notes(v, ch);
@@ -463,6 +473,21 @@ mod tests {
         let q = music::update(&p, &mu, |x| *x = w.clone());
         let pq = crate::preview::preview_project(&q, &mu, 0).unwrap();
         gc_studio::build(&pq.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
+    /// D4 and E4 given the bass: the rows name it at D4, and F4 after them stays the lead
+    /// (named again there); then E4 alone back to the lead: named, and D4 stays the bass.
+    #[test]
+    fn notes_change_instrument() {
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let mut v = music::find(&p, &mu).unwrap().value;
+        music::set_channels(&mut v, vec![s(&["C4 lead", "D4", "E4", "F4", "off"]), s(&["", "", "", "", ""])]);
+        set_instrument(&mut v, 0, &[1, 2], "bass");
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "D4 bass", "E4", "F4 lead", "off"]));
+        set_instrument(&mut v, 0, &[2], "lead");
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "D4 bass", "E4 lead", "F4 lead", "off"]), "F4 keeps its name (the file named it)");
+        let insts: Vec<_> = channel_notes(&v, 0).into_iter().map(|n| n.inst.unwrap()).collect();
+        assert_eq!(insts, ["lead", "bass", "lead", "lead"]);
     }
 
     #[test]

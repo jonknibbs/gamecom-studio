@@ -239,6 +239,8 @@ enum Act {
     Paste(String),
     /// The bars holding the selection (or the cursor) again, after them.
     DuplicateBars,
+    /// The selection played by this instrument.
+    Instrument(String),
 }
 
 /// The selection's notes, by stave.
@@ -382,6 +384,14 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
                 st.last_note = None;
             }
         }
+        Act::Instrument(i) => {
+            let groups = by_stave(&st.score_sel);
+            edit(h, id, None, |v| {
+                for (s, starts) in &groups {
+                    roll::set_instrument(v, *s, starts, &i);
+                }
+            });
+        }
         Act::DuplicateBars => {
             let bar = m.bar();
             let starts: Vec<usize> = if st.score_sel.is_empty() { vec![row] } else { st.score_sel.iter().map(|p| p.1).collect() };
@@ -448,6 +458,41 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             acts.push(Act::DuplicateBars);
             st.focus_score = true;
         }
+        // The selection's instrument: the one its notes play (Mixed if not all the same).
+        // Always there (greyed with nothing selected), so the score doesn't jump.
+        ui.separator();
+        let mut now: Vec<Option<String>> = by_stave(&st.score_sel)
+            .iter()
+            .flat_map(|(s, starts)| roll::channel_notes(v, *s).into_iter().filter(|n| starts.contains(&n.start)).map(|n| n.inst).collect::<Vec<_>>())
+            .collect();
+        now.sort();
+        now.dedup();
+        let shown = match now.as_slice() {
+            [] => "-".to_owned(),
+            [Some(i)] => i.clone(),
+            _ => "Mixed".to_owned(),
+        };
+        ui.horizontal(|ui| {
+            if st.score_sel.is_empty() {
+                ui.disable();
+            }
+            let l = ui.label("Plays").id;
+            egui::ComboBox::from_id_salt("score-selection-instrument")
+                .width(56.0)
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for i in music::instrument_ids(v) {
+                        if ui.selectable_label(now == [Some(i.clone())], &i).clicked() {
+                            acts.push(Act::Instrument(i));
+                            st.focus_score = true;
+                        }
+                    }
+                })
+                .response
+                .labelled_by(l)
+                .on_hover_text("The instrument the notes selected play (the notes after them keep theirs)")
+                .on_disabled_hover_text("Select notes to change their instrument");
+        });
     });
     if st.value.rows(&m).is_none() {
         st.value.dotted = false;
@@ -457,7 +502,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
     } else if st.writing {
         "Writing: A-G write a note at the cursor (Shift adds one over it on the other tone channel), 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below, Ctrl+D the bar twice. Esc stops."
     } else {
-        "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it, Ctrl+X, C and V cut, copy and paste (at the cursor), Ctrl+D plays its bars twice."
+        "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it, Ctrl+X, C and V cut, copy and paste (at the cursor), Ctrl+D plays its bars twice; Plays changes its instrument."
     });
 
     let chans = music::channels(v);

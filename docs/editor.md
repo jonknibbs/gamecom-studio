@@ -460,6 +460,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   copy goes in straight after them on every stave, and what followed moves along. A note
   held into the bars starts again at the copy's start; one held past their end is cut
   there in the copy and goes on after it, starting again. The cursor goes to the copy.
+  **Plays** (at the end of the palette, greyed with nothing selected, so the score never
+  jumps) shows the selection's instrument, or Mixed, and picking one gives it to every note
+  selected (`roll::set_instrument`): the rows name it where it changes, and the notes after
+  the selection keep theirs, named again where needed.
   Each change is one undo step; a note written or moved sounds. The edits are `roll.rs`'s:
   `add` (a note over others removes those starting under it and cuts short one running in),
   `clear` (a rest, the rows growing to reach it), `free`, `transpose` and `delete_at`.
@@ -628,7 +632,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   lead and over the bass's tune, which one Undo takes back, C4 cut is gone, and text that
   isn't notes says so; C4 selected and Ctrl+D plays the first bar twice on both staves
   (the bass's note over the bar line cut in the copy), what followed a bar later, one undo
-  step, and Duplicate bar with nothing selected does the cursor's bar;
+  step, and Duplicate bar with nothing selected does the cursor's bar; with nothing
+  selected Plays is greyed, D4 and E4 selected show lead, picking bass gives them the bass
+  (F4 after stays the lead, named), one undo step, and every note selected is Mixed;
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2
