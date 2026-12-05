@@ -175,8 +175,14 @@ from the picture: every 8 by 8 cell that's at least half the chosen shade become
 A photo or a cropped picture is shown in the Game.com's shades, but it can't be drawn on
 until you press **Turn it into shades**; the picture as it was is kept beside it.
 
-Every change is saved into the PNG as you draw, so you can open it in another program too.
-Sprites imported from Aseprite are drawn in Aseprite.
+Every change is saved into the PNG as you draw, so you can open it in another program too:
+**Open in another program** opens it in the program your computer uses for PNGs. When that
+program saves it, the studio reloads it (Undo takes the reload back).
+
+Sprites imported from Aseprite are drawn in Aseprite: **Open in Aseprite** opens the file
+there, and each time Aseprite saves it the sprite reloads. The first time, if the studio
+can't find Aseprite, it asks where it is. **Make it a studio sprite** moves its frames into a
+PNG you draw in here, keeping its animations.
 
 ## Animated areas
 

@@ -14,7 +14,7 @@ the installers are left (put off). Phase 9, the engine's "not yet" list, has sta
 the top, choices of 3-4 options, number entry, button scripts, scene transitions and
 shakes, and scripted moves that stop at walls are done. Phase 10, the user experience of the
 creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
-editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md` and has started: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline and walking a sprite in a scene are done. Hardware runs for 0-2 are waiting for a game.flash cart.
+editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md` and has started: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline, walking a sprite in a scene and pictures from other programs (reload, Aseprite) are done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -28,7 +28,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
 | 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
 | 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Milestones 1-5 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls |
-| 10 | The music composer, the sprite editor and backgrounds | Started (`docs/ux-plan.md`, milestones in §4). Milestones 1-7 are done: the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview |
+| 10 | The music composer, the sprite editor and backgrounds | Started (`docs/ux-plan.md`, milestones in §4). Milestones 1-8 are done: the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview, and pictures from other programs |
 
 ## 1. What exists today
 
@@ -280,7 +280,7 @@ by its scenes) and in a scene. Order (decided 2026-12-05): backgrounds, then spr
 | 5 | Sprites: the workspace for sprites, New sprite (sizes, kinds, template) opening in it, the editor-owned picture layout, origin and hitbox on the canvas | Done (2026-12-05): New sprite (sizes, Character, Object, Projectile, a figure to draw over) opens in Draw ready to draw; pictures the editor lays out (`"layout": "frames"`, a row per animation and facing, Tidy the picture for imported ones), + Frame; the Origin and hitbox tool; Draw and Animate; the player's sprite in Game settings (`docs/editor.md`). `tests/sprites.rs`: a new Character is drawn, made the player and walks in Play. Left: pasting from another frame or sprite, the LCD look toggle and the hitbox dragged in Animate |
 | 6 | Sprites: the rest of the timeline (linked frames, facings from each other) | Done (2026-12-05): drag to move, Alt-drag to copy, Alt-Shift-drag for a linked copy, a right edge dragged to time one frame or several picked, Unlink; links kept through the editor's layout; Make left from right and a facing started as a copy of another (`docs/editor.md`). `tests/sprites.rs` makes a four-frame walk by dragging alone |
 | 7 | Sprites: the preview in a scene with the D-pad, and in the console | Done (2026-12-05): the sprite walks with the arrow keys over a background, as the engine walks a top-down player (`src/walk.rs`); Walk it on the console plays a small cart with it as the player (`docs/editor.md`). `walk.rs` checks the walker against the engine tick by tick; `tests/sprites.rs` walks a new character in the preview and on the console. Left: walls (the preview walks over a background, not a scene), and platformer and shmup players |
-| 8 | Reload on save; Aseprite open, reload and convert | |
+| 8 | Reload on save; Aseprite open, reload and convert | Done (2026-12-05): a project's PNG and Aseprite pictures reload when another program saves them (looked at once a second, a step Undo takes back); Open in another program and Open in Aseprite; Make it a studio sprite (`docs/editor.md`). `tests/outside.rs` saves the Hero's PNG and an Aseprite file outside the editor and sees both reload. Left: reloading the project's JSON files saved elsewhere |
 | 9 | Music: audition (the chip model driven alone), the on-screen piano, mute and solo | |
 | 10 | Music: the piano roll | |
 | 11 | Music: the score, read-only, with the playhead | |

@@ -1,0 +1,145 @@
+//! Pictures drawn in other programs: the project's pictures reload when another program
+//! saves them (the folder is looked at about once a second: each picture's time and size),
+//! and a picture opens in Aseprite or in the program the system opens PNGs with.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::project::Project;
+
+/// The files that are pictures (PNG and Aseprite).
+pub fn is_picture(path: &str) -> bool {
+    let l = path.to_lowercase();
+    l.ends_with(".png") || l.ends_with(".aseprite") || l.ends_with(".ase")
+}
+
+/// Each picture's modified time and size on disk, as last seen.
+#[derive(Default, Debug, Clone)]
+pub struct Stamps(BTreeMap<String, (Option<SystemTime>, u64)>);
+
+fn stamp(full: &Path) -> Option<(Option<SystemTime>, u64)> {
+    let m = std::fs::metadata(full).ok()?;
+    Some((m.modified().ok(), m.len()))
+}
+
+impl Stamps {
+    /// The project's pictures in `dir` as they are now.
+    pub fn of(dir: &Path, p: &Project) -> Stamps {
+        Stamps(p.files.keys().filter(|k| is_picture(k)).filter_map(|k| Some((k.clone(), stamp(&dir.join(k))?))).collect())
+    }
+
+    /// The project's pictures that another program has saved since they were last seen,
+    /// with their new contents (those that read the same as `p` has them are left out).
+    pub fn changed(&mut self, dir: &Path, p: &Project) -> Vec<(String, Vec<u8>)> {
+        let mut out = vec![];
+        for (path, data) in p.files.iter().filter(|(k, _)| is_picture(k)) {
+            let full = dir.join(path);
+            let Some(now) = stamp(&full) else { continue };
+            if self.0.get(path) == Some(&now) {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&full) else { continue };
+            // Saved while it was being written: look again next time.
+            if stamp(&full) != Some(now) {
+                continue;
+            }
+            self.0.insert(path.clone(), now);
+            if bytes.as_slice() != data.as_slice() && !bytes.is_empty() {
+                out.push((path.clone(), bytes));
+            }
+        }
+        out
+    }
+}
+
+/// Where Aseprite is: the one chosen, else the usual places it installs to (and Steam's),
+/// else on the PATH.
+pub fn find_aseprite(chosen: Option<&Path>) -> Option<PathBuf> {
+    if let Some(c) = chosen.filter(|c| c.is_file()) {
+        return Some(c.to_owned());
+    }
+    let mut places: Vec<PathBuf> = vec![];
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(pf) = std::env::var_os(var).map(PathBuf::from) {
+            places.push(pf.join("Aseprite").join("Aseprite.exe"));
+            places.push(pf.join("Steam").join("steamapps").join("common").join("Aseprite").join("Aseprite.exe"));
+        }
+    }
+    places.push("/Applications/Aseprite.app/Contents/MacOS/aseprite".into());
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        places.push(home.join("Library/Application Support/Steam/steamapps/common/Aseprite/Aseprite.app/Contents/MacOS/aseprite"));
+        places.push(home.join(".steam/steam/steamapps/common/Aseprite/aseprite"));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for d in std::env::split_paths(&path) {
+            places.push(d.join(if cfg!(windows) { "aseprite.exe" } else { "aseprite" }));
+        }
+    }
+    places.into_iter().find(|p| p.is_file())
+}
+
+/// A picture to open elsewhere: in this program (Aseprite), or with the system's own choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub program: Option<PathBuf>,
+    pub file: PathBuf,
+}
+
+/// What opens a picture elsewhere: `launch`, or a recorder in tests.
+pub type Launcher = Box<dyn Fn(&Launch) -> Result<(), String>>;
+
+/// Open it.
+pub fn launch(l: &Launch) -> Result<(), String> {
+    let mut c = match &l.program {
+        Some(prog) => {
+            let mut c = std::process::Command::new(prog);
+            c.arg(&l.file);
+            c
+        }
+        None if cfg!(windows) => {
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", "start", ""]).arg(&l.file);
+            c
+        }
+        None if cfg!(target_os = "macos") => {
+            let mut c = std::process::Command::new("open");
+            c.arg(&l.file);
+            c
+        }
+        None => {
+            let mut c = std::process::Command::new("xdg-open");
+            c.arg(&l.file);
+            c
+        }
+    };
+    c.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture saved by another program is found once, with its new bytes; a picture
+    /// saved with what the project already has, and other files, aren't.
+    #[test]
+    fn pictures_saved_elsewhere_are_found() {
+        let dir = std::env::temp_dir().join(format!("gcstudio-outside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sprites")).unwrap();
+        let p = Project::new("T").with_file("sprites/a.png", Some(vec![1, 2, 3])).with_file("sprites/b.aseprite", Some(vec![4])).with_file("project.json", Some(b"{}".to_vec()));
+        crate::project::save_to_folder(&dir, &p, None).unwrap();
+        let mut st = Stamps::of(&dir, &p);
+        assert!(st.changed(&dir, &p).is_empty());
+        std::fs::write(dir.join("sprites/a.png"), [9, 9, 9, 9]).unwrap();
+        std::fs::write(dir.join("project.json"), b"{ }").unwrap();
+        assert_eq!(st.changed(&dir, &p), [("sprites/a.png".to_owned(), vec![9, 9, 9, 9])]);
+        assert!(st.changed(&dir, &p).is_empty(), "once");
+        // The same bytes as the project's (our own save) aren't a change.
+        std::fs::write(dir.join("sprites/b.aseprite"), [4]).unwrap();
+        let mut st = Stamps::default();
+        assert!(st.changed(&dir, &p).iter().all(|(k, _)| k != "sprites/b.aseprite"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(find_aseprite(Some(Path::new("/nowhere/aseprite"))).is_none_or(|a| a.is_file()));
+    }
+}

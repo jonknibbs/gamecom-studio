@@ -65,10 +65,11 @@ fn exts(kind: Kind) -> &'static [&'static str] {
     }
 }
 
-/// The name field, Replace picture... and the import settings of a sprite or a background.
-/// A request to open the import window goes in `open`.
+/// The name field, Replace picture..., opening it in another program, and the import
+/// settings of a sprite or a background. A request to open the import window goes in
+/// `open`, and one to open the picture elsewhere in `outside`.
 #[allow(clippy::too_many_arguments)]
-fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value, problem: &mut Option<String>, open: &mut Option<Request>) {
+fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value, problem: &mut Option<String>, open: &mut Option<Request>, outside: &mut bool) {
     let id = v["id"].as_str().unwrap_or("").to_owned();
     let ln = ui.label("Name").id;
     let mut name = v["name"].as_str().unwrap_or("").to_owned();
@@ -94,6 +95,30 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
                     Err(e) => *problem = Some(e),
                 },
             }
+        }
+    });
+    let source = v["source"].as_str().unwrap_or("");
+    ui.horizontal_wrapped(|ui| {
+        if assets::is_aseprite(source) {
+            if ui.button("Open in Aseprite").on_hover_text("Draw it in Aseprite: it reloads here each time Aseprite saves it").clicked() {
+                *outside = true;
+            }
+            if kind == Kind::Sprite
+                && ui
+                    .button("Make it a studio sprite")
+                    .on_hover_text("Draw it here from now on: its frames go into a PNG the editor lays out, and the animations stay. The Aseprite file is kept, unused")
+                    .clicked()
+            {
+                match crate::sprites::from_aseprite(p, &id) {
+                    Ok(np) => {
+                        h.apply(np, None);
+                        *problem = None;
+                    }
+                    Err(e) => *problem = Some(e),
+                }
+            }
+        } else if ui.button("Open in another program").on_hover_text("Open the picture with the program your computer opens PNGs with: it reloads here each time that program saves it").clicked() {
+            *outside = true;
         }
     });
     import_settings(ui, h, p, images, kind, v);
@@ -212,6 +237,8 @@ pub struct BackgroundUi {
     pub paint: crate::paint_ui::PaintUi,
     /// The import window to open (the app takes it).
     pub open_import: Option<Request>,
+    /// Open the picture in another program (the app takes it).
+    pub open_outside: bool,
     /// The scene whose walls are drawn over the picture.
     pub walls_of: Option<String>,
     /// The shade "Walls from the picture" makes walls of.
@@ -233,6 +260,7 @@ impl BackgroundUi {
             problem: None,
             paint: Default::default(),
             open_import: None,
+            open_outside: false,
             walls_of: None,
             wall_shade: 3,
             area: None,
@@ -259,7 +287,7 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
     egui::Panel::right(("bg-inspector", &st.id)).resizable(false).exact_size(300.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.heading("Background");
-            common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import);
+            common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import, &mut st.open_outside);
             let (bw, bh) = crate::model::background_size(&p, &st.id);
             ui.add_space(6.0);
             ui.weak(format!("{bw}x{bh} pixels; {} bytes of ROM (2 bits a pixel).", bw * bh / 4));
@@ -614,6 +642,8 @@ pub struct SpriteUi {
     pub walk_area: Option<Rect>,
     /// Walk it on the console: the background (the app takes it).
     pub walk_console: Option<Option<String>>,
+    /// Open the picture in another program (the app takes it).
+    pub open_outside: bool,
 }
 
 /// What a drag on the timeline does.
@@ -654,6 +684,7 @@ impl SpriteUi {
             walk_bg: None,
             walk_area: None,
             walk_console: None,
+            open_outside: false,
         }
     }
 
@@ -1441,7 +1472,7 @@ fn sheet(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Val
 fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Arc<Result<Picture, String>>, st: &mut SpriteUi) -> Option<String> {
     let sid = st.sprite.clone();
     ui.heading("Sprite");
-    common(ui, h, p, images, Kind::Sprite, s, &mut st.problem, &mut st.open_import);
+    common(ui, h, p, images, Kind::Sprite, s, &mut st.problem, &mut st.open_import, &mut st.open_outside);
     ui.separator();
     ui.strong("Hitbox");
     ui.weak("Where it bumps into things, measured from its origin (the red cross, usually the feet). The same for every frame.");

@@ -53,7 +53,11 @@ crates/gc-editor
   paint_ui.rs  the canvas and its tools: zoom and pan, strokes, stamps, overlays
   areas.rs     animated areas: made from a background, placed on it or in a scene, frames
   sprites.rs   New sprite (sizes, kinds, the figure to draw over) and pictures the editor
-               lays out: a row per animation and facing, written again as frames change
+               lays out: a row per animation and facing, written again as frames change;
+               an Aseprite sprite made a studio sprite
+  walk.rs      a sprite walking with the D-pad as the engine walks the player
+  outside.rs   pictures saved by other programs (reloaded), opening them in Aseprite or
+               the system's program
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   music_ui.rs  the Music and Sounds views
@@ -111,6 +115,7 @@ crates/gc-editor
 | 17 | The sprite workspace (phase 10, milestone 5; `ux-plan.md` §3.3-3.5): New sprite (sizes, Character, Object or Projectile, the figure to draw over) opening ready to draw, Draw and Animate, pictures laid out by the editor (Tidy the picture for imported ones), + Frame, the origin and hitbox dragged on the canvas, the player's sprite in Game settings | done |
 | 18 | The sprite timeline (phase 10, milestone 6; `ux-plan.md` §3.5): drag to move, Alt-drag to copy, Alt-Shift-drag for a linked copy (shown "= n", one picture), a right edge dragged to time a frame or every frame picked (Shift- or Ctrl-click), Unlink; Make left from right and starting a facing as a copy of another | done |
 | 19 | Walking in a scene (phase 10, milestone 7; `ux-plan.md` §3.7): the sprite walks with the arrow keys over a background beside the frames, idle or walk and the facing picked as the engine picks them (`src/walk.rs`, checked tick by tick against the engine); Walk it on the console builds a small cart with it as the player | done |
+| 20 | Pictures from other programs (phase 10, milestone 8; `ux-plan.md` §3.9, the watch `editor-plan.md` §5.2 promised): a project's PNG or Aseprite file reloads when another program saves it; Open in another program, Open in Aseprite; Make it a studio sprite | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -263,6 +268,18 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   import settings pin the four colours to their shades (a picture of more colours becomes
   one of four). A stroke, a shape or a move is one undo step. An Aseprite sprite is drawn in
   Aseprite.
+- **Pictures from other programs** (`src/outside.rs`): while a project is open from a
+  folder, its pictures (PNG and Aseprite) are looked at about once a second (each one's time
+  and size), and one another program has saved reloads: a step Undo takes back, the note
+  saying so (and that unsaved changes to it were replaced, if there were any). A reload
+  doesn't make the project unsaved: the folder already has it. **Open in another program**
+  (a PNG sprite or background) opens it with the program the system opens PNGs with; **Open
+  in Aseprite** (an Aseprite sprite) opens it in Aseprite, found where it installs (and
+  Steam's), on the PATH, or chosen once and kept in the settings. Both need the project saved,
+  the picture included. **Make it a studio sprite** turns an Aseprite sprite into one drawn
+  here: its frames, converted to shades as the build converts them, in a PNG beside it that
+  the editor lays out, with the animations, origins, durations and frame events kept; the
+  Aseprite file stays in the folder, unused.
 - **The import window** opens for a PNG or JPEG background, a PNG sprite sheet and a pasted
   picture (Ctrl+V: a sprite in a sprite's view, else a background), before anything is added.
   The picture (left) and how the cart shows it (right) change together. **Size** (one screen,
@@ -430,6 +447,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   once at 1.5 pixels a tick, with a pingpong walk of uneven steps and its own left frames,
   into the edges: the same animation, facing, step, ticks left, mirroring, position and
   fraction every tick.
+- `tests/outside.rs`, on a copy of the demo in the temp folder: the Hero's PNG saved by
+  another program reloads and shows (the project still saved; Undo takes it back, and then
+  it won't open until saved), Open in another program asks the system to open the file; an
+  Aseprite sprite opens in Aseprite (a stand-in program), reloads when Aseprite saves it, and
+  is made a studio sprite. `src/outside.rs` finds a saved picture once (not one saved with
+  the same bytes, not other files); `src/sprites.rs` checks a studio sprite made from an
+  Aseprite file frame for frame and builds it.
   `tests/areas.rs`: an area made from the Room's background with Animate this area, its two
   frames drawn (one undone and redone), a second area played only in the Room; in Play the
   first flickers on the console in the Room and in the Garden (given the same background)

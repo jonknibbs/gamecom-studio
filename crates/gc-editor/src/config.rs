@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 pub struct Config {
     pub bios_dir: Option<PathBuf>,
     pub last_project: Option<PathBuf>,
+    /// Aseprite, when it was chosen by hand.
+    pub aseprite: Option<PathBuf>,
 }
 
 fn path() -> Option<PathBuf> {
@@ -25,12 +27,12 @@ impl Config {
             return Config::default();
         };
         let p = |k: &str| v[k].as_str().map(PathBuf::from);
-        Config { bios_dir: p("bios"), last_project: p("lastProject") }
+        Config { bios_dir: p("bios"), last_project: p("lastProject"), aseprite: p("aseprite") }
     }
 
     pub fn save(&self) {
         let Some(path) = path() else { return };
-        let v = json!({ "bios": self.bios_dir, "lastProject": self.last_project });
+        let v = json!({ "bios": self.bios_dir, "lastProject": self.last_project, "aseprite": self.aseprite });
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }

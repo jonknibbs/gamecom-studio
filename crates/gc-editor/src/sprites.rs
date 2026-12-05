@@ -243,6 +243,47 @@ pub fn relayout(p: &Project, id: &str) -> Result<Project, String> {
     Ok(p.with_file(&src, Some(gc_studio::image::encode_rgba(&rgba))).with_json(&s.path, &v))
 }
 
+/// Make an Aseprite sprite a studio sprite: its frames, converted to shades as the build
+/// converts them, in a PNG beside it that the editor lays out; the animations, origins,
+/// durations and frame events kept. The Aseprite file stays in the folder, unused.
+pub fn from_aseprite(p: &Project, id: &str) -> Result<Project, String> {
+    let s = assets::find(p, Kind::Sprite, id).ok_or("The sprite is gone.")?;
+    let src = s.source().to_owned();
+    if !assets::is_aseprite(&src) {
+        return Err("Its picture is already a PNG.".into());
+    }
+    let data = p.files.get(&src).ok_or("The Aseprite file is missing.")?;
+    let (pens, size) = gc_studio::source_pens(&src, data, &crate::images::import_of(&s.v))?;
+    let (w, h, n) = size.ok_or("It isn't an Aseprite file.")?;
+    let stem = src.rsplit_once('.').map_or(src.as_str(), |(a, _)| a).to_owned();
+    let png = (1..).map(|k| if k == 1 { format!("{stem}.png") } else { format!("{stem}_{k}.png") }).find(|f| !p.files.contains_key(f)).unwrap();
+    let mut v = s.v.clone();
+    for a in v["animations"].as_object_mut().into_iter().flat_map(|o| o.values_mut()) {
+        for set in a["facings"].as_object_mut().into_iter().flat_map(|o| o.values_mut()) {
+            for f in set.as_array_mut().into_iter().flatten() {
+                let k = f["sourceFrame"].as_u64().unwrap_or(0) as usize;
+                if k >= n {
+                    return Err(format!("A frame shows Aseprite frame {}, and the file has {n}.", k + 1));
+                }
+                let mut o = serde_json::Map::new();
+                o.insert("rect".into(), json!({ "x": k * w, "y": 0, "w": w, "h": h }));
+                for (key, val) in f.as_object().into_iter().flatten() {
+                    if key != "sourceFrame" {
+                        o.insert(key.clone(), val.clone());
+                    }
+                }
+                *f = Value::Object(o);
+            }
+        }
+    }
+    v["source"] = png.clone().into();
+    if let Some(o) = v.as_object_mut() {
+        o.shift_remove("import");
+    }
+    let q = p.with_file(&png, Some(gc_studio::image::encode_png(&pens, true))).with_json(&s.path, &v);
+    relayout(&q, id)
+}
+
 /// Change a set's frames, then lay the picture out again if the editor owns it.
 pub fn edit_frames(p: &Project, id: &str, anim: &str, set: &str, f: impl FnOnce(&mut Vec<Value>)) -> Project {
     let np = assets::update_frames(p, id, anim, set, f);
@@ -714,4 +755,47 @@ mod tests {
         // Pictures the editor doesn't own are refused.
         assert!(make_left(&example(), "sp_hero", "walk").is_err());
     }
+
+    /// An Aseprite sprite made a studio sprite: a PNG the editor lays out, each frame the
+    /// same pens as the Aseprite frame it showed, origins, durations and events kept, and
+    /// the cart the same on screen (the same frame pixels).
+    #[test]
+    fn an_aseprite_sprite_becomes_a_studio_sprite() {
+        use gc_studio::aseprite::write::{CelSpec, file};
+        let cel = |i: usize| {
+            let px: Vec<[u8; 4]> = (0..48).map(|k| if (k + i).is_multiple_of(3) { [0, 0, 0, 255] } else if k.is_multiple_of(5) { [128, 128, 128, 255] } else { [0, 0, 0, 0] }).collect();
+            vec![Some(CelSpec::Image(1, 1, 6, 8, px))]
+        };
+        let data = file(8, 10, &[("art", true)], &(0..4).map(cel).collect::<Vec<_>>(), &[("walk", 0, 3)]);
+        let p = crate::template::blank_project("T");
+        let (p, id) = assets::import_sprite(&p, "bat.aseprite", &data, (0, 0), &Value::Null).unwrap();
+        let p = assets::update(&p, Kind::Sprite, &id, |s| {
+            s["animations"]["walk"]["facings"]["all"][2]["events"] = json!([{ "type": "signal", "name": "flap" }]);
+        });
+        let before = assets::find(&p, Kind::Sprite, &id).unwrap().v;
+        let (old, _) = gc_studio::source_pens("bat.aseprite", &data, &Default::default()).unwrap();
+        let q = from_aseprite(&p, &id).unwrap();
+        let s = assets::find(&q, Kind::Sprite, &id).unwrap().v;
+        assert_eq!(s["source"], "sprites/bat.png");
+        assert!(is_owned(&s));
+        assert!(q.files.contains_key("sprites/bat.aseprite"), "the Aseprite file stays");
+        let pens = crate::images::convert_pens(&q, &s).unwrap();
+        for anim in assets::anim_names(&before) {
+            for set in assets::sets_of(&before["animations"][&anim]) {
+                let (a, b) = (assets::frames(&before, &anim, &set), assets::frames(&s, &anim, &set));
+                assert_eq!(a.len(), b.len());
+                for (fa, fb) in a.iter().zip(&b) {
+                    let k = fa["sourceFrame"].as_u64().unwrap() as usize;
+                    let (x, y, w, h) = assets::frame_rect(fb, None);
+                    assert_eq!(pens.crop(x, y, w, h), old.crop(k * 8, 0, 8, 10), "{anim} {set}");
+                    assert_eq!((&fa["origin"], &fa["duration"], &fa["events"]), (&fb["origin"], &fb["duration"], &fb["events"]));
+                    assert!(fb.get("sourceFrame").is_none());
+                }
+            }
+        }
+        let (q, _) = model::add_actor(&q, "sc_start", &id, 60, 60);
+        gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        assert!(from_aseprite(&q, &id).unwrap_err().contains("PNG"));
+    }
+
 }

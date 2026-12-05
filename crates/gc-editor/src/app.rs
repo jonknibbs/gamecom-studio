@@ -99,6 +99,11 @@ pub struct App {
     /// Where the game's screen was last drawn, and its scale (for tests).
     pub screen_rect: Option<(egui::Rect, f32)>,
     config: Config,
+    /// The pictures on disk as last seen, and when the folder was last looked at.
+    stamps: crate::outside::Stamps,
+    looked: f64,
+    /// Opens a picture in another program (tests put a recorder here).
+    pub launcher: crate::outside::Launcher,
     note: String,
     dialog: Option<Dialog>,
     /// The import window, while it's open.
@@ -130,6 +135,9 @@ impl App {
             screen: None,
             screen_rect: None,
             config,
+            stamps: Default::default(),
+            looked: 0.0,
+            launcher: Box::new(crate::outside::launch),
             note: "A new game: one room and the player. Press Play to try it.".into(),
             dialog: None,
             import: None,
@@ -361,6 +369,7 @@ impl App {
     /// Replace the project; `dir` is where it lives (None: not saved yet).
     fn load(&mut self, p: Project, dir: Option<PathBuf>) {
         self.saved = dir.as_ref().map(|_| p.clone());
+        self.stamps = dir.as_ref().map(|d| crate::outside::Stamps::of(d, &p)).unwrap_or_default();
         self.history = History::new(p);
         if let Some(d) = &dir {
             self.config.last_project = Some(d.clone());
@@ -412,6 +421,7 @@ impl App {
             Ok(n) => {
                 self.note = if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {n} file(s).") };
                 self.saved = Some(self.project().clone());
+                self.stamps = crate::outside::Stamps::of(&dir, self.project());
                 self.config.last_project = Some(dir.clone());
                 self.config.save();
                 self.dir = Some(dir);
@@ -482,6 +492,84 @@ impl App {
             }
             Err(e) => self.note = format!("Couldn't walk it on the console: {e}"),
         }
+    }
+
+    /// Reload the pictures another program has saved since the folder was last looked at
+    /// (about once a second). Each reload is a step Undo takes back.
+    fn reload_pictures(&mut self, ui: &Ui) {
+        let Some(dir) = self.dir.clone() else { return };
+        let now = ui.input(|i| i.time);
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+        if now - self.looked < 1.0 && now >= self.looked {
+            return;
+        }
+        self.looked = now;
+        let changed = self.stamps.changed(&dir, &self.history.present);
+        if changed.is_empty() {
+            return;
+        }
+        let was_saved = self.saved.as_ref().is_some_and(|s| s.same(self.project()));
+        let mut p = self.project().clone();
+        let mut lost = false;
+        for (path, data) in &changed {
+            lost |= self.saved.as_ref().and_then(|s| s.files.get(path)) != p.files.get(path);
+            p = p.with_file(path, Some(data.clone()));
+            if let Some(s) = &self.saved
+                && !was_saved
+            {
+                self.saved = Some(s.with_file(path, Some(data.clone())));
+            }
+        }
+        self.history.apply(p, None);
+        if was_saved {
+            self.saved = Some(self.project().clone());
+        }
+        let names: Vec<&str> = changed.iter().map(|(k, _)| k.as_str()).collect();
+        self.note = format!("Reloaded {}: another program saved it.", names.join(", "));
+        if lost {
+            self.note.push_str(" Your unsaved changes to it were replaced: Undo brings them back.");
+        }
+    }
+
+    /// Use this Aseprite (for tests: it isn't kept in the settings).
+    pub fn use_aseprite(&mut self, path: PathBuf) {
+        self.config.aseprite = Some(path);
+    }
+
+    /// Open a sprite's or background's picture in another program: Aseprite for Aseprite
+    /// files, else the system's choice. The project must be saved, the picture too.
+    pub fn open_outside(&mut self, kind: crate::assets::Kind, id: &str) {
+        let Some(a) = crate::assets::find(self.project(), kind, id) else { return };
+        let source = a.v["source"].as_str().unwrap_or("").to_owned();
+        let Some(dir) = self.dir.clone() else {
+            self.note = "Save the project first: the picture opens from its folder.".into();
+            return;
+        };
+        if self.saved.as_ref().and_then(|s| s.files.get(&source)) != self.project().files.get(&source) {
+            self.note = "Save first: the picture has changes that aren't saved yet.".into();
+            return;
+        }
+        let program = if crate::assets::is_aseprite(&source) {
+            match crate::outside::find_aseprite(self.config.aseprite.as_deref()) {
+                Some(a) => Some(a),
+                None => {
+                    let Some(a) = rfd::FileDialog::new().set_title("Where is Aseprite?").pick_file() else {
+                        self.note = "Aseprite wasn't found: choose where it is to open the picture in it.".into();
+                        return;
+                    };
+                    self.config.aseprite = Some(a.clone());
+                    self.config.save();
+                    Some(a)
+                }
+            }
+        } else {
+            None
+        };
+        let l = crate::outside::Launch { program, file: dir.join(&source) };
+        self.note = match (self.launcher)(&l) {
+            Ok(()) => format!("Opened {source}: it reloads here each time it's saved there."),
+            Err(e) => format!("Couldn't open {source}: {e}"),
+        };
     }
 
     fn play_project(&mut self, p: &Project) {
@@ -1137,6 +1225,7 @@ impl eframe::App for App {
         }
         self.build_when_idle(ui);
         self.run_preview(ui);
+        self.reload_pictures(ui);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("problems").resizable(true).max_size(200.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.problems(ui));
@@ -1173,6 +1262,8 @@ impl eframe::App for App {
                         self.open_import(r);
                     } else if let Some(bg) = st.walk_console.take() {
                         self.walk_on_console(&id, bg.as_deref());
+                    } else if std::mem::take(&mut st.open_outside) {
+                        self.open_outside(crate::assets::Kind::Sprite, &id);
                     }
                 }
                 View::Background(id) => {
@@ -1182,6 +1273,8 @@ impl eframe::App for App {
                         self.go(View::World);
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if std::mem::take(&mut st.open_outside) {
+                        self.open_outside(crate::assets::Kind::Background, &id);
                     }
                 }
                 View::Music(id) => {
