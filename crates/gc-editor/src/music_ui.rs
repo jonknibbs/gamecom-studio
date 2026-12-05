@@ -2,7 +2,8 @@
 //! `C4`, `off` or `-`) with mute and solo, the instruments (the waveform and the volume
 //! envelope, drawn with the mouse), recordings (WAV), Preview, the piano (a key sounds at
 //! once with the instrument being edited, through `synth.rs`; while music plays, the keys
-//! playing light up; a MIDI keyboard plays it too, `midi_in.rs`), and the piano roll (the same rows as notes, `roll.rs`: click to add,
+//! playing light up; a MIDI keyboard plays it too, `midi_in.rs`, and
+//! the computer's keyboard, two letter rows as in trackers), and the piano roll (the same rows as notes, `roll.rs`: click to add,
 //! drag to move, drag the end to lengthen, right-click to delete), and the score (the default
 //! view, `score_ui.rs`: written with the keyboard, the mouse and the piano).
 
@@ -138,8 +139,15 @@ pub struct MusicUi {
     pressed_at: f64,
     /// Where each key was drawn (for tests).
     pub keys: Vec<(u8, Rect)>,
-    /// The keys held down on the MIDI keyboard, in the order pressed (the last sounds).
+    /// The keys held down on the MIDI keyboard (or the computer's), in the order pressed
+    /// (the last sounds).
     pub midi_down: Vec<u8>,
+    /// The computer's keyboard plays the piano (off: its letters are the score's).
+    pub kb_piano: bool,
+    /// The octave its A key plays (C4: 4).
+    pub kb_octave: u8,
+    /// Its keys held, and the note each started (the octave may change while held).
+    kb_down: Vec<(egui::Key, u8)>,
     /// The view of the rows: the tracker, the piano roll or the score.
     pub view: View,
     /// How many rows a note added in the roll lasts.
@@ -213,6 +221,9 @@ impl MusicUi {
             piano: vec![],
             held: None,
             midi_down: vec![],
+            kb_piano: false,
+            kb_octave: 4,
+            kb_down: vec![],
             release_at: None,
             pressed_at: 0.0,
             keys: vec![],
@@ -766,12 +777,86 @@ pub(crate) fn sound_key(st: &mut MusicUi, v: &Value, m: u8, now: f64) {
     st.pressed_at = now;
 }
 
+/// The computer's keys that play the piano, from C up: the home row the white keys, the row
+/// above the black ones, an octave and a half.
+const KB_KEYS: [(egui::Key, &str); 17] = {
+    use egui::Key::*;
+    [
+        (A, "A"),
+        (W, "W"),
+        (S, "S"),
+        (E, "E"),
+        (D, "D"),
+        (F, "F"),
+        (T, "T"),
+        (G, "G"),
+        (Y, "Y"),
+        (H, "H"),
+        (U, "U"),
+        (J, "J"),
+        (K, "K"),
+        (O, "O"),
+        (L, "L"),
+        (P, "P"),
+        (Semicolon, ";"),
+    ]
+};
+
+/// The note A plays in octave `o`.
+fn kb_base(o: u8) -> u8 {
+    12 * (o + 1)
+}
+
+/// The computer's keyboard as the piano's keys (when it's on, and no text field has the
+/// keyboard): its piano keys taken from the input, pressed and let go as MIDI keys are; Z and
+/// X move the octave (C2 to C6 for A, so every key is on the piano). Keys with Ctrl, Alt or
+/// Shift are left alone (Shift and a letter is the score's chord). Turned off or the window
+/// left, keys held are let go.
+fn keyboard_keys(ui: &mut Ui, st: &mut MusicUi) -> Vec<Msg> {
+    let mut out = vec![];
+    let let_go = |st: &mut MusicUi, out: &mut Vec<Msg>| out.extend(st.kb_down.drain(..).map(|(_, m)| Msg::Off(m)));
+    if !st.kb_piano {
+        let_go(st, &mut out);
+        return out;
+    }
+    let ctx = ui.ctx().clone();
+    let typing = ctx.memory(|m| m.focused()).is_some_and(|id| egui::text_edit::TextEditState::load(&ctx, id).is_some());
+    ui.input_mut(|i| {
+        i.events.retain(|e| match e {
+            egui::Event::WindowFocused(false) => {
+                let_go(st, &mut out);
+                true
+            }
+            egui::Event::Key { key, pressed, repeat, modifiers, .. } if !typing && !(modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd || modifiers.shift) => {
+                if let Some(semi) = KB_KEYS.iter().position(|k| k.0 == *key) {
+                    if *pressed && !*repeat && !st.kb_down.iter().any(|d| d.0 == *key) {
+                        let m = kb_base(st.kb_octave) + semi as u8;
+                        st.kb_down.push((*key, m));
+                        out.push(Msg::On(m));
+                    } else if !*pressed && let Some(p) = st.kb_down.iter().position(|d| d.0 == *key) {
+                        out.push(Msg::Off(st.kb_down.remove(p).1));
+                    }
+                    false
+                } else if matches!(key, egui::Key::Z | egui::Key::X) {
+                    if *pressed && !*repeat {
+                        st.kb_octave = if *key == egui::Key::Z { st.kb_octave.saturating_sub(1).max(2) } else { (st.kb_octave + 1).min(6) };
+                    }
+                    false
+                } else {
+                    true
+                }
+            }
+            _ => true,
+        })
+    });
+    out
+}
+
 /// The MIDI keyboard to play the piano with: the first one found (looked for again while
 /// none is plugged in), one by name, or none.
 fn midi_keyboard(ui: &mut Ui, midi: &mut MidiIn) {
     let now = ui.input(|i| i.time);
     midi.keep(ui.ctx(), now);
-    ui.add_space(12.0);
     let l = ui.weak("MIDI keyboard").id;
     let shown = match (&midi.choice, midi.connected()) {
         (Choice::Off, _) => "None".to_owned(),
@@ -834,7 +919,17 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         } else {
             ui.weak(CHANNEL_NAMES[st.piano_ch]);
         }
+    });
+    // What else plays it: a MIDI keyboard, and the computer's.
+    ui.horizontal(|ui| {
         midi_keyboard(ui, midi);
+        ui.add_space(12.0);
+        ui.toggle_value(&mut st.kb_piano, "Keyboard as piano").on_hover_text(
+            "The computer's keyboard plays the piano: A S D F G H J K L ; the white keys, W E T Y U O P the black ones, Z and X an octave down and up. Off, the letters are the score's",
+        );
+        if st.kb_piano {
+            ui.weak(format!("A is C{}", st.kb_octave));
+        }
     });
     // What each channel plays now (not the ones Preview leaves silent).
     let muted = st.muted();
@@ -888,6 +983,13 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         if *m % 12 == 0 {
             painter.text(r.center_bottom() - vec2(0.0, 4.0), egui::Align2::CENTER_BOTTOM, &name, egui::FontId::proportional(9.0), Color32::from_gray(80));
         }
+        // The computer's key that plays it.
+        if st.kb_piano
+            && let Some(k) = (*m as usize).checked_sub(kb_base(st.kb_octave) as usize).and_then(|i| KB_KEYS.get(i))
+        {
+            let (y, colour) = if *black { (r.bottom() - 3.0, Color32::from_gray(200)) } else { (r.bottom() - 16.0, Color32::from_rgb(0x2a, 0x6a, 0xb0)) };
+            painter.text(Pos2::new(r.center().x, y), egui::Align2::CENTER_BOTTOM, k.1, egui::FontId::proportional(9.0), colour);
+        }
         st.keys.push((*m, *r));
     }
     // A key pressed sounds; on the score, writing, it's also written at the cursor.
@@ -899,7 +1001,12 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
     };
     // The MIDI keyboard: the last key held sounds (the channel plays one note), and goes back
     // to one still held when it's let go. Each key pressed is written, as from the piano.
-    for msg in midi.take() {
+    let mut msgs = midi.take();
+    msgs.extend(keyboard_keys(ui, st));
+    if !msgs.is_empty() {
+        ui.ctx().request_repaint(); // the keys were drawn before these
+    }
+    for msg in msgs {
         match msg {
             Msg::On(m) => {
                 st.midi_down.retain(|k| *k != m);

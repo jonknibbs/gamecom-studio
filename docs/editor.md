@@ -396,6 +396,16 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   written at the cursor, as from the piano (one the chip can't play is neither sounded nor
   written). Keys played away from the Music view are dropped. Left: recording in time,
   quantised to the snap.
+- **The keyboard as a piano** (Keyboard as piano, beside MIDI keyboard; off by default,
+  since it takes the letters): the home row A S D F G H J K L ; plays the white keys and W E
+  T Y U O P the black ones, an octave and a half from C ("A is C4" beside it), as in
+  trackers; Z and X move the octave (A from C2 to C6). The keys go the same way as a MIDI
+  keyboard's: held, they sound; of keys held the last sounds; writing on the score, each is
+  written at the cursor, and the score's own letters are off while it's on (so B and C write
+  nothing). The piano shows each key's letter. A text field being typed in (a tracker cell,
+  say) keeps the letters, keys with Ctrl, Alt or Shift are left alone (Shift and a letter
+  is still a chord), and keys held are let go when it's turned off or the window loses
+  focus. It stays on from one music file to the next.
 - **The piano roll** (the Piano roll tab above the rows; Tracker goes back): time across, a
   column a row, and pitch up and down (C2 to C7). The piano's channel is the one edited, in
   its colour; the others are shown faintly. Click an empty place to add a note there, as long
@@ -621,7 +631,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   that opens in the piano roll, with no Score tab. A MIDI keyboard (its messages sent by
   the test; tests open no device): A4 held sounds, C5 over it sounds instead, letting C5 go
   goes back to A4, letting A4 go is silence; writing quarters, C4 D4 E4 are written with C0
-  (out of the chip's range) left out; keys away from the music are dropped.
+  (out of the chip's range) left out; keys away from the music are dropped. The keyboard as
+  a piano: off, A does nothing; on, A sounds C4, W over it C#4 and back to C4 when W lets go,
+  X then ; is E6, Z goes back; writing, A S C D write C4 D4 E4 (C writes nothing); a tracker
+  cell being typed in keeps D; off again, F writes F4.
   `src/midi_in.rs`'s tests read the messages, and where the OS has virtual ports (ALSA,
   CoreMIDI; not Windows) play one into a real connection. Screenshots are `gcstudio-music-*.png`.
 - `src/score.rs`: rows to the score and back give the rows (as the roll writes them) for

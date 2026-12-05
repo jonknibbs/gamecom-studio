@@ -430,7 +430,9 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
     if st.value.rows(&m).is_none() {
         st.value.dotted = false;
     }
-    ui.weak(if st.writing {
+    ui.weak(if st.writing && st.kb_piano {
+        "Writing: the keyboard plays the piano, and each key is written at the cursor (A is C; Z and X an octave). 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below. Esc stops."
+    } else if st.writing {
         "Writing: A-G write a note at the cursor (Shift adds one over it on the other tone channel), 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below. Esc stops."
     } else {
         "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it, Ctrl+X, C and V cut, copy and paste (at the cursor)."
@@ -529,7 +531,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 for (key, c) in [(Key::A, 'A'), (Key::B, 'B'), (Key::C, 'C'), (Key::D, 'D'), (Key::E, 'E'), (Key::F, 'F'), (Key::G, 'G')] {
                     if i.consume_key(Modifiers::SHIFT, key) {
                         acts.push(Act::Chord(c));
-                    } else if writing && i.consume_key(Modifiers::NONE, key) {
+                    } else if writing && !st.kb_piano && i.consume_key(Modifiers::NONE, key) {
                         acts.push(Act::Letter(c));
                     }
                 }

@@ -78,6 +78,11 @@ beside the piano. A channel plays one note at a time, so when you hold two keys 
 last one. How hard you press doesn't change how loud it is: the instrument's volume does
 that.
 
+No MIDI keyboard? Turn on **Keyboard as piano** and your computer's keyboard plays it: the
+row A S D F G H J K L ; is the white keys and W E T Y U O P the black ones (the piano shows
+which letter plays which key). **Z** and **X** go down and up an octave. It's off at first,
+because while it's on the letters play notes instead of writing them by name on the score.
+
 ## The piano roll
 
 The **Piano roll** tab above the rows shows the same rows as notes: time goes across, a
@@ -114,8 +119,8 @@ Click the score to put the cursor there, then press **N** (or **Write notes**):
 - **Shift** and a letter adds a note above the last one, on the other tone channel, to make a
   chord. If that channel is already playing then, the editor says so.
 - **Alt+Up** and **Alt+Down** move to the stave above or below, and pick its instrument.
-- Clicking writes a note where you click, and the piano (or a MIDI keyboard) writes the key you
-  press.
+- Clicking writes a note where you click, and the piano (or a MIDI keyboard, or the keyboard
+  as a piano) writes the key you press.
 - **Esc** stops writing.
 
 Not writing, click a note to select it (Shift-click for all the notes up to it, Ctrl+A for

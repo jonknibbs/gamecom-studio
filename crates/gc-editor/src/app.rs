@@ -899,11 +899,12 @@ impl App {
         if let View::Music(id) = &v
             && self.music_ui.as_ref().is_none_or(|s| &s.id != id)
         {
-            // The view of the rows (score, roll or tracker) stays as chosen.
-            let view = self.music_ui.as_ref().map(|s| s.view);
+            // The view of the rows (score, roll or tracker) stays as chosen, and so does the
+            // keyboard as a piano.
+            let kept = self.music_ui.as_ref().map(|s| (s.view, s.kb_piano, s.kb_octave));
             let mut st = MusicUi::new(id);
-            if let Some(view) = view {
-                st.view = view;
+            if let Some((view, kb, octave)) = kept {
+                (st.view, st.kb_piano, st.kb_octave) = (view, kb, octave);
             }
             self.music_ui = Some(st);
         }

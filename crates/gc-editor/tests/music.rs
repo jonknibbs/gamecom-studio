@@ -652,6 +652,84 @@ fn notes_are_cut_copied_and_pasted_on_the_score() {
     assert!(h.state().music_ui().unwrap().problem.as_deref().is_some_and(|p| p.contains("no notes")));
 }
 
+/// A key of the computer's keyboard pressed or let go.
+fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
+    h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+    h.step();
+}
+
+/// The keyboard as a piano (Keyboard as piano): A sounds C4 while held, W over it C#4 and back
+/// to C4 when W lets go; X and Z move the octave; writing on the score, A S D write C4 D4 E4
+/// and C (not a piano key) writes nothing; a tracker cell typed in keeps its letters; off,
+/// the letters write notes again.
+#[test]
+fn the_keyboard_plays_the_piano_and_writes_on_the_score() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    let period = |n: &str| gc_studio::sound::period(n).unwrap();
+    let sounding = |h: &Harness<App>| {
+        let v = &h.state().audition().synth.voices[0];
+        (h.state().music_ui().unwrap().held, v.on.then_some(v.period))
+    };
+    key(&mut h, Key::A, true);
+    assert_eq!(sounding(&h).0, None, "off by default");
+    key(&mut h, Key::A, false);
+    h.get_by_label("Keyboard as piano").click();
+    h.step();
+    assert!(h.query_by_label("A is C4").is_some());
+    key(&mut h, Key::A, true);
+    assert_eq!(sounding(&h), (Some(60), Some(period("C4"))));
+    key(&mut h, Key::W, true);
+    assert_eq!(sounding(&h), (Some(61), Some(period("C#4"))));
+    h.step();
+    shot(&mut h, "keyboard-piano");
+    key(&mut h, Key::W, false);
+    assert_eq!(sounding(&h), (Some(60), Some(period("C4"))), "back to the key still held");
+    key(&mut h, Key::A, false);
+    h.step();
+    assert_eq!(sounding(&h), (None, None));
+    key(&mut h, Key::X, true);
+    key(&mut h, Key::X, false);
+    key(&mut h, Key::Semicolon, true);
+    assert_eq!(sounding(&h).0, Some(88), "; is E an octave and a half up: E6 from C5");
+    key(&mut h, Key::Semicolon, false);
+    key(&mut h, Key::Z, true);
+    key(&mut h, Key::Z, false);
+    assert!(h.query_by_label("A is C4").is_some());
+
+    // Writing: the keys write at the cursor.
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3]);
+    let was = row(&h, 0, 12);
+    for k in [Key::A, Key::S, Key::C, Key::D] {
+        key(&mut h, k, true);
+        key(&mut h, k, false);
+    }
+    h.step();
+    let lead: Vec<String> = (0..12).step_by(4).map(|r| row(&h, 0, r)).collect();
+    assert_eq!(lead, ["C4 lead", "D4", "E4"]);
+    assert_eq!(row(&h, 0, 12), was, "C wrote nothing");
+
+    // A tracker cell being typed in keeps the keys.
+    press(&mut h, Modifiers::NONE, &[Key::Escape]);
+    tracker(&mut h);
+    h.get_by_label("Tone 1 row 1").focus();
+    h.run();
+    key(&mut h, Key::D, true);
+    assert_eq!(sounding(&h).0, None, "typing, not playing");
+    key(&mut h, Key::D, false);
+
+    // Off: the letters are the score's again.
+    h.get_by_label("Keyboard as piano").click();
+    h.get_by_label("Score").click();
+    h.step();
+    click_score(&mut h, 0, 12, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::F]);
+    assert_eq!(row(&h, 0, 12), "F4");
+}
+
 /// A MIDI keyboard (its messages sent from the test; no device is opened): a key sounds while
 /// it's held, of two held the last sounds, and letting it go goes back to the first; writing
 /// on the score, each key is written at the cursor, and one the chip can't play is not. Keys
