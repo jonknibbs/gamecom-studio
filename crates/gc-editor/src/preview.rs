@@ -13,8 +13,27 @@ use crate::template::blank_project;
 
 /// The cart that plays `id` (music or a sound effect) from row `from` as it starts.
 pub fn preview_project(p: &Project, id: &str, from: usize) -> Option<Project> {
+    preview_project_muted(p, id, from, [false; 3])
+}
+
+/// The same, with the music's `muted` channels silent: their rows emptied (an `off`, then
+/// holds), so they keep time and the others play as they would.
+pub fn preview_project_muted(p: &Project, id: &str, from: usize, muted: [bool; 3]) -> Option<Project> {
     let mut s = music::find(p, id)?;
     music::start_at(&mut s.value, from);
+    if s.is_music()
+        && let Some(chans) = s.value["channels"].as_array_mut()
+    {
+        for (c, rows) in chans.iter_mut().enumerate() {
+            if muted.get(c).copied().unwrap_or(false)
+                && let Some(r) = rows.as_array_mut()
+            {
+                for (k, x) in r.iter_mut().enumerate() {
+                    *x = (if k == 0 { "off" } else { "-" }).into();
+                }
+            }
+        }
+    }
     let mut q = blank_project("Preview").with_file(&s.path, Some(serde_json::to_vec_pretty(&s.value).ok()?));
     if let Some(wav) = music::sample_of(&s.value) {
         q = q.with_file(wav, p.files.get(wav).map(|d| d.to_vec()));
@@ -53,7 +72,12 @@ pub struct Preview {
 impl Preview {
     /// Build the preview cart for `id`, from row `from`, and power the console on.
     pub fn new(bios: &BiosChoice, p: &Project, id: &str, from: usize) -> Result<Preview, String> {
-        let q = preview_project(p, id, from).ok_or("it's gone")?;
+        Preview::muted(bios, p, id, from, [false; 3])
+    }
+
+    /// The same, with the music's `muted` channels silent.
+    pub fn muted(bios: &BiosChoice, p: &Project, id: &str, from: usize, muted: [bool; 3]) -> Result<Preview, String> {
+        let q = preview_project_muted(p, id, from, muted).ok_or("it's gone")?;
         let b = gc_studio::build(&q.mem_files()).map_err(|f| f.errors.first().map_or("it doesn't build".into(), |e| e.to_string()))?;
         let mut console = Console::new(bios, &b.rom)?;
         console.sys.audio_mut().set_capture(true);
@@ -191,4 +215,32 @@ mod tests {
         assert_eq!(seen.first(), Some(&Some(0)), "the effect starts as the cart does");
         assert_eq!(seen.last(), Some(&None), "and ends");
     }
+
+    /// Muting the bass: its rows are emptied in the cart (keeping their number), and on the
+    /// console the second tone channel never plays while the lead does; soloing it instead
+    /// (the lead muted) the other way round.
+    #[test]
+    fn a_muted_channel_is_silent() {
+        let bios = BiosChoice::find(None);
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let q = preview_project_muted(&p, &mu, 0, [false, true, false]).unwrap();
+        let v = music::find(&q, &mu).unwrap().value;
+        let (lead, bass) = (music::channels(&v)[0].clone(), music::channels(&v)[1].clone());
+        assert_eq!(lead, music::channels(&music::find(&p, &mu).unwrap().value)[0]);
+        assert_eq!(bass.len(), lead.len());
+        assert!(bass[0] == "off" && bass[1..].iter().all(|r| r == "-"));
+        for (muted, on, off) in [([false, true, false], 0x01, 0x02), ([true, false, false], 0x02, 0x01)] {
+            let mut pv = Preview::muted(&bios, &p, &mu, 0, muted).unwrap();
+            while !pv.console.launched() {
+                pv.console.launch_step();
+            }
+            let mut seen = 0u8;
+            for _ in 0..240 {
+                pv.console.frame();
+                seen |= pv.console.sys.peek(gc_core::regs::SGC);
+            }
+            assert_eq!(seen & (on | off), on, "muted {muted:?}: SGC bits seen {seen:08b}");
+        }
+    }
+
 }

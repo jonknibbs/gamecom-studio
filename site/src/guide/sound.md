@@ -52,6 +52,17 @@ seconds, and the music is silent while it plays.
 **Preview** plays the tune or sound effect through your speakers, as the console will. A ▶
 marks the row playing. The first preview takes a couple of seconds to start.
 
+**M** (mute) and **S** (solo), next to each channel's name above the rows, choose what
+Preview plays: a muted channel is silent, and once any channel is soloed only the soloed
+ones play. They aren't saved: the game plays every channel.
+
+## The piano
+
+The piano under the rows plays the instrument you're editing, at once, for as long as you
+hold a key down. Choose the channel it plays on beside it (on Noise, a key picks how the
+noise sounds, not a pitch). While Preview plays, the keys being played light up in each
+channel's colour.
+
 ## In the game
 
 The **Play music**, **Stop the music** and **Play a sound effect** events play them (see

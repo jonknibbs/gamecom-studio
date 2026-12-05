@@ -1,10 +1,12 @@
 //! Pictures drawn in other programs: the project's pictures reload when another program
-//! saves them (the folder is looked at about once a second: each picture's time and size),
-//! and a picture opens in Aseprite or in the program the system opens PNGs with.
+//! saves them (a thread looks at each picture's time and size twice a second and wakes the
+//! window when one changes), and a picture opens in Aseprite or in the program the system
+//! opens PNGs with.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use crate::project::Project;
 
@@ -50,6 +52,76 @@ impl Stamps {
             }
         }
         out
+    }
+}
+
+/// What the watching thread looks at, and what it found.
+#[derive(Default)]
+struct Watched {
+    dir: Option<PathBuf>,
+    paths: Vec<String>,
+    /// The pictures as the window last saw them: a change from these wakes it.
+    known: Stamps,
+    /// A picture's time or size changed since the window last asked.
+    changed: bool,
+}
+
+/// Watches the project's pictures from a thread of its own, which ends with the window.
+#[derive(Default)]
+pub struct Watch {
+    shared: Arc<Mutex<Watched>>,
+    started: bool,
+}
+
+impl Watch {
+    /// Look at the project's pictures in `dir` (None: none), as `known` has them.
+    pub fn set(&self, dir: Option<&Path>, p: &Project, known: &Stamps) {
+        if let Ok(mut w) = self.shared.lock() {
+            w.dir = dir.map(Path::to_owned);
+            w.paths = p.files.keys().filter(|k| is_picture(k)).cloned().collect();
+            w.known = known.clone();
+        }
+    }
+
+    /// Start the thread, once; it wakes the window when it finds a change.
+    pub fn start(&mut self, ctx: &egui::Context) {
+        if std::mem::replace(&mut self.started, true) {
+            return;
+        }
+        let shared = Arc::downgrade(&self.shared);
+        let ctx = ctx.clone();
+        let _ = std::thread::Builder::new().name("picture watch".into()).spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let Some(shared) = shared.upgrade() else { return };
+                let (dir, paths, mut known) = match shared.lock() {
+                    Ok(w) => (w.dir.clone(), w.paths.clone(), w.known.clone()),
+                    Err(_) => return,
+                };
+                let Some(dir) = dir else { continue };
+                let mut changed = false;
+                for p in paths {
+                    if let Some(now) = stamp(&dir.join(&p))
+                        && known.0.get(&p) != Some(&now)
+                    {
+                        known.0.insert(p, now);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    if let Ok(mut w) = shared.lock() {
+                        w.changed = true;
+                        w.known = known; // once for each change
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        });
+    }
+
+    /// Whether a picture changed since this was last asked.
+    pub fn take(&self) -> bool {
+        self.shared.lock().is_ok_and(|mut w| std::mem::take(&mut w.changed))
     }
 }
 

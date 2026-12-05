@@ -26,6 +26,7 @@ pub mod project;
 pub mod scene;
 pub mod script_ui;
 pub mod settings;
+pub mod synth;
 pub mod sprites;
 pub mod template;
 pub mod variables;

@@ -10,7 +10,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 /// The emulator's rate (gc_core::audio::SAMPLE_RATE).
 pub const RATE: f64 = gc_core::audio::SAMPLE_RATE as f64;
-/// Queued once playing starts (50 ms), and at most (250 ms; older samples go).
+/// Queued once playing starts (50 ms; less for the piano, `set_prime`), and at most (250 ms;
+/// older samples go).
 const PRIME: usize = RATE as usize / 20;
 const MOST: usize = RATE as usize / 4;
 
@@ -22,12 +23,14 @@ struct Queue {
     /// Emulator samples per device sample.
     step: f64,
     playing: bool,
+    /// How much to queue before playing (None: PRIME).
+    prime: Option<usize>,
 }
 
 impl Queue {
     fn next(&mut self) -> f32 {
         if !self.playing {
-            if self.samples.len() < PRIME {
+            if self.samples.len() < self.prime.unwrap_or(PRIME) {
                 return 0.0;
             }
             self.playing = true;
@@ -78,6 +81,19 @@ impl Output {
         q.samples.extend(samples);
         let extra = q.samples.len().saturating_sub(MOST);
         q.samples.drain(..extra);
+    }
+
+    /// How much to queue before playing starts: small for sounds made as they're heard (the
+    /// piano), None for the emulator's steady stream.
+    pub fn set_prime(&self, samples: Option<usize>) {
+        if let Ok(mut q) = self.queue.lock() {
+            q.prime = samples;
+        }
+    }
+
+    /// Samples waiting to be played.
+    pub fn queued(&self) -> usize {
+        self.queue.lock().map_or(0, |q| q.samples.len())
     }
 
     /// Stop at once.

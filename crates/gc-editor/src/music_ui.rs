@@ -1,6 +1,8 @@
 //! The Music and Sounds views: the settings, the tracker (a row of text per channel: `C4 lead`,
-//! `C4`, `off` or `-`), the instruments (the waveform and the volume envelope, drawn with the
-//! mouse), recordings (WAV) and Preview.
+//! `C4`, `off` or `-`) with mute and solo, the instruments (the waveform and the volume
+//! envelope, drawn with the mouse), recordings (WAV), Preview, and the piano (a key sounds at
+//! once with the instrument being edited, through `synth.rs`; while music plays, the keys
+//! playing light up).
 
 use egui::{Color32, Key, Pos2, Rect, RichText, Sense, Stroke, TextEdit, TextStyle, Ui, vec2};
 use serde_json::Value;
@@ -27,6 +29,72 @@ pub enum PreviewState {
     Playing(Option<usize>),
 }
 
+/// A piano key pressed or let go (the window sounds it).
+#[derive(Clone, Debug, PartialEq)]
+pub enum PianoEvent {
+    On { ch: usize, midi: u8, period: u16, wave: [i8; 32], levels: Vec<u8> },
+    Off { ch: usize },
+}
+
+/// The shortest a key sounds, however quick the click (seconds).
+const MIN_NOTE: f64 = 0.25;
+
+/// The piano's keys: C2 to C7.
+pub const PIANO_LOW: u8 = 36;
+pub const PIANO_HIGH: u8 = 96;
+const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+/// The channels' colours on the piano while music plays.
+const CHANNEL_COLOURS: [Color32; 3] = [Color32::from_rgb(0x5a, 0xa8, 0xf0), Color32::from_rgb(0xf0, 0xa0, 0x40), Color32::from_rgb(0xb0, 0x90, 0xe0)];
+
+/// A MIDI note's name: 60 is C4.
+pub fn note_name(midi: u8) -> String {
+    format!("{}{}", NAMES[midi as usize % 12], midi as i32 / 12 - 1)
+}
+
+/// A row's note as MIDI (`C4 lead`, `F#3`, `Bb5`), if it starts one.
+pub fn note_midi(row: &str) -> Option<u8> {
+    let word = row.split_whitespace().next()?;
+    let mut c = word.chars();
+    let base = match c.next()?.to_ascii_uppercase() {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    };
+    let rest: String = c.collect();
+    let (shift, oct) = match rest.chars().next() {
+        Some('#') => (1, &rest[1..]),
+        Some('b') => (-1, &rest[1..]),
+        _ => (0, rest.as_str()),
+    };
+    let midi = 12 * (oct.parse::<i32>().ok()? + 1) + base + shift;
+    u8::try_from(midi).ok()
+}
+
+/// The note each channel is sounding at row `r`: the last note at or before it, unless an
+/// `off` came after.
+pub fn sounding_at(chans: &[Vec<String>], r: usize) -> Vec<Option<u8>> {
+    chans
+        .iter()
+        .map(|rows| {
+            let mut now = None;
+            for row in rows.iter().take(r + 1) {
+                let t = row.trim();
+                if t == "off" {
+                    now = None;
+                } else if let Some(m) = note_midi(t) {
+                    now = Some(m);
+                }
+            }
+            now
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Canvas {
     Wave,
@@ -51,11 +119,52 @@ pub struct MusicUi {
     seen: Option<Project>,
     /// The playing row last scrolled to.
     follow_row: Option<usize>,
+    /// Channels muted and soloed for Preview (not saved).
+    pub mute: [bool; 3],
+    pub solo: [bool; 3],
+    /// Mute or solo changed while playing: play again from the row playing.
+    restart: bool,
+    /// The channel the piano plays on.
+    pub piano_ch: usize,
+    /// Keys pressed and let go this frame (the window takes them).
+    pub piano: Vec<PianoEvent>,
+    /// The key held down, and when a clicked key (not held) lets go.
+    pub held: Option<u8>,
+    release_at: Option<f64>,
+    /// When the held key was pressed (a key sounds for at least `MIN_NOTE`).
+    pressed_at: f64,
+    /// Where each key was drawn (for tests).
+    pub keys: Vec<(u8, Rect)>,
 }
 
 impl MusicUi {
     pub fn new(id: &str) -> Self {
-        MusicUi { id: id.to_owned(), inst: None, rename: None, focus: None, painting: None, stroke: 0, problem: None, seen: None, follow_row: None }
+        MusicUi {
+            id: id.to_owned(),
+            inst: None,
+            rename: None,
+            focus: None,
+            painting: None,
+            stroke: 0,
+            problem: None,
+            seen: None,
+            follow_row: None,
+            mute: [false; 3],
+            solo: [false; 3],
+            restart: false,
+            piano_ch: 0,
+            piano: vec![],
+            held: None,
+            release_at: None,
+            pressed_at: 0.0,
+            keys: vec![],
+        }
+    }
+
+    /// The channels Preview leaves silent: those muted, and with any soloed, the others.
+    pub fn muted(&self) -> [bool; 3] {
+        let any = self.solo.iter().any(|&s| s);
+        std::array::from_fn(|c| self.mute[c] || (any && !self.solo[c]))
     }
 }
 
@@ -171,8 +280,12 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         PreviewState::Playing(r) => r,
         _ => None,
     };
+    egui::Panel::bottom(egui::Id::unique(("music-piano", &id))).resizable(false).show(ui, |ui| piano(ui, st, &v, is_music, playing));
     if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
         action = Some(Action::Preview(r));
+    }
+    if std::mem::take(&mut st.restart) && matches!(preview, PreviewState::Playing(_) | PreviewState::Starting(_)) {
+        action = Some(Action::Preview(playing.unwrap_or(0)));
     }
     action
 }
@@ -254,6 +367,25 @@ fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, 
         }
     });
     ui.weak("A row: a note and an instrument (C4 lead), a note (C4), off, or - to hold. Down and Enter go to the next row; right-click a row number to preview from it, and more.");
+    // Mute and solo, for Preview (not saved).
+    if is_music {
+        ui.horizontal(|ui| {
+            for (c, n) in names.iter().enumerate().take(3) {
+                ui.label(n);
+                let m = ui.add(egui::Button::selectable(st.mute[c], "M").small()).accessible_name(format!("Mute {n}")).on_hover_text("Mute: Preview leaves this channel silent");
+                if m.clicked() {
+                    st.mute[c] = !st.mute[c];
+                    st.restart = true;
+                }
+                let s = ui.add(egui::Button::selectable(st.solo[c], "S").small()).accessible_name(format!("Solo {n}")).on_hover_text("Solo: Preview plays only the channels soloed");
+                if s.clicked() {
+                    st.solo[c] = !st.solo[c];
+                    st.restart = true;
+                }
+                ui.add_space(12.0);
+            }
+        });
+    }
     let first = errors.iter().enumerate().find_map(|(ch, e)| e.iter().enumerate().find_map(|(r, x)| x.as_ref().map(|x| (ch, r, x))));
     if let Some((ch, r, e)) = first {
         ui.colored_label(ui.visuals().error_fg_color, format!("{}, row {r}: {e}", names[ch]));
@@ -516,4 +648,163 @@ fn instruments(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Val
             }
         }
     });
+}
+
+/// The piano, C2 to C7: a key held sounds the instrument being edited on the chosen channel
+/// until it's let go (a click sounds it for a moment); keys the chip can't reach are greyed.
+/// While music plays, the keys each channel is playing light in its colour.
+fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Option<usize>) {
+    let inst = st.inst.clone();
+    let channels = if is_music { 3 } else { 1 };
+    let fixed = (!is_music).then(|| v["channel"].as_u64().unwrap_or(0).min(2) as usize);
+    if let Some(c) = fixed {
+        st.piano_ch = c;
+    }
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("PIANO").small().weak());
+        let l = match &inst {
+            Some(i) => ui.weak(format!("Plays {i}, the instrument being edited, on")),
+            None => ui.weak("Add an instrument to play it on"),
+        }
+        .id;
+        if fixed.is_none() {
+            egui::ComboBox::from_id_salt("piano-channel")
+                .selected_text(CHANNEL_NAMES[st.piano_ch])
+                .show_ui(ui, |ui| {
+                    for (c, n) in CHANNEL_NAMES.iter().enumerate().take(channels) {
+                        ui.selectable_value(&mut st.piano_ch, c, *n);
+                    }
+                })
+                .response
+                .labelled_by(l)
+                .on_hover_text("The channel the piano sounds on (Noise plays a timbre, not a pitch)");
+        } else {
+            ui.weak(CHANNEL_NAMES[st.piano_ch]);
+        }
+    });
+    // What each channel plays now (not the ones Preview leaves silent).
+    let muted = st.muted();
+    let lit: Vec<Option<u8>> = playing
+        .map(|r| sounding_at(&music::channels(v), r).into_iter().enumerate().map(|(c, n)| n.filter(|_| !(is_music && muted.get(c) == Some(&true)))).collect())
+        .unwrap_or_default();
+    let white_w = 16.0;
+    let whites = (PIANO_LOW..=PIANO_HIGH).filter(|m| !NAMES[*m as usize % 12].contains('#')).count();
+    let (area, _) = ui.allocate_exact_size(vec2(whites as f32 * white_w, 64.0), Sense::hover());
+    // Keys and where they are: the white ones first, the black ones over them.
+    let mut keys: Vec<(u8, Rect, bool)> = vec![];
+    let mut x = area.left();
+    for m in PIANO_LOW..=PIANO_HIGH {
+        if NAMES[m as usize % 12].contains('#') {
+            keys.push((m, Rect::from_min_size(Pos2::new(x - 5.0, area.top()), vec2(10.0, 40.0)), true));
+        } else {
+            keys.push((m, Rect::from_min_size(Pos2::new(x, area.top()), vec2(white_w, 64.0)), false));
+            x += white_w;
+        }
+    }
+    keys.sort_by_key(|k| k.2);
+    let now = ui.input(|i| i.time);
+    let mut down: Option<u8> = None;
+    let mut clicked: Option<u8> = None;
+    let painter = ui.painter_at(area.expand(1.0));
+    st.keys.clear();
+    for (m, r, black) in &keys {
+        let name = note_name(*m);
+        let period = gc_studio::sound::period(&name).ok();
+        let usable = period.is_some() && inst.is_some();
+        let resp = ui.interact(*r, egui::Id::unique(("piano-key", *m)), if usable { Sense::click_and_drag() } else { Sense::hover() });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, usable, &name));
+        if resp.is_pointer_button_down_on() {
+            down = Some(*m);
+        }
+        if resp.clicked() {
+            clicked = Some(*m);
+        }
+        let mut fill = if *black { Color32::from_gray(20) } else { Color32::from_gray(235) };
+        if period.is_none() {
+            fill = if *black { Color32::from_gray(70) } else { Color32::from_gray(140) };
+        }
+        if let Some(c) = lit.iter().position(|n| *n == Some(*m)) {
+            fill = CHANNEL_COLOURS[c];
+        }
+        if st.held == Some(*m) {
+            fill = CHANNEL_COLOURS[st.piano_ch].gamma_multiply(0.8);
+        }
+        painter.rect_filled(*r, 2.0, fill);
+        painter.rect_stroke(*r, 2.0, Stroke::new(1.0, Color32::from_gray(60)), egui::StrokeKind::Inside);
+        if *m % 12 == 0 {
+            painter.text(r.center_bottom() - vec2(0.0, 4.0), egui::Align2::CENTER_BOTTOM, &name, egui::FontId::proportional(9.0), Color32::from_gray(80));
+        }
+        st.keys.push((*m, *r));
+    }
+    // A key clicked without being held down (the keyboard, a screen reader) sounds a moment.
+    let start = |st: &mut MusicUi, m: u8| {
+        let (Some(i), Ok(period)) = (&inst, gc_studio::sound::period(&note_name(m))) else { return };
+        let mut wave = [0i8; 32];
+        for (k, w) in music::wave(v, i).into_iter().take(32).enumerate() {
+            wave[k] = w;
+        }
+        st.piano.push(PianoEvent::On { ch: st.piano_ch, midi: m, period, wave, levels: music::volume(v, i) });
+        st.held = Some(m);
+        st.pressed_at = now;
+    };
+    // Held with the pointer: from the press to the release, but at least MIN_NOTE.
+    let mut let_go = false;
+    match (down, st.held) {
+        (Some(m), Some(h)) if m == h => st.release_at = None,
+        (Some(m), _) => {
+            start(st, m);
+            st.release_at = None;
+        }
+        (None, Some(_)) if st.release_at.is_none() => {
+            st.release_at = Some(st.pressed_at + MIN_NOTE);
+            let_go = true;
+        }
+        _ => {}
+    }
+    // Clicked without a press (the keyboard, a screen reader): a moment's note.
+    if let Some(m) = clicked
+        && down.is_none()
+        && !let_go
+        && st.held != Some(m)
+    {
+        start(st, m);
+        st.release_at = Some(now + MIN_NOTE);
+    }
+    if let Some(t) = st.release_at {
+        if now >= t {
+            st.piano.push(PianoEvent::Off { ch: st.piano_ch });
+            st.held = None;
+            st.release_at = None;
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(t - now));
+        }
+    }
+    ui.add_space(4.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_mutes_and_what_sounds() {
+        assert_eq!(note_name(60), "C4");
+        assert_eq!(note_name(70), "A#4");
+        assert_eq!([note_midi("C4 lead"), note_midi("A4"), note_midi("F#3"), note_midi("Bb5"), note_midi("off"), note_midi("-")], [Some(60), Some(69), Some(54), Some(82), None, None]);
+        let chans: Vec<Vec<String>> = [vec!["C4 lead", "-", "E4", "off", "-"], vec!["C3 bass", "", "-", "-", "G2"]].iter().map(|c| c.iter().map(|s| s.to_string()).collect()).collect();
+        assert_eq!(sounding_at(&chans, 1), [Some(60), Some(48)]);
+        assert_eq!(sounding_at(&chans, 2), [Some(64), Some(48)]);
+        assert_eq!(sounding_at(&chans, 4), [None, Some(43)]);
+        let mut st = MusicUi::new("m");
+        st.mute[1] = true;
+        assert_eq!(st.muted(), [false, true, false]);
+        st.solo[0] = true;
+        assert_eq!(st.muted(), [false, true, true], "soloing the first leaves only it");
+        st.solo[1] = true;
+        assert_eq!(st.muted(), [false, true, true], "muted wins");
+        for m in PIANO_LOW..=PIANO_HIGH {
+            assert!(gc_studio::sound::period(&note_name(m)).is_ok(), "{} is on the chip", note_name(m));
+        }
+    }
 }

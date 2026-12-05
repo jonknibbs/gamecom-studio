@@ -95,13 +95,19 @@ pub struct App {
     preview: Option<Preview>,
     /// The speakers, opened the first time something is previewed.
     audio: Option<Result<Output, String>>,
+    /// The piano's sound.
+    audition: crate::synth::Audition,
+    /// Whether sound goes to the speakers (tests turn it off).
+    speakers: bool,
     screen: Option<egui::TextureHandle>,
     /// Where the game's screen was last drawn, and its scale (for tests).
     pub screen_rect: Option<(egui::Rect, f32)>,
     config: Config,
-    /// The pictures on disk as last seen, and when the folder was last looked at.
+    /// The pictures on disk as last seen, the thread watching them, and the project it was
+    /// last told about.
     stamps: crate::outside::Stamps,
-    looked: f64,
+    watch: crate::outside::Watch,
+    watching: Option<Project>,
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
     note: String,
@@ -132,11 +138,14 @@ impl App {
             console: None,
             preview: None,
             audio: None,
+            audition: Default::default(),
+            speakers: true,
             screen: None,
             screen_rect: None,
             config,
             stamps: Default::default(),
-            looked: 0.0,
+            watch: Default::default(),
+            watching: None,
             launcher: Box::new(crate::outside::launch),
             note: "A new game: one room and the player. Press Play to try it.".into(),
             dialog: None,
@@ -184,19 +193,59 @@ impl App {
     /// Hear music or a sound effect: its preview cart in the emulator, sent to the speakers.
     pub fn start_preview(&mut self, id: &str, from: usize) {
         self.stop_preview();
-        match Preview::new(&self.bios(), self.project(), id, from) {
+        let muted = self.music_ui.as_ref().filter(|m| m.id == id).map_or([false; 3], |m| m.muted());
+        match Preview::muted(&self.bios(), self.project(), id, from, muted) {
             Ok(pv) => {
                 self.console = None;
-                if !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+                if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
                     self.audio = Some(Output::new());
                 }
-                if let Some(Err(e)) = &self.audio {
-                    self.note = format!("No sound: {e}.");
+                match &self.audio {
+                    Some(Err(e)) => self.note = format!("No sound: {e}."),
+                    Some(Ok(o)) => o.set_prime(None),
+                    None => {}
                 }
                 self.preview = Some(pv);
             }
             Err(e) => self.note = format!("Couldn't preview it: {e}."),
         }
+    }
+
+    /// Make sounds without sending them to the speakers (tests).
+    pub fn without_speakers(&mut self) {
+        self.speakers = false;
+        self.audio = None;
+    }
+
+    /// The piano's sound (for tests).
+    pub fn audition(&self) -> &crate::synth::Audition {
+        &self.audition
+    }
+
+    /// Sound the piano's keys pressed and let go: a key stops Preview, so the two don't mix.
+    fn piano(&mut self, events: Vec<music_ui::PianoEvent>) {
+        for e in &events {
+            if matches!(e, music_ui::PianoEvent::On { .. }) {
+                if self.preview.is_some() {
+                    self.stop_preview();
+                }
+                if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+                    self.audio = Some(Output::new());
+                }
+            }
+            self.audition.event(e, self.audio.as_ref().and_then(|a| a.as_ref().ok()));
+        }
+    }
+
+    /// Keep the piano's note going for this frame.
+    fn run_audition(&mut self, ui: &Ui) {
+        if !self.audition.synth.sounding() {
+            return;
+        }
+        self.audition.last.clear();
+        let dt = ui.input(|i| i.stable_dt) as f64;
+        self.audition.fill(self.audio.as_ref().and_then(|a| a.as_ref().ok()), dt);
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(10));
     }
 
     pub fn stop_preview(&mut self) {
@@ -370,6 +419,7 @@ impl App {
     fn load(&mut self, p: Project, dir: Option<PathBuf>) {
         self.saved = dir.as_ref().map(|_| p.clone());
         self.stamps = dir.as_ref().map(|d| crate::outside::Stamps::of(d, &p)).unwrap_or_default();
+        self.watching = None;
         self.history = History::new(p);
         if let Some(d) = &dir {
             self.config.last_project = Some(d.clone());
@@ -422,6 +472,7 @@ impl App {
                 self.note = if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {n} file(s).") };
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
+                self.watching = None;
                 self.config.last_project = Some(dir.clone());
                 self.config.save();
                 self.dir = Some(dir);
@@ -494,16 +545,18 @@ impl App {
         }
     }
 
-    /// Reload the pictures another program has saved since the folder was last looked at
-    /// (about once a second). Each reload is a step Undo takes back.
+    /// Reload the pictures another program has saved (the watching thread wakes the window
+    /// when one changes). Each reload is a step Undo takes back.
     fn reload_pictures(&mut self, ui: &Ui) {
-        let Some(dir) = self.dir.clone() else { return };
-        let now = ui.input(|i| i.time);
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-        if now - self.looked < 1.0 && now >= self.looked {
+        self.watch.start(ui.ctx());
+        if !self.watching.as_ref().is_some_and(|w| w.same(self.project())) {
+            self.watch.set(self.dir.as_deref(), self.project(), &self.stamps);
+            self.watching = Some(self.project().clone());
+        }
+        if !self.watch.take() {
             return;
         }
-        self.looked = now;
+        let Some(dir) = self.dir.clone() else { return };
         let changed = self.stamps.changed(&dir, &self.history.present);
         if changed.is_empty() {
             return;
@@ -805,6 +858,7 @@ impl App {
         self.console = None;
         if self.view != v {
             self.stop_preview();
+            self.audition = Default::default(); // a held key stops sounding
         }
         if let View::Music(id) = &v
             && self.music_ui.as_ref().is_none_or(|s| &s.id != id)
@@ -1225,6 +1279,7 @@ impl eframe::App for App {
         }
         self.build_when_idle(ui);
         self.run_preview(ui);
+        self.run_audition(ui);
         self.reload_pictures(ui);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("problems").resizable(true).max_size(200.0).show(ui, |ui| {
@@ -1284,7 +1339,10 @@ impl eframe::App for App {
                         _ => PreviewState::Off,
                     };
                     let st = self.music_ui.get_or_insert_with(|| MusicUi::new(&id));
-                    match music_ui::show(ui, &mut self.history, st, state) {
+                    let shown = music_ui::show(ui, &mut self.history, st, state);
+                    let keys = std::mem::take(&mut st.piano);
+                    self.piano(keys);
+                    match shown {
                         Some(music_ui::Action::Preview(from)) => self.start_preview(&id, from),
                         Some(music_ui::Action::Stop) => self.stop_preview(),
                         Some(music_ui::Action::Deleted(note)) => {

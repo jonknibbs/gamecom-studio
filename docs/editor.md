@@ -56,8 +56,9 @@ crates/gc-editor
                lays out: a row per animation and facing, written again as frames change;
                an Aseprite sprite made a studio sprite
   walk.rs      a sprite walking with the D-pad as the engine walks the player
-  outside.rs   pictures saved by other programs (reloaded), opening them in Aseprite or
-               the system's program
+  outside.rs   pictures saved by other programs (reloaded; a thread watches them), opening
+               them in Aseprite or the system's program
+  synth.rs     the sound chip's channels in the editor, for the piano
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   music_ui.rs  the Music and Sounds views
@@ -116,6 +117,7 @@ crates/gc-editor
 | 18 | The sprite timeline (phase 10, milestone 6; `ux-plan.md` §3.5): drag to move, Alt-drag to copy, Alt-Shift-drag for a linked copy (shown "= n", one picture), a right edge dragged to time a frame or every frame picked (Shift- or Ctrl-click), Unlink; Make left from right and starting a facing as a copy of another | done |
 | 19 | Walking in a scene (phase 10, milestone 7; `ux-plan.md` §3.7): the sprite walks with the arrow keys over a background beside the frames, idle or walk and the facing picked as the engine picks them (`src/walk.rs`, checked tick by tick against the engine); Walk it on the console builds a small cart with it as the player | done |
 | 20 | Pictures from other programs (phase 10, milestone 8; `ux-plan.md` §3.9, the watch `editor-plan.md` §5.2 promised): a project's PNG or Aseprite file reloads when another program saves it; Open in another program, Open in Aseprite; Make it a studio sprite | done |
+| 21 | The piano, mute and solo (phase 10, milestone 9; `ux-plan.md` §2.5): a key sounds the instrument at once through `src/synth.rs` (the chip's rules, checked against the emulator), keys playing light up during Preview; Mute and Solo shape Preview | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -269,8 +271,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   one of four). A stroke, a shape or a move is one undo step. An Aseprite sprite is drawn in
   Aseprite.
 - **Pictures from other programs** (`src/outside.rs`): while a project is open from a
-  folder, its pictures (PNG and Aseprite) are looked at about once a second (each one's time
-  and size), and one another program has saved reloads: a step Undo takes back, the note
+  folder, a thread looks at its pictures (PNG and Aseprite) twice a second (each one's time
+  and size) and wakes the window when one changes; one another program has saved reloads: a step Undo takes back, the note
   saying so (and that unsaved changes to it were replaced, if there were any). A reload
   doesn't make the project unsaved: the folder already has it. **Open in another program**
   (a PNG sprite or background) opens it with the program the system opens PNGs with; **Open
@@ -355,6 +357,21 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here** (right-click a row number) starts at that row: each channel keeps the instrument
   in use there and starts again a note still sounding; music that loops plays the rows
   before at the end, as it would. It stops when you leave the view or press Play.
+  **Mute** and **Solo** (M and S for each channel of music, above the rows; not saved):
+  Preview leaves muted channels silent (their rows emptied in the cart, so they keep time)
+  and, with any soloed, plays only those; changing them while it plays plays again from
+  the row playing.
+- **The piano** (under the rows, C2 to C7): a key held down sounds the instrument being
+  edited on the channel chosen (an effect's own channel) until it's let go, and at least a
+  quarter of a second; a press stops Preview. It doesn't wait for the emulator:
+  `src/synth.rs` works out the chip's channels in the editor (`gc_core`'s `Audio` can't be
+  stepped alone), following its rules: a tone steps through its 32-step wave every n - 1
+  ticks of the 5 MHz clock, noise steps a 15-bit LFSR, each adds step x level, a sample is
+  the mean over its time, scaled as the chip does, and the envelope moves a level a tick, as
+  the driver sets it. The note replaces what's queued for the speakers, which wait only 5 ms
+  before playing (Preview's steady stream waits 50), and the synth stays at most 30 ms ahead.
+  While Preview plays, the key each channel is sounding lights in its colour (not the muted
+  ones).
 - **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
   `gcs studio build` does; a project not saved yet asks where to put it. Enter in a New
   dialog's name field is Create.
@@ -488,8 +505,17 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   step it crosses and undoes as one step; a preset; an envelope drawn as a fade; an
   instrument renamed with its rows, also by picking another instrument to leave the field.
   A hand-edited file the build refuses (four channels, an empty envelope) opens and can be
-  drawn on. + Sound: the channel changed to Noise, then Delete sound. Screenshots are
-  `gcstudio-music-*.png`.
+  drawn on. + Sound: the channel changed to Noise, then Delete sound. The piano: A4 held
+  sounds from its first millisecond at 440 Hz until let go, a quick click on C4 sounds it
+  briefly (the speakers off: what's made is checked); Preview with the bass muted never
+  turns the second tone channel on, and soloing the bass while it plays plays again with
+  only the bass. Screenshots are `gcstudio-music-*.png`.
+- `src/synth.rs`: A4 with a plucked square measures 440 Hz and each tick's swing matches its
+  envelope level; and the synth beside the emulator (a Preview cart of the same rows): A4,
+  C3 and E5 within 1% of each other and of the note, and the first ticks as loud within
+  15%. `src/preview.rs`: a muted channel's rows are emptied and it never plays on the
+  console. `src/music_ui.rs`: note names, the note each channel sounds at a row, and mute
+  and solo together.
 - `tests/ui.rs` (egui_kittest, rendered with wgpu): the real window, driven by mouse and
   keyboard events, in five tests. The first opens the room, selects the old man by clicking
   him on the canvas, drags him, undoes the drag in one step and paints a wall. The second

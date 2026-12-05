@@ -43,12 +43,13 @@ fn bat(x: i16) -> Vec<u8> {
     file(8, 8, &[("art", true)], &cels, &[])
 }
 
-/// Step (time goes on a quarter of a second a step) until `done`, at most 4 seconds.
+/// Step until `done`, at most 5 seconds (the watching thread looks twice a second).
 fn until(h: &mut Harness<App>, done: impl Fn(&App) -> bool) {
-    for _ in 0..16 {
+    for _ in 0..50 {
         if done(h.state()) {
             return;
         }
+        std::thread::sleep(std::time::Duration::from_millis(100));
         h.step();
     }
     assert!(done(h.state()), "it didn't happen: {}", h.state().note());

@@ -238,3 +238,92 @@ fn preview_from_a_row_shows_the_playhead() {
     assert!(h.state().preview().is_none());
     assert!(h.query_by_label_contains("▶").is_none());
 }
+
+
+/// The piano: a key held down sounds A4 with the lead at once (the note starts the sound
+/// sent to the speakers, which waits only 5 ms to play, ahead by at most 30 ms) at 440 Hz,
+/// until it's let go; a quick click sounds a quarter of a second. Mute and solo: Preview
+/// with the bass muted never plays the second tone channel; soloing the bass (unmuted) plays
+/// only it; changing it while playing plays again.
+#[test]
+fn the_piano_sounds_at_once_and_mute_and_solo_shape_preview() {
+    use gc_editor::synth::{LEAD, PRIME, RATE, measure_hz};
+    let mut h = harness();
+    h.state_mut().without_speakers(); // what's made is checked, not heard
+    h.run();
+    create(&mut h, "+ Music");
+    assert_eq!(h.state().music_ui().unwrap().inst.as_deref(), Some("lead"));
+    assert!(h.query_by_label_contains("Plays lead").is_some());
+    let key = |h: &Harness<App>, m: u8| h.state().music_ui().unwrap().keys.iter().find(|k| k.0 == m).unwrap().1.center();
+
+    let at = key(&h, 69);
+    h.event(Event::PointerMoved(at));
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    assert_eq!(h.state().music_ui().unwrap().held, Some(69), "A4 held");
+    let a = h.state().audition();
+    assert!(a.synth.voices[0].on);
+    assert_eq!(a.synth.voices[0].period, gc_studio::sound::period("A4").unwrap());
+    let first = a.started.iter().position(|x| x.abs() > 0.001).expect("it sounds");
+    assert!(first < RATE as usize / 1000, "from its first millisecond: sample {first}");
+    assert!((PRIME + first) as f64 / RATE < 0.05 && LEAD as f64 / RATE <= 0.03);
+    let hz = measure_hz(&a.started);
+    assert!((hz - 440.0).abs() < 12.0, "A4 at {hz:.1} Hz");
+    shot(&mut h, "piano-held");
+    for _ in 0..4 {
+        h.step();
+    }
+    assert!(h.state().audition().synth.voices[0].on, "held: still sounding");
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    h.step();
+    assert_eq!(h.state().music_ui().unwrap().held, None);
+    assert!(!h.state().audition().synth.voices[0].on, "let go: silent");
+
+    // A quick click: C4 for a quarter of a second.
+    // (Time goes on a quarter of a second a step here, so it's over at once.)
+    h.get_by_label("C4").click();
+    h.step();
+    h.step();
+    assert_eq!(h.state().audition().synth.voices[0].period, gc_studio::sound::period("C4").unwrap());
+    let hz = measure_hz(&h.state().audition().started);
+    assert!((hz - 261.6).abs() < 12.0, "C4 at {hz:.1} Hz");
+    assert_eq!(h.state().music_ui().unwrap().held, None);
+    assert!(!h.state().audition().synth.sounding());
+
+    // Mute the bass and preview: the second tone channel never plays.
+    h.get_by_label("Mute Tone 2").click();
+    h.run();
+    assert_eq!(h.state().music_ui().unwrap().muted(), [false, true, false]);
+    let seen = |h: &mut Harness<App>| {
+        let mut bits = 0u8;
+        let mut frames = 0;
+        for _ in 0..600 {
+            h.step();
+            let Some(pv) = h.state().preview() else { continue };
+            if pv.progress() < 1.0 {
+                continue;
+            }
+            bits |= pv.console.sys.peek(gc_core::regs::SGC);
+            frames += 1;
+            if frames >= 30 {
+                break;
+            }
+        }
+        bits
+    };
+    h.get_by_label("Preview").click();
+    let bits = seen(&mut h);
+    assert_eq!(bits & 3, 1, "the lead only: {bits:08b}");
+    shot(&mut h, "piano-lit");
+    // Unmute it and solo it while playing: Preview plays again, the bass alone.
+    h.get_by_label("Mute Tone 2").click();
+    h.step();
+    h.get_by_label("Solo Tone 2").click();
+    h.step();
+    assert_eq!(h.state().music_ui().unwrap().muted(), [true, false, true]);
+    let bits = seen(&mut h);
+    assert_eq!(bits & 3, 2, "the bass only: {bits:08b}");
+    h.get_by_label("Stop").click();
+    h.run();
+}
