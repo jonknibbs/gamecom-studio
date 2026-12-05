@@ -65,7 +65,19 @@ player, choose it as the **Player's sprite** in Game settings.
   `walk_down`, `walk_up` and `walk_side` make one `walk` animation with three facings.
 
 The sprite's view shows its animations, the selected frame large, a preview playing at the
-game's speed, and the timeline, where each frame is as wide as it lasts. Click a cell of the
+game's speed, and the timeline, where each frame is as wide as it lasts. In the timeline:
+
+- **Drag** a frame to move it.
+- **Alt-drag** a frame to copy it.
+- **Alt-Shift-drag** a frame to use it again, linked: the walk's standing frame comes twice
+  in a walk, and drawing on one draws on both. Linked frames are marked "= 2" (the frame
+  they repeat); **Unlink** in the inspector makes it a copy of its own.
+- **Drag a frame's right edge** to make it last longer or shorter. Shift-click or Ctrl-click
+  to pick several frames first, and they all change together.
+
+**Make left from right** gives a character a left facing of its own, starting as the right
+frames flipped, for art that isn't the same both ways (a sword in one hand). **Start ... as
+a copy of** starts a facing from another's frames. Click a cell of the
 picture to add it as a frame after the selected one.
 
 On the selected frame, the red cross is the **origin**: the point that stands at the actor's

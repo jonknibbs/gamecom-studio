@@ -122,6 +122,13 @@ fn a_new_character_is_drawn_and_walks_in_play() {
     assert_eq!(frame_pens(&h, "walk", "side", 0), before);
     click(&mut h, "Delete frame");
     assert_eq!(assets::frames(&sprite(&h), "walk", "side").len(), 4);
+    // A left facing of its own, the right frames flipped.
+    click(&mut h, "Make left from right");
+    assert_eq!(assets::sets_of(&sprite(&h)["animations"]["walk"]), ["down", "up", "side", "left"]);
+    assert_eq!(h.state().sprite_ui().unwrap().set, "left");
+    let mut flipped = frame_pens(&h, "walk", "side", 0);
+    gc_editor::paint::mirror(&mut flipped, (0, 0, 16, 24), true);
+    assert_eq!(frame_pens(&h, "walk", "left", 0), flipped);
     let id = sprite(&h)["id"].as_str().unwrap().to_owned();
     let name = sprite(&h)["name"].as_str().unwrap().to_owned();
 
@@ -152,4 +159,110 @@ fn a_new_character_is_drawn_and_walks_in_play() {
     h.step();
     assert!(peek(&h, 0xE102) > x0 + 10, "it moved right: {x0} to {}", peek(&h, 0xE102));
     assert!(frames.len() >= 2, "its walk frames play: {frames:?}");
+}
+
+fn retype(h: &mut Harness<App>, label: &str, text: &str) {
+    h.get_by_label(label).focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_by_label(label).type_text(text);
+    h.run();
+}
+
+/// Where frame `i` of the timeline is.
+fn tile(h: &Harness<App>, i: usize) -> egui::Rect {
+    h.state().sprite_ui().unwrap().tiles[i]
+}
+
+/// Drag on the screen from `a` to `b` holding `mods`.
+fn drag_screen(h: &mut Harness<App>, a: Pos2, b: Pos2, mods: Modifiers) {
+    h.event(Event::ModifiersChanged(mods));
+    h.event(Event::PointerMoved(a));
+    h.event(Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: mods });
+    h.run();
+    for k in 1..=5 {
+        h.event(Event::PointerMoved(a.lerp(b, k as f32 / 5.0)));
+        h.run();
+    }
+    h.event(Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: mods });
+    h.run();
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run();
+}
+
+/// Past the timeline's last frame.
+fn after_last(h: &Harness<App>) -> Pos2 {
+    let t = h.state().sprite_ui().unwrap().tiles.last().copied().unwrap();
+    t.right_center() + vec2(20.0, 0.0)
+}
+
+#[test]
+fn a_four_frame_walk_is_made_by_dragging() {
+    let mut h = harness();
+    h.run();
+    // A Projectile: two 8x8 frames of 6 ticks, made the walk.
+    click(&mut h, "+ Sprite");
+    click(&mut h, "Projectile");
+    click(&mut h, "8x8");
+    click(&mut h, "Create");
+    retype(&mut h, "Animation name", "walk");
+    assert_eq!(assets::anim_names(&sprite(&h)), ["walk"]);
+    let count = |h: &Harness<App>| assets::frames(&sprite(h), "walk", "all").len();
+    let links = |h: &Harness<App>| gc_editor::sprites::links(&sprite(h), "walk", "all");
+    // A step (a foot forward), then standing.
+    drag(&mut h, (0, 7), (3, 7));
+    click(&mut h, "Frame 2");
+    drag(&mut h, (2, 7), (5, 7));
+    let step = frame_pens(&h, "walk", "all", 0);
+    let stand = frame_pens(&h, "walk", "all", 1);
+
+    // Alt-drag the step to the end: a copy of its own, drawn on as the other step.
+    let (a, b) = (tile(&h, 0).center(), after_last(&h));
+    drag_screen(&mut h, a, b, Modifiers::ALT);
+    assert_eq!((count(&h), links(&h)), (3, vec![None, None, None]));
+    assert_eq!(h.state().sprite_ui().unwrap().frame, 2, "the copy is picked");
+    assert_eq!(frame_pens(&h, "walk", "all", 2), step);
+    drag(&mut h, (4, 6), (7, 6));
+    assert_eq!(frame_pens(&h, "walk", "all", 0), step, "the copy is its own");
+    let other = frame_pens(&h, "walk", "all", 2);
+
+    // Alt-Shift-drag the standing frame to the end: linked, shown as one.
+    let (a, b) = (tile(&h, 1).center(), after_last(&h));
+    drag_screen(&mut h, a, b, Modifiers::ALT | Modifiers::SHIFT);
+    assert_eq!((count(&h), links(&h)), (4, vec![None, None, None, Some(1)]));
+    shot(&mut h, "5-linked");
+    // Drawing on the linked frame draws on both.
+    drag(&mut h, (0, 0), (1, 0));
+    assert_eq!(frame_pens(&h, "walk", "all", 1), frame_pens(&h, "walk", "all", 3));
+    assert_ne!(frame_pens(&h, "walk", "all", 1), stand);
+
+    // A plain drag: the other step to the front, then back between the standing frames.
+    let (a, b) = (tile(&h, 2).center(), tile(&h, 0).left_center() + vec2(4.0, 0.0));
+    drag_screen(&mut h, a, b, Modifiers::NONE);
+    assert_eq!(frame_pens(&h, "walk", "all", 0), other);
+    // [other, step, stand, stand]: the other step dropped before the last frame.
+    let (a, b) = (tile(&h, 0).center(), tile(&h, 3).left_center() + vec2(4.0, 0.0));
+    drag_screen(&mut h, a, b, Modifiers::NONE);
+    let order: Vec<_> = (0..4).map(|i| frame_pens(&h, "walk", "all", i)).collect();
+    assert_eq!((&order[0], &order[2]), (&step, &other));
+    assert_eq!(order[1], order[3]);
+    assert_eq!(links(&h), [None, None, None, Some(1)], "still linked");
+
+    // All four picked (Shift-click), then the first's right edge dragged 8 pixels: 2 ticks
+    // longer each.
+    click(&mut h, "Frame 1");
+    for i in 2..=4 {
+        h.event(Event::ModifiersChanged(Modifiers::SHIFT));
+        h.get_by_label(&format!("Frame {i}")).click();
+        h.run();
+        h.event(Event::ModifiersChanged(Modifiers::NONE));
+        h.run();
+    }
+    assert_eq!(h.state().sprite_ui().unwrap().selected.len(), 3);
+    let e = tile(&h, 0).right_center() - vec2(3.0, 0.0);
+    drag_screen(&mut h, e, e + vec2(8.0, 0.0), Modifiers::NONE);
+    let d: Vec<_> = assets::frames(&sprite(&h), "walk", "all").iter().map(|f| f["duration"].as_i64().unwrap()).collect();
+    assert_eq!(d, [8, 8, 8, 8]);
+    shot(&mut h, "6-walk");
+    gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 }

@@ -103,8 +103,9 @@ fn order(s: &Value) -> Vec<(String, String, usize)> {
 }
 
 /// Lay `cells` (one per frame, in `order`) out as the grid: a row per animation and set.
-/// Writes each frame's rect into `s` and returns the picture.
-fn place<T: Clone + Default>(s: &mut Value, cells: &[Grid<T>], cw: usize, ch: usize) -> Grid<T>
+/// A frame linked to an earlier one (`links[k]`, an index in `order`) shares its cell and
+/// takes none of its own. Writes each frame's rect into `s` and returns the picture.
+fn place<T: Clone + Default>(s: &mut Value, cells: &[Grid<T>], links: &[Option<usize>], cw: usize, ch: usize) -> Grid<T>
 where
     Grid<T>: Cells<T>,
 {
@@ -118,14 +119,29 @@ where
         }
         r
     };
-    let cols = rows.iter().map(|r| r.2).max().unwrap_or(1).max(1);
+    let mut k = 0;
+    let mut cols = 1;
+    for (_, _, n) in &rows {
+        cols = cols.max((k..k + n).filter(|&j| links.get(j).copied().flatten().is_none()).count());
+        k += n;
+    }
     let mut out = Grid::<T>::blank(cols * cw, rows.len().max(1) * ch);
+    let mut rects: Vec<Value> = vec![];
     let mut k = 0;
     for (row, (anim, set, n)) in rows.iter().enumerate() {
+        let mut col = 0;
         for i in 0..*n {
-            let c = &cells[k];
-            out.blit(c, i * cw, row * ch);
-            s["animations"][anim]["facings"][set][i]["rect"] = json!({ "x": i * cw, "y": row * ch, "w": c.w(), "h": c.h() });
+            let rect = match links.get(k).copied().flatten() {
+                Some(j) if j < rects.len() => rects[j].clone(),
+                _ => {
+                    let c = &cells[k];
+                    out.blit(c, col * cw, row * ch);
+                    col += 1;
+                    json!({ "x": (col - 1) * cw, "y": row * ch, "w": c.w(), "h": c.h() })
+                }
+            };
+            s["animations"][anim]["facings"][set][i]["rect"] = rect.clone();
+            rects.push(rect);
             k += 1;
         }
     }
@@ -184,11 +200,12 @@ impl From<GridOf<u8>> for Pens {
 
 fn place_pens(s: &mut Value, cells: &[Pens], cw: usize, ch: usize) -> Pens {
     let g: Vec<GridOf<u8>> = cells.iter().map(GridOf::from_pens).collect();
-    place(s, &g, cw, ch).into()
+    place(s, &g, &vec![None; g.len()], cw, ch).into()
 }
 
-/// Write the sprite's picture again as the editor's grid, each frame its own cell (a frame
-/// used twice gets a copy), and mark the layout as the editor's. Colours are kept as the
+/// Write the sprite's picture again as the editor's grid, a cell for each frame (frames
+/// that share a place in the picture are linked, and keep sharing one), and mark the layout
+/// as the editor's. Colours are kept as the
 /// picture has them. A picture that's cropped or scaled is turned into its shades first.
 pub fn relayout(p: &Project, id: &str) -> Result<Project, String> {
     let s = assets::find(p, Kind::Sprite, id).ok_or("The sprite is gone.")?;
@@ -201,9 +218,13 @@ pub fn relayout(p: &Project, id: &str) -> Result<Project, String> {
     let img = gc_studio::image::decode_png(p.files.get(&src).ok_or("The picture is missing.")?)?;
     let mut v = s.v.clone();
     let mut cells = vec![];
+    let mut links = vec![];
+    let mut seen: Vec<(usize, usize, usize, usize)> = vec![];
     let (mut cw, mut ch) = (1, 1);
     for (anim, set, i) in order(&v) {
         let (x, y, w, h) = assets::frame_rect(&v["animations"][&anim]["facings"][&set][i], None);
+        links.push(seen.iter().position(|r| *r == (x, y, w, h)));
+        seen.push((x, y, w, h));
         let mut c = GridOf::<[u8; 4]>::blank(w, h);
         for yy in 0..h {
             for xx in 0..w {
@@ -216,7 +237,7 @@ pub fn relayout(p: &Project, id: &str) -> Result<Project, String> {
         ch = ch.max(h);
         cells.push(c);
     }
-    let out = place(&mut v, &cells, cw, ch);
+    let out = place(&mut v, &cells, &links, cw, ch);
     v["layout"] = json!("frames");
     let rgba = Rgba { w: out.w, h: out.h, px: out.px };
     Ok(p.with_file(&src, Some(gc_studio::image::encode_rgba(&rgba))).with_json(&s.path, &v))
@@ -278,6 +299,196 @@ pub fn add_frame(p: &Project, id: &str, anim: &str, set: &str, after: usize, cop
     }
     let p = p.with_file(&src, Some(gc_studio::image::encode_rgba(&out)));
     let p = assets::update_frames(&p, id, anim, set, |v| v.insert(after + 1, nf));
+    relayout(&p, id)
+}
+
+/// For each frame of a set, the earlier frame of the set it's linked to (shares its place in
+/// the picture with), if any.
+pub fn links(s: &Value, anim: &str, set: &str) -> Vec<Option<usize>> {
+    links_of(&assets::frames(s, anim, set))
+}
+
+/// The same, for a set's frames.
+pub fn links_of(fr: &[Value]) -> Vec<Option<usize>> {
+    let r: Vec<_> = fr.iter().map(|f| assets::frame_rect(f, None)).collect();
+    (0..fr.len()).map(|i| (0..i).find(|&j| r[j] == r[i])).collect()
+}
+
+/// Copy a rect of the sprite's picture (or blank, or flipped left to right) into a new
+/// column on its right; returns the project and the new rect. The layout is redone after.
+fn fresh_cell(p: &Project, id: &str, rect: (usize, usize, usize, usize), fill: Fill) -> Result<(Project, Value), String> {
+    let s = assets::find(p, Kind::Sprite, id).ok_or("The sprite is gone.")?;
+    let src = s.source().to_owned();
+    let img = gc_studio::image::decode_png(p.files.get(&src).ok_or("The picture is missing.")?)?;
+    let (fx, fy, fw, fh) = rect;
+    let (w, h) = (img.w + fw, img.h.max(fh));
+    let mut out = Rgba { w, h, px: vec![[0, 0, 0, 0]; w * h] };
+    for y in 0..img.h {
+        for x in 0..img.w {
+            out.px[y * w + x] = img.px[y * img.w + x];
+        }
+    }
+    if fill != Fill::Blank {
+        for y in 0..fh {
+            for x in 0..fw {
+                let sx = if fill == Fill::Flipped { fx + fw - 1 - x } else { fx + x };
+                if sx < img.w && fy + y < img.h {
+                    out.px[y * w + img.w + x] = img.px[(fy + y) * img.w + sx];
+                }
+            }
+        }
+    }
+    Ok((p.with_file(&src, Some(gc_studio::image::encode_rgba(&out))), json!({ "x": img.w, "y": 0, "w": fw, "h": fh })))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fill {
+    Blank,
+    Copy,
+    Flipped,
+}
+
+fn owned(p: &Project, id: &str) -> Result<Value, String> {
+    let s = assets::find(p, Kind::Sprite, id).ok_or("The sprite is gone.")?;
+    if !is_owned(&s.v) {
+        return Err("Tidy the picture first, so the editor can give frames their own place in it.".into());
+    }
+    Ok(s.v)
+}
+
+/// Give frame `i` its own cell, a copy of the one it shares (owned pictures).
+pub fn unlink(p: &Project, id: &str, anim: &str, set: &str, i: usize) -> Result<Project, String> {
+    let s = owned(p, id)?;
+    let f = assets::frames(&s, anim, set).get(i).cloned().ok_or("No such frame.")?;
+    let (p, rect) = fresh_cell(p, id, assets::frame_rect(&f, None), Fill::Copy)?;
+    relayout(&assets::update_frames(&p, id, anim, set, |v| v[i]["rect"] = rect), id)
+}
+
+/// Give every frame of an animation that shares its place in the picture with a frame of
+/// another animation or facing its own copy (after a new animation or facing is made from
+/// existing frames). Links within one facing stay.
+pub fn separate(p: &Project, id: &str, anim: &str) -> Project {
+    let Ok(s) = owned(p, id) else { return p.clone() };
+    let mut p = p.clone();
+    for set in assets::sets_of(&s["animations"][anim]) {
+        let n = assets::frames(&s, anim, &set).len();
+        for i in 0..n {
+            let Some(cur) = assets::find(&p, Kind::Sprite, id) else { return p };
+            let r = assets::frame_rect(&assets::frames(&cur.v, anim, &set)[i], None);
+            let shared = order(&cur.v).iter().any(|(a, st, j)| (a != anim || st != &set) && assets::frame_rect(&cur.v["animations"][a]["facings"][st][*j], None) == r);
+            let earlier_here = links(&cur.v, anim, &set)[i].is_some();
+            if shared && !earlier_here {
+                // The first frame of this facing's group: give it a copy, and its links follow.
+                let followers: Vec<usize> = (i + 1..n).filter(|&k| assets::frame_rect(&assets::frames(&cur.v, anim, &set)[k], None) == r).collect();
+                if let Ok((np, rect)) = fresh_cell(&p, id, r, Fill::Copy) {
+                    p = assets::update_frames(&np, id, anim, &set, |v| {
+                        for k in std::iter::once(i).chain(followers) {
+                            v[k]["rect"] = rect.clone();
+                        }
+                    });
+                }
+            }
+        }
+    }
+    relayout(&p, id).unwrap_or(p)
+}
+
+/// Move frame `from` to before position `to` (0..=the number of frames).
+pub fn move_to(p: &Project, id: &str, anim: &str, set: &str, from: usize, to: usize) -> Project {
+    edit_frames(p, id, anim, set, |v| {
+        if from < v.len() && to <= v.len() {
+            let f = v.remove(from);
+            v.insert(if to > from { to - 1 } else { to }, f);
+        }
+    })
+}
+
+/// Where frame `from` ends up when moved before `to`.
+pub fn landing(from: usize, to: usize) -> usize {
+    if to > from { to - 1 } else { to }
+}
+
+/// Put a copy of frame `from` before position `to`: linked (sharing its place in the
+/// picture, so drawing on one draws on both) or its own copy (owned pictures; elsewhere a
+/// copy is linked).
+pub fn copy_to(p: &Project, id: &str, anim: &str, set: &str, from: usize, to: usize, linked: bool) -> Result<Project, String> {
+    let s = assets::find(p, Kind::Sprite, id).ok_or("The sprite is gone.")?;
+    let fr = assets::frames(&s.v, anim, set);
+    let mut f = fr.get(from).cloned().ok_or("No such frame.")?;
+    if fr.len() >= assets::MAX_FRAMES {
+        return Err(format!("An animation has at most {} frames.", assets::MAX_FRAMES));
+    }
+    let to = to.min(fr.len());
+    if linked || !is_owned(&s.v) {
+        return Ok(edit_frames(p, id, anim, set, |v| v.insert(to, f)));
+    }
+    let (p, rect) = fresh_cell(p, id, assets::frame_rect(&f, None), Fill::Copy)?;
+    f["rect"] = rect;
+    if let Some(o) = f.as_object_mut() {
+        o.remove("events");
+    }
+    relayout(&assets::update_frames(&p, id, anim, set, |v| v.insert(to, f)), id)
+}
+
+/// Set how long each of these frames lasts.
+pub fn set_durations(p: &Project, id: &str, anim: &str, set: &str, frames: &[usize], ticks: i64) -> Project {
+    assets::update_frames(p, id, anim, set, |v| {
+        for &i in frames {
+            if let Some(f) = v.get_mut(i) {
+                f["duration"] = json!(ticks.clamp(1, 255));
+            }
+        }
+    })
+}
+
+/// Make an animation's left facing from its right: each frame flipped, as its own copy to
+/// change (for art that isn't symmetrical).
+pub fn make_left(p: &Project, id: &str, anim: &str) -> Result<Project, String> {
+    let s = owned(p, id)?;
+    let side = assets::frames(&s, anim, "side");
+    if side.is_empty() {
+        return Err("It needs a right facing first: choose Down, up and right or Right in Facing.".into());
+    }
+    let mut p = p.clone();
+    let mut left = vec![];
+    for f in &side {
+        let r = assets::frame_rect(f, None);
+        let (np, rect) = fresh_cell(&p, id, r, Fill::Flipped)?;
+        p = np;
+        let mut g = f.clone();
+        g["rect"] = rect;
+        let ox = g["origin"]["x"].as_i64().unwrap_or(0);
+        g["origin"]["x"] = json!(r.2 as i64 - 1 - ox);
+        left.push(g);
+    }
+    let p = assets::update(&p, Kind::Sprite, id, |s| s["animations"][anim]["facings"]["left"] = Value::Array(left));
+    relayout(&p, id)
+}
+
+/// Start a facing as a copy of another's frames (each its own copy to change).
+pub fn copy_facing(p: &Project, id: &str, anim: &str, from: &str, to: &str) -> Result<Project, String> {
+    let s = owned(p, id)?;
+    let src = assets::frames(&s, anim, from);
+    if src.is_empty() || from == to {
+        return Ok(p.clone());
+    }
+    let mut p = p.clone();
+    let mut out = vec![];
+    let ls = links(&s, anim, from);
+    for (k, f) in src.iter().enumerate() {
+        let mut g = f.clone();
+        match ls[k] {
+            // Links within the facing stay links in the copy.
+            Some(j) => g["rect"] = out.get(j).map_or(Value::Null, |o: &Value| o["rect"].clone()),
+            None => {
+                let (np, rect) = fresh_cell(&p, id, assets::frame_rect(f, None), Fill::Copy)?;
+                p = np;
+                g["rect"] = rect;
+            }
+        }
+        out.push(g);
+    }
+    let p = assets::update(&p, Kind::Sprite, id, |s| s["animations"][anim]["facings"][to] = Value::Array(out));
     relayout(&p, id)
 }
 
@@ -416,5 +627,91 @@ mod tests {
         assert_eq!(look(&p, &after.v), was, "every frame looks the same");
         assert_ne!(crate::images::convert_pens(&p, &after.v).unwrap(), pens, "laid out again");
         build(&p);
+    }
+
+    /// The pens of each frame of a set.
+    fn looks(p: &Project, id: &str, anim: &str, set: &str) -> Vec<Pens> {
+        let s = assets::find(p, Kind::Sprite, id).unwrap().v;
+        let pens = crate::images::convert_pens(p, &s).unwrap();
+        assets::frames(&s, anim, set)
+            .iter()
+            .map(|f| {
+                let r = assets::frame_rect(f, None);
+                pens.crop(r.0, r.1, r.2, r.3)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn frames_are_moved_copied_linked_and_timed() {
+        let (p, id) = new_sprite(&example(), "Bat", 8, 8, NewKind::Character, true).unwrap();
+        let walk = looks(&p, &id, "walk", "side");
+        // Moved: the first to the end, then back.
+        let q = move_to(&p, &id, "walk", "side", 0, 4);
+        assert_eq!(looks(&q, &id, "walk", "side"), [walk[1].clone(), walk[2].clone(), walk[3].clone(), walk[0].clone()]);
+        assert_eq!(landing(0, 4), 3);
+        let q = move_to(&q, &id, "walk", "side", 3, 0);
+        assert_eq!(looks(&q, &id, "walk", "side"), walk);
+        // A linked copy of the second frame at the end shares its cell; drawing on it draws
+        // on both. An unlinked copy doesn't.
+        let q = copy_to(&p, &id, "walk", "side", 1, 4, true).unwrap();
+        let s = assets::find(&q, Kind::Sprite, &id).unwrap().v;
+        assert_eq!(links(&s, "walk", "side"), [None, None, None, None, Some(1)]);
+        let width = |q: &Project| crate::images::convert_pens(q, &assets::find(q, Kind::Sprite, &id).unwrap().v).unwrap().w;
+        assert_eq!(width(&q), width(&p), "no new cell");
+        let r = assets::frame_rect(&assets::frames(&s, "walk", "side")[4], None);
+        let mut pens = crate::images::convert_pens(&q, &s).unwrap();
+        pens.px[r.1 * pens.w + r.0] = 3;
+        let q = crate::paint::save(&q, Kind::Sprite, &id, &pens).unwrap();
+        let l = looks(&q, &id, "walk", "side");
+        assert_eq!((l[1].at(0, 0), l[4].at(0, 0)), (3, 3));
+        // Still linked after the layout is redone (a frame moved), and unlinked on request.
+        let q = move_to(&q, &id, "walk", "side", 0, 2);
+        let s = assets::find(&q, Kind::Sprite, &id).unwrap().v;
+        assert_eq!(links(&s, "walk", "side"), [None, None, None, None, Some(0)]);
+        let q = unlink(&q, &id, "walk", "side", 4).unwrap();
+        assert_eq!(links(&assets::find(&q, Kind::Sprite, &id).unwrap().v, "walk", "side"), [None; 5]);
+        let c = copy_to(&p, &id, "walk", "side", 0, 1, false).unwrap();
+        assert_eq!(links(&assets::find(&c, Kind::Sprite, &id).unwrap().v, "walk", "side"), [None; 5]);
+        assert_eq!(width(&c), width(&p) + 8, "a cell of its own");
+        // Several frames timed at once.
+        let q = set_durations(&p, &id, "walk", "side", &[0, 2], 20);
+        let d: Vec<_> = assets::frames(&assets::find(&q, Kind::Sprite, &id).unwrap().v, "walk", "side").iter().map(|f| f["duration"].as_i64().unwrap()).collect();
+        assert_eq!(d, [20, 8, 20, 8]);
+        build(&q);
+    }
+
+    #[test]
+    fn facings_are_made_from_each_other() {
+        let (p, id) = new_sprite(&example(), "Bat", 8, 8, NewKind::Character, true).unwrap();
+        let side = looks(&p, &id, "walk", "side");
+        // Left from right: each frame flipped, its origin too, each its own copy.
+        let q = make_left(&p, &id, "walk").unwrap();
+        let s = assets::find(&q, Kind::Sprite, &id).unwrap().v;
+        assert_eq!(assets::sets_of(&s["animations"]["walk"]), ["down", "up", "side", "left"]);
+        let left = looks(&q, &id, "walk", "left");
+        for (l, r) in left.iter().zip(&side) {
+            let mut flipped = r.clone();
+            crate::paint::mirror(&mut flipped, (0, 0, 8, 8), true);
+            assert_eq!(*l, flipped);
+        }
+        assert_eq!(assets::frames(&s, "walk", "left")[0]["origin"], json!({ "x": 3, "y": 7 }), "4 from the left is 3 from the right");
+        build(&q);
+        // Up started as a copy of down: the same pictures, in cells of their own.
+        let q = copy_facing(&p, &id, "walk", "down", "up").unwrap();
+        assert_eq!(looks(&q, &id, "walk", "up"), looks(&p, &id, "walk", "down"));
+        let s = assets::find(&q, Kind::Sprite, &id).unwrap().v;
+        let rd = assets::frame_rect(&assets::frames(&s, "walk", "down")[0], None);
+        let ru = assets::frame_rect(&assets::frames(&s, "walk", "up")[0], None);
+        assert_ne!(rd, ru);
+        // A new facing made by Facing shares nothing with the frames it came from.
+        let q = separate(&crate::assets::set_layout(&p, &id, "idle", crate::assets::Layout::Side, true), &id, "idle");
+        let s = assets::find(&q, Kind::Sprite, &id).unwrap().v;
+        let rs = assets::frame_rect(&assets::frames(&s, "idle", "side")[0], None);
+        let rl = assets::frame_rect(&assets::frames(&s, "idle", "left")[0], None);
+        assert_ne!(rs, rl);
+        assert_eq!(looks(&q, &id, "idle", "left"), looks(&q, &id, "idle", "side"));
+        // Pictures the editor doesn't own are refused.
+        assert!(make_left(&example(), "sp_hero", "walk").is_err());
     }
 }

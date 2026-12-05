@@ -109,6 +109,7 @@ crates/gc-editor
 | 15 | The new drawing tools (phase 10, milestone 3; `ux-plan.md` §3.6): eraser, ellipse, filled shapes, brush sizes, the pixel-perfect pencil, dithering, mirrored drawing, rotate, outline, replace a shade | done |
 | 16 | Animated areas (phase 10, milestone 4; `ux-plan.md` §4.4): Animate this area, an area's frames drawn over the background with its timeline (add, delete, reorder, durations, playing), every scene using the background or one scene, the scene canvas playing them, the actor slots and DMA cost | done |
 | 17 | The sprite workspace (phase 10, milestone 5; `ux-plan.md` §3.3-3.5): New sprite (sizes, Character, Object or Projectile, the figure to draw over) opening ready to draw, Draw and Animate, pictures laid out by the editor (Tidy the picture for imported ones), + Frame, the origin and hitbox dragged on the canvas, the player's sprite in Game settings | done |
+| 18 | The sprite timeline (phase 10, milestone 6; `ux-plan.md` §3.5): drag to move, Alt-drag to copy, Alt-Shift-drag for a linked copy (shown "= n", one picture), a right edge dragged to time a frame or every frame picked (Shift- or Ctrl-click), Unlink; Make left from right and starting a facing as a copy of another | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -201,6 +202,19 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   only) drags the origin (the hitbox moves with it), the hitbox (inside it) or its size (its
   corner, a handle); each drag is one undo step. **Game settings** chooses the player's
   sprite.
+- **The timeline** (a sprite's frames, each as wide as it lasts): click to pick a frame,
+  Shift- or Ctrl-click to pick several; drag one to move it (a gold line shows where it
+  lands), **Alt-drag** to copy it (a picture of its own in pictures the editor lays out),
+  **Alt-Shift-drag** to put a linked copy: the same place in the picture, so drawing on one
+  draws on both, marked "= n" with a gold line (the walk's middle step used twice). Drag a
+  frame's right edge to set how long it lasts (4 pixels a tick); with several picked, all of
+  them. A linked frame's inspector says so and offers **Unlink**. Frames that share a place
+  stay linked when the editor lays the picture out again; a new animation or facing made from
+  existing frames gets copies of its own. **Make left from right** (an animation facing
+  right, mirrored for left) adds a left facing of its own, each right frame flipped with its
+  origin; **Start ... as a copy of** another facing copies that facing's frames into this
+  one (links kept). The picture to pick cells from is shown only for pictures the editor
+  doesn't lay out.
 - **Sprites** (left): import a PNG sheet (asked for the frame size; every cell
   with something drawn becomes a frame of `idle`) or an Aseprite file (tags become animations;
   `walk_down`, `walk_up` and `walk_side` make one `walk` with three facings; durations are
@@ -391,7 +405,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   facing right, its walk frames changing. `src/sprites.rs`: a new Character's rows and
   origins, the figure's steps, frames added (copied and blank) and deleted with the picture
   laid out again and back as it was, Objects and Projectiles, and the example's hero tidied
-  with every frame the same; each builds.
+  with every frame the same; each builds. Another makes a four-frame walk by dragging
+  alone: a Projectile's two frames renamed `walk`, the step Alt-dragged to the end (a copy
+  of its own, drawn as the other step), the standing frame Alt-Shift-dragged to the end
+  (linked: drawing on it draws on both), the other step dragged to the front and back, and
+  all four picked and timed by one frame's edge; it builds. `src/sprites.rs` also covers
+  moving, linked and own copies (kept linked through a new layout, unlinked), timing several
+  frames, Make left from right (flipped, origins mirrored), a facing copied from another, and
+  a new facing sharing nothing with its source.
   `tests/areas.rs`: an area made from the Room's background with Animate this area, its two
   frames drawn (one undone and redone), a second area played only in the Room; in Play the
   first flickers on the console in the Room and in the Garden (given the same background)
