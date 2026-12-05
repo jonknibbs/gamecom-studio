@@ -358,7 +358,8 @@ check_keys:
 ; place of bank $21 while it works. The rest of the engine reaches it only through these,
 ; which must stay below $6000: each maps the text bank at MMU3, calls, and maps back what was
 ; there. Text code may call only engine routines below $6000 too (vm_pop, vm_push, udiv,
-; bg_blit), and read no tables in bank $21. crates/gc-studio/tests/text.rs checks both.
+; bg_blit, kept just below, before text_deps_end), and read no tables in bank $21.
+; crates/gc-studio/tests/text.rs checks both.
 tx_show_text:
         farcall show_text
         ret
@@ -384,6 +385,173 @@ tx_number_tick:
         farcall number_tick
         ret
 tx_end:
+
+; ---------------------------------------------------------------- what the text bank calls
+; These, and everything they call, sit between tx_end and text_deps_end, below $6000, so they
+; stay mapped while the text bank is (pal_fx is further up). tests/text.rs checks that every
+; call out of text.s lands before text_deps_end.
+
+; The script stack (vm.s's threads).
+; Push rr0 on the thread's stack (dropped if it is full).
+vm_push:
+        mov r4, T_SP(rr14)
+        cmp r4, #STACK_DEPTH
+        br nc, .full
+        call stack_slot
+        movw @rr8, rr0
+        inc r4
+        mov T_SP(rr14), r4
+.full:  ret
+
+; Pop into rr0 (0 if the stack is empty).
+vm_pop: mov r4, T_SP(rr14)
+        cmp r4, #0
+        br z, .empty
+        dec r4
+        mov T_SP(rr14), r4
+        call stack_slot
+        movw rr0, @rr8
+        ret
+.empty: movw rr0, #0
+        ret
+
+; rr8 = the address of stack slot r4.
+stack_slot:
+        movw rr8, rr14
+        addw rr8, #T_STACK
+        add r9, r4
+        adc r8, #0
+        add r9, r4
+        adc r8, #0
+        ret
+
+; Unsigned rr0 / rr2: quotient in rr0, remainder in rr8 (rr2 = 0: rr0 = 0, rr8 = a).
+udiv:   movw rr8, #0
+        cmpw rr2, #0
+        br nz, .go
+        movw rr8, rr0
+        movw rr0, #0
+        ret
+.go:    mov r4, #16
+.l:     sll r1                  ; shift the dividend's top bit into the remainder
+        rlc r0
+        rlc r9
+        rlc r8
+        cmpw rr8, rr2
+        br c, .n
+        subw rr8, rr2
+        inc r1                  ; quotient bit
+.n:     dbnz r4, .l
+        ret
+
+; Copy the background under screen rectangle r0 (x), r1 (y), r2 (w), r3 (h) to the page in
+; bl_page (DMVP), for the camera at cam_x, cam_y. The background is in 256x256 blocks, an
+; image bank each (bg_blocks, bg_cols across): a block's column is the world x's high byte,
+; and the x in it the low byte, the same down. So the rectangle goes in up to four pieces.
+; Uses r0-r4 and r7-r9.
+bg_blit:
+        mov bl_x, r0
+        mov bl_w, r2
+        mov bl_y0, r1
+        mov bl_h0, r3
+.xp:    mov r1, cam_x+1         ; the piece's world x
+        mov r0, cam_x
+        add r1, bl_x
+        adc r0, #0
+        mov bl_bx, r0
+        mov bl_lx, r1
+        mov r2, bl_w            ; its width: what is left, up to the block's edge
+        mov r4, r1
+        neg r4                  ; 256 - x (0: the whole block)
+        cmp r4, #0
+        br z, .wok
+        cmp r4, r2
+        br nc, .wok
+        mov r2, r4
+.wok:   mov bl_pw, r2
+        mov r0, bl_y0
+        mov bl_y, r0
+        mov r0, bl_h0
+        mov bl_h, r0
+.yp:    mov r1, cam_y+1         ; the piece's world y
+        mov r0, cam_y
+        add r1, bl_y
+        adc r0, #0
+        push r1
+        clr r8                  ; its block: bg_blocks[row * bg_cols + column]
+        mov r9, r0
+        mov r4, bg_cols
+        mult rr8, r4
+        mov r4, bl_bx
+        add r9, r4
+        adc r8, #0
+        movw rr2, bg_blocks
+        addw rr8, rr2
+        mov r4, @rr8
+        mov DMBR, r4
+        pop r1
+        mov DMX1, r1            ; DMA x is screen y, DMA y is screen x
+        mov r4, bl_lx
+        mov DMY1, r4
+        mov r2, bl_h            ; its height: what is left, up to the block's edge
+        mov r4, r1
+        neg r4
+        cmp r4, #0
+        br z, .hok
+        cmp r4, r2
+        br nc, .hok
+        mov r2, r4
+.hok:   mov r3, r2
+        dec r2
+        mov DMDX, r2
+        mov r4, bl_pw
+        dec r4
+        mov DMDY, r4
+        mov r4, bl_y
+        mov DMX2, r4
+        mov r4, bl_x
+        mov DMY2, r4
+        mov r4, #PALETTE
+        call pal_fx
+        mov DMPL, r4
+        mov r4, bl_page
+        mov DMVP, r4
+        push r3
+        mov r7, #DMC_OPAQUE
+        call dma_go
+        pop r3
+        mov r0, bl_y            ; the next piece down
+        add r0, r3
+        mov bl_y, r0
+        mov r0, bl_h
+        sub r0, r3
+        mov bl_h, r0
+        cmp r0, #0
+        jmp nz, .yp
+        mov r2, bl_pw           ; the next piece across
+        mov r0, bl_x
+        add r0, r2
+        mov bl_x, r0
+        mov r0, bl_w
+        sub r0, r2
+        mov bl_w, r0
+        cmp r0, #0
+        jmp nz, .xp
+        ret
+
+; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the
+; DMA request may wake the halt.
+dma_go: di
+        mov IE0, #$80
+        clr IE1
+        mov DMC, r7
+        halt
+        bclr IR0, #7
+        mov IE1, #IE1_RUN
+        mov IE0, #IE0_RUN
+        ei
+        ret
+text_deps_end:
 
 ; ---------------------------------------------------------------- scenes
 ; rr2 -> the scene's far pointer. Its data there: its size (word: the bytes after it, at most
@@ -620,7 +788,9 @@ speed_steps:
         mov A_ACC(rr10), r0
         ret
 
-; One pixel of a scripted walk: across first, then up or down (16-bit positions).
+; One pixel of a scripted walk: across first, then up or down (16-bit positions). A walk
+; with F_COLLIDE moves as the player does (try_move) and ends where it is blocked, facing
+; the way it tried.
 step_one:
         mov r0, A_XH(rr10)
         mov r1, A_X(rr10)
@@ -629,14 +799,13 @@ step_one:
         cmpw rr0, rr2
         br z, .y
         br c, .right
-        decw rr0
+        mov r0, #$FF
         mov r4, #DIR_LEFT
         br .mx
-.right: incw rr0
+.right: mov r0, #1
         mov r4, #DIR_RIGHT
-.mx:    mov A_XH(rr10), r0
-        mov A_X(rr10), r1
-        br .moved
+.mx:    clr r1
+        br .go
 .y:     mov r0, A_YH(rr10)
         mov r1, A_Y(rr10)
         mov r2, A_TYH(rr10)
@@ -644,22 +813,55 @@ step_one:
         cmpw rr0, rr2
         br z, .there
         br c, .down
-        decw rr0
+        mov r1, #$FF
         mov r4, #DIR_UP
         br .my
-.down:  incw rr0
+.down:  mov r1, #1
         mov r4, #DIR_DOWN
-.my:    mov A_YH(rr10), r0
-        mov A_Y(rr10), r1
-.moved: mov r1, r4
+.my:    clr r0
+.go:    push r4
+        call step_by
+        pop r1                  ; the way it went
+        cmp r4, #0
+        br nz, .stop
         mov r0, #ANIM_WALK
         jmp auto_anim
-.there: mov r0, A_FLAGS(rr10)
-        and r0, #~F_MOVING & $FF
+.there: mov r1, A_DIR(rr10)
+.stop:  mov r0, A_FLAGS(rr10)
+        and r0, #~(F_MOVING | F_COLLIDE) & $FF
         mov A_FLAGS(rr10), r0
         mov r0, #ANIM_IDLE
-        mov r1, A_DIR(rr10)
         jmp auto_anim
+
+; Move the actor at rr10 by (r0, r1), each -1, 0 or 1: through try_move if its walk has
+; F_COLLIDE (the player counting as solid meanwhile), else straight there. r4 = 0 if it
+; moved. Uses r0-r4, r7-r9 and rr12.
+step_by:
+        mov r4, A_FLAGS(rr10)
+        bbs r4, #7, .try        ; F_COLLIDE
+        push r1
+        mov r4, r0
+        mov r0, A_XH(rr10)
+        mov r1, A_X(rr10)
+        call add_signed
+        mov A_XH(rr10), r0
+        mov A_X(rr10), r1
+        pop r4
+        mov r0, A_YH(rr10)
+        mov r1, A_Y(rr10)
+        call add_signed
+        mov A_YH(rr10), r0
+        mov A_Y(rr10), r1
+        clr r4
+        ret
+.try:   mov r4, actors          ; the player's flags (actor 0, A_FLAGS = 0)
+        push r4
+        or r4, #F_SOLID
+        mov actors, r4
+        call try_move
+        pop r0
+        mov actors, r0
+        ret
 
 ; When A (B in a platformer, where A jumps) is pressed and the player isn't locked, start
 ; the talk script of the actor the player faces (its hitbox overlaps the player's moved 4
@@ -2909,114 +3111,6 @@ rect_ptr:
 dest_page:
         mov r4, back_page
         sll r4
-        ret
-
-; Copy the background under screen rectangle r0 (x), r1 (y), r2 (w), r3 (h) to the page in
-; bl_page (DMVP), for the camera at cam_x, cam_y. The background is in 256x256 blocks, an
-; image bank each (bg_blocks, bg_cols across): a block's column is the world x's high byte,
-; and the x in it the low byte, the same down. So the rectangle goes in up to four pieces.
-; Uses r0-r4 and r7-r9.
-bg_blit:
-        mov bl_x, r0
-        mov bl_w, r2
-        mov bl_y0, r1
-        mov bl_h0, r3
-.xp:    mov r1, cam_x+1         ; the piece's world x
-        mov r0, cam_x
-        add r1, bl_x
-        adc r0, #0
-        mov bl_bx, r0
-        mov bl_lx, r1
-        mov r2, bl_w            ; its width: what is left, up to the block's edge
-        mov r4, r1
-        neg r4                  ; 256 - x (0: the whole block)
-        cmp r4, #0
-        br z, .wok
-        cmp r4, r2
-        br nc, .wok
-        mov r2, r4
-.wok:   mov bl_pw, r2
-        mov r0, bl_y0
-        mov bl_y, r0
-        mov r0, bl_h0
-        mov bl_h, r0
-.yp:    mov r1, cam_y+1         ; the piece's world y
-        mov r0, cam_y
-        add r1, bl_y
-        adc r0, #0
-        push r1
-        clr r8                  ; its block: bg_blocks[row * bg_cols + column]
-        mov r9, r0
-        mov r4, bg_cols
-        mult rr8, r4
-        mov r4, bl_bx
-        add r9, r4
-        adc r8, #0
-        movw rr2, bg_blocks
-        addw rr8, rr2
-        mov r4, @rr8
-        mov DMBR, r4
-        pop r1
-        mov DMX1, r1            ; DMA x is screen y, DMA y is screen x
-        mov r4, bl_lx
-        mov DMY1, r4
-        mov r2, bl_h            ; its height: what is left, up to the block's edge
-        mov r4, r1
-        neg r4
-        cmp r4, #0
-        br z, .hok
-        cmp r4, r2
-        br nc, .hok
-        mov r2, r4
-.hok:   mov r3, r2
-        dec r2
-        mov DMDX, r2
-        mov r4, bl_pw
-        dec r4
-        mov DMDY, r4
-        mov r4, bl_y
-        mov DMX2, r4
-        mov r4, bl_x
-        mov DMY2, r4
-        mov r4, #PALETTE
-        call pal_fx
-        mov DMPL, r4
-        mov r4, bl_page
-        mov DMVP, r4
-        push r3
-        mov r7, #DMC_OPAQUE
-        call dma_go
-        pop r3
-        mov r0, bl_y            ; the next piece down
-        add r0, r3
-        mov bl_y, r0
-        mov r0, bl_h
-        sub r0, r3
-        mov bl_h, r0
-        cmp r0, #0
-        jmp nz, .yp
-        mov r2, bl_pw           ; the next piece across
-        mov r0, bl_x
-        add r0, r2
-        mov bl_x, r0
-        mov r0, bl_w
-        sub r0, r2
-        mov bl_w, r0
-        cmp r0, #0
-        jmp nz, .xp
-        ret
-
-; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the
-; DMA request may wake the halt.
-dma_go: di
-        mov IE0, #$80
-        clr IE1
-        mov DMC, r7
-        halt
-        bclr IR0, #7
-        mov IE1, #IE1_RUN
-        mov IE0, #IE0_RUN
-        ei
         ret
 
         .include "vm.s"

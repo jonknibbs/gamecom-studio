@@ -305,59 +305,6 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
 
-; ---------------------------------------------------------------- stack
-; Push rr0 on the thread's stack (dropped if it is full).
-vm_push:
-        mov r4, T_SP(rr14)
-        cmp r4, #STACK_DEPTH
-        br nc, .full
-        call stack_slot
-        movw @rr8, rr0
-        inc r4
-        mov T_SP(rr14), r4
-.full:  ret
-
-; Pop into rr0 (0 if the stack is empty).
-vm_pop: mov r4, T_SP(rr14)
-        cmp r4, #0
-        br z, .empty
-        dec r4
-        mov T_SP(rr14), r4
-        call stack_slot
-        movw rr0, @rr8
-        ret
-.empty: movw rr0, #0
-        ret
-
-; rr8 = the address of stack slot r4.
-stack_slot:
-        movw rr8, rr14
-        addw rr8, #T_STACK
-        add r9, r4
-        adc r8, #0
-        add r9, r4
-        adc r8, #0
-        ret
-
-; Unsigned rr0 / rr2: quotient in rr0, remainder in rr8 (rr2 = 0: rr0 = 0, rr8 = a).
-udiv:   movw rr8, #0
-        cmpw rr2, #0
-        br nz, .go
-        movw rr8, rr0
-        movw rr0, #0
-        ret
-.go:    mov r4, #16
-.l:     sll r1                  ; shift the dividend's top bit into the remainder
-        rlc r0
-        rlc r9
-        rlc r8
-        cmpw rr8, rr2
-        br c, .n
-        subw rr8, rr2
-        inc r1                  ; quotient bit
-.n:     dbnz r4, .l
-        ret
-
 ; rr0 = the word operand at the PC.
 vm_word:
         mov r0, (rr12)+
@@ -751,6 +698,7 @@ op_amove:
         mov r0, A_FLAGS(rr10)
         bbc r0, #0, .gone       ; not active (no player in a point-and-click scene): it
                                 ; would never arrive, so don't wait for it
+        and r0, #~F_COLLIDE & $FF
         or r0, #F_MOVING
         mov A_FLAGS(rr10), r0
         br amove_wait
@@ -971,12 +919,15 @@ op_amovev:
         mov A_TY(rr10), r0
         mov r0, A_FLAGS(rr10)
         bbc r0, #0, .gone       ; not active: no walk, no wait
+        and r0, #~F_COLLIDE & $FF
         or r0, #F_MOVING
-        mov A_FLAGS(rr10), r0
-        mov r0, (rr12)+         ; 1: wait until it arrives
-        cmp r0, #0
-        jmp nz, amove_wait
+        mov r1, (rr12)+         ; bit 0: wait until it arrives; bit 1: stop at walls and
+        bbc r1, #1, .free       ;   solid actors (F_COLLIDE)
+        or r0, #F_COLLIDE
+.free:  mov A_FLAGS(rr10), r0
+        bbs r1, #0, .wait
         jmp vm_next
+.wait:  jmp amove_wait
 .gone:  addw rr12, #1            ; skip the wait operand
         jmp vm_next
 

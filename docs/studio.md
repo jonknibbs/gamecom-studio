@@ -163,8 +163,9 @@ compile time with the engine's 16-bit rules.
 |---|---|
 | engine values `scene` and `choice` | with the engine features they need |
 
-Scripted moves ignore collision in v0; an event that asks for `"collide": true` gets a
-warning. A script that plays an animation the actor's sprite doesn't have, waits for a
+A scripted move with `"collide": true` stops at solid cells, solid actors and the player
+(AMOVEV's bit 1); left out, it goes through them, as moves always did (the schema's default
+was `true`). A script that plays an animation the actor's sprite doesn't have, waits for a
 signal no frame sends, or a frame event that plays something other than a sound effect, is
 an error; so is `then` on an animation that isn't `once`.
 

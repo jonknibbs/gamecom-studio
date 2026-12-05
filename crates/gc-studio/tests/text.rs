@@ -130,7 +130,8 @@ fn the_compiler_checks_choices_and_positions() {
 
 /// The text bank (engine/text.s) runs at 6000 in place of bank $21, so the engine reaches it
 /// only through the tx_ routines, which must sit below $6000, and it may only call engine
-/// routines below $6000 too. Every call or jump out of text.s is checked against the build.
+/// routines below $6000 too: those it calls, and all they call, are grouped before
+/// text_deps_end. Every call or jump out of text.s is checked against the build.
 #[test]
 fn the_text_bank_reaches_only_what_stays_mapped() {
     let b = compiled(&project(r#"{ "id": "t1", "type": "text.show", "pages": ["Hi"] }"#));
@@ -142,6 +143,8 @@ fn the_text_bank_reaches_only_what_stays_mapped() {
     let text_bank = at("show_text").0;
     assert!(at("show_text").1 >= 0x6000, "the text bank runs at 6000");
     assert!(at("tx_end").1 < 0x6000, "the tx_ routines are below 6000: {:04X}", at("tx_end").1);
+    let deps_end = at("text_deps_end").1;
+    assert!(at("text_deps_end").0 != text_bank && deps_end <= 0x6000, "what text.s calls is below 6000: it ends at {deps_end:04X}");
     for irq in ["tick_irq", "smp_irq"] {
         let (bank, addr) = at(irq);
         assert!(bank != text_bank && addr < 0x6000, "{irq} at {bank}:{addr:04X}: the BIOS stubs map only MMU2, and MMU3 may hold the text bank");
@@ -157,6 +160,7 @@ fn the_text_bank_reaches_only_what_stays_mapped() {
         }
         let (bank, addr) = at(target);
         assert!(bank != text_bank && addr < 0x6000, "text.s calls {target} at {bank}:{addr:04X}, which isn't mapped while the text bank is");
+        assert!(addr < deps_end, "text.s calls {target}, which belongs before text_deps_end with what it calls");
         outside += 1;
     }
     assert!(outside >= 4, "the check sees text.s's calls out ({outside})");

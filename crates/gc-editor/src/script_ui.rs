@@ -599,7 +599,20 @@ impl Cx<'_> {
                             }
                         });
                     }
-                    ui.weak("Scripted moves go through walls for now.");
+                    let mut collide = e["collide"] == true;
+                    if ui
+                        .checkbox(&mut collide, "Stop at walls")
+                        .on_hover_text("Stop where a solid cell, a solid actor or the player is in the way. Off, it walks through them.")
+                        .changed()
+                    {
+                        self.set(id, "collide", |e| {
+                            if collide {
+                                e["collide"] = true.into();
+                            } else {
+                                e.as_object_mut().unwrap().remove("collide");
+                            }
+                        });
+                    }
                 }
             }
             "actor.face" => {

@@ -471,12 +471,8 @@ impl Sc<'_, '_, '_> {
             }
             "actor.move_to" | "actor.move_by" => {
                 let a = self.actor(&e.req("actor")?)?;
-                if e.opt_bool("collide", false)? {
-                    self.g.warnings.push(Diag {
-                        file: self.file.clone(),
-                        message: e.err("scripted moves ignore collision in engine v0"),
-                    });
-                }
+                // Left out, a move goes through walls, as moves always did.
+                let collide = e.opt_bool("collide", false)?;
                 if t == "actor.move_to" {
                     self.expr(&e.req("x")?)?;
                     self.expr(&e.req("y")?)?;
@@ -491,7 +487,8 @@ impl Sc<'_, '_, '_> {
                 }
                 self.op("AMOVEV", -2);
                 self.b(a);
-                self.b(if e.opt_bool("wait", true)? { "1" } else { "0" });
+                // Bit 0: wait until it arrives; bit 1: stop at walls and solid actors.
+                self.b((e.opt_bool("wait", true)? as u8 | (collide as u8) << 1).to_string());
             }
             "actor.set_position" => {
                 let a = self.actor(&e.req("actor")?)?;

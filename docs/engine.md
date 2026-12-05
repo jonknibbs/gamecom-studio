@@ -122,7 +122,7 @@ Actor layout, offsets in `ram.s`:
 
 | Off | Size | Field |
 |---|---|---|
-| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script, 5 gravity (a platformer's player, and its actors that walk by themselves), 6 a shmup's player |
+| 0 | 1 | flags: bit 0 active, 1 visible, 2 player-controlled, 3 solid, 4 walking for a script, 5 gravity (a platformer's player, and its actors that walk by themselves), 6 a shmup's player, 7 the script's walk stops at walls (`F_COLLIDE`) |
 | 1 | 1 | sprite id |
 | 2 | 2 | x of the hitbox's top-left: the pixel's low byte (the high byte is `A_XH`), then a fraction |
 | 4 | 2 | y, the same (`A_YH`) |
@@ -178,8 +178,9 @@ own assembled at `$6000`: the `tx_` routines in `engine.s` map it at MMU3 in pla
 `$21`, call into it and map `$21` back. MMU3 because MMU4 is unsafe for code (the BIOS's
 interrupt code maps its own banks there, Sound below) and the interrupt stubs leave MMU3
 alone. So the `tx_` routines, and every engine routine the text code calls (`vm_pop`,
-`vm_push`, `udiv`, `bg_blit`), must sit below `$6000`, and the text code reads no tables in
-bank `$21`; `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
+`vm_push`, `udiv`, `bg_blit`, and what they call), must sit below `$6000`: they are grouped
+right after the `tx_` routines, up to `text_deps_end`, so the engine's growth can't push
+them up. The text code reads no tables in bank `$21`; `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
 call out of `text.s` against the build, and that both interrupt handlers (`tick_irq`, and
 `smp_irq`, which lives in `engine.s` for this) sit below `$6000`. The compiler gives the text bank a new image bank's first memory
 bank after the pictures and recordings (data takes the other half); `demo.s` and
@@ -269,7 +270,11 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 - **Actor operands** are scene actor indexes (0 = the player) or `SELF` ($FF): the owner,
   or the player for scene scripts. Scene scripts' actor variables are the player's.
 - **Scripted walks** move at the actor's speed (ASPEED, AMOVET), or a pixel a tick if it
-  has none, x first, with the walk animation, ignoring collision. A walk for an inactive actor (the absent player of a point-and-click scene) does
+  has none, x first, with the walk animation. They go through everything, unless AMOVEV
+  asks them to collide (`F_COLLIDE`): then each pixel goes through `try_move`, as the
+  player's do, with the player counted as solid too, and the walk ends where it is blocked
+  (the actor facing the way it tried, idle, and a waiting thread going on). Blocked across,
+  it doesn't go on down. A walk for an inactive actor (the absent player of a point-and-click scene) does
   nothing and doesn't wait, and without a player, A talks to no one.
 
 | Op | Name | Operands | Effect |
@@ -297,7 +302,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 31 | CHOICE | string, cancel | prompt line plus 1-2 option lines; Up/Down/A or a tap; push the option's index. B picks the cancel index ($FF: B does nothing) |
 | 32, 33 | PICK, PUT | n | push a copy of the entry n below the top / pop, then store in the entry n below the top |
 | 34 | AGET | actor, property | push its origin x (0), origin y (1), facing (2), or 1 if visible (3) |
-| 35 | AMOVEV | actor, wait | pop y, x (origin): walk there; wait = 1: the thread waits until it arrives |
+| 35 | AMOVEV | actor, how | pop y, x (origin): walk there; bit 0 of how: the thread waits until it arrives; bit 1: stop at walls and solid actors (Scripted walks, above) |
 | 36 | APOSV | actor | pop y, x (origin): put it there |
 | 37 | AFACEA | actor, other | face the other actor: sideways if it is further across than up or down |
 | 38 | STARTA | actor, address | start a thread owned by that actor |

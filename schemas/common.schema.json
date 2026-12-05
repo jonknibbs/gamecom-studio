@@ -370,7 +370,7 @@
         "actor": { "$ref": "#/$defs/actorRef" },
         "x": { "$ref": "#/$defs/expr" },
         "y": { "$ref": "#/$defs/expr" },
-        "collide": { "description": "Stop at solid cells and actors.", "type": "boolean", "default": true },
+        "collide": { "description": "Stop at solid cells and actors (the player too).", "type": "boolean", "default": false },
         "wait": { "description": "Wait until the move ends.", "type": "boolean", "default": true }
       },
       "required": ["actor", "x", "y"]
@@ -380,7 +380,7 @@
         "actor": { "$ref": "#/$defs/actorRef" },
         "dx": { "$ref": "#/$defs/expr" },
         "dy": { "$ref": "#/$defs/expr" },
-        "collide": { "type": "boolean", "default": true },
+        "collide": { "type": "boolean", "default": false },
         "wait": { "type": "boolean", "default": true }
       },
       "required": ["actor", "dx", "dy"]

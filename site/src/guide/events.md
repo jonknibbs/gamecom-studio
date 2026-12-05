@@ -57,8 +57,8 @@ then. See [Variables and expressions](variables.md).
 
 | Event | What it does |
 |---|---|
-| Move to | Walks an actor to a place, x and y. **Wait until it arrives** holds the script until it gets there |
-| Move by | Walks an actor right and down by some pixels (negative for left and up) |
+| Move to | Walks an actor to a place, x and y. **Wait until it arrives** holds the script until it gets there. **Stop at walls** stops it where a wall, a solid actor or the player is in the way |
+| Move by | Walks an actor right and down by some pixels (negative for left and up). **Stop at walls** too |
 | Put at | Puts an actor somewhere at once |
 | Face | Turns an actor to a direction, or towards another actor |
 | Show | Shows a hidden actor |
@@ -71,7 +71,9 @@ then. See [Variables and expressions](variables.md).
 | Launch a projectile | Sends a sprite flying from an actor (see [Characters](actors.md#projectiles)) |
 | Remove | Takes an actor out of the scene and stops its scripts. Not the player |
 
-Scripted moves go through walls for now.
+A move walks across first, then up or down. Without **Stop at walls** it goes through
+anything in its way; with it, a move blocked on its way across stops there, without going
+on up or down.
 
 ## Scene
 

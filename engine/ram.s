@@ -81,6 +81,7 @@ F_SOLID = 8                     ; blocks other actors
 F_MOVING = 16                   ; walking to A_TX, A_TY for a script
 F_GRAVITY = 32                  ; falls (and the player jumps and climbs): platformers
 F_SHMUP = 64                    ; a shmup's player: flies eight ways facing one way, A fires
+F_COLLIDE = 128                 ; the scripted walk stops at solid cells and actors (AMOVEV)
 
 ; Collision grid cells
 CELL_SOLID = 1

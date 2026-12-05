@@ -155,7 +155,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   stop the music, play a sound effect (from `music/` and `sounds/`). Save: save the game, load
   the save, if there's a save (then and else), erase the save, show the password, enter a
   password (then if it's right, else). Variable dropdowns end with
-  "+ New variable" (or flag), named right there. Show text has **Where** (the bottom or the top of the screen); Go to a scene has a **Transition** (a cut, a fade through black or a white flash); Shake the screen has ticks and pixels; When a button is pressed has a button and its own events under Do (Forget a button undoes it); Ask for a number has a question, From and To and the variable it goes in; Ask a question has 2-4 answers (**+ Answer**, **Remove**; three or four share lines, so each is checked against 13 characters). Text checks each box as the build does;
+  "+ New variable" (or flag), named right there. Move to and Move by have **Stop at walls**; Show text has **Where** (the bottom or the top of the screen); Go to a scene has a **Transition** (a cut, a fade through black or a white flash); Shake the screen has ticks and pixels; When a button is pressed has a button and its own events under Do (Forget a button undoes it); Ask for a number has a question, From and To and the variable it goes in; Ask a question has 2-4 answers (**+ Answer**, **Remove**; three or four share lines, so each is checked against 13 characters). Text checks each box as the build does;
   `{$id}` prints a variable.
 - **Expressions**: numbers, names, `+ - * / %`, `== != < <= > >=`, `and or not` (or `&& || !`),
   `min(a, b) max(a, b) abs(a) rnd(n)`, `true false`, and actors' `x y direction visible`

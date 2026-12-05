@@ -864,3 +864,33 @@ fn a_scene_change_fades_and_the_screen_shakes() {
         panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
     }
 }
+
+#[test]
+fn a_scripted_move_stops_at_walls_when_ticked() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h, 146.0, 60.0);
+    h.get_all_by_label("+ Event").last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label("+ Event").last().unwrap().click();
+    h.run();
+    h.get_all_by_label("Actors").last().unwrap().click(); // the menu's, not the form's
+    h.run();
+    h.get_by_label("Move to").click();
+    h.run();
+    let n = talk_script(&h).len() - 1;
+    assert_eq!(talk_script(&h)[n]["type"], "actor.move_to");
+    assert!(talk_script(&h)[n].get("collide").is_none(), "through walls, unless ticked");
+    press_label(&mut h, "Stop at walls");
+    assert_eq!(talk_script(&h)[n]["collide"], true);
+    assert!(h.query_by_label_contains(", stopping at walls").is_some(), "the summary says so");
+    shot(&mut h, "14-stop-at-walls");
+    press_label(&mut h, "Stop at walls");
+    assert!(talk_script(&h)[n].get("collide").is_none(), "unticked, the key goes");
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    if let Err(f) = gc_studio::build(&files) {
+        panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
+    }
+}

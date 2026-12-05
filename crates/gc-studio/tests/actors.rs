@@ -115,6 +115,16 @@ impl Console {
         Some(c)
     }
 
+    /// Under the studio's open BIOS, which starts the game at once: never skipped.
+    fn open(b: &Build) -> Console {
+        let img = gc_studio::bios::images();
+        let mut sys = gc_core::System::new(gc_core::Bios::from_bytes(&img.internal, &img.kernel).unwrap());
+        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+        let mut c = Console { sys, map: gc_studio::json::parse(&b.map).unwrap() };
+        c.frames(30);
+        c
+    }
+
     fn frames(&mut self, n: u32) {
         for _ in 0..n {
             self.sys.run_frame();
@@ -482,4 +492,51 @@ fn movement_hits_and_launches_are_checked() {
     };
     assert_eq!(after("OP_AMOVET", 4), "OP_AMOVET 1 2 $0080", "follow at the default half a pixel a tick");
     assert_eq!(after("OP_AHIT", 5), "OP_AHIT 1 8 3 g_hit_a", "group 3, hit by the player and group 1");
+}
+
+#[test]
+fn scripted_moves_stop_at_walls_and_solid_actors() {
+    // Four walkers head right from x 20 to 180: on row 2 into a wall (column 12, x 96), on
+    // row 4 into the same wall without collide, at y 60 into a solid block at x 100, and at
+    // y 100 into the player at x 100. Each sets a variable once its walk is over.
+    let mut rows = open_rows();
+    rows[2] = format!("{}#{}", ".".repeat(12), ".".repeat(12));
+    rows[4] = rows[2].clone();
+    let walk = |id: &str, y: i32, ev: &str, var: &str| {
+        format!(
+            r#""{id}": {{ "name": "{id}", "sprite": "sp_box", "x": 20, "y": {y}, "solid": false,
+                 "scripts": {{ "init": [{ev}, {{ "id": "{id}_d", "type": "var.set", "var": "{var}", "value": 1 }}] }} }}"#
+        )
+    };
+    let to = |id: &str, y: i32, collide: bool| format!(r#"{{ "id": "{id}_m", "type": "actor.move_to", "actor": "$self", "x": 180, "y": {y}, "collide": {collide} }}"#);
+    let actors = [
+        walk("a_wall", 16, &to("a_wall", 16, true), "v_hits"),
+        walk("a_ghost", 32, &to("a_ghost", 32, false), "v_ouch"),
+        walk("a_bump", 60, r#"{ "id": "a_bump_m", "type": "actor.move_by", "actor": "$self", "dx": 160, "dy": 0, "collide": true }"#, "v_a"),
+        walk("a_meet", 100, &to("a_meet", 100, true), "v_b"),
+        r#""a_block": { "name": "Block", "sprite": "sp_box", "x": 100, "y": 60 }"#.to_owned(),
+    ]
+    .join(",
+");
+    let mut f = project("topdown", &rows, (100, 100), &actors, "");
+    let vars = r#""v_a": { "name": "a", "kind": "number" }, "v_b": { "name": "b", "kind": "number" },"#;
+    let pj = String::from_utf8(f.0["project.json"].clone()).unwrap().replace(r#""variables": {"#, &format!(r#""variables": {{ {vars}"#));
+    f.0.insert("project.json".into(), pj.into_bytes());
+    let b = compiled(&f);
+    assert!(b.warnings.is_empty(), "collide is no longer warned about: {:?}", b.warnings);
+    let mut c = Console::open(&b);
+    c.frames(240);
+    assert_eq!(c.pos(1), (88, 16), "stopped at the wall, its hitbox touching it");
+    assert_eq!(c.pos(2), (180, 32), "without collide, through it");
+    assert_eq!(c.pos(3), (92, 60), "stopped at the solid block");
+    assert_eq!(c.pos(4), (92, 100), "stopped at the player");
+    assert_eq!(c.pos(0), (100, 100), "who stays put");
+    for (i, var) in [(1, "v_hits"), (2, "v_ouch"), (3, "v_a"), (4, "v_b")] {
+        assert_eq!(c.var(var), 1, "walker {i}'s script went on once its walk was over");
+        assert_eq!(c.actor(i, FLAGS) & 0x90, 0, "walker {i} is walking no more");
+        assert_eq!(c.actor(i, DIR), 2, "walker {i} faces right, the way it tried");
+    }
+    let at = c.pos(1);
+    c.frames(30);
+    assert_eq!(c.pos(1), at, "and it stays");
 }

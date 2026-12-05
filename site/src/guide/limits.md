@@ -36,10 +36,3 @@ hover over it to see what it holds.
 | Numbers | -32768 to 32767, whole |
 
 When something doesn't fit, the build says what and where, in the list of problems.
-
-## Not yet
-
-These are planned but the engine can't do them yet; using them is a build problem that says
-so:
-
-- Scripted moves that stop at walls (they go through them for now).

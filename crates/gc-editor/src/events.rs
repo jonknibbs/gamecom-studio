@@ -214,8 +214,11 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "var.random" => format!("{} = a random number from {} to {}", var("var"), x("min"), x("max")),
         "flag.set" => format!("{} = {}", var("flag"), if e["value"] == true { "on" } else { "off" }),
         "flag.toggle" => format!("Toggle {}", var("flag")),
-        "actor.move_to" => format!("Move {} to {}, {}", actor(), x("x"), x("y")),
-        "actor.move_by" => format!("Move {} by {}, {}", actor(), x("dx"), x("dy")),
+        "actor.move_to" | "actor.move_by" => {
+            let (what, a, b) = if ty == "actor.move_to" { ("to", "x", "y") } else { ("by", "dx", "dy") };
+            let walls = if e["collide"] == true { ", stopping at walls" } else { "" };
+            format!("Move {} {what} {}, {}{walls}", actor(), x(a), x(b))
+        }
         "actor.set_position" => format!("Put {} at {}, {}", actor(), x("x"), x("y")),
         "actor.face" => {
             // At the start of the line: "This actor faces down".
