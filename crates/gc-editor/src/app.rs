@@ -57,14 +57,24 @@ enum Dialog {
     NewProject(String),
     NewScene(String),
     NewScript(String),
-    /// New music (true) or a new sound effect (false), and its name.
-    NewSound(bool, String),
+    /// New music (true) or a new sound effect (false), its name, and (an effect) the preset.
+    NewSound(bool, String, usize),
+    /// Importing a MIDI file: the tracks for each channel, and what changes.
+    ImportMidi(Box<MidiImport>),
     /// A new background: its name, its size in screens across and down, and its shade.
     NewBackground(String, usize, usize, u8),
     /// New sprite: its name, size, kind and whether to start from the mannequin.
     NewSprite(NewSprite),
     /// Replacing the project would lose unsaved changes: ask first.
     Discard(Project, Option<PathBuf>),
+}
+
+/// A MIDI file being imported: its sources, the pick and the new music's name.
+pub struct MidiImport {
+    smf: crate::midi::Smf,
+    sources: Vec<crate::midi::Source>,
+    pick: crate::midi::Pick,
+    name: String,
 }
 
 /// What a dialog's button does once the dialog is closed.
@@ -117,6 +127,23 @@ pub struct App {
 }
 
 impl App {
+    /// Start importing a MIDI file: the dialog to pick its tracks, or why it can't be read.
+    pub fn import_midi(&mut self, file: &str, bytes: &[u8]) {
+        match crate::midi::read(bytes) {
+            Ok(smf) => {
+                let sources = crate::midi::sources(&smf);
+                if sources.is_empty() {
+                    self.note = format!("{file} has no notes.");
+                    return;
+                }
+                let pick = crate::midi::default_pick(&sources);
+                let stem = file.rsplit_once('.').map_or(file, |s| s.0).to_owned();
+                self.dialog = Some(Dialog::ImportMidi(Box::new(MidiImport { smf, sources, pick, name: stem })));
+            }
+            Err(e) => self.note = format!("Couldn't import {file}: {e}."),
+        }
+    }
+
     pub fn new(open: Option<PathBuf>) -> Self {
         let config = Config::load();
         let mut app = App {
@@ -802,7 +829,7 @@ impl App {
                 if ui.small_button(button).on_hover_text(hint).clicked() {
                     let n = music::all(self.project(), is_music).len() + 1;
                     let name = if is_music { format!("Music {n}") } else { format!("Sound {n}") };
-                    self.dialog = Some(Dialog::NewSound(is_music, name));
+                    self.dialog = Some(Dialog::NewSound(is_music, name, 0));
                 }
             });
             for s in music::all(self.project(), is_music) {
@@ -1025,16 +1052,87 @@ impl App {
                         }
                     });
                 }
-                Dialog::NewSound(is_music, name) => {
+                Dialog::NewSound(is_music, name, preset) => {
                     ui.heading(if *is_music { "New music" } else { "New sound effect" });
                     let l = ui.label("Its name:").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
+                    if !*is_music {
+                        ui.label("Start from:");
+                        ui.horizontal_wrapped(|ui| {
+                            for (k, p) in music::SOUND_PRESETS.iter().enumerate() {
+                                ui.selectable_value(preset, k, *p);
+                            }
+                        });
+                    }
                     ui.horizontal(|ui| {
                         if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            let (name, is_music) = (name.clone(), *is_music);
+                            let (name, is_music, preset) = (name.clone(), *is_music, music::SOUND_PRESETS[*preset]);
                             action = Some(Box::new(move |app: &mut App| {
-                                let (p, id) = if is_music { music::add_music(app.project(), &name) } else { music::add_sound(app.project(), &name) };
+                                let (p, id) = if is_music { music::add_music(app.project(), &name) } else { music::add_sound_preset(app.project(), &name, preset) };
+                                app.history.apply(p, None);
+                                app.go(View::Music(id));
+                            }));
+                        }
+                        if *is_music
+                            && ui.button("From a MIDI file...").on_hover_text("Import a tune from a MIDI file").clicked()
+                            && let Some(path) = rfd::FileDialog::new().set_title("A MIDI file").add_filter("MIDI", &["mid", "midi"]).pick_file()
+                        {
+                            let file = path.file_name().map_or("tune.mid".into(), |n| n.to_string_lossy().into_owned());
+                            match std::fs::read(&path) {
+                                Ok(bytes) => action = Some(Box::new(move |app: &mut App| app.import_midi(&file, &bytes))),
+                                Err(e) => {
+                                    let note = format!("Couldn't read {file}: {e}");
+                                    action = Some(Box::new(move |app: &mut App| app.note = note));
+                                }
+                            }
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::ImportMidi(m) => {
+                    ui.set_width(460.0);
+                    ui.heading("Import a MIDI file");
+                    let l = ui.label("The music's name:").id;
+                    ui.text_edit_singleline(&mut m.name).labelled_by(l);
+                    ui.add_space(4.0);
+                    let MidiImport { sources, pick, .. } = &mut **m;
+                    for (ch, slot) in [("Tone 1 plays", &mut pick.tone1), ("Tone 2 plays", &mut pick.tone2), ("Noise plays", &mut pick.noise)] {
+                        ui.horizontal(|ui| {
+                            let l = ui.label(ch).id;
+                            let shown = slot.and_then(|k| sources.get(k)).map_or("Nothing".to_owned(), |s| s.describe());
+                            egui::ComboBox::from_id_salt(("midi-pick", ch))
+                                .selected_text(shown)
+                                .width(300.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(slot, None, "Nothing");
+                                    for (k, s) in sources.iter().enumerate() {
+                                        ui.selectable_value(slot, Some(k), s.describe());
+                                    }
+                                })
+                                .response
+                                .labelled_by(l);
+                        });
+                    }
+                    let i = crate::midi::import(&m.smf, &m.sources, m.pick);
+                    ui.add_space(4.0);
+                    if i.changes.is_empty() {
+                        ui.label("It imports as it is.");
+                    } else {
+                        ui.label("What changes:");
+                        for c in &i.changes {
+                            ui.label(format!("• {c}"));
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(m.pick != crate::midi::Pick::default(), egui::Button::new("Import")).clicked() {
+                            let name = m.name.clone();
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id) = music::add_music(app.project(), &name);
+                                let v = crate::midi::music_file(&id, &name, &i);
+                                let p = music::update(&p, &id, |x| *x = v.clone());
                                 app.history.apply(p, None);
                                 app.go(View::Music(id));
                             }));

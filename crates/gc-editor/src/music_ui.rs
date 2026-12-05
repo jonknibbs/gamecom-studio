@@ -293,6 +293,12 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 ui.weak("Playing. Stop and Preview again to hear your changes.");
             }
         }
+        if ui.button("Export MIDI...").on_hover_text("A MIDI file of it, for other music programs").clicked()
+            && let Some(path) = rfd::FileDialog::new().set_title("Export MIDI").add_filter("MIDI", &["mid"]).set_file_name(format!("{name}.mid")).save_file()
+            && let Err(e) = std::fs::write(&path, crate::midi::export(&v))
+        {
+            st.problem = Some(format!("Couldn't write {}: {e}", path.display()));
+        }
         if ui.button(if is_music { "Delete music" } else { "Delete sound" }).clicked() {
             match music::delete(&h.present, &id) {
                 Ok(next) => {
@@ -350,11 +356,18 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     };
     egui::Panel::bottom(egui::Id::unique(("music-piano", &id))).resizable(false).show(ui, |ui| piano(ui, st, &v, is_music, playing));
     ui.horizontal(|ui| {
+        // A sound effect is short and on one channel: no score.
+        if !is_music && st.view == View::Score {
+            st.view = View::Roll;
+        }
         for (view, name, tip) in [
-            (View::Score, "Score", "The rows as a score: a stave a channel (to read; change them in the other views)"),
+            (View::Score, "Score", "The rows as a score: a stave a channel"),
             (View::Roll, "Piano roll", "The rows as notes: time across, pitch up and down"),
             (View::Tracker, "Tracker", "The rows as text: exact, a row at a time"),
         ] {
+            if view == View::Score && !is_music {
+                continue;
+            }
             if ui.selectable_label(st.view == view, name).on_hover_text(tip).clicked() {
                 st.view = view;
             }

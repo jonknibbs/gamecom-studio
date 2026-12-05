@@ -595,3 +595,73 @@ fn a_melody_and_bass_are_written_on_the_score_by_keyboard_and_preview_plays_them
     h.get_by_label("Stop").click();
     h.run();
 }
+
+/// MIDI import: the clean-room test file (`testdata/clean-room.mid`, written byte by byte in
+/// `src/midi.rs`) opens the import window with its tracks picked (the melody on Tone 1, the
+/// bass on Tone 2, the drums on Noise) and every change listed; picking nothing for Tone 2
+/// takes its change off the list; Import makes the music. A file that isn't MIDI says so.
+/// Sound effect presets: + Sound, Explosion, on the noise channel, in the piano roll.
+#[test]
+fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
+    let mut h = harness();
+    h.run();
+    h.state_mut().import_midi("clean-room.mid", include_bytes!("../testdata/clean-room.mid"));
+    h.run();
+    assert!(h.query_by_label("Import a MIDI file").is_some());
+    for change in [
+        "Plays at 112.5 beats a minute (120 in the file)",
+        "The tempo changes 1 time in the file",
+        "The file is in 3/4",
+        "1 note of a chord cut to the highest note",
+        "1 drum hit at the same time as another left out",
+        "1 note moved by octaves into the sound chip's range",
+        "1 note shorter than a row made a row long",
+    ] {
+        assert!(h.query_by_label_contains(change).is_some(), "listed: {change}");
+    }
+    shot(&mut h, "midi-import");
+    let picked = |h: &Harness<App>, ch: &str| h.get_by_label(ch).value().unwrap_or_default();
+    assert_eq!(picked(&h, "Tone 1 plays"), "Melody (5 notes, C5 to G5)");
+    assert_eq!(picked(&h, "Tone 2 plays"), "Bass (2 notes, C1 to G2)");
+    assert_eq!(picked(&h, "Noise plays"), "Drums (drums, 3 hits)");
+    h.get_by_label("Tone 2 plays").click();
+    h.run();
+    h.get_by_label("Nothing").click();
+    h.run();
+    assert!(h.query_by_label_contains("moved by octaves").is_none(), "the bass's change goes with it");
+    h.get_by_label("Tone 2 plays").click();
+    h.run();
+    h.get_by_label("Bass (2 notes, C1 to G2)").click();
+    h.run();
+    assert!(h.query_by_label_contains("moved by octaves").is_some());
+    h.get_by_label("Import").click();
+    h.run();
+    let s = h.state().music_ui().expect("the new music is open");
+    assert_eq!(s.view, gc_editor::music_ui::View::Score);
+    let id = s.id.clone();
+    let v = file(&h, &id);
+    assert_eq!(v["name"], "clean-room");
+    assert_eq!(v["ticksPerRow"], 8);
+    assert_eq!(music::channels(&v)[0][..5], ["C5 lead", "-", "-", "-", "G5"]);
+    assert_eq!(music::channels(&v)[2][8], "A4 snare");
+    if let Err(f) = gc_studio::build(&h.state().project().mem_files()) {
+        panic!("it builds: {:?}", f.errors);
+    }
+
+    h.state_mut().import_midi("notes.txt", b"just some text");
+    h.run();
+    assert_eq!(h.state().note(), "Couldn't import notes.txt: it isn't a MIDI file.");
+
+    h.get_by_label("+ Sound").click();
+    h.run();
+    h.get_by_label("Explosion").click();
+    h.run();
+    h.get_by_label("Create").click();
+    h.run();
+    let s = h.state().music_ui().unwrap();
+    assert_eq!(s.view, gc_editor::music_ui::View::Roll, "an effect opens in the piano roll");
+    let v = file(&h, &s.id.clone());
+    assert_eq!((v["channel"].as_u64(), v["rows"][0].as_str()), (Some(2), Some("C2 boom")));
+    assert!(h.query_by_label("Score").is_none(), "no score for an effect");
+    shot(&mut h, "sound-preset");
+}

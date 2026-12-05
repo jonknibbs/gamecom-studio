@@ -24,6 +24,12 @@ Sharps and flats are written `F#3` and `Bb5`. Down and Enter go to the next row 
 the one before. A mistake turns red, with the reason above the grid. Right-click a row
 number to preview from that row, or to insert or delete a row.
 
+**From a MIDI file...** in the New music window imports a tune from a MIDI file. Choose which
+of its tracks each channel plays (two tunes for the tone channels, drums for Noise); the
+window lists what will change to fit the console, such as chords cut to their top note or a
+tempo rounded to the nearest the console can play. **Export MIDI...** saves any music or
+sound effect as a MIDI file for other music programs.
+
 **Ticks per row** sets the speed; the editor shows it in beats a minute too. Tick **Loop** to
 play the tune round and round.
 
@@ -42,7 +48,8 @@ row uses it.
 ## Sound effects
 
 **+ Sound** makes a sound effect: a short tune on one channel, which it takes from the music
-while it plays. A new one is a rising blip.
+while it plays. Start from a preset: **Blip**, **Jump**, **Coin**, **Hit**, **Explosion** or
+**Menu** (Hit and Explosion use the noise channel). A sound effect opens in the piano roll.
 
 A sound effect can be **a recording** instead: **Use a recording...** picks a WAV file. It's
 made mono and turned into the console's 4-bit sound, at about 4,900 samples a second, so

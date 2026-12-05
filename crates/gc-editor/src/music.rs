@@ -101,18 +101,39 @@ pub fn add_music(p: &Project, name: &str) -> (Project, String) {
     (p.with_json(&file_for(p, "music", name), &v), id)
 }
 
+/// The sound effects + Sound starts from.
+pub const SOUND_PRESETS: [&str; 6] = ["Blip", "Jump", "Coin", "Hit", "Explosion", "Menu"];
+
 /// A new sound effect: a rising blip on the first tone channel.
 pub fn add_sound(p: &Project, name: &str) -> (Project, String) {
+    add_sound_preset(p, name, "Blip")
+}
+
+/// A new sound effect from a preset (`SOUND_PRESETS`): its speed, channel, instrument and
+/// notes. Hit and Explosion are on the noise channel.
+pub fn add_sound_preset(p: &Project, name: &str, preset_name: &str) -> (Project, String) {
     let id = crate::model::new_id(p, "sf");
+    let (ticks, channel, inst, wave, volume, rows): (u8, u8, &str, Option<&str>, Vec<u8>, Vec<&str>) = match preset_name {
+        "Jump" => (2, 0, "jump", Some("Square"), vec![26, 24, 22, 20, 18, 14, 10, 6, 0], vec!["C4 jump", "D4", "E4", "G4", "C5", "E5"]),
+        "Coin" => (4, 0, "coin", Some("Pulse"), vec![28, 26, 22, 18, 14, 10, 6, 3, 0], vec!["B5 coin", "E6", "-", "-"]),
+        "Hit" => (2, 2, "hit", None, vec![31, 24, 16, 8, 0], vec!["A4 hit", "C3", "off"]),
+        "Explosion" => (6, 2, "boom", None, vec![31, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0], vec!["C2 boom", "-", "-", "-", "-", "-", "off"]),
+        "Menu" => (3, 0, "menu", Some("Pulse"), vec![20, 16, 10, 0], vec!["E6 menu", "off"]),
+        _ => (3, 0, "blip", Some("Square"), vec![28, 24, 20, 16, 12, 8, 4, 0], vec!["C5 blip", "G5", "C6"]),
+    };
+    let instrument = match wave {
+        Some(w) => json!({ "wave": preset(w), "volume": volume }),
+        None => json!({ "volume": volume }),
+    };
     let v = json!({
         "format": "gcs-sound",
         "version": 1,
         "id": id,
         "name": name,
-        "ticksPerRow": 3,
-        "channel": 0,
-        "instruments": { "blip": { "wave": preset("Square"), "volume": [28, 24, 20, 16, 12, 8, 4, 0] } },
-        "rows": ["C5 blip", "G5", "C6"]
+        "ticksPerRow": ticks,
+        "channel": channel,
+        "instruments": { inst: instrument },
+        "rows": rows
     });
     (p.with_json(&file_for(p, "sounds", name), &v), id)
 }
@@ -722,5 +743,22 @@ mod tests {
         let gone = delete(&p, &id).unwrap();
         assert!(find(&gone, &id).is_none());
         assert!(!gone.files.contains_key("sounds/boom.wav"), "the recording goes with it");
+    }
+
+    /// Every preset is a sound effect the build takes, on its channel, played in a scene.
+    #[test]
+    fn every_preset_builds() {
+        let mut p = blank_project("T");
+        for name in SOUND_PRESETS {
+            let (q, id) = add_sound_preset(&p, name, name);
+            let v = find(&q, &id).unwrap().value;
+            assert!(!is_music(&v) && !channels(&v)[0].is_empty(), "{name}");
+            let noisy = matches!(name, "Hit" | "Explosion");
+            assert_eq!(v["channel"].as_u64() == Some(2), noisy, "{name} is on the noise channel");
+            let pq = crate::preview::preview_project(&q, &id, 0).unwrap();
+            built(&pq);
+            p = q;
+        }
+        assert_eq!(all(&p, false).len(), SOUND_PRESETS.len());
     }
 }

@@ -60,7 +60,8 @@ crates/gc-editor
                them in Aseprite or the system's program
   synth.rs     the sound chip's channels in the editor, for the piano
   roll.rs      the piano roll's notes: a channel's rows read as notes and written back
-  music.rs     music and sound effects: new files, the tracker's rows (checked as the
+  midi.rs      MIDI files: read (formats 0 and 1), imported with what changed listed, exported
+  music.rs     music and sound effects: new files (and the effect presets), the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   score.rs     the score: a channel's rows as a stave (note values, ties, bar rests, clefs)
   score_ui.rs  the score: drawn with Bravura (fonts/: SIL Open Font License), and written
@@ -125,6 +126,7 @@ crates/gc-editor
 | 22 | The piano roll (phase 10, milestone 10; `ux-plan.md` §2.3): the tracker's rows as notes, click to add, drag to move or lengthen, right-click to delete; the rows stay the truth | done |
 | 23 | The score, to read (phase 10, milestone 11; `ux-plan.md` §2.3): a stave a channel with clefs, bars, ties, beams and drum names, painted with the Bravura font; the playhead follows Preview. The platformer, scroller and shmup examples have a tune each | done |
 | 24 | Writing on the score (phase 10, milestone 12; `ux-plan.md` §2.4): the first view of music; the palette, notes by letter at a cursor, step input from the piano, chords across the tone channels, selecting, transposing, deleting; Mute and Solo in every view | done |
+| 25 | MIDI files and sound effect presets (phase 10, milestone 13; `ux-plan.md` §2.6, §2.7): From a MIDI file... (tracks picked for each channel, what changes listed), Export MIDI..., + Sound's presets (Blip, Jump, Coin, Hit, Explosion, Menu); effects open in the piano roll | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -343,7 +345,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   changed in the import window. Sprites have the same settings. A sprite or background that's used
   can't be deleted; the message says where it's used.
 - **Music** and **Sounds** (left, **+ Music**, **+ Sound**): new music is a lead over a bass
-  line, 16 rows; a new sound effect a rising blip. The tracker has a row per step and a
+  line, 16 rows; a new sound effect starts from a preset (Blip, a rising blip; Jump; Coin;
+  Hit and Explosion on the noise channel; Menu), and opens in the piano roll (effects have
+  no score). The tracker has a row per step and a
   column per channel (music: Tone 1, Tone 2, then Noise, added with **+ Channel**; an effect:
   the channel it takes from the music). A cell is text: `C4 lead` (a note and its
   instrument), `C4` (the channel's last instrument), `off`, or `-` to hold. Mistakes turn
@@ -424,6 +428,21 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   Each change is one undo step; a note written or moved sounds. The edits are `roll.rs`'s:
   `add` (a note over others removes those starting under it and cuts short one running in),
   `clear` (a rest, the rows growing to reach it), `free`, `transpose` and `delete_at`.
+- **MIDI files** (`src/midi.rs`). **From a MIDI file...** in the New music dialog reads a
+  Standard MIDI File (format 0 or 1, beats not SMPTE time; running status, note-ons of
+  velocity 0 as offs) and opens **Import a MIDI file**: each track's notes on each MIDI
+  channel are a source, and Tone 1, Tone 2 and Noise each play one (or nothing). It picks
+  the two highest melodic sources for the tone channels (the higher on Tone 1) and the
+  channel-10 drums for Noise. The import quantises to rows (4 a beat), takes the whole ticks
+  a row nearest the first tempo, keeps one note a row (a chord's highest; drums the lowest,
+  so the kick wins), cuts a note short where the next begins, moves notes below the chip's
+  range up by octaves, makes notes shorter than a row a row long, names drums by General
+  MIDI's map (kick, snare, hat, tom, crash, perc, each a noise instrument at its own pitch)
+  and rounds the length up to a bar. The window lists what changes, live as the picks
+  change: the tempo, tempo changes ignored, a meter other than 4/4, chords cut, drum hits
+  left out, notes moved, notes made longer. **Export MIDI...** (in each music or effect)
+  writes a format 1 file, 96 ticks a beat at the tune's tempo, a track a channel (Noise on
+  channel 10, drums by their instrument's name), which imports back row for row.
 - **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
   `gcs studio build` does; a project not saved yet asks where to put it. Enter in a New
   dialog's name field is Create.
@@ -571,7 +590,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the last bass note on Tone 1 and Shift+D is refused with the message; D4 to F4 selected by
   click and Shift-click go up an octave and back; Delete leaves a rest that Undo takes back;
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
-  channel and C3 G2 F2 G2 on the second. Screenshots are `gcstudio-music-*.png`.
+  channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
+  window with its tracks picked and all seven changes listed; picking nothing for Tone 2
+  takes the bass's change away and picking it again brings it back; Import makes music that
+  builds; text says it isn't a MIDI file. + Sound with Explosion makes a noise-channel effect
+  that opens in the piano roll, with no Score tab. Screenshots are `gcstudio-music-*.png`.
 - `src/score.rs`: rows to the score and back give the rows (as the roll writes them) for
   the template, odd rows, every example's music and a thousand made-up channels in four
   meters, with the stave covering every row once, no part across a bar line, each part as
@@ -580,6 +603,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   tie goes down), Shift's note above, and a place on the stave as its natural note.
   `src/roll.rs`: rests over a note's end and past the end, room for a chord, transposing and
   deleting by row.
+- `src/midi.rs`: the clean-room file (`testdata/clean-room.mid`, written byte by byte in the
+  test: tempo and meter changes, a chord, a 64th note, C1, a kick and hat together, running
+  status, a controller, a program change) imports with each change listed and each row
+  checked, and builds; other picks; the template and the platformer's tune with drums
+  export and import back the same; broken files (not MIDI, SMPTE, cut short) say why.
+  `src/music.rs`: every sound effect preset builds, on its channel.
 - `src/roll.rs`: rows read as notes and written back play the same, row by row, as the
   compiler reads them (the templates, and rows with instruments changing, empty rows, two
   offs, holds before the first note, a note on the last row, notes back to back); adding over
