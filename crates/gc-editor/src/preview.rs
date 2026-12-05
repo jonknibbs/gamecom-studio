@@ -67,6 +67,39 @@ pub struct Preview {
     stage: OutputStage,
     /// The last frame's sound (-1 to 1, 48 kHz), for meters and tests.
     pub last: Vec<f32>,
+    /// Click on every beat (higher on a bar's first), heard in the editor only.
+    pub metronome: bool,
+    /// The row after the last frame, and what's left of a click to mix in.
+    last_row: Option<usize>,
+    click: Vec<f32>,
+    /// The rows clicked on during the last `advance` (and whether each was a bar's first).
+    pub clicked: Vec<(usize, bool)>,
+}
+
+/// A metronome click: a short tone that dies away in a few milliseconds, higher for a bar's
+/// first beat.
+pub fn click(accent: bool) -> Vec<f32> {
+    let rate = crate::audio::RATE;
+    let hz = if accent { 2000.0 } else { 1200.0 };
+    (0..(0.03 * rate) as usize).map(|k| {
+        let t = k as f64 / rate;
+        (0.3 * (-t / 0.006).exp() * (std::f64::consts::TAU * hz * t).sin()) as f32
+    }).collect()
+}
+
+/// The file's row playing now in `c`, if it's playing rows.
+fn row_of(c: &Console, f: Option<&Follow>) -> Option<usize> {
+    let f = f?;
+    if !c.launched() {
+        return None;
+    }
+    let word = |a: u16| u16::from_be_bytes([c.sys.peek(a), c.sys.peek(a + 1)]);
+    let (ptr, start) = (word(f.player), word(f.player + 2));
+    if ptr == 0 || ptr < start {
+        return None;
+    }
+    let r = music::row_at(&f.rows, (ptr - start) as usize)?;
+    Some((r + f.from) % f.len.max(1))
 }
 
 impl Preview {
@@ -99,22 +132,12 @@ impl Preview {
             let len = music::row_count(&music::find(p, id)?.value);
             Some(Follow { player, rows: music::channels(&s.value).swap_remove(ch), from, len })
         })();
-        Ok(Preview { id: id.to_owned(), follow, console, stage: OutputStage::default(), last: vec![] })
+        Ok(Preview { id: id.to_owned(), follow, console, stage: OutputStage::default(), last: vec![], metronome: false, last_row: None, click: vec![], clicked: vec![] })
     }
 
     /// The file's row playing now, if it's playing rows.
     pub fn row(&self) -> Option<usize> {
-        let f = self.follow.as_ref()?;
-        if !self.console.launched() {
-            return None;
-        }
-        let word = |a: u16| u16::from_be_bytes([self.console.sys.peek(a), self.console.sys.peek(a + 1)]);
-        let (ptr, start) = (word(f.player), word(f.player + 2));
-        if ptr == 0 || ptr < start {
-            return None;
-        }
-        let r = music::row_at(&f.rows, (ptr - start) as usize)?;
-        Some((r + f.from) % f.len.max(1))
+        row_of(&self.console, self.follow.as_ref())
     }
 
     /// How far the console has got through starting the cart, 0-1; 1 once it plays.
@@ -123,17 +146,38 @@ impl Preview {
     }
 
     /// Run `dt` seconds (the start as fast as it goes) and send the sound to `out`. The BIOS's
-    /// own sounds while starting are dropped.
+    /// own sounds while starting are dropped. With the metronome on, a frame whose row is a
+    /// new beat (the score's meter) gets a click from its first sample: the rows change on the
+    /// engine's ticks, so the clicks keep time with the notes.
     pub fn advance(&mut self, dt: f64, out: Option<&Output>) {
-        let launched = self.console.launched();
-        self.console.advance(dt, 0);
-        let audio = self.console.sys.audio_mut();
-        if !launched {
-            audio.clear_samples();
+        if !self.console.launched() {
+            self.console.advance(dt, 0);
+            self.console.sys.audio_mut().clear_samples();
             return;
         }
-        let stage = &mut self.stage;
-        self.last = audio.drain_speaker_samples().map(|s| stage.process(s) / 32768.0).collect();
+        let meter = crate::score::Meter::default();
+        let Preview { console, stage, follow, metronome, last_row, click: left, clicked, .. } = self;
+        let mut sound = vec![];
+        clicked.clear();
+        console.advance_with(dt, 0, |c| {
+            let mut frame: Vec<f32> = c.sys.audio_mut().drain_speaker_samples().map(|s| stage.process(s) / 32768.0).collect();
+            let row = row_of(c, follow.as_ref());
+            if *metronome
+                && row != *last_row
+                && let Some(r) = row.filter(|r| r % meter.beat() == 0)
+            {
+                let accent = r % meter.bar() == 0;
+                *left = click(accent);
+                clicked.push((r, accent));
+            }
+            *last_row = row;
+            let n = left.len().min(frame.len());
+            for (s, c) in frame.iter_mut().zip(left.drain(..n)) {
+                *s += c;
+            }
+            sound.extend(frame);
+        });
+        self.last = sound;
         if let Some(o) = out {
             o.push(&self.last);
         }
@@ -175,6 +219,50 @@ mod tests {
         }
         assert!(loudest > 0.05, "the music is heard: {loudest}");
         assert_eq!(pv.console.sys.peek(0x40) & 0x81, 0x81, "the chip on, tone 1 playing (SGC)");
+    }
+
+    /// The metronome: the same music played twice, with it and without, differs only by the
+    /// clicks, on every beat (rows 0, 4, 8...; a bar's first higher), each from the first
+    /// sample of the frame its row starts in, and again as the music loops.
+    #[test]
+    fn the_metronome_clicks_on_the_beats() {
+        let bios = BiosChoice::find(None);
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let v = music::find(&p, &mu).unwrap().value;
+        let ticks = v["ticksPerRow"].as_u64().unwrap() as usize;
+        let rows = music::row_count(&v);
+        let mut on = Preview::new(&bios, &p, &mu, 0).unwrap();
+        let mut off = Preview::new(&bios, &p, &mu, 0).unwrap();
+        on.metronome = true;
+        while on.progress() < 1.0 || off.progress() < 1.0 {
+            on.advance(0.0, None);
+            off.advance(0.0, None);
+        }
+        let (mut clicks, mut left) = (vec![], 0usize);
+        for _ in 0..(rows + 5) * ticks {
+            on.advance(1.0 / crate::play::FPS, None);
+            off.advance(1.0 / crate::play::FPS, None);
+            assert_eq!(on.last.len(), off.last.len());
+            let diff: Vec<f32> = on.last.iter().zip(&off.last).map(|(a, b)| a - b).collect();
+            match on.clicked.as_slice() {
+                [] => {
+                    // Nothing new: only what's left of the last click.
+                    assert!(diff[left.min(diff.len())..].iter().all(|d| d.abs() < 1e-6), "no click here");
+                }
+                [(r, accent)] => {
+                    let want = click(*accent);
+                    for (k, d) in diff.iter().enumerate().take(want.len()) {
+                        assert!((d - want[k]).abs() < 1e-5, "row {r}: the click from the frame's first sample");
+                    }
+                    clicks.push((*r, *accent));
+                    left = want.len();
+                }
+                more => panic!("two clicks in a frame: {more:?}"),
+            }
+            left = left.saturating_sub(on.last.len());
+        }
+        let want: Vec<(usize, bool)> = (0..rows).step_by(4).chain([0]).map(|r| (r, r % 16 == 0)).collect();
+        assert_eq!(clicks[..want.len()], want[..], "every beat, the bar's first higher, and again from the top");
     }
 
     /// From row 4, the playhead starts at 4, moves on a row every

@@ -790,6 +790,39 @@ fn notes_are_dragged_on_the_score() {
     assert_eq!(file(&h, "mu_1"), one, "one undo step");
 }
 
+/// The metronome: Metronome on, Preview clicks on the beats (a bar's first higher); off
+/// while it plays, it stops clicking.
+#[test]
+fn the_metronome_clicks_while_preview_plays() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    h.get_by_label("Metronome").click();
+    h.get_by_label("Preview").click();
+    let mut clicks: Vec<(usize, bool)> = vec![];
+    for _ in 0..3000 {
+        h.step();
+        if let Some(pv) = h.state().preview() {
+            clicks.extend(&pv.clicked);
+        }
+        if clicks.len() >= 3 {
+            break;
+        }
+    }
+    assert_eq!(clicks[..3], [(0, true), (4, false), (8, false)]);
+    h.get_by_label("Metronome").click();
+    let mut after = 0;
+    for _ in 0..120 {
+        h.step();
+        after += h.state().preview().map_or(0, |pv| pv.clicked.len());
+    }
+    assert_eq!(after, 0, "off: no clicks");
+    assert!(h.state().preview().unwrap().row().is_some(), "still playing");
+    h.get_by_label("Stop").click();
+    h.run();
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

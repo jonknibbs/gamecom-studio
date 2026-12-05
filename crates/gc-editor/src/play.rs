@@ -255,6 +255,12 @@ impl Console {
     /// Advance by `dt` seconds of real time: the launch sequence as fast as it goes (in
     /// slices, so the window stays responsive), then the game at the LCD's rate.
     pub fn advance(&mut self, dt: f64, buttons: u16) {
+        self.advance_with(dt, buttons, |_| {});
+    }
+
+    /// `advance`, calling `each` after every frame once the cart runs (Preview reads the
+    /// row playing and the sound frame by frame).
+    pub fn advance_with(&mut self, dt: f64, buttons: u16, mut each: impl FnMut(&mut Console)) {
         if !self.launched() {
             for _ in 0..120 {
                 if self.launched() {
@@ -269,6 +275,7 @@ impl Console {
         while self.behind >= 1.0 {
             self.frame();
             self.behind -= 1.0;
+            each(self);
         }
     }
 

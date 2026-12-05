@@ -65,6 +65,9 @@ marks the row playing. The first preview takes a couple of seconds to start.
 Preview plays: a muted channel is silent, and once any channel is soloed only the soloed
 ones play. They aren't saved: the game plays every channel.
 
+**Metronome**, beside Preview, clicks on every beat while Preview plays, with a higher click
+on the first beat of each bar. Only you hear it: the game doesn't.
+
 ## The piano
 
 The piano under the rows plays the instrument you're editing, at once, for as long as you

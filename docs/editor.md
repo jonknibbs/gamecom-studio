@@ -373,7 +373,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   **Mute** and **Solo** (M and S for each channel of music, beside the view tabs; not saved):
   Preview leaves muted channels silent (their rows emptied in the cart, so they keep time)
   and, with any soloed, plays only those; changing them while it plays plays again from
-  the row playing.
+  the row playing. **Metronome** (beside Preview, for music; kept from file to file):
+  Preview clicks on every beat of the score's meter, higher on a bar's first, in the editor
+  only. The console runs a frame at a time (`Console::advance_with`); after each, a row
+  that has just started on a beat puts a click (`preview::click`, 30 ms dying away in 6)
+  from that frame's first sample, so the clicks keep time with the notes the engine plays.
+  It can be turned on and off while Preview plays.
 - **The piano** (under the rows, C2 to C7): a key held down sounds the instrument being
   edited on the channel chosen (an effect's own channel) until it's let go, and at least a
   quarter of a second; a press stops Preview. It doesn't wait for the emulator:
@@ -644,7 +649,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   (F4 after stays the lead, named), one undo step, and every note selected is Mixed;
   D4 dragged a beat right and a place up lands as E4 where E4 was, heard as it moves, and
   C4 and E4 selected, C4 dragged seven places down, go down an octave together, one undo
-  step;
+  step; the metronome on, Preview clicks at rows 0 (higher), 4 and 8, and off, it stops
+  while the music goes on (`src/preview.rs` also plays the music with it and without, and
+  finds only the clicks between them, each where its beat starts);
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2

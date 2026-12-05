@@ -144,6 +144,8 @@ pub struct MusicUi {
     pub midi_down: Vec<u8>,
     /// The computer's keyboard plays the piano (off: its letters are the score's).
     pub kb_piano: bool,
+    /// Preview clicks on every beat.
+    pub metronome: bool,
     /// The octave its A key plays (C4: 4).
     pub kb_octave: u8,
     /// Its keys held, and the note each started (the octave may change while held).
@@ -224,6 +226,7 @@ impl MusicUi {
             held: None,
             midi_down: vec![],
             kb_piano: false,
+            metronome: false,
             kb_octave: 4,
             kb_down: vec![],
             release_at: None,
@@ -313,6 +316,9 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 }
                 ui.weak("Playing. Stop and Preview again to hear your changes.");
             }
+        }
+        if is_music {
+            ui.toggle_value(&mut st.metronome, "Metronome").on_hover_text("Preview clicks on every beat, higher on a bar's first (in the editor only: the game doesn't)");
         }
         if ui.button("Export MIDI...").on_hover_text("A MIDI file of it, for other music programs").clicked()
             && let Some(path) = rfd::FileDialog::new().set_title("Export MIDI").add_filter("MIDI", &["mid"]).set_file_name(format!("{name}.mid")).save_file()

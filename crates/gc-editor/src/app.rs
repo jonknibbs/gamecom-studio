@@ -294,6 +294,7 @@ impl App {
     /// Run the preview for this frame's time.
     fn run_preview(&mut self, ui: &Ui) {
         let Some(pv) = &mut self.preview else { return };
+        pv.metronome = self.music_ui.as_ref().is_some_and(|s| s.metronome && s.id == pv.id);
         let dt = ui.input(|i| i.stable_dt) as f64;
         pv.advance(dt, self.audio.as_ref().and_then(|a| a.as_ref().ok()));
         ui.ctx().request_repaint();
@@ -900,11 +901,11 @@ impl App {
             && self.music_ui.as_ref().is_none_or(|s| &s.id != id)
         {
             // The view of the rows (score, roll or tracker) stays as chosen, and so does the
-            // keyboard as a piano.
-            let kept = self.music_ui.as_ref().map(|s| (s.view, s.kb_piano, s.kb_octave));
+            // keyboard as a piano and the metronome.
+            let kept = self.music_ui.as_ref().map(|s| (s.view, s.kb_piano, s.kb_octave, s.metronome));
             let mut st = MusicUi::new(id);
-            if let Some((view, kb, octave)) = kept {
-                (st.view, st.kb_piano, st.kb_octave) = (view, kb, octave);
+            if let Some((view, kb, octave, metronome)) = kept {
+                (st.view, st.kb_piano, st.kb_octave, st.metronome) = (view, kb, octave, metronome);
             }
             self.music_ui = Some(st);
         }
