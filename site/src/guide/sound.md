@@ -72,6 +72,12 @@ hold a key down. Choose the channel it plays on beside it (on Noise, a key picks
 noise sounds, not a pitch). While Preview plays, the keys being played light up in each
 channel's colour.
 
+A **MIDI keyboard** plugged into your computer plays the piano too. The editor uses the first
+one it finds, even one you plug in later; choose another, or none, in **MIDI keyboard**
+beside the piano. A channel plays one note at a time, so when you hold two keys you hear the
+last one. How hard you press doesn't change how loud it is: the instrument's volume does
+that.
+
 ## The piano roll
 
 The **Piano roll** tab above the rows shows the same rows as notes: time goes across, a
@@ -108,7 +114,8 @@ Click the score to put the cursor there, then press **N** (or **Write notes**):
 - **Shift** and a letter adds a note above the last one, on the other tone channel, to make a
   chord. If that channel is already playing then, the editor says so.
 - **Alt+Up** and **Alt+Down** move to the stave above or below, and pick its instrument.
-- Clicking writes a note where you click, and the piano writes the key you press.
+- Clicking writes a note where you click, and the piano (or a MIDI keyboard) writes the key you
+  press.
 - **Esc** stops writing.
 
 Not writing, click a note to select it (Shift-click for all the notes up to it, Ctrl+A for

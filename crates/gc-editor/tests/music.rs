@@ -596,6 +596,64 @@ fn a_melody_and_bass_are_written_on_the_score_by_keyboard_and_preview_plays_them
     h.run();
 }
 
+/// A MIDI keyboard (its messages sent from the test; no device is opened): a key sounds while
+/// it's held, of two held the last sounds, and letting it go goes back to the first; writing
+/// on the score, each key is written at the cursor, and one the chip can't play is not. Keys
+/// played away from the music are dropped.
+#[test]
+fn a_midi_keyboard_plays_the_piano_and_writes_on_the_score() {
+    use gc_editor::midi_in::Msg;
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    assert!(h.query_by_label("MIDI keyboard").is_some());
+    let tx = h.state_mut().midi().sender();
+    let period = |n: &str| gc_studio::sound::period(n).unwrap();
+    let send = |h: &mut Harness<App>, m: Msg| {
+        tx.send(m).unwrap();
+        h.step();
+    };
+    let sounding = |h: &Harness<App>| {
+        let v = &h.state().audition().synth.voices[0];
+        (h.state().music_ui().unwrap().held, v.on.then_some(v.period))
+    };
+    send(&mut h, Msg::On(69));
+    assert_eq!(sounding(&h), (Some(69), Some(period("A4"))));
+    send(&mut h, Msg::On(72));
+    assert_eq!(sounding(&h), (Some(72), Some(period("C5"))), "the last key held");
+    send(&mut h, Msg::Off(72));
+    assert_eq!(sounding(&h), (Some(69), Some(period("A4"))), "back to the key still held");
+    for _ in 0..4 {
+        h.step();
+    }
+    assert_eq!(sounding(&h), (Some(69), Some(period("A4"))), "held: still sounding");
+    send(&mut h, Msg::Off(69));
+    h.step();
+    assert_eq!(sounding(&h), (None, None), "let go: silent");
+    assert!(h.state().music_ui().unwrap().midi_down.is_empty());
+
+    // Writing on the score: quarters, C4 D4 E4, with C0 (too low for the chip) between.
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3]);
+    for m in [60, 62, 12, 64] {
+        send(&mut h, Msg::On(m));
+        send(&mut h, Msg::Off(m));
+    }
+    h.step();
+    let lead: Vec<String> = (0..12).map(|r| row(&h, 0, r)).collect();
+    assert_eq!(lead, ["C4 lead", "-", "-", "-", "D4", "-", "-", "-", "E4", "-", "-", "-"]);
+    assert!(!row(&h, 0, 12).starts_with('C'), "C0 isn't written: {}", row(&h, 0, 12));
+    shot(&mut h, "midi-written");
+
+    // Away from the music, keys are dropped (and not written when it's back).
+    h.get_by_label("Variables").click();
+    h.step();
+    send(&mut h, Msg::On(67));
+    send(&mut h, Msg::Off(67));
+    assert!(h.state_mut().midi().take().is_empty());
+}
+
 /// MIDI import: the clean-room test file (`testdata/clean-room.mid`, written byte by byte in
 /// `src/midi.rs`) opens the import window with its tracks picked (the melody on Tone 1, the
 /// bass on Tone 2, the drums on Noise) and every change listed; picking nothing for Tone 2

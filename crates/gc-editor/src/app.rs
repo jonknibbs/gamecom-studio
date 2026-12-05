@@ -107,6 +107,8 @@ pub struct App {
     audio: Option<Result<Output, String>>,
     /// The piano's sound.
     audition: crate::synth::Audition,
+    /// The MIDI keyboard that plays the piano.
+    midi: crate::midi_in::MidiIn,
     /// Whether sound goes to the speakers (tests turn it off).
     speakers: bool,
     screen: Option<egui::TextureHandle>,
@@ -167,6 +169,7 @@ impl App {
             audio: None,
             audition: Default::default(),
             speakers: true,
+            midi: Default::default(),
             screen: None,
             screen_rect: None,
             config,
@@ -238,10 +241,16 @@ impl App {
         }
     }
 
-    /// Make sounds without sending them to the speakers (tests).
+    /// Make sounds without sending them to the speakers, and open no MIDI keyboard (tests).
     pub fn without_speakers(&mut self) {
         self.speakers = false;
         self.audio = None;
+        self.midi.off = true; // nor MIDI keyboards: tests send their keys with `midi()`
+    }
+
+    /// The MIDI keyboard (tests send keys with its `sender()`).
+    pub fn midi(&mut self) -> &mut crate::midi_in::MidiIn {
+        &mut self.midi
     }
 
     /// The piano's sound (for tests).
@@ -1396,6 +1405,9 @@ impl eframe::App for App {
                 self.play_view(ui);
                 return;
             }
+            if !matches!(self.view, View::Music(_)) {
+                self.midi.take(); // keys played away from the piano are dropped
+            }
             match self.view.clone() {
                 View::Settings => settings::show(ui, &mut self.history),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
@@ -1444,7 +1456,7 @@ impl eframe::App for App {
                         _ => PreviewState::Off,
                     };
                     let st = self.music_ui.get_or_insert_with(|| MusicUi::new(&id));
-                    let shown = music_ui::show(ui, &mut self.history, st, state);
+                    let shown = music_ui::show(ui, &mut self.history, st, state, &mut self.midi);
                     let keys = std::mem::take(&mut st.piano);
                     self.piano(keys);
                     match shown {

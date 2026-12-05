@@ -61,6 +61,7 @@ crates/gc-editor
   synth.rs     the sound chip's channels in the editor, for the piano
   roll.rs      the piano roll's notes: a channel's rows read as notes and written back
   midi.rs      MIDI files: read (formats 0 and 1), imported with what changed listed, exported
+  midi_in.rs   a MIDI keyboard (midir): its keys play the piano and write on the score
   music.rs     music and sound effects: new files (and the effect presets), the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   score.rs     the score: a channel's rows as a stave (note values, ties, bar rests, clefs)
@@ -127,6 +128,7 @@ crates/gc-editor
 | 23 | The score, to read (phase 10, milestone 11; `ux-plan.md` §2.3): a stave a channel with clefs, bars, ties, beams and drum names, painted with the Bravura font; the playhead follows Preview. The platformer, scroller and shmup examples have a tune each | done |
 | 24 | Writing on the score (phase 10, milestone 12; `ux-plan.md` §2.4): the first view of music; the palette, notes by letter at a cursor, step input from the piano, chords across the tone channels, selecting, transposing, deleting; Mute and Solo in every view | done |
 | 25 | MIDI files and sound effect presets (phase 10, milestone 13; `ux-plan.md` §2.6, §2.7): From a MIDI file... (tracks picked for each channel, what changes listed), Export MIDI..., + Sound's presets (Blip, Jump, Coin, Hit, Explosion, Menu); effects open in the piano roll | done |
+| 26 | A MIDI keyboard (phase 10, milestone 14; `ux-plan.md` §2.4): its keys play the piano and, writing on the score, write at the cursor; the first keyboard found, or one chosen, or none | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -383,6 +385,17 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   before playing (Preview's steady stream waits 50), and the synth stays at most 30 ms ahead.
   While Preview plays, the key each channel is sounding lights in its colour (not the muted
   ones).
+- **A MIDI keyboard** (`src/midi_in.rs`, through `midir`; MIDI keyboard beside the piano):
+  the first one found, looked for again every 2 seconds while none is connected (so one
+  plugged in later is found, and one unplugged let go), one chosen by name, or None. Note on
+  and note off are read on any channel (a note on of velocity 0 is a note off); the velocity
+  is not, since the loudness is the instrument's envelope. `midir` calls back on a thread of
+  its own, which sends the key down a channel and asks for a repaint; the piano takes them
+  each frame. A key sounds as a held piano key does; of keys held, the last pressed sounds,
+  and letting it go goes back to one still held. Writing on the score, each key pressed is
+  written at the cursor, as from the piano (one the chip can't play is neither sounded nor
+  written). Keys played away from the Music view are dropped. Left: recording in time,
+  quantised to the snap.
 - **The piano roll** (the Piano roll tab above the rows; Tracker goes back): time across, a
   column a row, and pitch up and down (C2 to C7). The piano's channel is the one edited, in
   its colour; the others are shown faintly. Click an empty place to add a note there, as long
@@ -594,7 +607,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   window with its tracks picked and all seven changes listed; picking nothing for Tone 2
   takes the bass's change away and picking it again brings it back; Import makes music that
   builds; text says it isn't a MIDI file. + Sound with Explosion makes a noise-channel effect
-  that opens in the piano roll, with no Score tab. Screenshots are `gcstudio-music-*.png`.
+  that opens in the piano roll, with no Score tab. A MIDI keyboard (its messages sent by
+  the test; tests open no device): A4 held sounds, C5 over it sounds instead, letting C5 go
+  goes back to A4, letting A4 go is silence; writing quarters, C4 D4 E4 are written with C0
+  (out of the chip's range) left out; keys away from the music are dropped.
+  `src/midi_in.rs`'s tests read the messages, and where the OS has virtual ports (ALSA,
+  CoreMIDI; not Windows) play one into a real connection. Screenshots are `gcstudio-music-*.png`.
 - `src/score.rs`: rows to the score and back give the rows (as the roll writes them) for
   the template, odd rows, every example's music and a thousand made-up channels in four
   meters, with the stave covering every row once, no part across a bar line, each part as

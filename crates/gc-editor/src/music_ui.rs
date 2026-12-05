@@ -2,7 +2,7 @@
 //! `C4`, `off` or `-`) with mute and solo, the instruments (the waveform and the volume
 //! envelope, drawn with the mouse), recordings (WAV), Preview, the piano (a key sounds at
 //! once with the instrument being edited, through `synth.rs`; while music plays, the keys
-//! playing light up), and the piano roll (the same rows as notes, `roll.rs`: click to add,
+//! playing light up; a MIDI keyboard plays it too, `midi_in.rs`), and the piano roll (the same rows as notes, `roll.rs`: click to add,
 //! drag to move, drag the end to lengthen, right-click to delete), and the score (the default
 //! view, `score_ui.rs`: written with the keyboard, the mouse and the piano).
 
@@ -10,6 +10,7 @@ use egui::{Color32, Key, Pos2, Rect, RichText, Sense, Stroke, TextEdit, TextStyl
 use serde_json::Value;
 
 use crate::history::History;
+use crate::midi_in::{Choice, MidiIn, Msg};
 use crate::music::{self, CHANNEL_NAMES, ENVELOPE_MAX, VOLUME_MAX, WAVE_MAX, WAVE_MIN, WAVE_STEPS};
 use crate::project::Project;
 
@@ -137,6 +138,8 @@ pub struct MusicUi {
     pressed_at: f64,
     /// Where each key was drawn (for tests).
     pub keys: Vec<(u8, Rect)>,
+    /// The keys held down on the MIDI keyboard, in the order pressed (the last sounds).
+    pub midi_down: Vec<u8>,
     /// The view of the rows: the tracker, the piano roll or the score.
     pub view: View,
     /// How many rows a note added in the roll lasts.
@@ -207,6 +210,7 @@ impl MusicUi {
             piano_ch: 0,
             piano: vec![],
             held: None,
+            midi_down: vec![],
             release_at: None,
             pressed_at: 0.0,
             keys: vec![],
@@ -257,7 +261,7 @@ fn pick_wav() -> Option<Result<(String, Vec<u8>), String>> {
 }
 
 /// The view of one music or sound effect file.
-pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewState) -> Option<Action> {
+pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewState, midi: &mut MidiIn) -> Option<Action> {
     let p = h.present.clone();
     let s = music::find(&p, &st.id)?;
     let (id, v, is_music) = (st.id.clone(), s.value.clone(), s.is_music());
@@ -354,7 +358,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         PreviewState::Playing(r) => r,
         _ => None,
     };
-    egui::Panel::bottom(egui::Id::unique(("music-piano", &id))).resizable(false).show(ui, |ui| piano(ui, st, &v, is_music, playing));
+    egui::Panel::bottom(egui::Id::unique(("music-piano", &id))).resizable(false).show(ui, |ui| piano(ui, st, &v, is_music, playing, midi));
     ui.horizontal(|ui| {
         // A sound effect is short and on one channel: no score.
         if !is_music && st.view == View::Score {
@@ -759,10 +763,46 @@ pub(crate) fn sound_key(st: &mut MusicUi, v: &Value, m: u8, now: f64) {
     st.pressed_at = now;
 }
 
+/// The MIDI keyboard to play the piano with: the first one found (looked for again while
+/// none is plugged in), one by name, or none.
+fn midi_keyboard(ui: &mut Ui, midi: &mut MidiIn) {
+    let now = ui.input(|i| i.time);
+    midi.keep(ui.ctx(), now);
+    ui.add_space(12.0);
+    let l = ui.weak("MIDI keyboard").id;
+    let shown = match (&midi.choice, midi.connected()) {
+        (Choice::Off, _) => "None".to_owned(),
+        (_, Some(n)) => n.to_owned(),
+        (Choice::Port(p), None) => format!("{p} (not found)"),
+        (Choice::First, None) => "None found".to_owned(),
+    };
+    let mut pick = None;
+    let r = egui::ComboBox::from_id_salt("midi-keyboard").selected_text(shown).show_ui(ui, |ui| {
+        if ui.selectable_label(midi.choice == Choice::First, "The first one found").clicked() {
+            pick = Some(Choice::First);
+        }
+        for p in midi.ports.clone() {
+            if ui.selectable_label(midi.choice == Choice::Port(p.clone()), &p).clicked() {
+                pick = Some(Choice::Port(p));
+            }
+        }
+        if ui.selectable_label(midi.choice == Choice::Off, "None").clicked() {
+            pick = Some(Choice::Off);
+        }
+    });
+    r.response.labelled_by(l).on_hover_text(match &midi.error {
+        Some(e) => format!("Couldn't open it: {e}"),
+        None => "A MIDI keyboard plays the piano, and writes notes on the score while writing (N)".to_owned(),
+    });
+    if let Some(c) = pick {
+        midi.choose(c, ui.ctx());
+    }
+}
+
 /// The piano, C2 to C7: a key held sounds the instrument being edited on the chosen channel
 /// until it's let go (a click sounds it for a moment); keys the chip can't reach are greyed.
 /// While music plays, the keys each channel is playing light in its colour.
-fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Option<usize>) {
+fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Option<usize>, midi: &mut MidiIn) {
     let inst = st.inst.clone();
     let channels = if is_music { 3 } else { 1 };
     let fixed = (!is_music).then(|| v["channel"].as_u64().unwrap_or(0).min(2) as usize);
@@ -791,6 +831,7 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         } else {
             ui.weak(CHANNEL_NAMES[st.piano_ch]);
         }
+        midi_keyboard(ui, midi);
     });
     // What each channel plays now (not the ones Preview leaves silent).
     let muted = st.muted();
@@ -853,6 +894,29 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
             st.step_keys.push(m);
         }
     };
+    // The MIDI keyboard: the last key held sounds (the channel plays one note), and goes back
+    // to one still held when it's let go. Each key pressed is written, as from the piano.
+    for msg in midi.take() {
+        match msg {
+            Msg::On(m) => {
+                st.midi_down.retain(|k| *k != m);
+                st.midi_down.push(m);
+                if gc_studio::sound::period(&note_name(m)).is_ok() {
+                    start(st, m);
+                    st.release_at = None;
+                }
+            }
+            Msg::Off(m) => {
+                st.midi_down.retain(|k| *k != m);
+                if st.held == Some(m) {
+                    match st.midi_down.last() {
+                        Some(&k) if gc_studio::sound::period(&note_name(k)).is_ok() => sound_key(st, v, k, now),
+                        _ => st.release_at = Some(now.max(st.pressed_at + MIN_NOTE)),
+                    }
+                }
+            }
+        }
+    }
     // Held with the pointer: from the press to the release, but at least MIN_NOTE.
     let mut let_go = false;
     match (down, st.held) {
@@ -861,7 +925,7 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
             start(st, m);
             st.release_at = None;
         }
-        (None, Some(_)) if st.release_at.is_none() => {
+        (None, Some(h)) if st.release_at.is_none() && !st.midi_down.contains(&h) => {
             st.release_at = Some(st.pressed_at + MIN_NOTE);
             let_go = true;
         }
