@@ -22,7 +22,12 @@ fn harness() -> Harness<'static, App> {
     Harness::builder().with_size((1200.0, 800.0)).wgpu().build_eframe(|_| App::new(Some(example())))
 }
 
+/// One render at a time: on Windows without a GPU, wgpu runs on WARP (d3d10warp.dll), which
+/// crashes when tests render side by side.
+static RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn shot(h: &mut Harness<App>, name: &str) {
+    let _one = RENDER.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(img) = h.render() {
         let _ = img.save(std::env::temp_dir().join(format!("gcstudio-ui-{name}.png")));
     }
