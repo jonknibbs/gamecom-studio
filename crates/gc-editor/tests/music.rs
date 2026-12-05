@@ -327,3 +327,94 @@ fn the_piano_sounds_at_once_and_mute_and_solo_shape_preview() {
     h.get_by_label("Stop").click();
     h.run();
 }
+
+/// Drag in the piano roll from row/key `a` to `b` (positions within cells: x 0-1).
+fn roll_drag(h: &mut Harness<App>, a: (f32, u8), b: (f32, u8)) {
+    let at = |h: &Harness<App>, (r, m): (f32, u8)| {
+        let (o, w, kh) = h.state().music_ui().unwrap().roll_at.expect("the roll is showing");
+        Pos2::new(o.x + r * w, o.y + ((gc_editor::music_ui::PIANO_HIGH - m) as f32 + 0.5) * kh)
+    };
+    let pa = at(h, a);
+    h.event(Event::PointerMoved(pa));
+    h.event(Event::PointerButton { pos: pa, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    for k in 1..=5 {
+        h.event(Event::PointerMoved(pa.lerp(at(h, b), k as f32 / 5.0)));
+        h.step();
+    }
+    let pb = at(h, b);
+    h.event(Event::PointerButton { pos: pb, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    h.step();
+}
+
+/// A click in the middle of row `r` on key `m`.
+fn roll_click(h: &mut Harness<App>, r: usize, m: u8) {
+    let (o, w, kh) = h.state().music_ui().unwrap().roll_at.expect("the roll is showing");
+    let p = Pos2::new(o.x + (r as f32 + 0.5) * w, o.y + ((gc_editor::music_ui::PIANO_HIGH - m) as f32 + 0.5) * kh);
+    h.event(Event::PointerMoved(p));
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    h.step();
+}
+
+/// The piano roll: after the template's tune, C5, D5 and E5 are added by clicking (each two
+/// rows, the rows growing), D5 is dragged later and up to F5, E5's end is dragged to make it
+/// four rows long, and a note is deleted with a right-click; the tracker shows the same
+/// rows, each change is one undo step, and it builds.
+#[test]
+fn a_tune_is_entered_moved_and_lengthened_in_the_piano_roll() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    h.get_by_label("Piano roll").click();
+    h.run();
+    assert!(h.query_by_label("Notes (the piano roll)").is_some());
+    let lead = |h: &Harness<App>| music::channels(&file(h, "mu_1"))[0].clone();
+    assert_eq!(lead(&h).len(), 16);
+
+    roll_click(&mut h, 16, 72);
+    roll_click(&mut h, 18, 74);
+    roll_click(&mut h, 20, 76);
+    assert_eq!(lead(&h)[14..], ["off", "-", "C5", "-", "D5", "-", "E5", "-"]);
+    assert_eq!(music::channels(&file(&h, "mu_1"))[1].len(), 22, "every channel grows");
+    assert_eq!(h.state().audition().synth.voices[0].period, gc_studio::sound::period("E5").unwrap(), "a note added sounds");
+    shot(&mut h, "roll-entered");
+
+    // D5 later and up, to F5 at row 24: grabbed by its first row, dropped on row 24.
+    roll_drag(&mut h, (18.5, 74), (24.5, 77));
+    assert_eq!(lead(&h)[16..], ["C5", "-", "off", "-", "E5", "-", "off", "-", "F5", "-"]);
+    // E5 four rows long: its end dragged to row 23.
+    roll_drag(&mut h, (21.9, 76), (23.5, 76));
+    assert_eq!(lead(&h)[16..], ["C5", "-", "off", "-", "E5", "-", "-", "-", "F5", "-"]);
+    shot(&mut h, "roll-moved");
+
+    // The tracker shows the same rows.
+    h.get_by_label("Tracker").click();
+    h.run();
+    for (r, want) in [(16, "C5"), (18, "off"), (20, "E5"), (23, "-"), (24, "F5")] {
+        assert_eq!(h.get_by_label(&format!("Tone 1 row {r}")).value().as_deref(), Some(want), "row {r}");
+    }
+    // Each change was one step: undo the lengthening.
+    h.get_by_label("Undo").click();
+    h.run();
+    assert_eq!(lead(&h)[20..24], ["E5", "-", "off", "-"]);
+    h.get_by_label("Redo").click();
+    h.run();
+
+    // A right-click deletes C5.
+    h.get_by_label("Piano roll").click();
+    h.run();
+    let (o, w, kh) = h.state().music_ui().unwrap().roll_at.unwrap();
+    let p = Pos2::new(o.x + 16.5 * w, o.y + ((gc_editor::music_ui::PIANO_HIGH - 72) as f32 + 0.5) * kh);
+    h.event(Event::PointerMoved(p));
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    h.step();
+    assert_eq!(lead(&h)[16..20], ["-", "-", "-", "-"]);
+    let q = gc_editor::preview::preview_project(h.state().project(), "mu_1", 0).unwrap();
+    gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+}

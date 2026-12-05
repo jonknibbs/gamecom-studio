@@ -1,8 +1,9 @@
 //! The Music and Sounds views: the settings, the tracker (a row of text per channel: `C4 lead`,
 //! `C4`, `off` or `-`) with mute and solo, the instruments (the waveform and the volume
-//! envelope, drawn with the mouse), recordings (WAV), Preview, and the piano (a key sounds at
+//! envelope, drawn with the mouse), recordings (WAV), Preview, the piano (a key sounds at
 //! once with the instrument being edited, through `synth.rs`; while music plays, the keys
-//! playing light up).
+//! playing light up), and the piano roll (the same rows as notes, `roll.rs`: click to add,
+//! drag to move, drag the end to lengthen, right-click to delete).
 
 use egui::{Color32, Key, Pos2, Rect, RichText, Sense, Stroke, TextEdit, TextStyle, Ui, vec2};
 use serde_json::Value;
@@ -135,7 +136,27 @@ pub struct MusicUi {
     pressed_at: f64,
     /// Where each key was drawn (for tests).
     pub keys: Vec<(u8, Rect)>,
+    /// The piano roll shows instead of the tracker.
+    pub roll: bool,
+    /// How many rows a note added in the roll lasts.
+    pub roll_len: usize,
+    roll_drag: Option<RollDrag>,
+    /// Where the roll was drawn: its top-left (row 0, the highest key), a row's width and a
+    /// key's height (for tests).
+    pub roll_at: Option<(Pos2, f32, f32)>,
 }
+
+/// A note being dragged in the roll: moved (grabbed this many rows in), or lengthened.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum RollDrag {
+    Move { k: usize, grab: i64 },
+    Resize { k: usize },
+}
+
+/// The roll's sizes: a row's width, a key's height, the names' gutter.
+const ROLL_W: f32 = 16.0;
+const ROLL_H: f32 = 8.0;
+const ROLL_GUTTER: f32 = 34.0;
 
 impl MusicUi {
     pub fn new(id: &str) -> Self {
@@ -158,6 +179,10 @@ impl MusicUi {
             release_at: None,
             pressed_at: 0.0,
             keys: vec![],
+            roll: false,
+            roll_len: 2,
+            roll_drag: None,
+            roll_at: None,
         }
     }
 
@@ -281,7 +306,17 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         _ => None,
     };
     egui::Panel::bottom(egui::Id::unique(("music-piano", &id))).resizable(false).show(ui, |ui| piano(ui, st, &v, is_music, playing));
-    if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
+    ui.horizontal(|ui| {
+        if ui.selectable_label(!st.roll, "Tracker").on_hover_text("The rows as text: exact, a row at a time").clicked() {
+            st.roll = false;
+        }
+        if ui.selectable_label(st.roll, "Piano roll").on_hover_text("The rows as notes: time across, pitch up and down").clicked() {
+            st.roll = true;
+        }
+    });
+    if st.roll {
+        roll_view(ui, h, st, &id, &v, is_music, playing);
+    } else if let Some(r) = tracker(ui, h, st, &id, &v, is_music, playing) {
         action = Some(Action::Preview(r));
     }
     if std::mem::take(&mut st.restart) && matches!(preview, PreviewState::Playing(_) | PreviewState::Starting(_)) {
@@ -650,6 +685,18 @@ fn instruments(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Val
     });
 }
 
+/// Sound key `m` with the instrument being edited on the piano's channel (until let go).
+fn sound_key(st: &mut MusicUi, v: &Value, m: u8, now: f64) {
+    let (Some(i), Ok(period)) = (st.inst.clone(), gc_studio::sound::period(&note_name(m))) else { return };
+    let mut wave = [0i8; 32];
+    for (k, w) in music::wave(v, &i).into_iter().take(32).enumerate() {
+        wave[k] = w;
+    }
+    st.piano.push(PianoEvent::On { ch: st.piano_ch, midi: m, period, wave, levels: music::volume(v, &i) });
+    st.held = Some(m);
+    st.pressed_at = now;
+}
+
 /// The piano, C2 to C7: a key held sounds the instrument being edited on the chosen channel
 /// until it's let go (a click sounds it for a moment); keys the chip can't reach are greyed.
 /// While music plays, the keys each channel is playing light in its colour.
@@ -737,17 +784,7 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         }
         st.keys.push((*m, *r));
     }
-    // A key clicked without being held down (the keyboard, a screen reader) sounds a moment.
-    let start = |st: &mut MusicUi, m: u8| {
-        let (Some(i), Ok(period)) = (&inst, gc_studio::sound::period(&note_name(m))) else { return };
-        let mut wave = [0i8; 32];
-        for (k, w) in music::wave(v, i).into_iter().take(32).enumerate() {
-            wave[k] = w;
-        }
-        st.piano.push(PianoEvent::On { ch: st.piano_ch, midi: m, period, wave, levels: music::volume(v, i) });
-        st.held = Some(m);
-        st.pressed_at = now;
-    };
+    let start = |st: &mut MusicUi, m: u8| sound_key(st, v, m, now);
     // Held with the pointer: from the press to the release, but at least MIN_NOTE.
     let mut let_go = false;
     match (down, st.held) {
@@ -781,6 +818,180 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         }
     }
     ui.add_space(4.0);
+}
+
+/// The piano roll: time across (a column a row), pitch up and down (C2 to C7), each channel's
+/// notes in its colour. The piano's channel is the one edited (the others are shown faintly):
+/// click an empty place to add a note there (as long as `roll_len`, the instrument being
+/// edited), drag a note to move it, drag its right end to lengthen or shorten it, right-click
+/// it to delete it. Each is one undo step, and a note added or moved sounds.
+fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, playing: Option<usize>) {
+    let chans = music::channels(v);
+    let ch = if is_music { st.piano_ch.min(chans.len().saturating_sub(1)) } else { 0 };
+    ui.horizontal(|ui| {
+        ui.weak(format!("Editing {} (choose the channel beside the piano).", if is_music { CHANNEL_NAMES[ch] } else { "the effect" }));
+        let l = ui.label("New notes last").id;
+        ui.add(egui::DragValue::new(&mut st.roll_len).range(1..=64).suffix(" rows")).labelled_by(l);
+    });
+    ui.weak("Click to add a note, drag it to move it, drag its end to make it longer, right-click it to delete it.");
+    if st.inst.is_none() {
+        ui.colored_label(ui.visuals().error_fg_color, "Add an instrument first: a note needs one.");
+    }
+    let rows = music::row_count(v).max(1);
+    let shown = rows + 16; // room to add notes after the end
+    let keys = (PIANO_HIGH - PIANO_LOW + 1) as usize;
+    let now = ui.input(|i| i.time);
+    egui::ScrollArea::both().auto_shrink(false).id_salt(("roll", id)).show(ui, |ui| {
+        let size = vec2(ROLL_GUTTER + shown as f32 * ROLL_W, keys as f32 * ROLL_H);
+        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+        let grid = Rect::from_min_max(Pos2::new(area.left() + ROLL_GUTTER, area.top()), area.max);
+        let resp = ui.interact(grid, egui::Id::unique(("roll-grid", id)), Sense::click_and_drag());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Notes (the piano roll)"));
+        st.roll_at = Some((grid.min, ROLL_W, ROLL_H));
+        let painter = ui.painter_at(area);
+        let y_of = |m: u8| grid.top() + (PIANO_HIGH - m) as f32 * ROLL_H;
+        let x_of = |r: usize| grid.left() + r as f32 * ROLL_W;
+        let at = |p: Pos2| -> (i64, u8) {
+            let r = ((p.x - grid.left()) / ROLL_W).floor() as i64;
+            let k = ((p.y - grid.top()) / ROLL_H).floor().clamp(0.0, keys as f32 - 1.0) as u8;
+            (r, PIANO_HIGH - k)
+        };
+        // The keys' rows and the beats.
+        painter.rect_filled(area, 0.0, BACKDROP);
+        for m in PIANO_LOW..=PIANO_HIGH {
+            let y = y_of(m);
+            let black = NAMES[m as usize % 12].contains('#');
+            if black {
+                painter.rect_filled(Rect::from_min_size(Pos2::new(grid.left(), y), vec2(grid.width(), ROLL_H)), 0.0, Color32::from_rgb(0x16, 0x1b, 0x18));
+            }
+            if m % 12 == 0 {
+                painter.line_segment([Pos2::new(grid.left(), y + ROLL_H), Pos2::new(grid.right(), y + ROLL_H)], Stroke::new(1.0, Color32::from_gray(60)));
+                painter.text(Pos2::new(area.left() + 2.0, y + ROLL_H / 2.0), egui::Align2::LEFT_CENTER, note_name(m), egui::FontId::proportional(10.0), Color32::from_gray(150));
+            }
+        }
+        for r in 0..=shown {
+            let strong = r % 16 == 0;
+            if r % 4 == 0 {
+                let c = if strong { Color32::from_gray(80) } else { Color32::from_gray(48) };
+                painter.line_segment([Pos2::new(x_of(r), grid.top()), Pos2::new(x_of(r), grid.bottom())], Stroke::new(1.0, c));
+            }
+        }
+        painter.rect_filled(Rect::from_min_max(Pos2::new(x_of(rows), grid.top()), grid.max), 0.0, Color32::from_black_alpha(70));
+        // The notes: the other channels faintly, then the one edited.
+        let note_rect = |n: &crate::roll::Note| {
+            Rect::from_min_size(Pos2::new(x_of(n.start), y_of(n.midi)), vec2(n.len as f32 * ROLL_W, ROLL_H)).shrink2(vec2(0.5, 0.5))
+        };
+        for (c, rws) in chans.iter().enumerate() {
+            if c == ch {
+                continue;
+            }
+            for n in crate::roll::notes(rws) {
+                painter.rect_filled(note_rect(&n), 2.0, CHANNEL_COLOURS[c.min(2)].gamma_multiply(0.35));
+            }
+        }
+        let notes = crate::roll::channel_notes(v, ch);
+        let colour = CHANNEL_COLOURS[if is_music { ch.min(2) } else { 0 }];
+        let hit = |p: Pos2| notes.iter().position(|n| note_rect(n).contains(p));
+        for (k, n) in notes.iter().enumerate() {
+            let r = note_rect(n);
+            let dragged = matches!(st.roll_drag, Some(RollDrag::Move { k: j, .. } | RollDrag::Resize { k: j }) if j == k);
+            painter.rect_filled(r, 2.0, if dragged { colour.gamma_multiply(0.4) } else { colour });
+            if n.named
+                && let Some(i) = &n.inst
+                && r.width() > 24.0
+            {
+                painter.text(r.left_center() + vec2(3.0, 0.0), egui::Align2::LEFT_CENTER, i, egui::FontId::proportional(8.0), Color32::BLACK);
+            }
+            painter.rect_filled(Rect::from_min_max(Pos2::new(r.right() - 3.0, r.top() + 1.0), Pos2::new(r.right() - 1.0, r.bottom() - 1.0)), 0.0, Color32::from_black_alpha(90));
+        }
+        if let Some(r) = playing {
+            painter.line_segment([Pos2::new(x_of(r) + ROLL_W / 2.0, grid.top()), Pos2::new(x_of(r) + ROLL_W / 2.0, grid.bottom())], Stroke::new(2.0, BAR));
+        }
+
+        // Dragging: where it would go, shown as it moves; done on release.
+        let pos = resp.interact_pointer_pos().or(resp.hover_pos());
+        // Where the button went down: by the time it counts as a drag the pointer has moved.
+        if resp.drag_started()
+            && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos())
+            && let Some(k) = hit(p)
+        {
+            let r = note_rect(&notes[k]);
+            st.roll_drag = Some(if p.x > r.right() - 5.0 {
+                RollDrag::Resize { k }
+            } else {
+                RollDrag::Move { k, grab: at(p).0 - notes[k].start as i64 }
+            });
+        }
+        let target = |d: RollDrag, p: Pos2| -> Option<crate::roll::Note> {
+            let (r, m) = at(p);
+            match d {
+                RollDrag::Move { k, grab } => notes.get(k).map(|n| crate::roll::Note { start: (r - grab).max(0) as usize, midi: m, ..n.clone() }),
+                RollDrag::Resize { k } => notes.get(k).map(|n| crate::roll::Note { len: (r - n.start as i64 + 1).max(1) as usize, ..n.clone() }),
+            }
+        };
+        if let (Some(d), Some(p)) = (st.roll_drag, pos)
+            && let Some(n) = target(d, p)
+        {
+            painter.rect_stroke(note_rect(&n), 2.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
+        }
+        if resp.drag_stopped()
+            && let Some(d) = st.roll_drag.take()
+            && let Some(p) = pos
+            && let Some(n) = target(d, p)
+        {
+            match d {
+                RollDrag::Move { k, .. } => {
+                    if (n.start, n.midi) != (notes[k].start, notes[k].midi) {
+                        edit(h, id, None, |v| crate::roll::move_note(v, ch, k, n.start, n.midi));
+                        sound_key(st, v, n.midi, now);
+                        st.release_at = Some(now + MIN_NOTE);
+                    }
+                }
+                RollDrag::Resize { k } => {
+                    if n.len != notes[k].len {
+                        edit(h, id, None, |v| crate::roll::resize(v, ch, k, n.len));
+                    }
+                }
+            }
+        }
+        if resp.clicked()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            match hit(p) {
+                Some(k) => {
+                    sound_key(st, v, notes[k].midi, now);
+                    st.release_at = Some(now + MIN_NOTE);
+                }
+                None => {
+                    let (r, m) = at(p);
+                    if r >= 0
+                        && let Some(inst) = st.inst.clone()
+                    {
+                        let len = st.roll_len;
+                        edit(h, id, None, |v| crate::roll::add(v, ch, r as usize, len, m, Some(&inst)));
+                        sound_key(st, v, m, now);
+                        st.release_at = Some(now + MIN_NOTE);
+                    }
+                }
+            }
+        }
+        if resp.secondary_clicked()
+            && let Some(p) = resp.interact_pointer_pos()
+            && let Some(k) = hit(p)
+        {
+            edit(h, id, None, |v| crate::roll::delete(v, ch, k));
+        }
+        if let Some(p) = resp.hover_pos()
+            && st.roll_drag.is_none()
+        {
+            let over = hit(p).map(|k| note_rect(&notes[k]));
+            if over.is_some_and(|r| p.x > r.right() - 5.0) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            } else if over.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

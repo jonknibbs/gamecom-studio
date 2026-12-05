@@ -59,6 +59,7 @@ crates/gc-editor
   outside.rs   pictures saved by other programs (reloaded; a thread watches them), opening
                them in Aseprite or the system's program
   synth.rs     the sound chip's channels in the editor, for the piano
+  roll.rs      the piano roll's notes: a channel's rows read as notes and written back
   music.rs     music and sound effects: new files, the tracker's rows (checked as the
                compiler does), instruments (waveform, volume envelope), recordings (WAV)
   music_ui.rs  the Music and Sounds views
@@ -118,6 +119,7 @@ crates/gc-editor
 | 19 | Walking in a scene (phase 10, milestone 7; `ux-plan.md` §3.7): the sprite walks with the arrow keys over a background beside the frames, idle or walk and the facing picked as the engine picks them (`src/walk.rs`, checked tick by tick against the engine); Walk it on the console builds a small cart with it as the player | done |
 | 20 | Pictures from other programs (phase 10, milestone 8; `ux-plan.md` §3.9, the watch `editor-plan.md` §5.2 promised): a project's PNG or Aseprite file reloads when another program saves it; Open in another program, Open in Aseprite; Make it a studio sprite | done |
 | 21 | The piano, mute and solo (phase 10, milestone 9; `ux-plan.md` §2.5): a key sounds the instrument at once through `src/synth.rs` (the chip's rules, checked against the emulator), keys playing light up during Preview; Mute and Solo shape Preview | done |
+| 22 | The piano roll (phase 10, milestone 10; `ux-plan.md` §2.3): the tracker's rows as notes, click to add, drag to move or lengthen, right-click to delete; the rows stay the truth | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -372,6 +374,17 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   before playing (Preview's steady stream waits 50), and the synth stays at most 30 ms ahead.
   While Preview plays, the key each channel is sounding lights in its colour (not the muted
   ones).
+- **The piano roll** (the Piano roll tab above the rows; Tracker goes back): time across, a
+  column a row, and pitch up and down (C2 to C7). The piano's channel is the one edited, in
+  its colour; the others are shown faintly. Click an empty place to add a note there, as long
+  as **New notes last** and played by the instrument being edited; drag a note to move it
+  (a white outline shows where it will go); drag its right end to lengthen or shorten it;
+  right-click it to delete it. Each is one undo step, and a note added or moved sounds.
+  Notes come from the rows (`src/roll.rs`): a note row starts one, `-` and empty rows hold
+  it, `off`, the next note or the end end it. Written back, a note is its row (the instrument
+  named where it changes or where the file named it), holds, and `off` after it unless
+  another note starts there; a note put over others removes those starting under it and cuts
+  short one running into it. The tracker shows exactly what the roll wrote.
 - **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
   `gcs studio build` does; a project not saved yet asks where to put it. Enter in a New
   dialog's name field is Create.
@@ -509,7 +522,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   sounds from its first millisecond at 440 Hz until let go, a quick click on C4 sounds it
   briefly (the speakers off: what's made is checked); Preview with the bass muted never
   turns the second tone channel on, and soloing the bass while it plays plays again with
-  only the bass. Screenshots are `gcstudio-music-*.png`.
+  only the bass. The piano roll: C5, D5 and E5 added by clicking, D5 dragged to F5 later, E5's
+  end dragged longer, each checked in the rows and in the Tracker's cells; Undo and Redo, a
+  right-click deleting C5, and the result builds. Screenshots are `gcstudio-music-*.png`.
+- `src/roll.rs`: rows read as notes and written back play the same, row by row, as the
+  compiler reads them (the templates, and rows with instruments changing, empty rows, two
+  offs, holds before the first note, a note on the last row, notes back to back); adding over
+  a note's end, past the end with another instrument, moving, lengthening and deleting.
 - `src/synth.rs`: A4 with a plucked square measures 440 Hz and each tick's swing matches its
   envelope level; and the synth beside the emulator (a Preview cart of the same rows): A4,
   C3 and E5 within 1% of each other and of the note, and the first ticks as loud within

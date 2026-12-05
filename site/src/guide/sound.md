@@ -63,6 +63,21 @@ hold a key down. Choose the channel it plays on beside it (on Noise, a key picks
 noise sounds, not a pitch). While Preview plays, the keys being played light up in each
 channel's colour.
 
+## The piano roll
+
+The **Piano roll** tab above the rows shows the same rows as notes: time goes across, a
+column for each row, and pitch goes up and down. It edits the channel chosen beside the
+piano; the other channels show faintly behind it.
+
+- Click an empty place to add a note there. It lasts **New notes last** rows and is played
+  by the instrument you're editing.
+- Drag a note to move it, in time and pitch.
+- Drag a note's right end to make it longer or shorter.
+- Right-click a note to delete it.
+
+**Tracker** goes back to the rows, which show what you did: each note is its row, `-` while
+it holds, and `off` where it ends.
+
 ## In the game
 
 The **Play music**, **Stop the music** and **Play a sound effect** events play them (see

@@ -1,0 +1,242 @@
+//! The piano roll's notes: a channel's rows read as notes and written back. A row with a note
+//! starts one; `-` and empty rows hold it; `off`, the next note or the end of the rows ends
+//! it. Written back, a note is its row (the instrument named only where it changes, or where
+//! the file named it), holds, and `off` after it unless another note starts there. The rows
+//! stay the truth: the tracker shows what the roll wrote, and a test checks that reading and
+//! writing builds the same cart.
+
+use serde_json::Value;
+
+use crate::music;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub start: usize,
+    pub len: usize,
+    pub midi: u8,
+    /// The instrument it plays (the row's, or the one before it).
+    pub inst: Option<String>,
+    /// Its row names the instrument.
+    pub named: bool,
+}
+
+impl Note {
+    pub fn end(&self) -> usize {
+        self.start + self.len
+    }
+}
+
+/// A row's note and instrument, if it starts one.
+fn parse(row: &str) -> Option<(u8, Option<String>)> {
+    let mut w = row.split_whitespace();
+    let midi = crate::music_ui::note_midi(w.next()?)?;
+    Some((midi, w.next().map(str::to_owned)))
+}
+
+/// A channel's notes, in order.
+pub fn notes(rows: &[String]) -> Vec<Note> {
+    let mut out: Vec<Note> = vec![];
+    let mut inst: Option<String> = None;
+    let mut open = false;
+    for (r, row) in rows.iter().enumerate() {
+        let t = row.trim();
+        if t == "off" {
+            open = false;
+        } else if let Some((midi, named)) = parse(t) {
+            if named.is_some() {
+                inst = named.clone();
+            }
+            out.push(Note { start: r, len: 1, midi, inst: inst.clone(), named: named.is_some() });
+            open = true;
+        } else if open && let Some(n) = out.last_mut() {
+            n.len += 1;
+        }
+    }
+    out
+}
+
+/// A channel's rows for these notes (sorted, not overlapping), at least `len` rows.
+pub fn rows(notes: &[Note], len: usize) -> Vec<String> {
+    let total = notes.iter().map(Note::end).max().unwrap_or(0).max(len);
+    let mut out = vec!["-".to_owned(); total];
+    let mut inst: Option<&str> = None;
+    for (k, n) in notes.iter().enumerate() {
+        let name = crate::music_ui::note_name(n.midi);
+        let changes = n.inst.as_deref() != inst;
+        out[n.start] = match &n.inst {
+            Some(i) if n.named || changes => format!("{name} {i}"),
+            _ => name,
+        };
+        if n.inst.is_some() {
+            inst = n.inst.as_deref();
+        }
+        let next = notes.get(k + 1).map(|m| m.start);
+        if n.end() < total && next != Some(n.end()) {
+            out[n.end()] = "off".into();
+        }
+    }
+    out
+}
+
+/// The notes of channel `ch` of a music or effect file.
+pub fn channel_notes(v: &Value, ch: usize) -> Vec<Note> {
+    music::channels(v).get(ch).map(|r| notes(r)).unwrap_or_default()
+}
+
+/// Write channel `ch`'s notes back (every channel kept as long as the longest).
+fn write(v: &mut Value, ch: usize, notes: &[Note]) {
+    let mut chans = music::channels(v);
+    if ch >= chans.len() {
+        return;
+    }
+    let len = chans.iter().map(Vec::len).max().unwrap_or(0);
+    chans[ch] = rows(notes, len);
+    music::set_channels(v, chans);
+}
+
+/// Put `n` in, making room: notes starting under it go, one running into it is cut short.
+fn place(mut notes: Vec<Note>, n: Note) -> Vec<Note> {
+    notes.retain(|m| !(m.start >= n.start && m.start < n.end()));
+    for m in &mut notes {
+        if m.start < n.start && m.end() > n.start {
+            m.len = n.start - m.start;
+        }
+    }
+    notes.push(n);
+    notes.sort_by_key(|m| m.start);
+    notes
+}
+
+/// Add a note on channel `ch` with instrument `inst` (named in its row if the note before it
+/// plays another).
+pub fn add(v: &mut Value, ch: usize, start: usize, len: usize, midi: u8, inst: Option<&str>) {
+    let notes = channel_notes(v, ch);
+    let n = Note { start, len: len.max(1), midi, inst: inst.map(str::to_owned), named: false };
+    write(v, ch, &place(notes, n));
+}
+
+/// Move note `k` of channel `ch` to row `start` and pitch `midi`, keeping its length.
+pub fn move_note(v: &mut Value, ch: usize, k: usize, start: usize, midi: u8) {
+    let mut notes = channel_notes(v, ch);
+    if k >= notes.len() {
+        return;
+    }
+    let mut n = notes.remove(k);
+    (n.start, n.midi) = (start, midi);
+    write(v, ch, &place(notes, n));
+}
+
+/// Make note `k` of channel `ch` last `len` rows (it cuts into what follows).
+pub fn resize(v: &mut Value, ch: usize, k: usize, len: usize) {
+    let mut notes = channel_notes(v, ch);
+    if k >= notes.len() {
+        return;
+    }
+    let mut n = notes.remove(k);
+    n.len = len.max(1);
+    write(v, ch, &place(notes, n));
+}
+
+pub fn delete(v: &mut Value, ch: usize, k: usize) {
+    let mut notes = channel_notes(v, ch);
+    if k < notes.len() {
+        notes.remove(k);
+        write(v, ch, &notes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::template::blank_project;
+    use serde_json::json;
+
+    fn s(rows: &[&str]) -> Vec<String> {
+        rows.iter().map(|r| r.to_string()).collect()
+    }
+
+    /// What each channel plays on each row, as the compiler reads the rows: silent, or a
+    /// time constant and instrument, and whether the note starts there.
+    fn played(v: &Value) -> Vec<Vec<Option<(u16, String, bool)>>> {
+        use gc_studio::sound::Row;
+        let text = serde_json::to_string(v).unwrap();
+        let j = gc_studio::json::parse(&text).unwrap();
+        let n = gc_studio::project::N::root(&j);
+        let snd = if music::is_music(v) { gc_studio::sound::load_music("m.json", &n) } else { gc_studio::sound::load_effect("s.json", &n) }.unwrap();
+        snd.streams
+            .iter()
+            .map(|st| {
+                let (mut now, mut inst) = (None::<u16>, String::new());
+                st.iter()
+                    .flatten()
+                    .map(|r| match r {
+                        Row::Off => {
+                            now = None;
+                            None
+                        }
+                        Row::Hold => now.map(|p| (p, inst.clone(), false)),
+                        Row::Note(p, i) => {
+                            if let Some(i) = i {
+                                inst = i.clone();
+                            }
+                            now = Some(*p);
+                            Some((*p, inst.clone(), true))
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Read as notes and written back, every channel plays the same, row by row: the
+    /// templates and rows with instruments changing, empty rows, offs twice, holds before the
+    /// first note, a note on the last row, and one note straight after another.
+    #[test]
+    fn rows_read_as_notes_play_the_same() {
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let (p, sf) = music::add_sound(&p, "Blip");
+        let odd = json!([
+            ["-", "", "C4 lead", "", "D4 bass", "-", "off", "off", "E4", "F4 lead", "-", "", "G4"],
+            ["off", "C3 bass", "C#3", "Db3 lead", "-", "-", "-", "-", "off", "-", "B2", "", "-"],
+        ]);
+        let p = music::update(&p, &mu, |v| v["channels"] = odd.clone());
+        for id in [&mu, &sf] {
+            let v = music::find(&p, id).unwrap().value;
+            let n = music::channels(&v).len();
+            let len = music::row_count(&v);
+            let mut w = v.clone();
+            let chans: Vec<Vec<String>> = (0..n).map(|c| rows(&channel_notes(&v, c), len)).collect();
+            music::set_channels(&mut w, chans);
+            assert_eq!(played(&v), played(&w), "{id} plays the same");
+            if id == &mu {
+                assert_eq!(music::channels(&w)[0], s(&["-", "-", "C4 lead", "-", "D4 bass", "-", "off", "-", "E4", "F4 lead", "-", "-", "G4"]));
+                assert_eq!(music::channels(&w)[1], s(&["-", "C3 bass", "C#3", "C#3 lead", "-", "-", "-", "-", "off", "-", "B2", "-", "-"]));
+            }
+            let q = music::update(&p, id, |x| *x = w.clone());
+            let pq = crate::preview::preview_project(&q, id, 0).unwrap();
+            gc_studio::build(&pq.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        }
+    }
+
+    #[test]
+    fn notes_are_added_moved_lengthened_and_deleted() {
+        let mut v = json!({ "format": "gcs-music", "channels": [["C4 lead", "-", "-", "-", "E4", "-", "off", "-"]] });
+        assert_eq!(channel_notes(&v, 0), vec![
+            Note { start: 0, len: 4, midi: 60, inst: Some("lead".into()), named: true },
+            Note { start: 4, len: 2, midi: 64, inst: Some("lead".into()), named: false },
+        ]);
+        // Over the first note's end: it's cut short.
+        add(&mut v, 0, 2, 1, 62, Some("lead"));
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "D4", "off", "E4", "-", "off", "-"]));
+        // Past the end, with another instrument: the rows grow, and it's named.
+        add(&mut v, 0, 9, 2, 67, Some("bass"));
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "D4", "off", "E4", "-", "off", "-", "-", "G4 bass", "-"]));
+        // E4 up to F4 and later; then lengthened over the G.
+        move_note(&mut v, 0, 2, 6, 65);
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "D4", "off", "-", "-", "F4", "-", "off", "G4 bass", "-"]));
+        resize(&mut v, 0, 2, 5);
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "D4", "off", "-", "-", "F4", "-", "-", "-", "-"]));
+        delete(&mut v, 0, 1);
+        assert_eq!(music::channels(&v)[0], s(&["C4 lead", "-", "off", "-", "-", "-", "F4", "-", "-", "-", "-"]));
+    }
+}

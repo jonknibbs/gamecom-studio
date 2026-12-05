@@ -23,6 +23,7 @@ pub mod paint_ui;
 pub mod play;
 pub mod preview;
 pub mod project;
+pub mod roll;
 pub mod scene;
 pub mod script_ui;
 pub mod settings;
