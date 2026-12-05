@@ -14,7 +14,7 @@ the installers are left (put off). Phase 9, the engine's "not yet" list, has sta
 the top, choices of 3-4 options, number entry, button scripts, scene transitions and
 shakes, and scripted moves that stop at walls are done. Phase 10, the user experience of the
 creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
-editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md` and has started: the import window and the background workspace are done. Hardware runs for 0-2 are waiting for a game.flash cart.
+editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md` and has started: the import window, the background workspace and the new drawing tools are done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -28,7 +28,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
 | 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
 | 9 | The engine's "not yet" list | Started (milestones in §4): what the schemas describe and the build refused. Milestones 1-5 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls |
-| 10 | The music composer, the sprite editor and backgrounds | Started (`docs/ux-plan.md`, milestones in §4). Milestones 1 and 2 are done: the import window and the background workspace |
+| 10 | The music composer, the sprite editor and backgrounds | Started (`docs/ux-plan.md`, milestones in §4). Milestones 1-3 are done: the import window, the background workspace and the new drawing tools |
 
 ## 1. What exists today
 
@@ -275,7 +275,7 @@ by its scenes) and in a scene. Order (decided 2026-12-05): backgrounds, then spr
 |---|---|---|
 | 1 | Backgrounds: the import window (crop and size, shade histogram, brightness, contrast, gamma, dithering, live preview, presets), also for sprite sheets | Done (2026-12-05): `import_ui.rs`, the new `imageImport` settings in `gc_studio::image` (crop, size, scale, fill, levels, gamma, invert, sharpen, Atkinson, dither strength) and JPEG sources; pasted pictures; Adjust the picture and Replace picture reopen it (`docs/editor.md`). A photo shows on the console exactly as the window previewed it (`tests/assets.rs`); `tests/import.rs` drives the window |
 | 2 | Backgrounds: the picture editor's workspace, built for backgrounds (New background, collision grid over the canvas, stamps, pattern fill, large backgrounds) | Done (2026-12-05): the background's view is the canvas with an inspector; New background (screens across and down, a fill) opens ready to draw; zoom about the pointer, panning, strokes saved at the release and the texture rebuilt in blocks; stamps (`stamps/*.png`) and pattern fill; a scene's walls and the screens' edges over the canvas, walls from the picture; Turn it into shades for photos (`docs/editor.md`). `tests/background.rs` draws a new background, uses it in a scene and sees it in Play. Left: a greys/LCD toggle (the canvas always shows the LCD's shades) and renaming stamps |
-| 3 | The new tools for backgrounds and sprites (eraser, ellipse, dithering, mirrored drawing, brush sizes, pixel-perfect pencil) | |
+| 3 | The new tools for backgrounds and sprites (eraser, ellipse, dithering, mirrored drawing, brush sizes, pixel-perfect pencil) | Done (2026-12-05): the eraser and ellipse tools, filled rectangles and ellipses, brushes of 1-3 pixels, the pixel-perfect pencil, dithering with a second shade (strokes, shapes and fills), mirroring left-right and top-bottom, rotating the selection, outline, and replacing a shade in the selection, frame or every frame (`docs/editor.md`). `src/paint.rs` tests each pixel for pixel; `tests/background.rs` draws with them in the window. Left for the sprite workspace (milestone 5): pasting from another frame or sprite |
 | 4 | Backgrounds: animated areas, on a background and in a scene, with the timeline (reorder, durations), played on the canvas, slot and DMA counts | |
 | 5 | Sprites: the workspace for sprites, New sprite (sizes, kinds, template) opening in it, the editor-owned picture layout, origin and hitbox on the canvas | |
 | 6 | Sprites: the rest of the timeline (linked frames, facings from each other) | |

@@ -99,8 +99,10 @@ A background's view is the pixel editor, with the background's settings on the r
 | Tool | Key |
 |---|---|
 | Pencil | B |
+| Eraser | E |
 | Line | L |
 | Rectangle | R |
+| Ellipse | O |
 | Fill | F |
 | Pick a shade | I |
 | Select | S |
@@ -108,9 +110,22 @@ A background's view is the pixel editor, with the background's settings on the r
 | Pattern fill | P |
 | The four shades, lightest to darkest | 1 to 4 |
 
+The **Brush** row sets how the tools draw:
+
+- **1**, **2** or **3**: the brush's size in pixels (keys [ and ]).
+- **Pixel-perfect**: a thin pencil line drawn by hand has no doubled corners on its curves.
+- **Filled**: rectangles and ellipses drawn solid.
+- **Dither** (key D) lays a checker of the chosen shade and the one picked beside **with**, which
+  looks like a shade between them: four shades go further this way. It works for lines,
+  shapes and fills too.
+- **Mirror left-right** (key M) and **Mirror top-bottom** draw a copy on the other side of
+  the middle, shown by a blue line: handy for faces and anything seen from the front.
+
 With **Select**, drag out a rectangle, then drag inside it to move what it holds (Ctrl-drag
-copies it). **Flip left-right**, **Flip top-bottom** and **Shift** work on the selection, or
-on the whole frame. When drawing a sprite, the frames before and after show faintly behind
+copies it). **Flip left-right**, **Flip top-bottom**, **Shift**, **Rotate right** and
+**Rotate left** work on the selection, or on the whole frame. **Outline** draws the chosen
+shade round whatever's drawn, and **Replace shade** changes one shade into the chosen one
+(for a sprite, in every frame if you tick it). When drawing a sprite, the frames before and after show faintly behind
 it (red before, blue after).
 
 Zoom with the mouse wheel or a pinch, about the pointer; when the picture is bigger than

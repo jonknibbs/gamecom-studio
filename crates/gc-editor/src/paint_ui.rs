@@ -2,7 +2,8 @@
 //! or a background: zoom about the pointer, panning (the middle button, or Space and drag,
 //! or the wheel when the picture is bigger than the view), textures in blocks so a large
 //! background stays quick, stamps and pattern fills, and a scene's walls and the screens'
-//! edges over a background. A stroke, a shape or a move is drawn on a working copy and saved
+//! edges over a background; brushes of 1-3 pixels, dithering, mirrored drawing and the
+//! pixel-perfect pencil. A stroke, a shape or a move is drawn on a working copy and saved
 //! into the picture's PNG once, when the button is released: one undo step.
 
 use egui::{Color32, ColorImage, ComboBox, DragValue, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, vec2};
@@ -12,7 +13,7 @@ use serde_json::Value;
 use crate::assets::{self, Kind};
 use crate::history::History;
 use crate::images::{Images, LCD};
-use crate::paint::{self, Area, TOOLS, Tool};
+use crate::paint::{self, Area, Brush, TOOLS, Tool};
 
 pub struct PaintUi {
     /// Drawing (rather than placing the origin, or the before/after view).
@@ -39,6 +40,20 @@ pub struct PaintUi {
     pub screens: bool,
     /// The stamp chosen: its path in the project.
     pub stamp: Option<String>,
+    /// The brush's size, 1-3 pixels.
+    pub size: i64,
+    /// The pencil and eraser leave no doubled corners on curves.
+    pub perfect: bool,
+    /// Rectangles and ellipses drawn filled.
+    pub filled: bool,
+    /// Drawing lays a checker of the chosen shade and this one.
+    pub dither: Option<u8>,
+    /// Drawing is mirrored about the middle, left to right and top to bottom.
+    pub mirror: (bool, bool),
+    /// Replace: the shade replaced (by the chosen one).
+    pub replace_from: u8,
+    /// Replace in the whole picture (every frame of a sprite).
+    pub every_frame: bool,
     drag: Option<Drag>,
     strokes: u32,
     /// A stroke being drawn, shown until it's saved at the release.
@@ -48,6 +63,20 @@ pub struct PaintUi {
     /// Where the canvas was drawn: the picture's rectangle on screen (it may reach past the
     /// view), the zoom and the area's top-left (for tests).
     pub canvas: Option<(Rect, f32, (i64, i64))>,
+}
+
+impl PaintUi {
+    /// What the tool lays down: the eraser lays shade 0, plainly.
+    pub fn brush(&self) -> Brush {
+        let eraser = self.tool == Tool::Eraser;
+        Brush {
+            pen: if eraser { 0 } else { self.pen },
+            size: self.size,
+            dither: if eraser { None } else { self.dither },
+            mirror_x: self.mirror.0,
+            mirror_y: self.mirror.1,
+        }
+    }
 }
 
 impl Default for PaintUi {
@@ -66,6 +95,13 @@ impl Default for PaintUi {
             walls: None,
             screens: true,
             stamp: None,
+            size: 1,
+            perfect: true,
+            filled: false,
+            dither: None,
+            mirror: (false, false),
+            replace_from: 0,
+            every_frame: false,
             drag: None,
             strokes: 0,
             work: None,
@@ -87,7 +123,8 @@ struct Block {
 const BLOCK: i64 = 256;
 
 enum Drag {
-    Paint { last: (i64, i64) },
+    /// A pencil or eraser stroke: its points, drawn again from `base` as it grows.
+    Paint { pts: Vec<(i64, i64)>, base: Pens },
     Shape { from: (i64, i64), base: Pens },
     Select { from: (i64, i64) },
     Move { from: (i64, i64), base: Pens, lifted: Pens, sel: Area },
@@ -184,6 +221,20 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             if i.key_pressed(egui::Key::Escape) {
                 ps.sel = None;
             }
+            if i.modifiers.is_none() {
+                if i.key_pressed(egui::Key::D) {
+                    ps.dither = if ps.dither.is_some() { None } else { Some(if ps.pen == 0 { 3 } else { 0 }) };
+                }
+                if i.key_pressed(egui::Key::M) {
+                    ps.mirror.0 = !ps.mirror.0;
+                }
+                if i.key_pressed(egui::Key::OpenBracket) {
+                    ps.size = (ps.size - 1).max(1);
+                }
+                if i.key_pressed(egui::Key::CloseBracket) {
+                    ps.size = (ps.size + 1).min(3);
+                }
+            }
         });
     }
 
@@ -210,7 +261,38 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             ui.weak("shade 0 is see-through");
         }
     });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Brush");
+        for n in 1..=3 {
+            let r = ui.selectable_label(ps.size == n, format!("{n}")).on_hover_text("The brush's size in pixels (keys [ and ])");
+            let name = format!("Brush size {n}");
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.size == n, &name));
+            if r.clicked() {
+                ps.size = n;
+            }
+        }
+        ui.checkbox(&mut ps.perfect, "Pixel-perfect").on_hover_text("The pencil and eraser leave no doubled corners on curves (a 1-pixel brush)");
+        if matches!(ps.tool, Tool::Rect | Tool::Ellipse) {
+            ui.checkbox(&mut ps.filled, "Filled");
+        }
+        let mut on = ps.dither.is_some();
+        if ui.checkbox(&mut on, "Dither").on_hover_text("Lay a checker of the chosen shade and another: more tones from four shades (key D)").changed() {
+            ps.dither = on.then_some(if ps.pen == 0 { 3 } else { 0 });
+        }
+        if let Some(d) = &mut ps.dither {
+            let l = ui.label("with").id;
+            let mut k = *d as usize;
+            ComboBox::from_id_salt(("dither", &id))
+                .selected_text(crate::script_ui::PENS[k])
+                .show_index(ui, &mut k, 4, |i| crate::script_ui::PENS[i])
+                .labelled_by(l);
+            *d = k as u8;
+        }
+        ui.checkbox(&mut ps.mirror.0, "Mirror left-right").on_hover_text("Draw on both sides of the middle (key M)");
+        ui.checkbox(&mut ps.mirror.1, "Mirror top-bottom").on_hover_text("Draw above and below the middle");
+    });
     let mut changed: Option<Pens> = None;
+    let mut rotated: Option<Pens> = None;
     ui.horizontal_wrapped(|ui| {
         let what = if ps.sel.is_some() { "the selection" } else { "everything" };
         let mut act = |f: &dyn Fn(&mut Pens)| {
@@ -233,6 +315,38 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 act(&|n| paint::shift(n, target, dx, dy));
             }
         }
+        let square = target.2 == target.3;
+        for (name, cw) in [("Rotate right", true), ("Rotate left", false)] {
+            let r = ui.add_enabled(ps.sel.is_some() || square, egui::Button::new(name)).on_hover_text(format!("A quarter turn of {what}")).on_disabled_hover_text("Select part of the picture to turn it");
+            if r.clicked() {
+                let mut n = pens.clone();
+                let s = paint::rotate(&mut n, area, target, cw);
+                if ps.sel.is_some() {
+                    ps.sel = (s.2 > 0 && s.3 > 0).then_some(s);
+                }
+                rotated = Some(n);
+            }
+        }
+        if ui.button("Outline").on_hover_text(format!("The chosen shade round what's drawn in {what} (anything not shade 0)")).clicked() {
+            act(&|n| paint::outline(n, area, target, ps.pen));
+        }
+        let l = ui.label("Replace shade").id;
+        let mut k = ps.replace_from as usize;
+        ComboBox::from_id_salt(("replace", &id)).selected_text(crate::script_ui::PENS[k]).show_index(ui, &mut k, 4, |i| crate::script_ui::PENS[i]).labelled_by(l);
+        ps.replace_from = k as u8;
+        let whole = (0, 0, pens.w as i64, pens.h as i64);
+        let every = kind == Kind::Sprite && ps.every_frame && ps.sel.is_none();
+        if ui.button("with the chosen one").on_hover_text(format!("In {}", if every { "every frame" } else { what })).clicked() {
+            let (from, to) = (ps.replace_from, ps.pen);
+            if every {
+                act(&|n| paint::replace(n, whole, whole, from, to));
+            } else {
+                act(&|n| paint::replace(n, area, target, from, to));
+            }
+        }
+        if kind == Kind::Sprite && ps.sel.is_none() {
+            ui.checkbox(&mut ps.every_frame, "in every frame");
+        }
         if let Some(s) = ps.sel {
             if ui.button("Clear").on_hover_text("Shade 0 in the selection").clicked() {
                 act(&|n| paint::clear(n, area, target, 0));
@@ -248,7 +362,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             }
         }
     });
-    if let Some(n) = changed
+    if let Some(n) = changed.or(rotated)
         && !locked
     {
         save(h, ps, kind, &id, &n, None);
@@ -455,6 +569,16 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             painter.extend(Shape::dashed_line(&[Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)], stroke, 6.0, 4.0));
         }
     }
+    // The mirror's axes.
+    let axis = Stroke::new(1.5, Color32::from_rgba_unmultiplied(60, 200, 255, 220));
+    if ps.mirror.0 {
+        let sx = rect.min.x + area.2 as f32 * z / 2.0;
+        painter.line_segment([Pos2::new(sx, rect.min.y), Pos2::new(sx, rect.max.y)], axis);
+    }
+    if ps.mirror.1 {
+        let sy = rect.min.y + area.3 as f32 * z / 2.0;
+        painter.line_segment([Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)], axis);
+    }
     if let Some(s) = ps.sel {
         let r = Rect::from_min_size(rect.min + vec2((s.0 - area.0) as f32 * z, (s.1 - area.1) as f32 * z), vec2(s.2 as f32 * z, s.3 as f32 * z));
         painter.rect_stroke(r, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
@@ -505,7 +629,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     if locked {
         return;
     }
-    let pen = ps.pen;
+    let brush = ps.brush();
     let need_stamp = |ps: &mut PaintUi| {
         ps.problem = Some("Choose a stamp first: select part of a picture, then Make a stamp.".into());
     };
@@ -513,8 +637,8 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         // A press and release in one frame.
         let mut n = pens.clone();
         match ps.tool {
-            Tool::Pencil | Tool::Line | Tool::Rect => paint::put(&mut n, area, px.0, px.1, pen),
-            Tool::Fill => paint::fill(&mut n, area, px, pen),
+            Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse => paint::dab(&mut n, area, &brush, px.0, px.1),
+            Tool::Fill => paint::fill_brush(&mut n, area, px, &brush),
             Tool::Pick => ps.pen = paint::get(&pens, px.0, px.1),
             Tool::Select => ps.sel = None,
             Tool::Stamp => match &stamp {
@@ -537,16 +661,16 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         let mut n = pens.clone();
         let mut now: Option<Pens> = None;
         ps.drag = Some(match ps.tool {
-            Tool::Pencil => {
-                paint::put(&mut n, area, px.0, px.1, pen);
-                Drag::Paint { last: px }
+            Tool::Pencil | Tool::Eraser => {
+                paint::dab(&mut n, area, &brush, px.0, px.1);
+                Drag::Paint { pts: vec![px], base: pens.clone() }
             }
-            Tool::Line | Tool::Rect => {
-                paint::put(&mut n, area, px.0, px.1, pen);
+            Tool::Line | Tool::Rect | Tool::Ellipse => {
+                paint::dab(&mut n, area, &brush, px.0, px.1);
                 Drag::Shape { from: px, base: pens.clone() }
             }
             Tool::Fill => {
-                paint::fill(&mut n, area, px, pen);
+                paint::fill_brush(&mut n, area, px, &brush);
                 now = Some(n.clone());
                 Drag::Done
             }
@@ -600,11 +724,12 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     } else if down && let Some(d) = &mut ps.drag {
         let base = ps.work.clone().unwrap_or_else(|| pens.clone());
         match d {
-            Drag::Paint { last } => {
-                if *last != px {
-                    let mut n = base;
-                    paint::line(&mut n, area, *last, px, pen);
-                    *last = px;
+            Drag::Paint { pts, base } => {
+                let last = *pts.last().unwrap_or(&px);
+                if last != px {
+                    pts.extend(paint::line_points(last, px).into_iter().skip(1));
+                    let mut n = base.clone();
+                    paint::stroke(&mut n, area, pts, &brush, ps.perfect && brush.size == 1);
                     ps.work = Some(n);
                 }
             }
@@ -620,11 +745,12 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             }
             Drag::Shape { from, base } => {
                 let mut n = base.clone();
-                if ps.tool == Tool::Line {
-                    paint::line(&mut n, area, *from, px, pen);
-                } else {
-                    paint::rect(&mut n, area, *from, px, pen);
-                }
+                let pts = match ps.tool {
+                    Tool::Line => paint::line_points(*from, px),
+                    Tool::Ellipse => paint::ellipse_points(*from, px, ps.filled),
+                    _ => paint::rect_points(*from, px, ps.filled),
+                };
+                paint::draw(&mut n, area, &pts, &brush);
                 ps.work = Some(n);
             }
             Drag::Select { from } => {

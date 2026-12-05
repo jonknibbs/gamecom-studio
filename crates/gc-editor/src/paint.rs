@@ -21,6 +21,9 @@ pub enum Tool {
     Fill,
     Pick,
     Select,
+    /// The pencil with shade 0.
+    Eraser,
+    Ellipse,
     /// Draw the chosen stamp at the pointer.
     Stamp,
     /// Fill with the chosen stamp repeated, lined up from the picture's top-left.
@@ -28,10 +31,12 @@ pub enum Tool {
 }
 
 /// Each tool, its name and its key.
-pub const TOOLS: [(Tool, &str, egui::Key); 8] = [
+pub const TOOLS: [(Tool, &str, egui::Key); 10] = [
     (Tool::Pencil, "Pencil", egui::Key::B),
+    (Tool::Eraser, "Eraser", egui::Key::E),
     (Tool::Line, "Line", egui::Key::L),
     (Tool::Rect, "Rectangle", egui::Key::R),
+    (Tool::Ellipse, "Ellipse", egui::Key::O),
     (Tool::Fill, "Fill", egui::Key::F),
     (Tool::Pick, "Pick a shade", egui::Key::I),
     (Tool::Select, "Select", egui::Key::S),
@@ -55,14 +60,103 @@ pub fn put(p: &mut Pens, area: Area, x: i64, y: i64, pen: u8) {
     }
 }
 
-/// A line from a to b, both ends drawn.
-pub fn line(p: &mut Pens, area: Area, a: (i64, i64), b: (i64, i64), pen: u8) {
+/// What drawing lays down: a shade, the brush's size (1-3 pixels square), a second shade
+/// for a checker (dithering, lined up on the picture so strokes join), and copies mirrored
+/// about the middle of the area.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Brush {
+    pub pen: u8,
+    pub size: i64,
+    pub dither: Option<u8>,
+    pub mirror_x: bool,
+    pub mirror_y: bool,
+}
+
+impl Brush {
+    /// One pixel of one shade.
+    pub fn of(pen: u8) -> Brush {
+        Brush { pen, size: 1, dither: None, mirror_x: false, mirror_y: false }
+    }
+
+    /// The shade at x, y: the checker's when dithering.
+    pub fn pen_at(&self, x: i64, y: i64) -> u8 {
+        match self.dither {
+            Some(d) if (x + y).rem_euclid(2) == 1 => d,
+            _ => self.pen,
+        }
+    }
+}
+
+/// x, y and its mirrored copies in the area.
+fn mirrored(area: Area, b: &Brush, x: i64, y: i64) -> Vec<(i64, i64)> {
+    let (mx, my) = (2 * area.0 + area.2 - 1 - x, 2 * area.1 + area.3 - 1 - y);
+    let mut out = vec![(x, y)];
+    if b.mirror_x {
+        out.push((mx, y));
+    }
+    if b.mirror_y {
+        out.push((x, my));
+    }
+    if b.mirror_x && b.mirror_y {
+        out.push((mx, my));
+    }
+    out
+}
+
+/// The brush once at x, y: a square of its size (a 2-pixel brush reaches right and down),
+/// and its mirrored copies.
+pub fn dab(p: &mut Pens, area: Area, b: &Brush, x: i64, y: i64) {
+    let lo = -(b.size.clamp(1, 3) - 1) / 2;
+    let hi = lo + b.size.clamp(1, 3);
+    for (cx, cy) in mirrored(area, b, x, y) {
+        for dy in lo..hi {
+            for dx in lo..hi {
+                put(p, area, cx + dx, cy + dy, b.pen_at(cx + dx, cy + dy));
+            }
+        }
+    }
+}
+
+/// The brush at each point.
+pub fn draw(p: &mut Pens, area: Area, pts: &[(i64, i64)], b: &Brush) {
+    for &(x, y) in pts {
+        dab(p, area, b, x, y);
+    }
+}
+
+/// A pencil stroke through `pts` (each step one pixel), drawn on `p`. Pixel-perfect drops the
+/// corner pixel of each L, so curves drawn by hand have no doubled corners.
+pub fn stroke(p: &mut Pens, area: Area, pts: &[(i64, i64)], b: &Brush, perfect: bool) {
+    if !perfect {
+        return draw(p, area, pts, b);
+    }
+    let mut out: Vec<(i64, i64)> = Vec::with_capacity(pts.len());
+    for &pt in pts {
+        if out.last() == Some(&pt) {
+            continue;
+        }
+        out.push(pt);
+        let n = out.len();
+        if n >= 3 {
+            let (a, m, c) = (out[n - 3], out[n - 2], out[n - 1]);
+            let side = |u: (i64, i64), v: (i64, i64)| (u.0 == v.0) != (u.1 == v.1);
+            if side(a, m) && side(m, c) && a.0 != c.0 && a.1 != c.1 {
+                out.remove(n - 2);
+            }
+        }
+    }
+    draw(p, area, &out, b)
+}
+
+/// The points of a line from a to b, both ends.
+pub fn line_points(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
     let (mut x, mut y) = a;
     let (dx, dy) = ((b.0 - x).abs(), -(b.1 - y).abs());
     let (sx, sy) = ((b.0 - x).signum(), (b.1 - y).signum());
     let mut err = dx + dy;
+    let mut out = vec![];
     loop {
-        put(p, area, x, y, pen);
+        out.push((x, y));
         if (x, y) == b {
             break;
         }
@@ -76,6 +170,74 @@ pub fn line(p: &mut Pens, area: Area, a: (i64, i64), b: (i64, i64), pen: u8) {
             y += sy;
         }
     }
+    out
+}
+
+/// A line from a to b, both ends drawn.
+pub fn line(p: &mut Pens, area: Area, a: (i64, i64), b: (i64, i64), pen: u8) {
+    for (x, y) in line_points(a, b) {
+        put(p, area, x, y, pen);
+    }
+}
+
+/// The points of a rectangle with corners a and b: its outline, or all of it.
+pub fn rect_points(a: (i64, i64), b: (i64, i64), filled: bool) -> Vec<(i64, i64)> {
+    let (x0, y0, w, h) = corners(a, b);
+    (y0..y0 + h).flat_map(|y| (x0..x0 + w).map(move |x| (x, y))).filter(|&(x, y)| filled || x == x0 || y == y0 || x == x0 + w - 1 || y == y0 + h - 1).collect()
+}
+
+/// The points of the ellipse that fits the rectangle with corners a and b (Zingl's
+/// algorithm, exact for even sizes too): its outline, or all of it.
+pub fn ellipse_points(a: (i64, i64), b: (i64, i64), filled: bool) -> Vec<(i64, i64)> {
+    let (x0, y0, w, h) = corners(a, b);
+    let mut pts = vec![];
+    let (mut ax, mut bx) = (x0, x0 + w - 1);
+    let (ea, eb) = (w - 1, h - 1);
+    let mut b1 = eb & 1;
+    let mut dx = 4 * (1 - ea) * eb * eb;
+    let mut dy = 4 * (b1 + 1) * ea * ea;
+    let mut err = dx + dy + b1 * ea * ea;
+    let mut ya = y0 + (eb + 1) / 2;
+    let mut yb = ya - b1;
+    let a8 = 8 * ea * ea;
+    b1 = 8 * eb * eb;
+    loop {
+        pts.extend([(bx, ya), (ax, ya), (ax, yb), (bx, yb)]);
+        let e2 = 2 * err;
+        if e2 <= dy {
+            ya += 1;
+            yb -= 1;
+            dy += a8;
+            err += dy;
+        }
+        if e2 >= dx || 2 * err > dy {
+            ax += 1;
+            bx -= 1;
+            dx += b1;
+            err += dx;
+        }
+        if ax > bx {
+            break;
+        }
+    }
+    // Flat ellipses finish their tips.
+    while ya - yb <= eb {
+        pts.extend([(ax - 1, ya), (bx + 1, ya), (ax - 1, yb), (bx + 1, yb)]);
+        ya += 1;
+        yb -= 1;
+    }
+    pts.retain(|&(x, y)| x >= x0 && x < x0 + w && y >= y0 && y < y0 + h);
+    if filled {
+        let mut span = std::collections::BTreeMap::<i64, (i64, i64)>::new();
+        for &(x, y) in &pts {
+            let s = span.entry(y).or_insert((x, x));
+            *s = (s.0.min(x), s.1.max(x));
+        }
+        pts = span.into_iter().flat_map(|(y, (l, r))| (l..=r).map(move |x| (x, y))).collect();
+    }
+    pts.sort_unstable_by_key(|&(x, y)| (y, x));
+    pts.dedup();
+    pts
 }
 
 /// The rectangle with corners a and b (in either order).
@@ -109,6 +271,81 @@ pub fn fill(p: &mut Pens, area: Area, at: (i64, i64), pen: u8) {
         }
         put(p, area, x, y, pen);
         todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+    }
+}
+
+/// The run of same-pen pixels around `at` (sideways and up and down), as a mask.
+fn region_of(p: &Pens, area: Area, at: (i64, i64)) -> Vec<bool> {
+    let mut seen = vec![false; p.w * p.h];
+    if !inside(p, area, at.0, at.1) {
+        return seen;
+    }
+    let from = get(p, at.0, at.1);
+    let mut todo = vec![at];
+    while let Some((x, y)) = todo.pop() {
+        if !inside(p, area, x, y) || seen[y as usize * p.w + x as usize] || get(p, x, y) != from {
+            continue;
+        }
+        seen[y as usize * p.w + x as usize] = true;
+        todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+    }
+    seen
+}
+
+/// Fill with the brush's shade, or its checker: the area around `at`, and around its mirrored
+/// copies.
+pub fn fill_brush(p: &mut Pens, area: Area, at: (i64, i64), b: &Brush) {
+    for (x, y) in mirrored(area, b, at.0, at.1) {
+        let seen = region_of(p, area, (x, y));
+        for (i, s) in seen.iter().enumerate() {
+            if *s {
+                p.px[i] = b.pen_at((i % p.w) as i64, (i / p.w) as i64);
+            }
+        }
+    }
+}
+
+/// Change every pixel of shade `from` in `sel` to `to`.
+pub fn replace(p: &mut Pens, area: Area, sel: Area, from: u8, to: u8) {
+    for y in sel.1..sel.1 + sel.3 {
+        for x in sel.0..sel.0 + sel.2 {
+            if inside(p, area, x, y) && get(p, x, y) == from {
+                put(p, area, x, y, to);
+            }
+        }
+    }
+}
+
+/// Turn the pixels of `sel` a quarter turn (clockwise, or not) about its middle, leaving
+/// shade 0 where they were; the new selection, clipped to the area.
+pub fn rotate(p: &mut Pens, area: Area, sel: Area, clockwise: bool) -> Area {
+    let c = copy(p, sel);
+    let (w, h) = (c.w, c.h);
+    let mut r = Pens::new(h, w);
+    for y in 0..w {
+        for x in 0..h {
+            let (sx, sy) = if clockwise { (y, h - 1 - x) } else { (w - 1 - y, x) };
+            r.px[y * h + x] = c.px[sy * w + sx];
+        }
+    }
+    let (w, h) = (w as i64, h as i64);
+    let at = (sel.0 + (w - h) / 2, sel.1 + (h - w) / 2);
+    clear(p, area, sel, 0);
+    paste(p, area, &r, at);
+    clip(p, area, (at.0, at.1, h, w))
+}
+
+/// Draw `pen` round what's drawn in `sel`: every shade-0 pixel beside (not diagonally) one
+/// that isn't.
+pub fn outline(p: &mut Pens, area: Area, sel: Area, pen: u8) {
+    let before = p.clone();
+    let solid = |x: i64, y: i64| inside(&before, area, x, y) && x >= sel.0 && y >= sel.1 && x < sel.0 + sel.2 && y < sel.1 + sel.3 && get(&before, x, y) != 0;
+    for y in sel.1..sel.1 + sel.3 {
+        for x in sel.0..sel.0 + sel.2 {
+            if inside(p, area, x, y) && get(&before, x, y) == 0 && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| solid(x + dx, y + dy)) {
+                put(p, area, x, y, pen);
+            }
+        }
     }
 }
 
@@ -313,6 +550,100 @@ mod tests {
     }
 
     const ALL: Area = (0, 0, 100, 100);
+
+    fn shape(w: usize, h: usize, pts: &[(i64, i64)]) -> Vec<String> {
+        let mut p = Pens::new(w, h);
+        for &(x, y) in pts {
+            put(&mut p, ALL, x, y, 3);
+        }
+        rows(&p)
+    }
+
+    #[test]
+    fn ellipses_fit_their_rectangle() {
+        let e = |w: i64, h: i64, f: bool| shape(w as usize, h as usize, &ellipse_points((w - 1, h - 1), (0, 0), f));
+        assert_eq!(e(5, 5, false), ["03330", "30003", "30003", "30003", "03330"]);
+        assert_eq!(e(4, 4, false), ["0330", "3003", "3003", "0330"]);
+        assert_eq!(e(8, 5, false), ["00333300", "03000030", "30000003", "03000030", "00333300"]);
+        assert_eq!(e(8, 5, true), ["00333300", "03333330", "33333333", "03333330", "00333300"]);
+        assert_eq!(e(10, 10, false)[..4], ["0003333000", "0030000300", "0300000030", "3000000003"]);
+        assert_eq!(e(10, 10, false)[6..], ["3000000003", "0300000030", "0030000300", "0003333000"]);
+        assert_eq!(e(3, 3, false), ["030", "303", "030"]);
+        assert_eq!(e(9, 1, false), ["333333333"]);
+        assert_eq!(e(1, 3, true), ["3", "3", "3"]);
+        // A filled rectangle, and its outline.
+        assert_eq!(shape(4, 3, &rect_points((0, 0), (3, 2), false)), ["3333", "3003", "3333"]);
+        assert_eq!(shape(4, 3, &rect_points((3, 2), (0, 0), true)), ["3333", "3333", "3333"]);
+    }
+
+    #[test]
+    fn brushes_have_sizes_dither_and_mirror() {
+        let mut p = Pens::new(7, 5);
+        let b = Brush { size: 2, ..Brush::of(3) };
+        dab(&mut p, ALL, &b, 1, 1);
+        dab(&mut p, ALL, &Brush { size: 3, ..Brush::of(2) }, 5, 3);
+        dab(&mut p, ALL, &Brush { size: 3, ..Brush::of(1) }, 0, 4); // clipped at the edges
+        assert_eq!(rows(&p), ["0000000", "0330000", "0330222", "1100222", "1100222"]);
+        // A dithered line: the checker lines up on the picture, whatever the line.
+        let mut p = Pens::new(6, 2);
+        draw(&mut p, ALL, &line_points((0, 0), (5, 0)), &Brush { dither: Some(1), ..Brush::of(3) });
+        draw(&mut p, ALL, &line_points((5, 1), (0, 1)), &Brush { dither: Some(1), ..Brush::of(3) });
+        assert_eq!(rows(&p), ["313131", "131313"]);
+        // Mirrored about the middle of the area (columns 1-6, rows 0-3), both ways.
+        let mut p = Pens::new(8, 4);
+        let area = (1, 0, 6, 4);
+        dab(&mut p, area, &Brush { mirror_x: true, mirror_y: true, ..Brush::of(3) }, 2, 0);
+        dab(&mut p, area, &Brush { mirror_x: true, ..Brush::of(2) }, 1, 1);
+        assert_eq!(rows(&p), ["00300300", "02000020", "00000000", "00300300"]);
+    }
+
+    #[test]
+    fn the_pixel_perfect_pencil_drops_corners() {
+        let steps = [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (3, 2), (4, 2)];
+        let mut p = Pens::new(5, 3);
+        stroke(&mut p, ALL, &steps, &Brush::of(3), false);
+        assert_eq!(rows(&p), ["33000", "03300", "00333"]);
+        let mut p = Pens::new(5, 3);
+        stroke(&mut p, ALL, &steps, &Brush::of(3), true);
+        assert_eq!(rows(&p), ["30000", "03000", "00333"]);
+        // A straight run keeps every pixel, and going back over a pixel isn't a corner.
+        let mut p = Pens::new(5, 1);
+        stroke(&mut p, ALL, &[(0, 0), (1, 0), (2, 0), (2, 0), (3, 0)], &Brush::of(2), true);
+        assert_eq!(rows(&p), ["22220"]);
+    }
+
+    #[test]
+    fn fills_dither_and_shades_are_replaced_turned_and_outlined() {
+        // A dithered fill inside a wall, mirrored to the other side.
+        let mut p = pens(&["00300", "00300", "00300"]);
+        fill_brush(&mut p, ALL, (0, 0), &Brush { dither: Some(1), ..Brush::of(2) });
+        assert_eq!(rows(&p), ["21300", "12300", "21300"]);
+        let mut p = pens(&["00300", "00300", "00300"]);
+        fill_brush(&mut p, (0, 0, 5, 3), (0, 0), &Brush { mirror_x: true, ..Brush::of(1) });
+        assert_eq!(rows(&p), ["11311", "11311", "11311"]);
+        // An area already the brush's shade still takes the checker.
+        let mut p = Pens::new(2, 2);
+        fill_brush(&mut p, ALL, (0, 0), &Brush { dither: Some(3), ..Brush::of(0) });
+        assert_eq!(rows(&p), ["03", "30"]);
+
+        let mut p = pens(&["0123", "3210"]);
+        replace(&mut p, ALL, (1, 0, 3, 2), 2, 0);
+        assert_eq!(rows(&p), ["0103", "3010"], "only in the selection");
+
+        // A 3x1 selection turned clockwise about its middle, then back.
+        let mut p = pens(&["000", "123", "000"]);
+        let s = rotate(&mut p, ALL, (0, 1, 3, 1), true);
+        assert_eq!((rows(&p), s), (vec!["010".into(), "020".into(), "030".into()], (1, 0, 1, 3)));
+        let s = rotate(&mut p, ALL, s, false);
+        assert_eq!((rows(&p), s), (vec!["000".into(), "123".into(), "000".into()], (0, 1, 3, 1)));
+        let mut p = pens(&["12", "30"]);
+        rotate(&mut p, ALL, (0, 0, 2, 2), true);
+        assert_eq!(rows(&p), ["31", "02"]);
+
+        let mut p = pens(&["00000", "00200", "00000", "00000"]);
+        outline(&mut p, ALL, (0, 0, 5, 3), 3);
+        assert_eq!(rows(&p), ["00300", "03230", "00300", "00000"], "kept inside the selection");
+    }
 
     #[test]
     fn pattern_fill_lines_up_and_walls_come_from_a_shade() {

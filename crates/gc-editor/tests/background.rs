@@ -251,3 +251,93 @@ fn a_scrolling_background_is_drawn_in_blocks() {
     assert!(h.state().background_ui().unwrap().paint.screens, "the screens' edges are shown");
     shot(&mut h, "7-scrolling");
 }
+
+#[test]
+fn the_new_tools_draw_in_the_window() {
+    let mut h = harness();
+    h.run();
+    h.get_by_label("+ Background").click();
+    h.run();
+    h.get_by_label("Create").click();
+    h.run();
+    let paint = |h: &Harness<App>| h.state().background_ui().unwrap().paint.brush();
+
+    // A filled ellipse, 8x5.
+    h.get_by_label("Ellipse").click();
+    h.run();
+    h.get_by_label("Filled").click();
+    h.run();
+    drag(&mut h, (10, 10), (17, 14));
+    let p = pens(&h);
+    let want = gc_editor::paint::ellipse_points((10, 10), (17, 14), true);
+    for y in 10..15 {
+        for x in 10..18 {
+            assert_eq!(p.at(x, y), if want.contains(&(x as i64, y as i64)) { 3 } else { 0 }, "ellipse ({x},{y})");
+        }
+    }
+
+    // The eraser (key E) with a 2-pixel brush rubs out two rows.
+    h.key_press(egui::Key::E);
+    h.run();
+    h.get_by_label("Brush size 2").click();
+    h.run();
+    drag(&mut h, (10, 12), (17, 12));
+    let p = pens(&h);
+    assert!((10..18).all(|x| p.at(x, 12) == 0 && p.at(x, 13) == 0));
+    assert_eq!((p.at(12, 11), p.at(12, 14)), (3, 3));
+
+    // The pencil (key B), 1 pixel, dithered (key D) and mirrored (key M) about the middle.
+    h.key_press(egui::Key::B);
+    h.key_press(egui::Key::D);
+    h.key_press(egui::Key::M);
+    h.run();
+    h.get_by_label("Brush size 1").click();
+    h.run();
+    assert_eq!((paint(&h).dither, paint(&h).mirror_x), (Some(0), true));
+    drag(&mut h, (20, 40), (40, 40));
+    let p = pens(&h);
+    // The checker is the picture's, so the mirrored copy keeps to it too.
+    let want = |x: usize| if (x + 40) % 2 == 1 { 0 } else { 3 };
+    for x in 20..=40 {
+        assert_eq!((p.at(x, 40), p.at(199 - x, 40)), (want(x), want(199 - x)), "x {x}");
+    }
+    assert_eq!((p.at(20, 40), p.at(179, 40), p.at(178, 40)), (3, 0, 3), "the mirror drew too");
+    shot(&mut h, "8-tools");
+    h.key_press(egui::Key::D);
+    h.key_press(egui::Key::M);
+    h.run();
+    assert_eq!((paint(&h).dither, paint(&h).mirror_x), (None, false));
+
+    // Three pixels in a row, selected and turned a quarter: they stand up about the middle one.
+    for x in 60..63 {
+        click(&mut h, x, 100);
+    }
+    h.get_by_label("Shade 1").click();
+    h.run();
+    click(&mut h, 60, 100);
+    h.get_by_label("Select").click();
+    h.run();
+    drag(&mut h, (60, 100), (62, 100));
+    h.get_by_label("Rotate right").click();
+    h.run();
+    let p = pens(&h);
+    assert_eq!((p.at(61, 99), p.at(61, 100), p.at(61, 101), p.at(60, 100), p.at(62, 100)), (1, 3, 3, 0, 0));
+    assert_eq!(h.state().background_ui().unwrap().paint.sel, Some((61, 99, 1, 3)));
+
+    // Outlined in shade 2 inside a larger selection, then its light pixels made shade 1.
+    drag(&mut h, (58, 96), (64, 104));
+    h.get_by_label("Shade 2").click();
+    h.run();
+    h.get_by_label("Outline").click();
+    h.run();
+    let p = pens(&h);
+    assert_eq!((p.at(61, 98), p.at(60, 99), p.at(62, 101), p.at(61, 102), p.at(60, 98)), (2, 2, 2, 2, 0));
+    h.get_by_label("Shade 1").click();
+    h.run();
+    h.get_by_label("with the chosen one").click();
+    h.run();
+    let p = pens(&h);
+    assert_eq!((p.at(58, 96), p.at(64, 104), p.at(61, 98), p.at(61, 100)), (1, 1, 2, 3));
+    assert_eq!((p.at(57, 96), p.at(65, 104)), (0, 0), "only in the selection");
+    shot(&mut h, "9-turned");
+}

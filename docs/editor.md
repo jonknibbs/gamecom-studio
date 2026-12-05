@@ -103,6 +103,7 @@ crates/gc-editor
 | 12 | Shmups (phase 7): the Shoot-'em-up scene kind, the shot in Game settings, the fly and zigzag movements (with the sway), the diagonal launch directions | done |
 | 13 | The import window (phase 10, milestone 1; `ux-plan.md` §4.2): size, crop, fit, scaling, the shade marks, adjustments, dithering, presets, a live preview with Compare; for backgrounds (PNG or JPEG, pasted too) and sprite sheets; Adjust the picture and Replace picture open it again | done |
 | 14 | The background workspace (phase 10, milestone 2; `ux-plan.md` §4.3): New background (screens across and down, a fill), the canvas with the inspector beside it, zoom about the pointer and panning, stamps, pattern fill, a scene's walls and the screens' edges over the picture, walls from the picture, Turn it into shades | done |
+| 15 | The new drawing tools (phase 10, milestone 3; `ux-plan.md` §3.6): eraser, ellipse, filled shapes, brush sizes, the pixel-perfect pencil, dithering, mirrored drawing, rotate, outline, replace a shade | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -195,9 +196,17 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   wait for, a flash or other shades), move, duplicate and delete. Renaming an animation
   updates actors that start in it and animations that go on to it.
 - **Draw** (a sprite's view, by the facing tabs; a background's view is always the editor):
-  the pixel editor. Pencil, Line, Rectangle, Fill, Pick a shade, Select, Stamp and Pattern
-  fill (keys B, L, R, F, I, S, T, P), the four shades
-  (keys 1-4; shade 0 is see-through in sprites), Zoom (fits unless set), a pixel grid and a
+  the pixel editor. Pencil, Eraser, Line, Rectangle, Ellipse, Fill, Pick a shade, Select,
+  Stamp and Pattern fill (keys B, E, L, R, O, F, I, S, T, P), the four shades
+  (keys 1-4; shade 0 is see-through in sprites). **Brush**: size 1-3 (keys [ and ]; a 2-pixel
+  brush reaches right and down), **Pixel-perfect** (a 1-pixel pencil or eraser stroke drops
+  the corner of each L), **Filled** rectangles and ellipses, **Dither** with a second shade
+  (key D: a checker lined up on the picture, for every tool but the eraser, fills too) and
+  **Mirror left-right** (key M) and **top-bottom**, about the middle of the frame or
+  background (the axes drawn in blue). **Rotate right** and **left** turn the selection a
+  quarter about its middle (or a square frame), **Outline** draws the chosen shade round
+  anything not shade 0, and **Replace shade** ... **with the chosen one** works in the
+  selection, the frame, or a sprite's every frame. Zoom (fits unless set), a pixel grid and a
   tile grid every so many pixels, and for a sprite the frames before and after as an onion
   skin (red before, blue after). Select drags out a rectangle; dragging inside it moves what
   it holds (Ctrl-drag copies it); Flip left-right, Flip top-bottom and Shift (a pixel, round
@@ -341,7 +350,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   drawn on until Turn it into shades (the original kept, the look the same). A 3x2-screen
   background is made and drawn across a screen's edge. `gcstudio-background-*.png`.
   `src/paint.rs` covers pattern fill and walls from a picture; `src/assets.rs` new
-  backgrounds (sizes refused) and stamps.
+  backgrounds (sizes refused) and stamps. Another drives the new tools: a filled ellipse,
+  the eraser with a 2-pixel brush, a dithered and mirrored pencil stroke, a selection turned
+  a quarter, outlined and its light pixels replaced. `src/paint.rs` checks each tool pixel
+  for pixel: ellipses of odd, even and flat sizes, filled rectangles, brush sizes clipped at
+  the edges, the checker, mirroring both ways, the pixel-perfect stroke, dithered and
+  mirrored fills, replace, rotate both ways and outline.
 - `tests/events.rs`: a game scripted only with the editor's operations and parsed
   expressions (a custom script with a parameter, a variable and a flag, an if with an else,
   text printing a variable) builds and runs in the emulator; the test reads the variables
