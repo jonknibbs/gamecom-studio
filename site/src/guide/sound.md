@@ -124,7 +124,8 @@ a treble or bass clef, whichever suits their notes, and Noise gets a single line
 instrument as a drum at its own height (their names are above it, top to bottom). A row is a
 sixteenth note; the **Meter** says how many make a beat and a bar (in 4/4, four and sixteen).
 Notes are written in the **Key**, with its sharps or flats at the start of each stave, and
-the letters you type are the key's notes (in G major, F writes F sharp). Notes are drawn in their
+the letters you type are the key's notes (in G major, F writes F sharp). Long music carries on
+onto more lines, as many bars to a line as fit across. Notes are drawn in their
 instrument's colour, and in red if the console can't play them. While Preview plays, a line
 follows the row playing.
 

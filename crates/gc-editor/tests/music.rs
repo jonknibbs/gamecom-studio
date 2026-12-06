@@ -544,6 +544,40 @@ fn every_examples_music_draws_on_the_score() {
     }
 }
 
+/// Lines that wrap: the platformer's tune is more than one line of the score; every line but
+/// the last reaches across; a note on the second line is where its row says (left of where
+/// the first line's rows end) and a click on it selects it; a narrower window has more lines.
+#[test]
+fn the_score_wraps_into_lines() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/platformer");
+    let open = |w: f32| {
+        let mut h = Harness::builder().with_size((w, 860.0)).wgpu().build_eframe(|_| App::new(Some(dir.clone())));
+        h.run();
+        h.get_by_label("Over the Hills").click();
+        h.run();
+        h.get_by_label("Score").click();
+        h.run();
+        h
+    };
+    let mut h = open(1300.0);
+    let g = h.state().music_ui().unwrap().score_geom.clone().unwrap();
+    let lines = g.line_end.len();
+    assert!(lines >= 2, "{lines} lines");
+    let ends = &g.line_end[..lines - 1];
+    assert!(ends.iter().all(|e| (e - ends[0]).abs() < 1.0), "justified: {ends:?}");
+    // The first note on the second line, on Tone 1.
+    let v = file(&h, "mu_hills");
+    let n = gc_editor::roll::channel_notes(&v, 0).into_iter().find(|n| g.line_of[n.start] == 1).expect("a note on the second line");
+    assert!(g.x_of[n.start] < g.line_end[0], "it starts back at the left");
+    let clef = gc_editor::score::staff(&music::channels(&v)[0], &gc_editor::score::Meter::of(&v), false).clef;
+    let pos = gc_editor::score::place(n.midi, clef, gc_editor::score::key_of(&v)).0;
+    click_score(&mut h, 0, n.start, pos, Modifiers::NONE);
+    assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, n.start)], "selected on the second line");
+    shot(&mut h, "score-wrapped");
+    let narrow = open(1000.0);
+    assert!(narrow.state().music_ui().unwrap().score_geom.as_ref().unwrap().line_end.len() > lines, "more lines when narrower");
+}
+
 /// Press a key (with modifiers) and let the window take it.
 fn press(h: &mut Harness<App>, mods: Modifiers, keys: &[Key]) {
     for k in keys {

@@ -1,4 +1,5 @@
-//! Drawing the score (`score.rs`): a stave a channel, one long line that scrolls, painted with
+//! Drawing the score (`score.rs`): a stave a channel, in lines of whole bars that wrap to the
+//! view's width (`break_lines`; every line but the last justified), painted with
 //! the Bravura font (SMuFL glyphs, SIL Open Font License, `fonts/`): clefs, the time
 //! signature, noteheads, stems, flags, beams within a beat, dots, ties, ledger lines and
 //! sharps (in C major, once a bar). Notes take their instrument's colour, and are red where
@@ -190,11 +191,41 @@ fn instrument_colour(v: &Value, inst: Option<&str>) -> Color32 {
     INSTRUMENT_COLOURS[k % INSTRUMENT_COLOURS.len()]
 }
 
-/// Where the score was drawn, for the mouse (and tests): each row's x, each stave's place.
+/// Where the score was drawn, for the mouse (and tests): each row's x and width and the line
+/// it's on (and the end's, after the last row), each line's right end and height, and each
+/// stave's place on the first line (the others are a line's height further down each).
 #[derive(Clone, Debug, Default)]
 pub struct Geom {
     pub x_of: Vec<f32>,
+    pub w: Vec<f32>,
+    pub line_of: Vec<usize>,
+    pub line_end: Vec<f32>,
+    pub line_h: f32,
     pub staves: Vec<StaveGeom>,
+}
+
+/// The rows (each `row_w` wide) as lines of whole bars of `bar` rows, `gap` between bars:
+/// each takes the bars that fit in `width` after its start (`first` for the first line, which
+/// has the time signature, `rest` after), and at least one. Gives each line's rows.
+pub fn break_lines(row_w: &[f32], bar: usize, gap: f32, first: f32, rest: f32, width: f32) -> Vec<(usize, usize)> {
+    let bar = bar.max(1);
+    let mut out = vec![];
+    let (mut a, mut x) = (0, first);
+    for b0 in (0..row_w.len()).step_by(bar) {
+        let b1 = (b0 + bar).min(row_w.len());
+        let w: f32 = row_w[b0..b1].iter().sum::<f32>() + if b0 > a { gap } else { 0.0 };
+        if b0 > a && x + w > width {
+            out.push((a, b0));
+            (a, x) = (b0, rest);
+            x += row_w[b0..b1].iter().sum::<f32>();
+        } else {
+            x += w;
+        }
+    }
+    if a < row_w.len() || out.is_empty() {
+        out.push((a, row_w.len()));
+    }
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -207,27 +238,49 @@ pub struct StaveGeom {
 }
 
 impl Geom {
-    /// The row under `x` (in the room after the end too).
-    pub fn row_at(&self, x: f32) -> usize {
-        self.x_of.iter().rposition(|&rx| rx <= x).unwrap_or(0).min(self.x_of.len().saturating_sub(2))
+    /// How far down line `k` is from the first.
+    pub fn dy(&self, k: usize) -> f32 {
+        k as f32 * self.line_h
     }
 
-    pub fn stave_at(&self, y: f32) -> Option<usize> {
+    /// The line at `y`.
+    pub fn line_at(&self, y: f32) -> usize {
+        let top = self.staves.first().map_or(0.0, |s| s.top);
+        (((y - top) / self.line_h.max(1.0)).floor().max(0.0) as usize).min(self.line_end.len().saturating_sub(1))
+    }
+
+    /// The row under `p` (in the room after the end too): on its line, the last row starting
+    /// at or before it, or the line's first.
+    pub fn row_at(&self, p: Pos2) -> usize {
+        let k = self.line_at(p.y);
+        let rows = 0..self.x_of.len().saturating_sub(1);
+        let on: Vec<usize> = rows.filter(|&r| self.line_of[r] == k).collect();
+        on.iter().rev().find(|&&r| self.x_of[r] <= p.x).or(on.first()).copied().unwrap_or(0)
+    }
+
+    pub fn stave_at(&self, p: Pos2) -> Option<usize> {
+        let y = p.y - self.dy(self.line_at(p.y));
         self.staves.iter().position(|s| y >= s.top && y < s.top + s.height)
     }
 
-    pub fn y(&self, s: usize, pos: i32) -> f32 {
-        self.staves[s].bottom - pos as f32 * SP / 2.0
+    /// The y of place `pos` on stave `s` of line `k`.
+    pub fn y(&self, s: usize, k: usize, pos: i32) -> f32 {
+        self.staves[s].bottom + self.dy(k) - pos as f32 * SP / 2.0
     }
 
-    /// The nearest place on stave `s` to `y`, in half-spaces above the bottom line.
-    pub fn pos_at(&self, s: usize, y: f32) -> i32 {
-        ((self.staves[s].bottom - y) / (SP / 2.0)).round() as i32
+    /// The right edge of row `r`, on its line.
+    pub fn right(&self, r: usize) -> f32 {
+        self.x_of[r] + self.w.get(r).copied().unwrap_or(0.0)
+    }
+
+    /// The nearest place on stave `s` to `p`, in half-spaces above the bottom line.
+    pub fn pos_at(&self, s: usize, p: Pos2) -> i32 {
+        ((self.staves[s].bottom + self.dy(self.line_at(p.y)) - p.y) / (SP / 2.0)).round() as i32
     }
 
     /// Where to click for row `row` at place `pos` of stave `s` (over a notehead there).
     pub fn point(&self, s: usize, row: usize, pos: i32) -> Pos2 {
-        Pos2::new(self.x_of[row] + SP, self.y(s, pos))
+        Pos2::new(self.x_of[row] + SP, self.y(s, self.line_of[row], pos))
     }
 }
 
@@ -592,28 +645,49 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         }
     }
     let bar_gap = SP * 1.2;
-    // Room for the key signature, between the clef and the time signature.
+    // Room for the key signature, between the clef and the time signature (on the first
+    // line only).
     let key_w = key_sig.unsigned_abs() as f32 * SP * 1.0;
-    let start_x = SP * 9.0 + key_w;
-    let mut x_of = Vec::with_capacity(shown + 1);
-    let mut x = start_x;
-    for (r, w) in row_w.iter().enumerate() {
-        if r > 0 && r % m.bar() == 0 {
-            x += bar_gap;
+    let (first_x, rest_x) = (SP * 9.0 + key_w, SP * 5.6 + key_w);
+    // The lines: whole bars, as many as fit across (a scroll bar's room kept).
+    let wrap_w = (ui.available_width() - SP * 3.0).max(SP * 30.0);
+    let lines = break_lines(&row_w, m.bar(), bar_gap, first_x, rest_x, wrap_w);
+    // Every line but the last is stretched across (justified), its rows widened in proportion.
+    for (k, &(a, b)) in lines.iter().enumerate().take(lines.len().saturating_sub(1)) {
+        let rows: f32 = row_w[a..b].iter().sum();
+        let gaps = (a + 1..b).filter(|r| r % m.bar() == 0).count() as f32 * bar_gap;
+        let extra = wrap_w - (if k == 0 { first_x } else { rest_x } + rows + gaps);
+        if extra > 0.0 && rows > 0.0 {
+            for w in &mut row_w[a..b] {
+                *w += extra * *w / rows;
+            }
         }
-        x_of.push(x);
-        x += w;
     }
-    x_of.push(x);
-    let end_x = x_of[total] + SP;
+    let mut x_of = vec![0.0; shown + 1];
+    let mut line_of = vec![0; shown + 1];
+    let mut line_end = vec![];
+    for (k, &(a, b)) in lines.iter().enumerate() {
+        let mut x = if k == 0 { first_x } else { rest_x };
+        for r in a..b {
+            if r > a && r % m.bar() == 0 {
+                x += bar_gap;
+            }
+            (x_of[r], line_of[r]) = (x, k);
+            x += row_w[r];
+        }
+        line_end.push(x);
+    }
+    (x_of[shown], line_of[shown]) = (*line_end.last().unwrap_or(&first_x), lines.len().saturating_sub(1));
     let heights: Vec<f32> = laid.iter().map(|l| if l.staff.clef == Clef::Percussion { SP * 12.0 } else { SP * 16.0 }).collect();
+    let line_h = heights.iter().sum::<f32>() + SP * 2.0;
 
     let follow = playing.filter(|_| playing != st.score_follow);
     st.score_follow = playing;
     st.score_drawn.clear();
     let now = ui.input(|i| i.time);
     egui::ScrollArea::both().auto_shrink(false).id_salt(("score", id)).show(ui, |ui| {
-        let size = vec2(x_of[shown] + SP * 2.0, heights.iter().sum::<f32>() + SP * 2.0);
+        let widest = line_end.iter().copied().fold(first_x, f32::max);
+        let size = vec2(widest + SP * 2.0, lines.len() as f32 * line_h + SP * 2.0);
         // A fixed id, so the score keeps the keyboard as messages above it come and go.
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let resp = ui.interact(area, egui::Id::unique(("score-canvas", id)), Sense::click_and_drag());
@@ -630,7 +704,14 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 g
             })
             .collect();
-        let geom = Geom { x_of: x_of.iter().map(|x| x0 + x).collect(), staves };
+        let geom = Geom {
+            x_of: x_of.iter().map(|x| x0 + x).collect(),
+            w: row_w.clone(),
+            line_of: line_of.clone(),
+            line_end: line_end.iter().map(|x| x0 + x).collect(),
+            line_h,
+            staves,
+        };
 
         // The keyboard, while the score has it; writing, it keeps it unless a field is typed in.
         let typing = ui.ctx().egui_wants_keyboard_input() && !resp.has_focus();
@@ -723,12 +804,12 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         // elsewhere puts the cursor there.
         if resp.clicked()
             && let Some(p) = resp.interact_pointer_pos()
-            && let Some(s) = geom.stave_at(p.y)
+            && let Some(s) = geom.stave_at(p)
         {
             let l = &laid[s];
             let was = st.cursor.0;
-            let row = geom.row_at(p.x);
-            let pos = geom.pos_at(s, p.y);
+            let row = geom.row_at(p);
+            let pos = geom.pos_at(s, p);
             if st.writing {
                 let unit = (m.row_den() >> st.value.base).max(1);
                 st.cursor = (s, row - row % unit);
@@ -773,19 +854,19 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         // Where they'd go is drawn as they move; they move on release, as one undo step.
         if resp.drag_started()
             && let Some(p) = ui.input(|i| i.pointer.press_origin())
-            && let Some(s) = geom.stave_at(p.y)
-            && let Some(n) = note_at(&laid[s], geom.row_at(p.x), geom.pos_at(s, p.y))
+            && let Some(s) = geom.stave_at(p)
+            && let Some(n) = note_at(&laid[s], geom.row_at(p), geom.pos_at(s, p))
         {
             if !st.score_sel.contains(&(s, n.start)) {
                 st.score_sel = vec![(s, n.start)];
             }
-            st.score_drag = Some(ScoreDrag { s, start: n.start, midi: n.midi, head: laid[s].pos(n), row: geom.row_at(p.x), pos: geom.pos_at(s, p.y), sounded: n.midi });
+            st.score_drag = Some(ScoreDrag { s, start: n.start, midi: n.midi, head: laid[s].pos(n), row: geom.row_at(p), pos: geom.pos_at(s, p), sounded: n.midi });
         }
         let unit = (m.row_den() >> st.value.base).max(1) as i64;
         let moved = |d: &ScoreDrag, p: Pos2| -> (i64, i32) {
-            let by = geom.row_at(p.x) as i64 - d.row as i64;
+            let by = geom.row_at(p) as i64 - d.row as i64;
             let by = (by as f64 / unit as f64).round() as i64 * unit;
-            let dp = geom.pos_at(d.s, p.y) - d.pos;
+            let dp = geom.pos_at(d.s, p) - d.pos;
             let clef = laid[d.s].staff.clef;
             let semis = if dp == 0 || clef == Clef::Percussion { 0 } else { score::pitch_in(d.head + dp, clef, laid[d.s].key) as i32 - d.midi as i32 };
             (by.max(-(d.start as i64)), semis)
@@ -841,22 +922,33 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         let painter = ui.painter_at(area);
         let e = Engraver { painter: &painter };
         let head_w = e.width(HEADS[2]);
-        let mut first_line = f32::MAX;
-        let mut last_line = 0.0f32;
+        // The staves' outer lines on the first line, for bands down every stave of a line.
+        let outer = |s: usize| if laid[s].staff.clef == Clef::Percussion { (4, 4) } else { (8, 0) };
+        let first_line = geom.y(0, 0, outer(0).0);
+        let last_line = geom.y(laid.len() - 1, 0, outer(laid.len() - 1).1);
+        let band = |k: usize| (first_line + geom.dy(k) - SP * 3.0, last_line + geom.dy(k) + SP * 3.0);
+        // Where the music ends: the line and the x of its double bar.
+        let (end_line, ex) = match total {
+            0 => (0, geom.x_of[0] + SP),
+            t => (line_of[t - 1], geom.right(t - 1) + if t % m.bar() == 0 { bar_gap } else { 0.0 } + SP),
+        };
         let sel = st.score_sel.clone();
         for (si, l) in laid.iter().enumerate() {
             let perc = l.staff.clef == Clef::Percussion;
             let top = geom.staves[si].top;
-            let y = |pos: i32| geom.y(si, pos);
-            // The cursor: where the next note goes, as long as it would be.
+            // The cursor: where the next note goes, as long as it would be (to its line's end).
             if si == st.cursor.0 && (st.writing || resp.has_focus()) {
                 let r0 = st.cursor.1.min(shown - 1);
                 let r1 = (r0 + st.value.rows(&m).unwrap_or(1)).min(shown);
+                let k = line_of[r0];
+                let last = r1.saturating_sub(1).max(r0);
+                let xs = geom.x_of[r0];
+                let xe = if line_of[last] == k { geom.right(last) } else { geom.line_end[k] };
                 let fill = if st.writing { Color32::from_rgba_unmultiplied(0x5a, 0xa8, 0xf0, 60) } else { Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 20) };
-                let r = Rect::from_min_max(Pos2::new(x0 + x_of[r0], y(10)), Pos2::new(x0 + x_of[r1].max(x_of[r0] + SP), y(-2)));
+                let r = Rect::from_min_max(Pos2::new(xs, geom.y(si, k, 10)), Pos2::new(xe.max(xs + SP), geom.y(si, k, -2)));
                 painter.rect_filled(r, 2.0, fill);
             }
-            // The channel's name, its instruments in their colours.
+            // The channel's name, its instruments in their colours (over the first line).
             let mut lx = x0 + SP;
             let name = match CHANNEL_NAMES.get(l.ch) {
                 _ if !is_music => "Sound effect".to_owned(),
@@ -883,53 +975,71 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                     lx += gw + 6.0;
                 }
             }
-            // The lines (on past the end, to write into), the clef and the time signature.
-            let lines: &[i32] = if perc { &[4] } else { &[0, 2, 4, 6, 8] };
-            for &p in lines {
-                painter.line_segment([Pos2::new(x0 + SP, y(p)), Pos2::new(x0 + end_x, y(p))], Stroke::new(1.0, STAFF_COLOUR));
-                painter.line_segment([Pos2::new(x0 + end_x, y(p)), Pos2::new(x0 + x_of[shown], y(p))], Stroke::new(1.0, STAFF_COLOUR.gamma_multiply(0.35)));
-            }
-            first_line = first_line.min(y(*lines.last().unwrap()));
-            last_line = last_line.max(y(lines[0]));
-            let (clef, at) = match l.staff.clef {
-                Clef::Treble => (G_CLEF, 2),
-                Clef::Bass => (F_CLEF, 6),
-                Clef::Percussion => (PERCUSSION_CLEF, 4),
-            };
-            e.glyph(clef, Pos2::new(x0 + SP * 1.6, y(at)), Color32::from_gray(200));
-            // The key signature: its sharps (F C G D A E B) or flats (B E A D G C F) on their
-            // lines and spaces, a third lower in the bass clef.
-            if !perc {
-                let shift = if l.staff.clef == Clef::Bass { -2 } else { 0 };
-                let (glyph, places): (char, [i32; 7]) = if key_sig > 0 { (SHARP, [8, 5, 9, 6, 3, 7, 4]) } else { (FLAT, [4, 7, 3, 6, 2, 5, 1]) };
-                for (k, p) in places.iter().take(key_sig.unsigned_abs() as usize).enumerate() {
-                    e.glyph(glyph, Pos2::new(x0 + SP * (4.6 + k as f32), y(p + shift)), Color32::from_gray(200));
+            // Each line: the stave's lines (faint past the end, to write into), the clef, the
+            // key signature, and on the first the time signature.
+            let staff_lines: &[i32] = if perc { &[4] } else { &[0, 2, 4, 6, 8] };
+            let (top_pos, bottom_pos) = (*staff_lines.last().unwrap(), staff_lines[0]);
+            let faint = Stroke::new(1.0, STAFF_COLOUR.gamma_multiply(0.35));
+            for k in 0..lines.len() {
+                let y = |pos: i32| geom.y(si, k, pos);
+                let (a, b) = (x0 + SP, geom.line_end[k] + bar_gap / 2.0);
+                for &p in staff_lines {
+                    let at = |x0: f32, x1: f32, s: Stroke| {
+                        painter.line_segment([Pos2::new(x0, y(p)), Pos2::new(x1, y(p))], s);
+                    };
+                    match k.cmp(&end_line) {
+                        std::cmp::Ordering::Less => at(a, b, Stroke::new(1.0, STAFF_COLOUR)),
+                        std::cmp::Ordering::Equal => {
+                            at(a, ex, Stroke::new(1.0, STAFF_COLOUR));
+                            if b > ex {
+                                at(ex, b, faint);
+                            }
+                        }
+                        std::cmp::Ordering::Greater => at(a, b, faint),
+                    }
+                }
+                let (clef, at) = match l.staff.clef {
+                    Clef::Treble => (G_CLEF, 2),
+                    Clef::Bass => (F_CLEF, 6),
+                    Clef::Percussion => (PERCUSSION_CLEF, 4),
+                };
+                e.glyph(clef, Pos2::new(x0 + SP * 1.6, y(at)), Color32::from_gray(200));
+                // The key signature: its sharps (F C G D A E B) or flats (B E A D G C F) on
+                // their lines and spaces, a third lower in the bass clef.
+                if !perc {
+                    let shift = if l.staff.clef == Clef::Bass { -2 } else { 0 };
+                    let (glyph, places): (char, [i32; 7]) = if key_sig > 0 { (SHARP, [8, 5, 9, 6, 3, 7, 4]) } else { (FLAT, [4, 7, 3, 6, 2, 5, 1]) };
+                    for (j, p) in places.iter().take(key_sig.unsigned_abs() as usize).enumerate() {
+                        e.glyph(glyph, Pos2::new(x0 + SP * (4.6 + j as f32), y(p + shift)), Color32::from_gray(200));
+                    }
+                }
+                if k == 0 {
+                    let (num, den) = m.time_signature();
+                    for (n, pos) in [(num, 6), (den, 2)] {
+                        let digits: Vec<char> = n.to_string().chars().map(|d| char::from_u32(TIME_DIGITS + d.to_digit(10).unwrap_or(0)).unwrap_or(' ')).collect();
+                        let w: f32 = digits.iter().map(|&d| e.width(d)).sum();
+                        let mut dx = x0 + SP * 6.2 + key_w - w / 2.0;
+                        for d in digits {
+                            dx += e.glyph(d, Pos2::new(dx, y(pos)), Color32::from_gray(200));
+                        }
+                    }
                 }
             }
-            let (num, den) = m.time_signature();
-            for (n, pos) in [(num, 6), (den, 2)] {
-                let digits: Vec<char> = n.to_string().chars().map(|d| char::from_u32(TIME_DIGITS + d.to_digit(10).unwrap_or(0)).unwrap_or(' ')).collect();
-                let w: f32 = digits.iter().map(|&d| e.width(d)).sum();
-                let mut dx = x0 + SP * 6.2 + key_w - w / 2.0;
-                for d in digits {
-                    dx += e.glyph(d, Pos2::new(dx, y(pos)), Color32::from_gray(200));
-                }
-            }
-            // Bar lines, and the end.
+            // Bar lines (a line ends with one), and the end.
             for r in (m.bar()..total).step_by(m.bar()) {
-                let bx = x0 + x_of[r] - bar_gap / 2.0;
-                painter.line_segment([Pos2::new(bx, y(*lines.last().unwrap())), Pos2::new(bx, y(lines[0]))], Stroke::new(1.0, STAFF_COLOUR));
+                let (k, bx) = if line_of[r] == line_of[r - 1] { (line_of[r], geom.x_of[r] - bar_gap / 2.0) } else { (line_of[r - 1], geom.right(r - 1) + bar_gap / 2.0) };
+                painter.line_segment([Pos2::new(bx, geom.y(si, k, top_pos)), Pos2::new(bx, geom.y(si, k, bottom_pos))], Stroke::new(1.0, STAFF_COLOUR));
             }
-            let ex = x0 + end_x;
-            let (yt, yb) = (y(*lines.last().unwrap()) - if perc { SP } else { 0.0 }, y(lines[0]) + if perc { SP } else { 0.0 });
+            let (yt, yb) = (geom.y(si, end_line, top_pos) - if perc { SP } else { 0.0 }, geom.y(si, end_line, bottom_pos) + if perc { SP } else { 0.0 });
             painter.line_segment([Pos2::new(ex - SP * 0.6, yt), Pos2::new(ex - SP * 0.6, yb)], Stroke::new(1.0, STAFF_COLOUR));
             painter.rect_filled(Rect::from_min_max(Pos2::new(ex - SP * 0.35, yt), Pos2::new(ex, yb)), 0.0, STAFF_COLOUR);
 
             // Where each symbol's head goes, and how it's drawn.
             let head_x = |k: usize| {
                 let y = &l.staff.syms[k];
-                x0 + x_of[y.start] + SP * 0.4 + if l.accidentals[k].is_some() { SP * 1.1 } else { 0.0 }
+                geom.x_of[y.start] + SP * 0.4 + if l.accidentals[k].is_some() { SP * 1.1 } else { 0.0 }
             };
+            let line_of_sym = |k: usize| line_of[l.staff.syms[k].start];
             let colour_of = |k: usize| {
                 let n = &l.staff.notes[l.staff.syms[k].note.unwrap_or(0)];
                 if gc_studio::sound::period(&note_name(n.midi)).is_err() { OUT_OF_RANGE } else { instrument_colour(v, n.inst.as_deref()) }
@@ -938,11 +1048,13 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             let mut drawn = 0;
             for (k, s) in l.staff.syms.iter().enumerate() {
                 let hx = head_x(k);
+                let line = line_of_sym(k);
+                let y = |pos: i32| geom.y(si, line, pos);
                 let Some(ni) = s.note else {
                     // A rest: a bar's rest hangs in the middle of the bar.
                     let grey = Color32::from_gray(150);
                     if s.bar_rest {
-                        let mid = x0 + (x_of[s.start] + x_of[s.start + s.len]) / 2.0;
+                        let mid = (geom.x_of[s.start] + geom.right(s.start + s.len - 1)) / 2.0;
                         let w = e.width(RESTS[0]);
                         e.glyph(RESTS[0], Pos2::new(mid - w / 2.0, y(6)), grey);
                     } else {
@@ -989,12 +1101,13 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                         e.glyph(f, Pos2::new(sx - 0.6, y1), colour);
                     }
                 }
-                // A tie to the next part, on the side away from the stem.
+                // A tie to the next part, on the side away from the stem (to the line's end
+                // when the next part starts the next line).
                 if s.tied && k + 1 < l.staff.syms.len() {
-                    let nx = head_x(k + 1);
+                    let nx = if line_of_sym(k + 1) == line { head_x(k + 1) + head_w * 0.2 } else { geom.line_end[line] + SP * 0.4 };
                     let side = if up { 1.0 } else { -1.0 };
                     let yy = y(pos) + side * SP * 0.6;
-                    let (a, b) = (Pos2::new(hx + head_w * 0.8, yy), Pos2::new(nx + head_w * 0.2, yy));
+                    let (a, b) = (Pos2::new(hx + head_w * 0.8, yy), Pos2::new(nx, yy));
                     let bend = side * SP * 0.9;
                     let curve = CubicBezierShape::from_points_stroke(
                         [a, Pos2::new(a.x + (b.x - a.x) * 0.25, yy + bend), Pos2::new(a.x + (b.x - a.x) * 0.75, yy + bend), b],
@@ -1005,8 +1118,11 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                     painter.add(curve);
                 }
             }
-            // Beams: flat, beyond the furthest note; a level more for each halving.
+            // Beams: flat, beyond the furthest note; a level more for each halving. A group
+            // is within a beat, so on one line.
             for g in &l.beams {
+                let line = line_of_sym(g[0]);
+                let y = |pos: i32| geom.y(si, line, pos);
                 let ps: Vec<i32> = g.iter().map(|&k| l.pos(&l.staff.notes[l.staff.syms[k].note.unwrap_or(0)])).collect();
                 let up = perc || ps.iter().sum::<i32>() < 4 * ps.len() as i32;
                 let beam_y = if up { ps.iter().map(|&p| y(p)).fold(f32::MAX, f32::min) - SP * 3.5 } else { ps.iter().map(|&p| y(p)).fold(f32::MIN, f32::max) + SP * 3.5 };
@@ -1037,18 +1153,21 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             }
             st.score_drawn.push(drawn);
         }
-        // Loop selection: the rows Preview repeats, shaded.
-        if let Some((a, b)) = st.loop_range(v).filter(|_| is_music)
-            && a < x_of.len()
-        {
-            let (xa, xb) = (x0 + x_of[a], x0 + x_of[b.min(x_of.len() - 1)]);
-            let band = Rect::from_min_max(Pos2::new(xa, first_line - SP * 3.0), Pos2::new(xb, last_line + SP * 3.0));
-            painter.rect_filled(band, 2.0, BAR.gamma_multiply(0.12));
+        // Loop selection: the rows Preview repeats, shaded, a band on each line they're on.
+        if let Some((a, b)) = st.loop_range(v).filter(|_| is_music) {
+            for (k, &(la, lb)) in lines.iter().enumerate() {
+                let (ra, rb) = (a.max(la), b.min(lb));
+                if ra < rb {
+                    let (yt, yb) = band(k);
+                    painter.rect_filled(Rect::from_min_max(Pos2::new(geom.x_of[ra], yt), Pos2::new(geom.right(rb - 1), yb)), 2.0, BAR.gamma_multiply(0.12));
+                }
+            }
         }
         // The row playing.
         if let Some(r) = playing.filter(|&r| r < total) {
-            let px = area.left() + x_of[r] + SP * 0.4 + head_w / 2.0;
-            let line = Rect::from_min_max(Pos2::new(px - 1.0, first_line - SP * 3.0), Pos2::new(px + 1.0, last_line + SP * 3.0));
+            let px = geom.x_of[r] + SP * 0.4 + head_w / 2.0;
+            let (yt, yb) = band(line_of[r]);
+            let line = Rect::from_min_max(Pos2::new(px - 1.0, yt), Pos2::new(px + 1.0, yb));
             painter.rect_filled(line, 0.0, BAR);
             if follow.is_some() {
                 ui.scroll_to_rect(line.expand2(vec2(SP * 20.0, 0.0)), Some(egui::Align::Center));
@@ -1059,13 +1178,15 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             st.score_seen_cursor = Some(st.cursor);
             let r = st.cursor.1.min(shown - 1);
             let s = &geom.staves[st.cursor.0];
-            ui.scroll_to_rect(Rect::from_min_max(Pos2::new(x0 + x_of[r], s.top), Pos2::new(x0 + x_of[r + 1], s.top + s.height)), None);
+            let dy = geom.dy(line_of[r]);
+            ui.scroll_to_rect(Rect::from_min_max(Pos2::new(geom.x_of[r], s.top + dy), Pos2::new(geom.right(r), s.top + s.height + dy)), None);
         }
         // Where the notes dragged would go: hollow noteheads.
         for (s, r, midi) in ghosts {
             let pos = if laid[s].staff.clef == Clef::Percussion { laid[s].staff.notes.iter().find(|n| n.midi == midi).map_or(4, |n| laid[s].pos(n)) } else { score::place(midi, laid[s].staff.clef, laid[s].key).0 };
-            let x = geom.x_of[r.min(geom.x_of.len() - 1)] + SP * 0.4 + head_w / 2.0;
-            painter.circle_stroke(Pos2::new(x, geom.y(s, pos)), SP * 0.55, Stroke::new(1.5, Color32::WHITE));
+            let r = r.min(shown - 1);
+            let x = geom.x_of[r] + SP * 0.4 + head_w / 2.0;
+            painter.circle_stroke(Pos2::new(x, geom.y(s, line_of[r], pos)), SP * 0.55, Stroke::new(1.5, Color32::WHITE));
         }
         st.score_geom = Some(geom);
     });
@@ -1076,4 +1197,23 @@ fn sound(st: &mut MusicUi, ch: usize, midi: u8, v: &Value, now: f64) {
     st.piano_ch = ch;
     sound_key(st, v, midi, now);
     st.release_at = Some(now + MIN_NOTE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bars go on a line while they fit after its start (the first line's start wider), at
+    /// least one a line, the rest of the rows (a part bar) on the last; one line if all fit.
+    #[test]
+    fn rows_break_into_lines_of_whole_bars() {
+        let w = vec![1.0; 20]; // five bars of four rows, a row 1 wide
+        // 10 wide, starts 2 then 1, a gap of 0.5: two bars fit on the first (2 + 4 + 0.5 + 4),
+        // and on the next ones (1 + 4 + 0.5 + 4).
+        assert_eq!(break_lines(&w, 4, 0.5, 2.0, 1.0, 10.5), [(0, 8), (8, 16), (16, 20)]);
+        assert_eq!(break_lines(&w, 4, 0.5, 2.0, 1.0, 100.0), [(0, 20)]);
+        assert_eq!(break_lines(&w, 4, 0.5, 2.0, 1.0, 3.0), [(0, 4), (4, 8), (8, 12), (12, 16), (16, 20)], "a bar a line, however narrow");
+        assert_eq!(break_lines(&w[..18], 4, 0.5, 2.0, 1.0, 10.5), [(0, 8), (8, 16), (16, 18)], "a part bar at the end");
+        assert_eq!(break_lines(&[], 4, 0.5, 2.0, 1.0, 10.0), [(0, 0)]);
+    }
 }

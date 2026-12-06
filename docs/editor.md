@@ -439,7 +439,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   another note starts there; a note put over others removes those starting under it and cuts
   short one running into it. The tracker shows exactly what the roll wrote.
 - **The score** (the Score tab, the first view of music; the view chosen stays as files
-  change): a stave for each channel, one long line that scrolls, with a bar of room after the
+  change): a stave for each channel, in lines that wrap to the view's width (whole bars a
+  line, the clef and key on each, the time signature on the first, every line but the last
+  stretched across; a tie running into the next line goes to its end), with a bar of room after the
   end to write into. `src/score.rs` turns a channel's rows into
   symbols: a note row and its holds are one note, `off` and empty rows are rests, each cut at
   the bar lines and written as the longest note values that fit (tied), starting on a
@@ -661,7 +663,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   tone (one undo step, the selection following), an end dragged ends on the beat, and the rows
   widen by the Zoom button and by Ctrl and the wheel. The meter and key: 3/4 chosen makes Loop
   selection's bar 12 rows; in G major F typed after E4 is F#4 and the top line clicked F#5
-  (one undo step); in F major B is Bb. The score: every example's music (and new
+  (one undo step); in F major B is Bb. Lines that wrap: the platformer's tune takes more
+  than one line, all but the last as wide, a note on the second line clicked is selected, and a
+  narrower window has more lines. The score: every example's music (and new
   music in the demo) draws a notehead for each part of each note on every stave, and while
   Preview plays the shmup's tune it follows the rows. Writing on the score by keyboard: a
   melody (N, 3, C D E F G, Up and Down, 0) and a bass line (Alt+Down, which picks the bass,
