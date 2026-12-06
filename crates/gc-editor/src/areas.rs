@@ -32,6 +32,8 @@ pub struct AreaRef {
     pub id: String,
     pub name: String,
     pub sprite: String,
+    /// The sprite's animation it plays.
+    pub animation: String,
     pub x: i64,
     pub y: i64,
     /// The scene it plays in, or None: on the background, in every scene using it.
@@ -43,6 +45,7 @@ fn entry(id: &str, v: &Value, scene: Option<&str>) -> AreaRef {
         id: id.to_owned(),
         name: v["name"].as_str().unwrap_or(id).to_owned(),
         sprite: v["sprite"].as_str().unwrap_or("").to_owned(),
+        animation: v["animation"].as_str().unwrap_or(ANIM).to_owned(),
         x: v["x"].as_i64().unwrap_or(0),
         y: v["y"].as_i64().unwrap_or(0),
         scene: scene.map(str::to_owned),
@@ -142,13 +145,23 @@ fn remove_entry(p: &Project, a: &AreaRef, bg: &str) -> Project {
     }
 }
 
+/// Place sprite `sprite`'s animation `anim` in scene `scene` as one of its own animated areas,
+/// its origin at x, y. Returns its id.
+pub fn place(p: &Project, scene: &str, sprite: &str, anim: &str, x: i64, y: i64) -> (Project, String) {
+    let names: Vec<String> = model::scene_by_id(p, scene).map(|s| of_scene(p, &s.scene).into_iter().map(|a| a.name).collect()).unwrap_or_default();
+    let n = (1..).find(|n| !names.contains(&format!("Area {n}"))).unwrap();
+    let id = model::new_id(p, "aa");
+    let v = json!({ "name": format!("Area {n}"), "x": x, "y": y, "sprite": sprite, "animation": anim });
+    (model::update_scene(p, scene, |s| s["animatedAreas"][&id] = v), id)
+}
+
 /// Where an area plays: on the background (None: every scene using it) or in one scene.
 pub fn set_place(p: &Project, bg: &str, id: &str, scene: Option<&str>) -> Project {
     let Some(a) = find_entry(p, bg, id) else { return p.clone() };
     if a.scene.as_deref() == scene {
         return p.clone();
     }
-    let v = json!({ "name": a.name, "x": a.x, "y": a.y, "sprite": a.sprite, "animation": ANIM });
+    let v = json!({ "name": a.name, "x": a.x, "y": a.y, "sprite": a.sprite, "animation": a.animation });
     let p = remove_entry(p, &a, bg);
     match scene {
         Some(s) => model::update_scene(&p, s, |o| o["animatedAreas"][id] = v),
@@ -258,12 +271,20 @@ pub fn set_duration(p: &Project, sprite: &str, i: usize, ticks: i64) -> Project 
 
 /// The frame an area shows `tick` ticks in (60 a second), and its rectangle in the picture.
 pub fn frame_at(sprite: &Value, tick: u64) -> Option<(usize, Value)> {
-    let fr = frames(sprite);
+    frame_of(sprite, ANIM, tick)
+}
+
+/// The frame a sprite's animation `anim` shows `tick` ticks in, facing down as an area does
+/// (its `all` frames, else `down`, else `side`).
+pub fn frame_of(sprite: &Value, anim: &str, tick: u64) -> Option<(usize, Value)> {
+    let a = &sprite["animations"][anim];
+    let (set, _) = crate::walk::set_for(a, crate::walk::DIR_DOWN);
+    let fr = assets::frames(sprite, anim, set);
     if fr.is_empty() {
         return None;
     }
     let d: Vec<u8> = fr.iter().map(|f| f["duration"].as_u64().unwrap_or(1) as u8).collect();
-    let mode = sprite["animations"][ANIM]["loop"].as_str().unwrap_or("loop");
+    let mode = a["loop"].as_str().unwrap_or("loop");
     let i = assets::frame_at(&d, mode, tick);
     Some((i, fr[i].clone()))
 }

@@ -28,6 +28,8 @@ pub enum Sel {
     Trigger(String),
     /// A touch region.
     Touch(String),
+    /// One of the scene's own animated areas.
+    Area(String),
     Start,
     /// Where a door (a trigger in scene `from`) brings the player into this scene.
     Arrival { from: String, trigger: String },
@@ -140,7 +142,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
 
     let mut closing = None;
     egui::CentralPanel::default().show(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Trigger"), (Tool::Touch, "Touch"), (Tool::PlayHere, "Play here")] {
                 if ui.selectable_label(st.tool == t, name).on_hover_text(help(t)).clicked() {
                     st.tool = t;
@@ -157,6 +159,21 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                         st.tool = Tool::Select;
                     }
                     None => st.problem = Some("Add a sprite first.".into()),
+                }
+            }
+            if ui.button("+ Area").on_hover_text("An animated area of this scene: a sprite's animation playing in a spot (water, torches), not solid; pick the sprite and animation beside").clicked() {
+                // A sprite other than the player's, with its first animation.
+                let pick = sprites.iter().find(|s| s["id"] != player.as_str()).or(sprites.first());
+                let anim = pick.and_then(|s| s["animations"].as_object()).and_then(|o| o.keys().next().cloned());
+                match (pick.and_then(|s| s["id"].as_str()), anim) {
+                    (Some(sprite), Some(anim)) => {
+                        let (x, y) = model::free_spot(&p, &sid);
+                        let (np, id) = crate::areas::place(&p, &sid, sprite, &anim, x, y);
+                        h.apply(np, None);
+                        st.sel = Some(Sel::Area(id));
+                        st.tool = Tool::Select;
+                    }
+                    _ => st.problem = Some("Add a sprite first.".into()),
                 }
             }
             let platformer = scene["type"] == "platformer";
@@ -237,6 +254,7 @@ fn remove_selected(h: &mut History, st: &mut SceneUi) {
         Some(Sel::Actor(id)) => h.apply(model::remove(&p, &st.scene, "actors", &id), None),
         Some(Sel::Trigger(id)) => h.apply(model::remove(&p, &st.scene, "triggers", &id), None),
         Some(Sel::Touch(id)) => h.apply(model::remove(&p, &st.scene, "touchRegions", &id), None),
+        Some(Sel::Area(id)) => h.apply(model::remove(&p, &st.scene, "animatedAreas", &id), None),
         other => st.sel = other,
     }
 }
@@ -290,9 +308,11 @@ fn canvas(
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
     }
     let tick = (ui.input(|i| i.time) * 60.0) as u64;
+    // The scene's own areas can be selected and moved; the background's are edited there.
+    let mut area_hits: Vec<(Sel, Box4)> = vec![];
     for a in &playing {
         let Some(s) = sprites.iter().find(|s| s["id"] == a.sprite.as_str()) else { continue };
-        let Some((_, f)) = crate::areas::frame_at(s, tick) else { continue };
+        let Some((_, f)) = crate::areas::frame_of(s, &a.animation, tick) else { continue };
         let Some(path) = s["source"].as_str() else { continue };
         let pic = images.picture(p, path, s);
         let Ok(pic) = pic.as_ref() else { continue };
@@ -301,7 +321,15 @@ fn canvas(
         let (ox, oy) = (f["origin"]["x"].as_i64().unwrap_or(0), f["origin"]["y"].as_i64().unwrap_or(0));
         let key = format!("frame:{path}:{r:?}:false:{}", s["import"]);
         let tex = images.texture(ui.ctx(), &key, std::sync::Arc::as_ptr(data) as usize, || color_image(&pic.pens, r, false, true));
-        painter.image(tex.id(), rect((a.x - ox, a.y - oy, r.2 as i64, r.3 as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        let b = (a.x - ox, a.y - oy, r.2 as i64, r.3 as i64);
+        painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        if a.scene.is_some() {
+            let sel = Sel::Area(a.id.clone());
+            if st.sel.as_ref() == Some(&sel) {
+                painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+            }
+            area_hits.push((sel, b));
+        }
     }
     if st.show_walls {
         let platform = Color32::from_rgb(240, 160, 30);
@@ -334,7 +362,8 @@ fn canvas(
     // Triggers, actors and the start, remembered for hit testing (topmost last).
     let triggers: Vec<(String, Value)> = scene["triggers"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     let actors: Vec<(String, Value)> = scene["actors"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
-    let mut hits: Vec<(Sel, Box4)> = vec![];
+    // Areas lie under everything else.
+    let mut hits: Vec<(Sel, Box4)> = area_hits;
     for (id, t) in &triggers {
         let g = |k: &str| t["rect"][k].as_i64().unwrap_or(0);
         let b = (g("x"), g("y"), g("w"), g("h"));
@@ -470,6 +499,7 @@ fn canvas(
                         let (ox, oy) = match &sel {
                             Sel::Start => (pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0)),
                             Sel::Actor(id) => (scene["actors"][id]["x"].as_i64().unwrap_or(0), scene["actors"][id]["y"].as_i64().unwrap_or(0)),
+                            Sel::Area(id) => (scene["animatedAreas"][id]["x"].as_i64().unwrap_or(0), scene["animatedAreas"][id]["y"].as_i64().unwrap_or(0)),
                             Sel::Trigger(id) => (scene["triggers"][id]["rect"]["x"].as_i64().unwrap_or(0), scene["triggers"][id]["rect"]["y"].as_i64().unwrap_or(0)),
                             Sel::Touch(id) => {
                                 let b = model::touch_rect(&scene["touchRegions"][id]);
@@ -526,6 +556,10 @@ fn canvas(
                     Sel::Actor(id) => model::update_scene(p, &sid, |s| {
                         s["actors"][id]["x"] = nx.into();
                         s["actors"][id]["y"] = ny.into();
+                    }),
+                    Sel::Area(id) => model::update_scene(p, &sid, |s| {
+                        s["animatedAreas"][id]["x"] = nx.into();
+                        s["animatedAreas"][id]["y"] = ny.into();
                     }),
                     Sel::Trigger(id) => model::update_scene(p, &sid, |s| {
                         s["triggers"][id]["rect"]["x"] = nx.max(0).into();
@@ -853,6 +887,70 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
             script_ui::slots(ui, h, su, path, &format!("/touchRegions/{id}"), &TOUCH_SLOTS, &at(None));
             ui.separator();
             if ui.button("Delete touch region").clicked() {
+                remove_selected(h, st);
+            }
+        }
+        Some(Sel::Area(id)) if scene["animatedAreas"].get(&id).is_some() => {
+            let a = &scene["animatedAreas"][&id];
+            let set = |h: &mut History, field: &str, f: &dyn Fn(&mut Value)| {
+                h.apply(model::update_scene(p, &sid, |s| f(&mut s["animatedAreas"][&id])), Some(&format!("area:{id}:{field}")));
+            };
+            ui.heading("Animated area");
+            let mut name = a["name"].as_str().unwrap_or("").to_owned();
+            let ln = ui.label("Name").id;
+            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+                set(h, "name", &|a| a["name"] = name.clone().into());
+            }
+            let sprite = a["sprite"].as_str().unwrap_or("").to_owned();
+            let anim = a["animation"].as_str().unwrap_or("").to_owned();
+            let name_of = |id: &str| sprites.iter().find(|s| s["id"] == id).and_then(|s| s["name"].as_str()).unwrap_or(id).to_owned();
+            ui.horizontal(|ui| {
+                let l = ui.label("Sprite").id;
+                ComboBox::from_id_salt(("area-sprite", &id))
+                    .selected_text(name_of(&sprite))
+                    .show_ui(ui, |ui| {
+                        for s in sprites {
+                            let sid2 = s["id"].as_str().unwrap_or("");
+                            if ui.selectable_label(sid2 == sprite, s["name"].as_str().unwrap_or(sid2)).clicked() && sid2 != sprite {
+                                // Its own animation of the same name, else its first.
+                                let names: Vec<String> = s["animations"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+                                let keep = if names.contains(&anim) { anim.clone() } else { names.first().cloned().unwrap_or_default() };
+                                set(h, "sprite", &|a| {
+                                    a["sprite"] = sid2.into();
+                                    a["animation"] = keep.clone().into();
+                                });
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+            });
+            ui.horizontal(|ui| {
+                let l = ui.label("Animation").id;
+                let names: Vec<String> = sprites.iter().find(|s| s["id"] == sprite.as_str()).and_then(|s| s["animations"].as_object()).map(|o| o.keys().cloned().collect()).unwrap_or_default();
+                ComboBox::from_id_salt(("area-anim", &id))
+                    .selected_text(&anim)
+                    .show_ui(ui, |ui| {
+                        for n in &names {
+                            if ui.selectable_label(n == &anim, n).clicked() {
+                                set(h, "animation", &|a| a["animation"] = n.clone().into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+            });
+            ui.horizontal(|ui| {
+                if let Some(v) = num(ui, "x", a["x"].as_i64().unwrap_or(0), 0..=sw - 1) {
+                    set(h, "x", &|a| a["x"] = v.into());
+                }
+                if let Some(v) = num(ui, "y", a["y"].as_i64().unwrap_or(0), 0..=sh - 1) {
+                    set(h, "y", &|a| a["y"] = v.into());
+                }
+            });
+            ui.weak("It plays its animation over and over, facing down, in this scene only: drag it to move it. It isn't solid, and takes one of the scene's actor slots.");
+            ui.separator();
+            if ui.button("Delete area").clicked() {
                 remove_selected(h, st);
             }
         }

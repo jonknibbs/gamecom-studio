@@ -150,7 +150,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   is shown in the scene it leads to, a faint player labelled "from <scene>": click it to see
   which door, drag it to move it. **+ Actor** puts the new actor on the floor near the middle,
   clear of the start, the arrival points and the other actors, in a sprite that isn't the
-  player's when there is one.
+  player's when there is one. **+ Area** places a sprite's animation as one of the scene's own
+  animated areas (its `animatedAreas`: the first sprite not the player's, its first animation,
+  in the same free spot); the inspector picks the sprite (keeping the animation's name if it
+  has one), the animation, x and y (its origin, as an actor's), and Delete area. The scene's
+  own areas are selected and dragged like actors, under them; a background's are edited on
+  the background. The canvas plays each with its animation, facing down (`areas::frame_of`).
 - **Touch** (a scene's tools): drag over the cells of the 13x10 touch grid (drawn in purple
   while touch regions are being worked on, and always in a point-and-click scene) for a touch
   region; its inspector has its cells and a "when tapped" script. Drag it to move it, cell

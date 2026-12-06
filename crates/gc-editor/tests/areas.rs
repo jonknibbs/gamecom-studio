@@ -2,7 +2,8 @@
 //! made an area with Animate this area, its two frames drawn over the background (a torch
 //! that flickers), a second area placed in the Room only, and both played: the first flickers
 //! on the console in the Room and in the Garden (given the same background), the second only
-//! in the Room. Another reorders an area's frames by dragging. Screenshots go to the temp
+//! in the Room. Another reorders an area's frames by dragging, and another places the hero's
+//! walk in the Room with + Area. Screenshots go to the temp
 //! folder as `gcstudio-areas-*.png`.
 
 use std::collections::BTreeSet;
@@ -186,4 +187,69 @@ fn an_areas_frames_are_reordered_by_dragging() {
     assert_eq!(h.state().background_ui().unwrap().frame, 0, "the moved frame picked");
     click(&mut h, "Undo");
     assert_eq!(rects(&h), before, "one undo step");
+}
+
+/// In the scene editor, + Area places another sprite's animation as one of the scene's own
+/// animated areas: the sprite and animation picked in the inspector, dragged on the canvas,
+/// counted in the actor slots, built, and deleted (undone).
+#[test]
+fn a_sprites_animation_is_placed_as_a_scenes_area() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click(); // the scene
+    h.run();
+    click(&mut h, "+ Area");
+    let area = |h: &Harness<App>| {
+        let sc = gc_editor::model::scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+        sc["animatedAreas"].as_object().and_then(|o| o.iter().next().map(|(k, v)| (k.clone(), v.clone())))
+    };
+    let (id, a) = area(&h).expect("an area in the scene");
+    assert_eq!((a["name"].as_str(), a["sprite"].as_str()), (Some("Area 1"), Some("sp_old_man")), "the first sprite not the player's");
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Area(id.clone())));
+    // The hero's walk.
+    click(&mut h, "Sprite");
+    h.get_all_by_label("Hero").last().unwrap().click();
+    h.run();
+    click(&mut h, "Animation");
+    h.get_by_label("walk").click();
+    h.run();
+    let (_, a) = area(&h).unwrap();
+    assert_eq!((a["sprite"].as_str(), a["animation"].as_str()), (Some("sp_hero"), Some("walk")));
+    // Dragged 20 right and 10 down, from just above its origin.
+    let (x, y) = (a["x"].as_i64().unwrap(), a["y"].as_i64().unwrap());
+    let (r, z) = h.state().scene_ui().unwrap().canvas.unwrap();
+    let at = |x: i64, y: i64| r.min + vec2(x as f32 + 0.5, y as f32 + 0.5) * z;
+    let (p0, p1) = (at(x, y - 4), at(x + 20, y + 6));
+    h.event(Event::PointerMoved(p0));
+    h.event(Event::PointerButton { pos: p0, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    for k in 1..=4 {
+        h.event(Event::PointerMoved(p0.lerp(p1, k as f32 / 4.0)));
+        h.run();
+    }
+    h.event(Event::PointerButton { pos: p1, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    let (_, a) = area(&h).unwrap();
+    assert_eq!((a["x"].as_i64().unwrap(), a["y"].as_i64().unwrap()), (x + 20, y + 10), "dragged");
+    shot(&mut h, "6-scene-area");
+    // Nothing selected, the scene's inspector counts it.
+    let empty = at(196, 4);
+    h.event(Event::PointerMoved(empty));
+    h.event(Event::PointerButton { pos: empty, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos: empty, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    assert_eq!(h.state().scene_ui().unwrap().sel, None);
+    assert!(h.query_by_label_contains("Actor slots: 3 of 16").is_some(), "the player, the old man and the area");
+    // Clicked, it's selected again.
+    let on_it = at(x + 20, y + 6);
+    h.event(Event::PointerMoved(on_it));
+    h.event(Event::PointerButton { pos: on_it, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos: on_it, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Area(id.clone())));
+    gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    click(&mut h, "Delete area");
+    assert!(area(&h).is_none(), "deleted");
+    click(&mut h, "Undo");
+    assert!(area(&h).is_some(), "and back");
 }

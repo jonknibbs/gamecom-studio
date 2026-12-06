@@ -35,6 +35,9 @@ Above the scene are its tools:
 - **Trigger**: drag out a rectangle for a new trigger.
 - **Touch**: drag over the cells of the touch grid for a new touch region.
 - **+ Actor**: adds a character (see [Characters](actors.md)).
+- **+ Area**: plays any sprite's animation in a spot of this scene, over and over (water,
+  a flag, a fire): pick the sprite and its animation, and drag it into place. It isn't
+  solid, and takes one of the scene's actor slots.
 - **Play here**: plays the game from this scene, with the player where you click.
 - **Zoom**: **Fit** fills the space, or pick a size.
 
