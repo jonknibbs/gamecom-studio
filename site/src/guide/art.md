@@ -87,8 +87,8 @@ picture to add it as a frame after the selected one.
 
 On the selected frame, the red cross is the **origin**: the point that stands at the actor's
 position. The yellow box is the **hitbox**, the part that bumps into walls and other actors.
-In **Animate**, click to move the origin. In **Draw**, the **Origin and hitbox** tool (key H)
-drags either: drag the cross, drag inside the box to move it, or drag its corner to size it.
+In **Animate**, click to move the origin, drag inside the box to move it, or drag its corner
+to size it. In **Draw**, the **Origin and hitbox** tool (key H) does the same.
 **Tidy the picture** lays an imported picture out the editor's way.
 
 ### Animations

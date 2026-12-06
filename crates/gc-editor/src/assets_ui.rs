@@ -644,6 +644,10 @@ pub struct SpriteUi {
     pub walk_console: Option<Option<String>>,
     /// Open the picture in another program (the app takes it).
     pub open_outside: bool,
+    /// A drag of the hitbox in Animate: where it started (pixels from the origin), the hitbox
+    /// then, and whether it resizes; and how many there have been (undo tags).
+    hit_drag: Option<((i64, i64), (i64, i64, i64, i64), bool)>,
+    hit_drags: u32,
 }
 
 /// What a drag on the timeline does.
@@ -685,6 +689,8 @@ impl SpriteUi {
             walk_area: None,
             walk_console: None,
             open_outside: false,
+            hit_drag: None,
+            hit_drags: 0,
         }
     }
 
@@ -1048,12 +1054,46 @@ fn frame_view(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s:
     painter.rect_stroke(fr_rect, 0.0, Stroke::new(1.0, Color32::from_gray(110)), StrokeKind::Outside);
     st.frame_view = Some((fr_rect, z));
     let hb = Rect::from_min_size(o + vec2(hx as f32 * z, hy as f32 * z), vec2(hw as f32 * z, hh as f32 * z));
-    painter.rect_stroke(hb, 0.0, Stroke::new(1.5, Color32::from_rgb(240, 200, 40)), StrokeKind::Inside);
+    let yellow = Color32::from_rgb(240, 200, 40);
+    painter.rect_stroke(hb, 0.0, Stroke::new(1.5, yellow), StrokeKind::Inside);
+    // The corner handle that resizes it.
+    painter.rect_filled(Rect::from_center_size(hb.max - vec2(z / 2.0, z / 2.0), vec2(z.max(6.0), z.max(6.0))), 1.0, yellow);
     let c = o + vec2(z / 2.0, z / 2.0);
     let red = Stroke::new(2.0, Color32::from_rgb(230, 60, 60));
     painter.line_segment([c - vec2(z * 1.5, 0.0), c + vec2(z * 1.5, 0.0)], red);
     painter.line_segment([c - vec2(0.0, z * 1.5), c + vec2(0.0, z * 1.5)], red);
-    if (resp.clicked() || resp.dragged())
+    // The pixel under a point, from the origin.
+    let cell = |pos: Pos2| (((pos.x - o.x) / z).floor() as i64, ((pos.y - o.y) / z).floor() as i64);
+    // A drag that starts on the hitbox's corner resizes it, inside it moves it, and anywhere
+    // else (or a click) moves the origin. Each drag is one undo step.
+    if resp.drag_started()
+        && let Some(start) = ui.input(|i| i.pointer.press_origin())
+    {
+        let (cx, cy) = cell(start);
+        st.hit_drags += 1;
+        st.hit_drag = if (cx - (hx + hw - 1)).abs() <= 1 && (cy - (hy + hh - 1)).abs() <= 1 {
+            Some(((cx, cy), (hx, hy, hw, hh), true))
+        } else if cx >= hx && cy >= hy && cx < hx + hw && cy < hy + hh && (cx, cy) != (0, 0) {
+            Some(((cx, cy), (hx, hy, hw, hh), false))
+        } else {
+            None
+        };
+    }
+    if let Some(((fx, fy), (sx, sy, sw, sh), resize)) = st.hit_drag
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let (cx, cy) = cell(pos);
+        let (dx, dy) = (cx - fx, cy - fy);
+        let (x, y, w, hh2) = if resize { (sx, sy, (sw + dx).clamp(1, 255), (sh + dy).clamp(1, 255)) } else { ((sx + dx).clamp(-128, 127), (sy + dy).clamp(-128, 127), sw, sh) };
+        let v = serde_json::json!({ "x": x, "y": y, "w": w, "h": hh2 });
+        if resp.dragged() && s["hitbox"] != v {
+            let sid = st.sprite.clone();
+            h.apply(assets::update(p, Kind::Sprite, &sid, |s| s["hitbox"] = v.clone()), Some(&format!("hitbox:{sid}:animate:{}", st.hit_drags)));
+        }
+        if resp.drag_stopped() {
+            st.hit_drag = None;
+        }
+    } else if (resp.clicked() || resp.dragged())
         && let Some(pos) = resp.interact_pointer_pos()
     {
         let (ox, oy) = origin(f);

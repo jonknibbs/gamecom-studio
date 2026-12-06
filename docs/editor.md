@@ -217,8 +217,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   a new animation and a new facing are copies to draw on). **+ Frame** adds a blank frame.
   An imported PNG keeps its layout until **Tidy the picture** (every frame looks the same).
   **Draw** shows the canvas with the preview beside it; **Animate** shows the frame with its
-  origin to click and the preview. In Draw, the **Origin and hitbox** tool (key H, sprites
-  only) drags the origin (the hitbox moves with it), the hitbox (inside it) or its size (its
+  origin to click, the hitbox to drag (inside it, or its corner handle) and the preview. In
+  Draw, the **Origin and hitbox** tool (key H, sprites only) drags the origin (the hitbox moves with it), the hitbox (inside it) or its size (its
   corner, a handle); each drag is one undo step. **Game settings** chooses the player's
   sprite.
 - **The timeline** (a sprite's frames, each as wide as it lasts): click to pick a frame,

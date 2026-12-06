@@ -4,7 +4,8 @@
 //! deleted in a walk facing; then it's made the player's sprite and walks in Play, its walk
 //! frames changing. Another makes a four-frame walk by dragging in the timeline, and another
 //! walks a new character in the preview with the arrow keys and then on the console. One
-//! copies pixels from one frame and pastes them into another frame and another sprite.
+//! copies pixels from one frame and pastes them into another frame and another sprite; one
+//! shows the canvas in greys; one drags the hitbox in Animate.
 //! Screenshots go to the temp folder as `gcstudio-sprites-*.png`.
 
 use std::collections::BTreeSet;
@@ -428,4 +429,51 @@ fn the_canvas_shows_greys_or_the_lcds_colours() {
     assert!(!gc_editor::images::greys());
     assert_eq!(grey, [255, 255, 255], "shade 0 in greys");
     assert_eq!(colour(&mut h), [lcd[0], lcd[1], lcd[2]], "and back");
+}
+
+/// In Animate, the hitbox is dragged on the frame: from inside it moves, from its corner it
+/// resizes (each drag one undo step), and a click away from it still moves the origin.
+#[test]
+fn the_hitbox_is_dragged_in_animate() {
+    let mut h = harness();
+    h.run();
+    click(&mut h, "+ Sprite");
+    click(&mut h, "16x24");
+    click(&mut h, "Create");
+    click(&mut h, "Animate");
+    let hitbox = |h: &Harness<App>| {
+        let b = &sprite(h)["hitbox"];
+        (b["x"].as_i64().unwrap(), b["y"].as_i64().unwrap(), b["w"].as_i64().unwrap(), b["h"].as_i64().unwrap())
+    };
+    let origin = |h: &Harness<App>| {
+        let o = &assets::frames(&sprite(h), "idle", "down")[0]["origin"];
+        (o["x"].as_i64().unwrap(), o["y"].as_i64().unwrap())
+    };
+    // A pixel, counted from the origin, on the screen.
+    let at = |h: &Harness<App>, cx: i64, cy: i64| {
+        let (r, z) = h.state().sprite_ui().unwrap().frame_view.expect("the frame view");
+        let (ox, oy) = origin(h);
+        r.min + vec2((ox + cx) as f32 + 0.5, (oy + cy) as f32 + 0.5) * z
+    };
+    let (x, y, w, hh) = hitbox(&h);
+    let o = origin(&h);
+    // Moved: from a pixel inside it (not the origin's), 2 right and 1 up.
+    let (a, b) = (at(&h, x + 1, y + 1), at(&h, x + 3, y));
+    drag_screen(&mut h, a, b, Modifiers::NONE);
+    assert_eq!(hitbox(&h), (x + 2, y - 1, w, hh), "moved");
+    assert_eq!(origin(&h), o, "the origin stays");
+    // Resized by its corner: 1 wider and 2 taller.
+    let (a, b) = (at(&h, x + 2 + w - 1, y - 1 + hh - 1), at(&h, x + 2 + w, y - 1 + hh + 1));
+    drag_screen(&mut h, a, b, Modifiers::NONE);
+    assert_eq!(hitbox(&h), (x + 2, y - 1, w + 1, hh + 2), "resized");
+    shot(&mut h, "9-hitbox");
+    click(&mut h, "Undo");
+    assert_eq!(hitbox(&h), (x + 2, y - 1, w, hh), "one undo step a drag");
+    // A click away from it moves the origin.
+    let p = at(&h, x - 3, y - 3);
+    h.event(Event::PointerMoved(p));
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    assert_eq!(origin(&h), (o.0 + x - 3, o.1 + y - 3), "the origin moved");
 }
