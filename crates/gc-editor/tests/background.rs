@@ -1,5 +1,5 @@
 //! Drawing a background in the real editor window (egui_kittest): + Background makes a new
-//! one that opens ready to draw; a stroke, a stamp made from a selection and drawn with,
+//! one that opens ready to draw; a stroke, a stamp made from a selection, drawn with and renamed,
 //! a pattern fill, zooming about the pointer and panning; a scene's walls shown over it and
 //! made from the picture; and the background in a scene, on the console's screen in Play.
 //! Screenshots go to the temp folder as `gcstudio-background-*.png`.
@@ -125,6 +125,18 @@ fn a_new_background_is_drawn_and_shows_in_play() {
     assert_eq!(pens(&h).at(30, 140), 0);
     h.get_by_label("Redo").click();
     h.run();
+
+    // The stamp renamed: its file follows, still chosen.
+    h.get_by_label("Stamp name").focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::A);
+    h.get_by_label("Stamp name").type_text("Brick wall");
+    h.key_press(egui::Key::Enter);
+    h.run();
+    let files = &h.state().project().files;
+    assert!(files.contains_key("stamps/Brick_wall.png") && !files.contains_key("stamps/stamp_1.png"), "renamed");
+    assert_eq!(h.state().background_ui().unwrap().paint.stamp.as_deref(), Some("stamps/Brick_wall.png"));
+    assert_eq!(assets::stamps(h.state().project())[0].name, "Brick wall");
 
     // Zoom in about the pointer: the pixel under it stays under it; the wheel then pans.
     let under = on(&h, 50, 50);

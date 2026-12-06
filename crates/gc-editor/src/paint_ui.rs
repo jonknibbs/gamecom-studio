@@ -40,6 +40,8 @@ pub struct PaintUi {
     pub screens: bool,
     /// The stamp chosen: its path in the project.
     pub stamp: Option<String>,
+    /// The chosen stamp's name as it's being typed (its path, the text).
+    pub stamp_name: Option<(String, String)>,
     /// The brush's size, 1-3 pixels.
     pub size: i64,
     /// The pencil and eraser leave no doubled corners on curves.
@@ -117,6 +119,7 @@ impl Default for PaintUi {
             walls: None,
             screens: true,
             stamp: None,
+            stamp_name: None,
             size: 1,
             perfect: true,
             filled: false,
@@ -484,6 +487,29 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 let t = images.texture(ui.ctx(), &format!("stamp:{}", ps.stamp.as_deref().unwrap_or("")), crate::images::hash_pens(st), || pens_image(st, (0, 0, st.w as i64, st.h as i64), false));
                 let z = (24.0 / st.w.max(st.h) as f32).clamp(1.0, 4.0);
                 ui.image((t.id(), vec2(st.w as f32 * z, st.h as f32 * z)));
+            }
+            // Its name, renamed when typed (as the field is left or Enter pressed).
+            if let Some(path) = ps.stamp.clone() {
+                let shown = stamps.iter().find(|t| t.path == path).map_or(String::new(), |t| t.name.clone());
+                if ps.stamp_name.as_ref().is_none_or(|(p, _)| p != &path) {
+                    ps.stamp_name = Some((path.clone(), shown.clone()));
+                }
+                let l = ui.label("Stamp name").id;
+                let text = &mut ps.stamp_name.as_mut().unwrap().1;
+                let r = ui.add(egui::TextEdit::singleline(text).desired_width(110.0)).labelled_by(l);
+                if r.lost_focus() && *text != shown {
+                    match assets::rename_stamp(&p, &path, text) {
+                        Ok((np, new)) => {
+                            h.apply(np, None);
+                            ps.stamp = Some(new);
+                            ps.problem = None;
+                        }
+                        Err(e) => {
+                            ps.problem = Some(e);
+                            ps.stamp_name = None;
+                        }
+                    }
+                }
             }
             if let Some(path) = ps.stamp.clone()
                 && ui.button("Delete stamp").clicked()

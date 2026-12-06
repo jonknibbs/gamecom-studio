@@ -172,7 +172,8 @@ screen; untick **LCD colours** to see them in plain greys, everywhere in the edi
 
 **Make a stamp** turns the selection into a stamp, kept with the project and shared by every
 picture. Pick one in the **Stamp** list: the **Stamp** tool draws it centred where you
-click, and **Pattern fill** fills an area with it, repeated.
+click, and **Pattern fill** fills an area with it, repeated. Type a new name in **Stamp name**
+to rename the stamp chosen.
 
 For backgrounds, **Screens** shows where each screen ends, and **Show the walls of** draws a
 scene's walls over the picture in red. **Walls from the picture** makes that scene's walls

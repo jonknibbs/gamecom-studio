@@ -334,7 +334,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   Space-drag pans; **Fit** fits it again, below 1x for a large background. A stroke is drawn
   on the canvas and saved once when the button is let go; only the changed 256-pixel blocks
   of the texture are rebuilt. **Make a stamp** turns the selection into `stamps/stamp_N.png`
-  (shared by every background and sprite, chosen in the Stamp list, drawn centred on the
+  (shared by every background and sprite, chosen in the Stamp list, renamed in Stamp name
+  (its file becomes `stamps/<name>.png`, spaces as `_`; a name taken is refused), drawn centred on the
   pointer with a ghost of it); **Pattern fill** fills an area with the stamp, lined up from
   the picture's top-left. **Screens** draws dashed lines at the screens' edges; **Show the
   walls of** a scene draws its walls in red on an 8-pixel grid, and **Walls from the

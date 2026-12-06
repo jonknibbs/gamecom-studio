@@ -276,6 +276,25 @@ pub fn add_stamp(p: &Project, pens: &Pens) -> (Project, String) {
     (p.with_file(&path, Some(gc_studio::image::encode_png(pens, false))), path)
 }
 
+/// Rename the stamp at `path`: its file becomes `stamps/<name>.png` (letters and digits kept,
+/// anything else `_`, which shows as a space). Returns the new path.
+pub fn rename_stamp(p: &Project, path: &str, name: &str) -> Result<(Project, String), String> {
+    let stem: String = name.trim().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let stem = stem.trim_matches('_');
+    if stem.is_empty() {
+        return Err("A stamp's name needs a letter or digit.".into());
+    }
+    let new = format!("stamps/{stem}.png");
+    if new == path {
+        return Ok((p.clone(), new));
+    }
+    if p.files.keys().any(|f| f != path && f.eq_ignore_ascii_case(&new)) {
+        return Err(format!("There's already a stamp called {}.", stem.replace('_', " ")));
+    }
+    let data = p.files.get(path).ok_or("The stamp is gone.")?.to_vec();
+    Ok((p.with_file(path, None).with_file(&new, Some(data)), new))
+}
+
 /// Change a sprite's or background's import settings (and, for a background, its picture
 /// to `new` = (file name, data) if given). Scenes using a background whose size changes have
 /// their collision fitted to it.
