@@ -634,14 +634,14 @@ pub struct SpriteUi {
     /// Where each frame of the timeline was drawn (for tests).
     pub tiles: Vec<Rect>,
     /// Walking in a scene: the walker, the ticks it has had and the time they started from,
-    /// and the background (None: not chosen yet; Some(None): plain).
+    /// and what it walks over (None: not chosen yet).
     pub walk: Option<crate::walk::Walker>,
     walk_clock: (f64, u64),
-    pub walk_bg: Option<Option<String>>,
+    pub walk_over: Option<crate::walk::Over>,
     /// Where the walking preview was drawn (for tests).
     pub walk_area: Option<Rect>,
-    /// Walk it on the console: the background (the app takes it).
-    pub walk_console: Option<Option<String>>,
+    /// Walk it on the console: over this (the app takes it).
+    pub walk_console: Option<crate::walk::Over>,
     /// Open the picture in another program (the app takes it).
     pub open_outside: bool,
     /// A drag of the hitbox in Animate: where it started (pixels from the origin), the hitbox
@@ -685,7 +685,7 @@ impl SpriteUi {
             tiles: vec![],
             walk: None,
             walk_clock: (0.0, 0),
-            walk_bg: None,
+            walk_over: None,
             walk_area: None,
             walk_console: None,
             open_outside: false,
@@ -1154,38 +1154,62 @@ fn facing_name(dir: u8) -> &'static str {
 /// (`walk.rs`): idle or walk and the facing as it picks them, at the game's speed, inside the
 /// background's edges, the screen following it. And a button to walk it on the console.
 fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi) {
-    use crate::walk;
+    use crate::walk::{self, Over};
     ui.label(RichText::new("WALKING IN A SCENE").small().weak());
-    let backgrounds: Vec<(String, String)> =
-        assets::all(p, Kind::Background).iter().map(|b| (b.id().to_owned(), b.v["name"].as_str().unwrap_or("?").to_owned())).collect();
-    if st.walk_bg.is_none() {
+    let name_of = |v: &Value| v["name"].as_str().unwrap_or("?").to_owned();
+    let backgrounds: Vec<(String, String)> = assets::all(p, Kind::Background).iter().map(|b| (b.id().to_owned(), name_of(&b.v))).collect();
+    let scenes: Vec<(String, String)> = crate::model::scenes(p).iter().map(|sc| (sc.id().to_owned(), name_of(&sc.scene))).collect();
+    if st.walk_over.as_ref().is_none_or(|o| match o {
+        Over::Scene(id) => !scenes.iter().any(|s| &s.0 == id),
+        Over::Background(id) => !backgrounds.iter().any(|b| &b.0 == id),
+        Over::Plain => false,
+    }) {
+        // The start scene, at first (or one that's gone).
         let start = p.read_json("project.json").and_then(|j| j["start"]["scene"].as_str().map(str::to_owned));
-        let of_start = start.and_then(|sc| crate::model::scene_by_id(p, &sc)).and_then(|sc| sc.scene["background"].as_str().map(str::to_owned));
-        st.walk_bg = Some(of_start.filter(|b| backgrounds.iter().any(|(id, _)| id == b)).or_else(|| backgrounds.first().map(|b| b.0.clone())));
+        st.walk_over = Some(match start.filter(|sc| scenes.iter().any(|s| &s.0 == sc)).or_else(|| scenes.first().map(|s| s.0.clone())) {
+            Some(sc) => Over::Scene(sc),
+            None => backgrounds.first().map_or(Over::Plain, |b| Over::Background(b.0.clone())),
+        });
+        st.walk = None;
     }
-    let chosen = st.walk_bg.clone().flatten();
+    let over = st.walk_over.clone().unwrap_or(Over::Plain);
     ui.horizontal(|ui| {
         let l = ui.label("Over").id;
-        let name = chosen.as_ref().and_then(|c| backgrounds.iter().find(|b| &b.0 == c)).map_or("Nothing (plain)".to_owned(), |b| b.1.clone());
+        let name = match &over {
+            Over::Plain => "Nothing (plain)".to_owned(),
+            Over::Background(id) => backgrounds.iter().find(|b| &b.0 == id).map_or("?".into(), |b| b.1.clone()),
+            Over::Scene(id) => scenes.iter().find(|b| &b.0 == id).map_or("?".into(), |b| format!("{} (scene)", b.1)),
+        };
+        let mut pick = None;
         ComboBox::from_id_salt(("walk-bg", &st.sprite))
             .selected_text(name)
             .show_ui(ui, |ui| {
-                if ui.selectable_label(chosen.is_none(), "Nothing (plain)").clicked() {
-                    st.walk_bg = Some(None);
-                    st.walk = None;
+                if ui.selectable_label(over == Over::Plain, "Nothing (plain)").clicked() {
+                    pick = Some(Over::Plain);
+                }
+                for (id, n) in &scenes {
+                    let o = Over::Scene(id.clone());
+                    if ui.selectable_label(over == o, format!("{n} (scene)")).on_hover_text("Its background and walls, moving as the scene's kind does (top-down, platformer or shmup)").clicked() {
+                        pick = Some(o);
+                    }
                 }
                 for (id, n) in &backgrounds {
-                    if ui.selectable_label(chosen.as_ref() == Some(id), n).clicked() {
-                        st.walk_bg = Some(Some(id.clone()));
-                        st.walk = None;
+                    let o = Over::Background(id.clone());
+                    if ui.selectable_label(over == o, n).clicked() {
+                        pick = Some(o);
                     }
                 }
             })
             .response
             .labelled_by(l);
+        if let Some(o) = pick {
+            st.walk_over = Some(o);
+            st.walk = None;
+        }
     });
-    // The background's pens, and the scene's size.
-    let bg = chosen.as_ref().and_then(|id| assets::find(p, Kind::Background, id)).and_then(|b| {
+    let over = st.walk_over.clone().unwrap_or(Over::Plain);
+    // The background's pens, and the world: its size, and a scene's walls and kind.
+    let bg = over.background(p).and_then(|id| assets::find(p, Kind::Background, &id)).and_then(|b| {
         let path = b.v["source"].as_str().unwrap_or("").to_owned();
         let pic = images.picture(p, &path, &b.v);
         let pens = pic.as_ref().as_ref().ok()?.pens.clone();
@@ -1193,12 +1217,13 @@ fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Pictu
         let t = images.texture(ui.ctx(), &key, version(p, &path), || crate::images::color_image(&pens, (0, 0, pens.w, pens.h), false, false));
         Some((t, pens.w as i32, pens.h as i32))
     });
-    let scene = bg.as_ref().map_or((200, 160), |b| (b.1.max(200), b.2.max(160)));
+    let world = over.world(p, bg.as_ref().map_or(200, |b| b.1), bg.as_ref().map_or(160, |b| b.2));
+    let scene = (world.w, world.h);
     let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0) as i32;
     let (hx, hy, hw, hh) = (g("x"), g("y"), g("w"), g("h"));
     let now = ui.input(|i| i.time);
     let w = st.walk.get_or_insert_with(|| {
-        let (x, y) = walk::start(s);
+        let (x, y) = walk::start_in(s, &world);
         walk::Walker::new(s, x, y, walk::DIR_DOWN)
     });
     if st.walk_clock.0 == 0.0 || now < st.walk_clock.0 {
@@ -1222,7 +1247,7 @@ fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Pictu
     let due = ((now - st.walk_clock.0) * crate::play::FPS) as u64;
     let n = due.saturating_sub(st.walk_clock.1);
     for _ in 0..n.min(8) {
-        w.tick(s, pad, speed, scene, (hw, hh));
+        w.tick(s, pad, speed, &world, (hw, hh));
     }
     st.walk_clock.1 = due;
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
@@ -1252,13 +1277,25 @@ fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Pictu
         painter.rect_stroke(area, 0.0, Stroke::new(1.5, ui.visuals().selection.stroke.color), StrokeKind::Inside);
     }
     let what = match &shown {
-        Some(sh) if w.anim == walk::WALK => format!("Walking {}: {}, frame {}{}", facing_name(w.dir), sh.anim, sh.frame + 1, if sh.mirror { " (mirrored)" } else { "" }),
-        Some(sh) => format!("Standing, facing {}: {}, frame {}{}", facing_name(w.dir), sh.anim, sh.frame + 1, if sh.mirror { " (mirrored)" } else { "" }),
+        Some(sh) => {
+            let doing = match w.anim {
+                walk::WALK => format!("Walking {}", facing_name(w.dir)),
+                walk::JUMP => format!("Jumping, facing {}", facing_name(w.dir)),
+                walk::FALL => format!("Falling, facing {}", facing_name(w.dir)),
+                walk::CLIMB => "Climbing".to_owned(),
+                _ => format!("Standing, facing {}", facing_name(w.dir)),
+            };
+            format!("{doing}: {}, frame {}{}", sh.anim, sh.frame + 1, if sh.mirror { " (mirrored)" } else { "" })
+        }
         None => "It has nothing to show".into(),
     };
     ui.weak(what);
     if !focused {
-        ui.weak("Click it, then walk with the arrow keys.");
+        ui.weak(match world.moves {
+            walk::Moves::TopDown => "Click it, then walk with the arrow keys.",
+            walk::Moves::Platformer { .. } => "Click it, then walk with the arrow keys and jump with Space (A); Up and Down climb ladders.",
+            walk::Moves::Shmup => "Click it, then fly with the arrow keys (its shots aren't shown here).",
+        });
     }
     ui.horizontal_wrapped(|ui| {
         ui.set_max_width(220.0);
@@ -1266,7 +1303,7 @@ fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Pictu
             st.walk = None;
         }
         if ui.button("Walk it on the console").on_hover_text("A small cart with this sprite as the player over this background, in the emulator: the exact look").clicked() {
-            st.walk_console = Some(chosen.clone());
+            st.walk_console = Some(over.clone());
         }
     });
 }

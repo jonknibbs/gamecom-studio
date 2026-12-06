@@ -121,7 +121,7 @@ crates/gc-editor
 | 16 | Animated areas (phase 10, milestone 4; `ux-plan.md` §4.4): Animate this area, an area's frames drawn over the background with its timeline (add, delete, reorder, durations, playing), every scene using the background or one scene, the scene canvas playing them, the actor slots and DMA cost | done |
 | 17 | The sprite workspace (phase 10, milestone 5; `ux-plan.md` §3.3-3.5): New sprite (sizes, Character, Object or Projectile, the figure to draw over) opening ready to draw, Draw and Animate, pictures laid out by the editor (Tidy the picture for imported ones), + Frame, the origin and hitbox dragged on the canvas, the player's sprite in Game settings | done |
 | 18 | The sprite timeline (phase 10, milestone 6; `ux-plan.md` §3.5): drag to move, Alt-drag to copy, Alt-Shift-drag for a linked copy (shown "= n", one picture), a right edge dragged to time a frame or every frame picked (Shift- or Ctrl-click), Unlink; Make left from right and starting a facing as a copy of another | done |
-| 19 | Walking in a scene (phase 10, milestone 7; `ux-plan.md` §3.7): the sprite walks with the arrow keys over a background beside the frames, idle or walk and the facing picked as the engine picks them (`src/walk.rs`, checked tick by tick against the engine); Walk it on the console builds a small cart with it as the player | done |
+| 19 | Walking in a scene (phase 10, milestone 7; `ux-plan.md` §3.7): the sprite walks with the arrow keys in a scene (its walls; top-down, platformer or shmup) beside the frames, its animation and facing picked as the engine picks them (`src/walk.rs`, checked tick by tick against the engine); Walk it on the console builds a small cart with it as the player | done |
 | 20 | Pictures from other programs (phase 10, milestone 8; `ux-plan.md` §3.9, the watch `editor-plan.md` §5.2 promised): a project's PNG or Aseprite file reloads when another program saves it; Open in another program, Open in Aseprite; Make it a studio sprite | done |
 | 21 | The piano, mute and solo (phase 10, milestone 9; `ux-plan.md` §2.5): a key sounds the instrument at once through `src/synth.rs` (the chip's rules, checked against the emulator), keys playing light up during Preview; Mute and Solo shape Preview | done |
 | 22 | The piano roll (phase 10, milestone 10; `ux-plan.md` §2.3): the tracker's rows as notes, click to add, drag to move or lengthen, right-click to delete; the rows stay the truth | done |
@@ -234,16 +234,23 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   origin; **Start ... as a copy of** another facing copies that facing's frames into this
   one (links kept). The picture to pick cells from is shown only for pictures the editor
   doesn't lay out.
-- **Walking in a scene** (under the preview, in Draw and Animate): the sprite over a
-  background (the start scene's at first, or plain), at actual size. Click it and the arrow
-  keys walk it as the engine walks a top-down player (`src/walk.rs` copies `move_player` and
-  the animation steps): walk while an arrow is held, idle after, facing the last way held
-  (right over left, left and right over up and down), left drawn mirrored unless the
-  animation has left frames of its own, at the game's speed, kept inside the background, the
-  screen following it. A line says what it shows ("Walking right: walk, frame 2"). **Back
-  to the middle** starts it again; **Walk it on the console** builds a small cart (a new
-  project's, its one scene that background with no walls, the sprite as the player, frame
-  events left out) and plays it as Play does; Stop comes back to the sprite.
+- **Walking in a scene** (under the preview, in Draw and Animate): the sprite in a scene (its
+  background, walls and kind; the start scene at first), over a background alone, or plain,
+  at actual size. Click it and the arrow keys walk it as the engine walks the player
+  (`src/walk.rs` copies `move_player`, `move_platform`, `fall` and the animation steps). Top-
+  down: walk while an arrow is held, idle after, facing the last way held (right over left,
+  left and right over up and down), left drawn mirrored unless the animation has left frames
+  of its own, at the game's speed, kept inside the scene and out of solid cells, the screen
+  following it. A shmup's player moves so but keeps its facing (its shots aren't shown). A
+  platformer's walks left and right, jumps with Space (A; letting go early jumps lower), falls
+  with the game's physics (`player.platform`), lands on one-way cells and ladder tops, and
+  climbs ladders with Up and Down, playing jump, fall (else jump) and climb. It starts in the
+  middle of the first screen, or the nearest place clear of walls. A line says what it shows
+  ("Walking right: walk, frame 2", "Jumping, facing right"). **Back to the middle** starts it
+  again; **Walk it on the console** builds a small cart (a new project's, its one scene
+  showing that background, with the scene's walls, kind and the game's platformer physics if
+  a scene was chosen; the sprite as the player, frame events left out) and plays it as Play
+  does; Stop comes back to the sprite.
 - **Sprites** (left): import a PNG sheet (asked for the frame size; every cell
   with something drawn becomes a frame of `idle`) or an Aseprite file (tags become animations;
   `walk_down`, `walk_up` and `walk_side` make one `walk` with three facings; durations are
@@ -630,7 +637,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   `src/walk.rs` plays the engine beside the walker, tick by tick, every way and two ways at
   once at 1.5 pixels a tick, with a pingpong walk of uneven steps and its own left frames,
   into the edges: the same animation, facing, step, ticks left, mirroring, position and
-  fraction every tick.
+  fraction every tick; and in a platformer scene (a floor, a wall, a low block, a ladder and
+  a one-way platform): a fall, the wall, a tapped and a held jump, the head hitting the
+  block, up the ladder onto its top, down to the floor, a jump off it and up through the
+  platform onto it, with its speed down, fraction, ground and ladder the same every tick.
+  Its unit tests stop a top-down walker at walls, keep a shmup's facing and read the
+  physics. `tests/sprites.rs` also copies and pastes pixels between frames and sprites,
+  shows the canvas in greys, drags the hitbox in Animate, and jumps the platformer
+  example's hero in the preview over its start scene.
 - `tests/outside.rs`, on a copy of the demo in the temp folder: the Hero's PNG saved by
   another program reloads and shows (the project still saved; Undo takes it back, and then
   it won't open until saved), Open in another program asks the system to open the file; an

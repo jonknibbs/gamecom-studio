@@ -5,7 +5,8 @@
 //! frames changing. Another makes a four-frame walk by dragging in the timeline, and another
 //! walks a new character in the preview with the arrow keys and then on the console. One
 //! copies pixels from one frame and pastes them into another frame and another sprite; one
-//! shows the canvas in greys; one drags the hitbox in Animate.
+//! shows the canvas in greys; one drags the hitbox in Animate; one jumps the platformer
+//! example's hero in the preview.
 //! Screenshots go to the temp folder as `gcstudio-sprites-*.png`.
 
 use std::collections::BTreeSet;
@@ -285,7 +286,7 @@ fn a_sprite_walks_in_the_preview_and_on_the_console() {
     let walker = |h: &Harness<App>| h.state().sprite_ui().unwrap().walk.expect("the walking preview");
     let w0 = walker(&h);
     assert_eq!((w0.anim, w0.dir), (walk::IDLE, walk::DIR_DOWN));
-    assert_eq!(h.state().sprite_ui().unwrap().walk_bg, Some(Some("bg_room".into())), "over the start scene's background");
+    assert_eq!(h.state().sprite_ui().unwrap().walk_over, Some(walk::Over::Scene("sc_room".into())), "over the start scene");
     assert!(h.query_by_label_contains("Standing, facing down").is_some());
 
     // The arrows do nothing until it's clicked.
@@ -323,7 +324,7 @@ fn a_sprite_walks_in_the_preview_and_on_the_console() {
     // Plain, from the middle again.
     click(&mut h, "Over");
     click(&mut h, "Nothing (plain)");
-    assert_eq!(h.state().sprite_ui().unwrap().walk_bg, Some(None));
+    assert_eq!(h.state().sprite_ui().unwrap().walk_over, Some(walk::Over::Plain));
     let w = walker(&h);
     assert_eq!((w.x, w.y, w.anim, w.dir), (w0.x, w0.y, walk::IDLE, walk::DIR_DOWN));
 
@@ -476,4 +477,49 @@ fn the_hitbox_is_dragged_in_animate() {
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
     assert_eq!(origin(&h), (o.0 + x - 3, o.1 + y - 3), "the origin moved");
+}
+
+/// In a platformer scene (the platformer example's start), the preview walks the player as
+/// the engine does: it falls to the ground, walks right, and jumps with Space, then lands.
+#[test]
+fn the_preview_jumps_in_a_platformer_scene() {
+    use gc_editor::walk;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/platformer");
+    let mut h = Harness::builder().with_size((1280.0, 900.0)).wgpu().build_eframe(|_| App::new(Some(dir)));
+    h.run();
+    click(&mut h, "Hero");
+    let walker = |h: &Harness<App>| h.state().sprite_ui().unwrap().walk.expect("the walking preview");
+    assert_eq!(h.state().sprite_ui().unwrap().walk_over, Some(walk::Over::Scene("sc_hills".into())), "over the start scene");
+    assert!(h.query_by_label_contains("jump with Space").is_some());
+    click(&mut h, "Walking preview (click it, then use the arrow keys)");
+    for _ in 0..200 {
+        if walker(&h).ground {
+            break;
+        }
+        h.step();
+    }
+    let w0 = walker(&h);
+    assert!(w0.ground, "it fell onto the ground");
+    key(&mut h, Key::ArrowRight, true);
+    for _ in 0..3 {
+        h.step();
+    }
+    key(&mut h, Key::ArrowRight, false);
+    let w = walker(&h);
+    assert!(w.x > w0.x, "walked right: {:?}", (w0.x, w.x));
+    let ground_y = w.y;
+    key(&mut h, Key::Space, true);
+    h.step();
+    let w = walker(&h);
+    assert!(!w.ground && w.y < ground_y && w.anim == walk::JUMP, "jumping: {w:?}");
+    assert!(h.query_by_label_contains("Jumping, facing right").is_some(), "said under it");
+    shot(&mut h, "10-jumping");
+    key(&mut h, Key::Space, false);
+    for _ in 0..200 {
+        if walker(&h).ground {
+            break;
+        }
+        h.step();
+    }
+    assert!(walker(&h).ground, "landed");
 }

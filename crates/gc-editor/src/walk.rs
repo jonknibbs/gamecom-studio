@@ -19,19 +19,124 @@ pub const DIR_UP: u8 = 1;
 pub const DIR_RIGHT: u8 = 2;
 pub const DIR_LEFT: u8 = 3;
 
-/// The animations the engine gives a player as it moves (`ANIM_IDLE`, `ANIM_WALK`).
+/// A (jump, or fire in a shmup).
+pub const A: u8 = 1 << 7;
+
+/// The animations the engine gives a player as it moves (`ANIM_IDLE`, `ANIM_WALK`), and a
+/// platformer's besides (the engine numbers those by the project's named animations; these
+/// are the preview's own numbers).
 pub const IDLE: u8 = 0;
 pub const WALK: u8 = 1;
+pub const JUMP: u8 = 2;
+pub const FALL: u8 = 3;
+pub const CLIMB: u8 = 4;
 
-/// The sprite's animation the engine numbers `anim`: idle is `idle` (the player's), walk is
-/// `walk`, or idle if it has none. A sprite without `idle` stands with its first.
+/// Collision cells (`CELL_*`).
+pub const SOLID: u8 = 1;
+pub const ONEWAY: u8 = 2;
+pub const LADDER: u8 = 3;
+
+/// The sprite's animation for `anim`, as the compiler picks it: idle is `idle` (a sprite
+/// without one stands with its first), walk is `walk`, jump `jump`, climb `climb`, fall
+/// `fall` or else `jump`, each else idle.
 pub fn anim_name(s: &Value, anim: u8) -> Option<String> {
     let names: Vec<&String> = s["animations"].as_object()?.keys().collect();
     let idle = names.iter().find(|n| **n == "idle").or(names.first())?.to_string();
-    if anim == WALK && names.iter().any(|n| *n == "walk") {
-        return Some("walk".into());
+    let has = |n: &str| names.iter().any(|k| *k == n);
+    let wants: &[&str] = match anim {
+        WALK => &["walk"],
+        JUMP => &["jump"],
+        FALL => &["fall", "jump"],
+        CLIMB => &["climb"],
+        _ => &[],
+    };
+    Some(wants.iter().find(|n| has(n)).map_or(idle, |n| n.to_string()))
+}
+
+/// How the scene moves its player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Moves {
+    TopDown,
+    /// Gravity and jumps: the speed down gained each tick, the jump's starting speed (up,
+    /// negative) and the fastest fall, all 8.8.
+    Platformer { gravity: i32, jump_vy: i32, max_fall: i32 },
+    /// As top-down, but it keeps facing the same way (its shots aren't shown).
+    Shmup,
+}
+
+/// Where the player walks: the scene's size, its collision cells (a row of `cols` after
+/// another; none: no walls) and how it moves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct World {
+    pub w: i32,
+    pub h: i32,
+    pub cols: usize,
+    pub rows: usize,
+    pub grid: Vec<u8>,
+    pub moves: Moves,
+}
+
+impl World {
+    /// A scene with no walls, walked top-down.
+    pub fn plain(w: i32, h: i32) -> World {
+        World { w, h, cols: 0, rows: 0, grid: vec![], moves: Moves::TopDown }
     }
-    Some(idle)
+
+    /// A scene's: its background's size (`w`, `h`), its `collision` rows and its `type`, with
+    /// the project's platformer physics (`player.platform`) as the compiler reads them.
+    pub fn of_scene(scene: &Value, project: &Value, w: i32, h: i32) -> World {
+        let rows: Vec<&str> = scene["collision"].as_array().map(|r| r.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let cols = rows.first().map_or(0, |r| r.len());
+        let grid = rows
+            .iter()
+            .flat_map(|r| (0..cols).map(move |i| match r.as_bytes().get(i) {
+                Some(b'#') => SOLID,
+                Some(b'-') => ONEWAY,
+                Some(b'H') => LADDER,
+                _ => 0,
+            }))
+            .collect();
+        let moves = match scene["type"].as_str() {
+            Some("platformer") => {
+                let pl = &project["player"]["platform"];
+                let d = gc_studio::project::Platform::default();
+                let fixed = |k: &str, dflt: u16| pl[k].as_f64().map_or(dflt, |x| (x * 256.0).round().max(1.0) as u16);
+                let p = gc_studio::project::Platform {
+                    jump_height: pl["jumpHeight"].as_i64().map_or(d.jump_height, |x| x as i32),
+                    gravity: fixed("gravity", d.gravity),
+                    max_fall: fixed("maxFall", d.max_fall),
+                };
+                Moves::Platformer { gravity: p.gravity as i32, jump_vy: -(p.jump_speed() as i32), max_fall: p.max_fall as i32 }
+            }
+            Some("shmup") => Moves::Shmup,
+            _ => Moves::TopDown,
+        };
+        World { w, h, cols, rows: rows.len(), grid, moves }
+    }
+
+    /// The cell at column `c`, row `r` (none past the grid).
+    pub fn cell(&self, c: i32, r: i32) -> u8 {
+        if c < 0 || r < 0 || c as usize >= self.cols || r as usize >= self.rows {
+            return 0;
+        }
+        self.grid[r as usize * self.cols + c as usize]
+    }
+
+    /// `box_in_scene` and `box_grid`: a `w` x `h` box at x, y lies inside the scene and clear
+    /// of solid cells.
+    fn open(&self, x: i32, y: i32, w: i32, h: i32) -> bool {
+        if x < 0 || y < 0 || x > self.w - w || y > self.h - h {
+            return false;
+        }
+        for r in y / 8..=(y + h - 1) / 8 {
+            for c in x / 8..=(x + w - 1) / 8 {
+                if self.cell(c, r) == SOLID {
+                    return false;
+                }
+            }
+        }
+        true
+    }
 }
 
 /// The set of frames the compiler uses for facing `dir`, and whether it is drawn mirrored
@@ -91,6 +196,14 @@ pub struct Walker {
     pub timer: u8,
     /// A once or hold animation's last step is over: it stays.
     pub ended: bool,
+    /// A platformer's: its speed down (8.8, `A_VY`), the fraction of its y (`A_Y+1`), and
+    /// whether it stands on something and is on a ladder.
+    pub vy: i16,
+    pub yfrac: u8,
+    pub ground: bool,
+    pub climb: bool,
+    /// The pad last tick, for the buttons newly pressed (`pad`).
+    pub last: u8,
 }
 
 /// What the walker shows: the animation's name, the set, the frame in it, and mirrored.
@@ -105,7 +218,7 @@ pub struct Shown {
 impl Walker {
     /// Standing (idle) at x, y facing `dir`, from its first step, as a scene starts.
     pub fn new(s: &Value, x: i32, y: i32, dir: u8) -> Walker {
-        let mut w = Walker { x, y, frac: 0, anim: IDLE, dir, step: 0, timer: 1, ended: false };
+        let mut w = Walker { x, y, frac: 0, anim: IDLE, dir, step: 0, timer: 1, ended: false, vy: 0, yfrac: 0, ground: false, climb: false, last: 0 };
         w.restart(s);
         w
     }
@@ -125,38 +238,226 @@ impl Walker {
         }
     }
 
-    /// One tick with the pad held so: `move_player` (facing, idle or walk, `speed` pixels
-    /// a tick in 8.8, kept inside the scene's `w` x `h` with a `hw` x `hh` hitbox), then
-    /// `animate`.
-    pub fn tick(&mut self, s: &Value, pad: u8, speed: u16, scene: (i32, i32), hitbox: (i32, i32)) {
+    /// One tick with the pad held so (`move_player`, then `animate`), `speed` pixels a tick
+    /// in 8.8, with a `hw` x `hh` hitbox in `world`. Top-down: it faces the last way the pad
+    /// holds, walks or stands, and moves a pixel at a time, kept in the scene and out of solid
+    /// cells. A shmup's player moves so but keeps its facing. A platformer's walks left and
+    /// right, jumps with A, falls, lands on one-way cells and ladder tops, and climbs ladders
+    /// (`move_platform`, `fall`).
+    pub fn tick(&mut self, s: &Value, pad: u8, speed: u16, world: &World, hitbox: (i32, i32)) {
+        let new = pad & !self.last;
+        self.last = pad;
+        match world.moves {
+            Moves::Platformer { gravity, jump_vy, max_fall } => self.platform(s, pad, new, speed, world, hitbox, (gravity, jump_vy, max_fall)),
+            moves => self.top_down(s, pad, speed, world, hitbox, moves == Moves::Shmup),
+        }
+        self.animate(s);
+    }
+
+    fn top_down(&mut self, s: &Value, pad: u8, speed: u16, world: &World, hitbox: (i32, i32), shmup: bool) {
         let pad = pad & 0x0F;
         if pad == 0 {
             self.set_anim(s, IDLE, self.dir);
-        } else {
-            let mut dir = self.dir;
+            return;
+        }
+        let mut dir = self.dir;
+        if !shmup {
             for (bit, d) in [(UP, DIR_UP), (DOWN, DIR_DOWN), (LEFT, DIR_LEFT), (RIGHT, DIR_RIGHT)] {
                 if pad & bit != 0 {
                     dir = d;
                 }
             }
-            self.set_anim(s, WALK, dir);
-            // player_steps: whole pixels this tick, the fraction carried.
-            let sum = self.frac as u16 + (speed & 0xFF);
-            self.frac = sum as u8;
-            let n = (speed >> 8) + (sum >> 8);
-            for _ in 0..n {
-                for (bit, dx, dy) in [(RIGHT, 1, 0), (LEFT, -1, 0), (DOWN, 0, 1), (UP, 0, -1)] {
-                    if pad & bit != 0 {
-                        let (nx, ny) = (self.x + dx, self.y + dy);
-                        // box_in_scene
-                        if nx >= 0 && ny >= 0 && nx <= scene.0 - hitbox.0 && ny <= scene.1 - hitbox.1 {
-                            (self.x, self.y) = (nx, ny);
-                        }
-                    }
+        }
+        self.set_anim(s, WALK, dir);
+        for _ in 0..self.steps(speed) {
+            for (bit, dx, dy) in [(RIGHT, 1, 0), (LEFT, -1, 0), (DOWN, 0, 1), (UP, 0, -1)] {
+                if pad & bit != 0 {
+                    self.try_move(dx, dy, world, hitbox);
                 }
             }
         }
-        self.animate(s);
+    }
+
+    /// `player_steps`: whole pixels this tick, the fraction carried.
+    fn steps(&mut self, speed: u16) -> u16 {
+        let sum = self.frac as u16 + (speed & 0xFF);
+        self.frac = sum as u8;
+        (speed >> 8) + (sum >> 8)
+    }
+
+    /// `try_move`: a pixel's move, if the hitbox there is open. Whether it moved.
+    fn try_move(&mut self, dx: i32, dy: i32, world: &World, (hw, hh): (i32, i32)) -> bool {
+        let (nx, ny) = (self.x + dx, self.y + dy);
+        if world.open(nx, ny, hw, hh) {
+            (self.x, self.y) = (nx, ny);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn platform(&mut self, s: &Value, pad: u8, new: u8, speed: u16, world: &World, hitbox: (i32, i32), (gravity, jump_vy, max_fall): (i32, i32, i32)) {
+        let mut jump = false;
+        if self.climb {
+            if new & A != 0 {
+                self.climb = false;
+                jump = true;
+            }
+        } else {
+            let mut onto = false;
+            if pad & (UP | DOWN) != 0 && self.ladder_in(pad & DOWN != 0, world, hitbox) {
+                // Onto a ladder.
+                self.climb = true;
+                self.yfrac = 0;
+                self.ground = false;
+                self.vy = 0;
+                onto = true;
+            }
+            jump = !onto && new & A != 0 && self.ground;
+        }
+        if jump {
+            self.vy = jump_vy as i16;
+            self.ground = false;
+            self.yfrac = 0;
+        }
+        // Left and Right walk, and on a ladder Up and Down climb.
+        let dirs = pad & if self.climb { 0x0F } else { LEFT | RIGHT };
+        if dirs != 0 {
+            let n = self.steps(speed);
+            if n > 0 {
+                for _ in 0..n {
+                    if dirs & RIGHT != 0 {
+                        self.try_move(1, 0, world, hitbox);
+                    }
+                    if dirs & LEFT != 0 {
+                        self.try_move(-1, 0, world, hitbox);
+                    }
+                    if self.climb {
+                        if dirs & UP != 0 {
+                            self.try_move(0, -1, world, hitbox);
+                        }
+                        // Solid ground below: off the ladder.
+                        if dirs & DOWN != 0 && !self.try_move(0, 1, world, hitbox) {
+                            self.climb = false;
+                        }
+                    }
+                }
+                if self.climb {
+                    self.climb = self.ladder_in(true, world, hitbox);
+                }
+            }
+        }
+        self.fall(pad, world, hitbox, gravity, max_fall);
+        // Facing left or right; climbing faces up.
+        let mut dir = self.dir;
+        if pad & RIGHT != 0 {
+            dir = DIR_RIGHT;
+        }
+        if pad & LEFT != 0 {
+            dir = DIR_LEFT;
+        }
+        if self.climb {
+            self.set_anim(s, CLIMB, DIR_UP);
+            return;
+        }
+        if dir < DIR_RIGHT {
+            dir = DIR_RIGHT;
+        }
+        let anim = if !self.ground {
+            if self.vy < 0 { JUMP } else { FALL }
+        } else if pad & (LEFT | RIGHT) != 0 {
+            WALK
+        } else {
+            IDLE
+        };
+        self.set_anim(s, anim, dir);
+    }
+
+    /// `fall`: gravity, unless it climbs.
+    fn fall(&mut self, pad: u8, world: &World, hitbox: (i32, i32), gravity: i32, max_fall: i32) {
+        if self.climb {
+            return;
+        }
+        let mut vy = self.vy as i32;
+        // Rising without A held: half the speed up.
+        if vy < 0 && pad & A == 0 {
+            vy >>= 1;
+        }
+        vy = (vy + gravity) as i16 as i32;
+        if vy > max_fall {
+            vy = max_fall;
+        }
+        self.vy = vy as i16;
+        // y (8.8, its low byte) and the speed: the pixels to move.
+        let low = self.y as u8;
+        let t = ((low as u16) << 8 | self.yfrac as u16).wrapping_add(vy as u16);
+        self.yfrac = t as u8;
+        let d = ((t >> 8) as u8).wrapping_sub(low) as i8;
+        let mut stop = false;
+        if d < 0 {
+            for _ in 0..-(d as i32) {
+                if !self.try_move(0, -1, world, hitbox) {
+                    stop = true; // its head hit something
+                    break;
+                }
+            }
+        } else {
+            for _ in 0..d {
+                if self.land_hit(world, hitbox) || !self.try_move(0, 1, world, hitbox) {
+                    stop = true;
+                    break;
+                }
+            }
+        }
+        if stop {
+            self.vy = 0;
+            self.yfrac = 0;
+        }
+        // On the ground: only when not rising; standing, gravity starts from 0 each tick.
+        self.ground = false;
+        if self.vy >= 0 && self.on_ground(world, hitbox) {
+            self.vy = 0;
+            self.yfrac = 0;
+            self.ground = true;
+        }
+    }
+
+    /// `on_ground`: it stands on a solid cell or the scene's bottom, or would land on a
+    /// one-way cell or a ladder's top.
+    fn on_ground(&self, world: &World, (hw, hh): (i32, i32)) -> bool {
+        self.land_hit(world, (hw, hh)) || !world.open(self.x, self.y + 1, hw, hh)
+    }
+
+    /// `land_hit`: moving down a pixel, its feet land on a one-way cell or a ladder's top (a
+    /// ladder cell with no ladder above). Not while it climbs.
+    fn land_hit(&self, world: &World, (hw, hh): (i32, i32)) -> bool {
+        let feet = self.y + hh;
+        if self.climb || feet & 7 != 0 || feet / 8 >= world.rows as i32 {
+            return false;
+        }
+        let r = feet / 8;
+        (self.x / 8..=(self.x + hw - 1) / 8).any(|c| match world.cell(c, r) {
+            ONEWAY => true,
+            LADDER => r == 0 || world.cell(c, r - 1) != LADDER,
+            _ => false,
+        })
+    }
+
+    /// `ladder_in`: a ladder cell in its centre column, in the rows its hitbox covers (and
+    /// with `below`, the row below its feet).
+    fn ladder_in(&self, below: bool, world: &World, (hw, hh): (i32, i32)) -> bool {
+        let last = if below { self.y + hh } else { self.y + hh - 1 } / 8;
+        let c = (self.x + hw / 2) / 8;
+        for r in self.y / 8..=last {
+            if r >= world.rows as i32 {
+                return false;
+            }
+            if world.cell(c, r) == LADDER {
+                return true;
+            }
+        }
+        false
     }
 
     fn animate(&mut self, s: &Value) {
@@ -193,11 +494,65 @@ pub fn start(s: &Value) -> (i32, i32) {
     (100 - g("w") / 2, 80 - g("h") / 2)
 }
 
+/// Where it starts in `world`: the middle of the first screen, or if a wall is there, the
+/// nearest place clear of walls (looked for every 4 pixels).
+pub fn start_in(s: &Value, world: &World) -> (i32, i32) {
+    let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0) as i32;
+    let (hw, hh) = (g("w"), g("h"));
+    let (x0, y0) = start(s);
+    if world.open(x0, y0, hw, hh) {
+        return (x0, y0);
+    }
+    let mut best: Option<(i64, (i32, i32))> = None;
+    for y in (0..=world.h - hh).step_by(4) {
+        for x in (0..=world.w - hw).step_by(4) {
+            let d = ((x - x0) as i64).pow(2) + ((y - y0) as i64).pow(2);
+            if best.is_none_or(|b| d < b.0) && world.open(x, y, hw, hh) {
+                best = Some((d, (x, y)));
+            }
+        }
+    }
+    best.map_or((x0, y0), |b| b.1)
+}
+
+/// What the sprite walks over in the preview: nothing, a background, or a scene (its
+/// background, walls and kind).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Over {
+    Plain,
+    Background(String),
+    Scene(String),
+}
+
+impl Over {
+    /// The background shown, if any.
+    pub fn background(&self, p: &Project) -> Option<String> {
+        match self {
+            Over::Plain => None,
+            Over::Background(b) => Some(b.clone()),
+            Over::Scene(sc) => crate::model::scene_by_id(p, sc).and_then(|s| s.scene["background"].as_str().map(str::to_owned)),
+        }
+    }
+
+    /// The world, for a background `w` x `h` pixels (at least a screen).
+    pub fn world(&self, p: &Project, w: i32, h: i32) -> World {
+        let (w, h) = (w.max(200), h.max(160));
+        match self {
+            Over::Scene(sc) => match crate::model::scene_by_id(p, sc) {
+                Some(s) => World::of_scene(&s.scene, &p.read_json("project.json").unwrap_or_default(), w, h),
+                None => World::plain(w, h),
+            },
+            _ => World::plain(w, h),
+        }
+    }
+}
+
 /// The cart for walking sprite `id` on the console: a new project's, its one scene showing
-/// `background` (none: the new project's room) with no walls, the sprite as the player (its
-/// first animation as `idle` if it has none; frame events left out) at the game's speed,
-/// standing in the middle of the first screen facing down.
-pub fn cart(p: &Project, id: &str, background: Option<&str>) -> Result<Project, String> {
+/// what it walks `over` (none: the new project's room; a scene's walls and kind, and the
+/// game's platformer physics, come with it), the sprite as the player (its first animation as
+/// `idle` if it has none; frame events left out) at the game's speed, standing where the
+/// preview starts it, facing down.
+pub fn cart(p: &Project, id: &str, over: &Over) -> Result<Project, String> {
     use crate::assets::{Kind, find};
     let s = find(p, Kind::Sprite, id).ok_or("The sprite is gone.")?;
     let mut v = s.v.clone();
@@ -226,39 +581,61 @@ pub fn cart(p: &Project, id: &str, background: Option<&str>) -> Result<Project, 
         }
     }
     let source = v["source"].as_str().unwrap_or("").to_owned();
-    let speed = p.read_json("project.json").map(|j| j["player"]["speed"].clone()).unwrap_or(Value::from(1));
-    // project.json's start is the origin.
-    let (x, y) = start(&v);
-    let (x, y) = (x - v["hitbox"]["x"].as_i64().unwrap_or(0) as i32, y - v["hitbox"]["y"].as_i64().unwrap_or(0) as i32);
+    let pj = p.read_json("project.json").unwrap_or_default();
+    let speed = if pj["player"]["speed"].is_null() { Value::from(1) } else { pj["player"]["speed"].clone() };
     let mut q = crate::template::blank_project("Sprite").with_json(&s.path, &v).with_file(&source, p.files.get(&source).map(|d| d.to_vec()));
     let mut bg_id = "bg_room".to_owned();
-    if let Some(b) = background {
-        let b = find(p, Kind::Background, b).ok_or("The background is gone.")?;
+    let mut size = (200, 160);
+    if let Some(b) = over.background(p) {
+        let b = find(p, Kind::Background, &b).ok_or("The background is gone.")?;
         let mut bv = b.v.clone();
         if let Some(o) = bv.as_object_mut() {
             o.remove("animatedAreas");
         }
         let src = bv["source"].as_str().unwrap_or("").to_owned();
+        let pens = crate::images::convert_pens(p, &bv)?;
+        size = (pens.w as i32, pens.h as i32);
         q = q.with_json(&b.path, &bv).with_file(&src, p.files.get(&src).map(|d| d.to_vec()));
         bg_id = b.id().to_owned();
     }
+    let scene = match over {
+        Over::Scene(sc) => Some(crate::model::scene_by_id(p, sc).ok_or("The scene is gone.")?.scene.clone()),
+        _ => None,
+    };
+    // project.json's start is the origin.
+    let (x, y) = start_in(&v, &over.world(p, size.0, size.1));
+    let (x, y) = (x - v["hitbox"]["x"].as_i64().unwrap_or(0) as i32, y - v["hitbox"]["y"].as_i64().unwrap_or(0) as i32);
     q = crate::model::update_project_json(&q, |j| {
         j["player"]["sprite"] = id.into();
         j["player"]["speed"] = speed.clone();
+        if !pj["player"]["platform"].is_null() {
+            j["player"]["platform"] = pj["player"]["platform"].clone();
+        }
         j["start"] = serde_json::json!({ "scene": "sc_start", "x": x, "y": y, "direction": "down" });
     });
     Ok(crate::model::update_scene(&q, "sc_start", |sc| {
         sc["background"] = bg_id.clone().into();
-        if let Some(o) = sc.as_object_mut() {
-            o.remove("collision");
+        match &scene {
+            Some(from) => {
+                sc["type"] = from["type"].clone();
+                sc["collision"] = from["collision"].clone();
+                if let Some(o) = sc.as_object_mut() {
+                    o.retain(|_, v| !v.is_null());
+                }
+            }
+            None => {
+                if let Some(o) = sc.as_object_mut() {
+                    o.remove("collision");
+                }
+            }
         }
     }))
 }
 
-/// The pad bits for the arrow keys held now.
+/// The pad bits for the arrow keys held now, and Space for A.
 pub fn pad_of(i: &egui::InputState) -> u8 {
     use egui::Key;
-    [(Key::ArrowUp, UP), (Key::ArrowDown, DOWN), (Key::ArrowLeft, LEFT), (Key::ArrowRight, RIGHT)]
+    [(Key::ArrowUp, UP), (Key::ArrowDown, DOWN), (Key::ArrowLeft, LEFT), (Key::ArrowRight, RIGHT), (Key::Space, A)]
         .into_iter()
         .filter(|(k, _)| i.key_down(*k))
         .fold(0, |m, (_, b)| m | b)
@@ -285,7 +662,7 @@ mod tests {
         let mut w = Walker::new(&s, 50, 50, DIR_DOWN);
         let go = |w: &mut Walker, pad, n| {
             for _ in 0..n {
-                w.tick(&s, pad, 0x0180, (200, 160), (8, 6));
+                w.tick(&s, pad, 0x0180, &World::plain(200, 160), (8, 6));
             }
         };
         go(&mut w, UP | LEFT, 1);
@@ -339,9 +716,9 @@ mod tests {
             }
         });
         let p = crate::model::update_project_json(&p, |j| j["player"]["speed"] = 1.5.into());
-        let q = cart(&p, &id, Some("bg_room")).unwrap();
+        let q = cart(&p, &id, &Over::Background("bg_room".into())).unwrap();
         gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-        let q = cart(&p, &id, None).unwrap();
+        let q = cart(&p, &id, &Over::Plain).unwrap();
         let b = gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
         let s = crate::assets::find(&q, crate::assets::Kind::Sprite, &id).unwrap().v;
         let sym = |n: &str| crate::play::symbol(&b.sym, n).unwrap();
@@ -362,6 +739,11 @@ mod tests {
                 step: k(16) as usize,
                 timer: k(17),
                 ended: k(0x800 + 1) != 0,
+                vy: i16::from_be_bytes([k(0x808), k(0x809)]),
+                yfrac: k(5),
+                ground: k(0x800 + 10) != 0,
+                climb: k(0x800 + 11) != 0,
+                last: c.sys.peek(pad),
             }
         };
         let tick = |c: &Console| u16::from_be_bytes([c.sys.peek(ticks), c.sys.peek(ticks + 1)]);
@@ -404,7 +786,7 @@ mod tests {
                     let held = c.sys.peek(pad);
                     walked += n as usize * (held & 0x0F != 0) as usize;
                     for _ in 0..n {
-                        w.tick(&s, held, speed, (200, 160), hb);
+                        w.tick(&s, held, speed, &World::plain(200, 160), hb);
                     }
                     let e = ram(&c);
                     assert_eq!(w, e, "tick {now}, pad {held:04b}");
@@ -416,4 +798,194 @@ mod tests {
         assert_eq!((w.x, w.y), (200 - hb.0, 160 - hb.1), "in the bottom-right corner");
     }
 
+    /// The engine and the walker in a platformer, tick by tick: falling onto the floor,
+    /// walking into a wall, a tapped jump and a held one, a jump under a low ceiling (the head
+    /// hits it), onto a ladder, up it and onto its top, down it to the floor, jumping off it,
+    /// and up through a one-way platform to land on it. The same state every tick, and every
+    /// animation seen (the sprite has no fall animation: it falls with its jump one).
+    #[test]
+    fn it_jumps_falls_and_climbs_as_the_engine_does() {
+        use crate::play::{BiosChoice, Console};
+        use crate::sprites::{NewKind, new_sprite};
+        let p = crate::template::blank_project("T");
+        let (p, id) = new_sprite(&p, "Walker", 16, 16, NewKind::Character, true).unwrap();
+        let p = crate::assets::update(&p, crate::assets::Kind::Sprite, &id, |s| {
+            for (name, d) in [("jump", [3, 2, 4, 2]), ("climb", [5, 4, 5, 4])] {
+                let mut a = s["animations"]["walk"].clone();
+                for set in a["facings"].as_object_mut().unwrap().values_mut() {
+                    for (k, f) in set.as_array_mut().unwrap().iter_mut().enumerate() {
+                        f["duration"] = d[k % 4].into();
+                    }
+                }
+                s["animations"][name] = a;
+            }
+        });
+        let p = crate::model::update_project_json(&p, |j| {
+            j["player"]["speed"] = 1.25.into();
+            j["player"]["platform"] = json!({ "jumpHeight": 70, "gravity": 0.25, "maxFall": 4 });
+        });
+        let rows = [
+            ".........................",
+            ".........................",
+            ".........................",
+            ".........................",
+            ".........................",
+            ".........................",
+            ".........................",
+            ".........................",
+            ".........................",
+            ".........................",
+            "..............------.....",
+            ".....#####...........H...",
+            ".....................H...",
+            ".....................H...",
+            ".....................H...",
+            "..#..................H...",
+            "..#..................H...",
+            "..#..................H...",
+            "#########################",
+            "#########################",
+        ];
+        let p = crate::model::update_scene(&p, "sc_start", |sc| {
+            sc["type"] = "platformer".into();
+            sc["collision"] = json!(rows);
+        });
+        let q = cart(&p, &id, &Over::Scene("sc_start".into())).unwrap();
+        let b = gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let s = crate::assets::find(&q, crate::assets::Kind::Sprite, &id).unwrap().v;
+        let world = Over::Scene("sc_start".into()).world(&q, 200, 160);
+        assert!(matches!(world.moves, Moves::Platformer { .. }));
+        let sym = |n: &str| crate::play::symbol(&b.sym, n).unwrap();
+        let (pad, acc, ticks) = (sym("pad"), sym("speed_acc"), sym("tick_count"));
+        let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+        while !c.launched() {
+            c.launch_step();
+        }
+        const AC: u16 = 0xE100;
+        // The engine numbers climb, fall and jump 2, 3 and 4 (the project's named
+        // animations, in order).
+        let ram = |c: &Console| {
+            let k = |o: u16| c.sys.peek(AC + o);
+            Walker {
+                x: k(2) as i32 + 256 * k(0x800 + 25) as i32,
+                y: k(4) as i32 + 256 * k(0x800 + 26) as i32,
+                frac: c.sys.peek(acc),
+                anim: match k(14) {
+                    2 => CLIMB,
+                    3 => FALL,
+                    4 => JUMP,
+                    a => a,
+                },
+                dir: k(15),
+                step: k(16) as usize,
+                timer: k(17),
+                ended: k(0x800 + 1) != 0,
+                vy: i16::from_be_bytes([k(0x808), k(0x809)]),
+                yfrac: k(5),
+                ground: k(0x800 + 10) != 0,
+                climb: k(0x800 + 11) != 0,
+                last: c.sys.peek(pad),
+            }
+        };
+        let tick = |c: &Console| u16::from_be_bytes([c.sys.peek(ticks), c.sys.peek(ticks + 1)]);
+        let mut last = tick(&c);
+        while tick(&c) == last {
+            c.frame();
+        }
+        last = tick(&c);
+        let hb = (s["hitbox"]["w"].as_i64().unwrap() as i32, s["hitbox"]["h"].as_i64().unwrap() as i32);
+        let mut w = ram(&c);
+        // (The game has run a few ticks as it launched: it may have fallen already.)
+        assert_eq!(w.x, start_in(&s, &world).0, "it starts where the preview starts it");
+        let speed = 0x140;
+        use gc_core::button as b_;
+        let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
+        let head_hit = std::cell::Cell::new(false);
+        // Hold `buttons` for `frames` frames, or until `done` (then stop).
+        let mut run = |c: &mut Console, w: &mut Walker, buttons: u16, frames: usize, done: &dyn Fn(&Walker) -> bool| {
+            for _ in 0..frames {
+                if done(w) {
+                    return true;
+                }
+                c.sys.input_mut().buttons = buttons;
+                c.frame();
+                let now = tick(c);
+                let n = now.wrapping_sub(last);
+                assert!(n <= 2, "at most two ticks a frame: {n} at {now}");
+                last = now;
+                for _ in 0..n {
+                    let rising = w.vy < 0;
+                    w.tick(&s, c.sys.peek(pad), speed, &world, hb);
+                    head_hit.set(head_hit.get() || (rising && w.vy == 0 && !w.ground));
+                    seen.borrow_mut().insert(w.anim);
+                }
+                if n > 0 {
+                    assert_eq!(*w, ram(c), "tick {now}, buttons {buttons:04x}");
+                }
+            }
+            done(w)
+        };
+        let never = |_: &Walker| false;
+        assert!(run(&mut c, &mut w, 0, 120, &|w| w.ground), "it falls onto the floor");
+        run(&mut c, &mut w, b_::LEFT, 90, &never);
+        assert_eq!(w.x, 24, "stopped by the wall");
+        run(&mut c, &mut w, b_::A, 1, &never);
+        run(&mut c, &mut w, 0, 40, &never);
+        run(&mut c, &mut w, b_::A, 50, &never);
+        run(&mut c, &mut w, 0, 30, &never);
+        // Under the low block (x 40 to 79), and jump.
+        run(&mut c, &mut w, b_::RIGHT, 200, &|w| w.x >= 50);
+        run(&mut c, &mut w, b_::A, 40, &never);
+        run(&mut c, &mut w, 0, 60, &|w| w.ground);
+        assert!(head_hit.get(), "the head hit the low block");
+        assert!(run(&mut c, &mut w, b_::RIGHT | b_::UP, 300, &|w| w.climb), "onto the ladder");
+        assert!(run(&mut c, &mut w, b_::UP, 300, &|w| !w.climb), "off the top");
+        assert!(run(&mut c, &mut w, 0, 60, &|w| w.ground), "standing on the ladder's top");
+        assert_eq!(w.y + hb.1, 88);
+        assert!(run(&mut c, &mut w, b_::DOWN, 30, &|w| w.climb), "down onto it");
+        assert!(run(&mut c, &mut w, b_::DOWN, 300, &|w| !w.climb), "down to the floor");
+        assert_eq!(w.y + hb.1, 144);
+        assert!(run(&mut c, &mut w, b_::UP, 30, &|w| w.climb));
+        run(&mut c, &mut w, b_::UP, 15, &never);
+        run(&mut c, &mut w, b_::A, 1, &never);
+        assert!(!w.climb, "jumped off the ladder");
+        run(&mut c, &mut w, 0, 90, &|w| w.ground);
+        // Under the one-way platform (x 112 to 159), up through it and onto it.
+        run(&mut c, &mut w, b_::LEFT, 200, &|w| w.x <= 130);
+        run(&mut c, &mut w, b_::A, 60, &never);
+        run(&mut c, &mut w, 0, 90, &|w| w.ground);
+        assert_eq!((w.y + hb.1, w.ground), (80, true), "standing on the one-way platform");
+        assert_eq!(*seen.borrow(), [IDLE, WALK, JUMP, FALL, CLIMB].into(), "every animation");
+        // It fell with the jump animation, having no fall one.
+        assert_eq!(anim_name(&s, FALL).as_deref(), Some("jump"));
+    }
+    /// A scene's walls and kind: solid cells stop a top-down walker (one-way and ladder
+    /// cells don't), a shmup's player keeps its facing, and the platformer's physics are the
+    /// compiler's (its jump speed from the jump height).
+    #[test]
+    fn walls_stop_it_and_shmups_keep_their_facing() {
+        let s = sprite();
+        let scene = json!({ "type": "topdown", "collision": ["..........", "....#.....", "....-H...."] });
+        let world = World::of_scene(&scene, &json!({}), 200, 160);
+        assert_eq!((world.cols, world.rows, world.cell(4, 1), world.cell(4, 2), world.cell(5, 2), world.cell(40, 0)), (10, 3, SOLID, ONEWAY, LADDER, 0));
+        // Its 8x6 hitbox at x 20, y 8: right into the wall at x 32.
+        let mut w = Walker::new(&s, 20, 8, DIR_DOWN);
+        for _ in 0..20 {
+            w.tick(&s, RIGHT, 0x100, &world, (8, 6));
+        }
+        assert_eq!((w.x, w.y), (24, 8), "stopped by the wall");
+        // Below the wall, over the one-way and ladder cells: walked through.
+        let mut w = Walker::new(&s, 20, 17, DIR_DOWN);
+        for _ in 0..20 {
+            w.tick(&s, RIGHT, 0x100, &world, (8, 6));
+        }
+        assert_eq!(w.x, 40);
+        let shmup = World { moves: Moves::Shmup, ..World::plain(200, 160) };
+        let mut w = Walker::new(&s, 50, 50, DIR_UP);
+        w.tick(&s, LEFT, 0x100, &shmup, (8, 6));
+        assert_eq!((w.anim, w.dir, w.x), (WALK, DIR_UP, 49), "a shmup's player keeps facing up");
+        let pl = World::of_scene(&json!({ "type": "platformer" }), &json!({ "player": { "platform": { "jumpHeight": 40, "gravity": 0.5 } } }), 200, 160);
+        let want = gc_studio::project::Platform { jump_height: 40, gravity: 128, max_fall: 0x400 };
+        assert_eq!(pl.moves, Moves::Platformer { gravity: 128, jump_vy: -(want.jump_speed() as i32), max_fall: 0x400 });
+    }
 }
