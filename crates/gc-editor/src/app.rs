@@ -281,10 +281,11 @@ impl App {
         &self.audition
     }
 
-    /// Sound the piano's keys pressed and let go. A key stops Preview, unless it's recording:
-    /// then Preview plays the keys along with the music.
+    /// Sound the piano's keys pressed and let go (and the notes written, clicked and moved on
+    /// the score and in the roll). While Preview plays they sound along with it, so notes can
+    /// be played, written and changed as the music goes round.
     fn piano(&mut self, events: Vec<music_ui::PianoEvent>) {
-        let along = self.preview.is_some() && self.music_ui.as_ref().is_some_and(|s| s.recording);
+        let along = self.preview.is_some();
         for e in &events {
             if along {
                 match e {
@@ -294,9 +295,6 @@ impl App {
                 continue;
             }
             if matches!(e, music_ui::PianoEvent::On { .. }) {
-                if self.preview.is_some() {
-                    self.stop_preview();
-                }
                 if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
                     self.audio = Some(Output::new());
                 }
@@ -327,6 +325,11 @@ impl App {
     fn run_preview(&mut self, ui: &Ui) {
         let Some(pv) = &mut self.preview else { return };
         pv.metronome = self.music_ui.as_ref().is_some_and(|s| s.metronome && s.id == pv.id);
+        // Edits (and mutes) are heard as they're made.
+        if let Some(st) = self.music_ui.as_ref().filter(|s| s.id == pv.id) {
+            let config = &self.config;
+            pv.update(|| BiosChoice::find(config.bios_dir.clone()), &self.history.present, st.muted());
+        }
         let dt = ui.input(|i| i.stable_dt) as f64;
         pv.advance(dt, None);
         self.audition.last.clear();

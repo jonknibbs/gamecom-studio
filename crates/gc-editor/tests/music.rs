@@ -331,12 +331,24 @@ fn the_piano_sounds_at_once_and_mute_and_solo_shape_preview() {
     let bits = seen(&mut h);
     assert_eq!(bits & 3, 1, "the lead only: {bits:08b}");
     shot(&mut h, "piano-lit");
-    // Unmute it and solo it while playing: Preview plays again, the bass alone.
+    // Unmute it and solo it while playing: without a stop, the bass alone once the new
+    // version takes over.
     h.get_by_label("Mute Tone 2").click();
     h.step();
     h.get_by_label("Solo Tone 2").click();
     h.step();
     assert_eq!(h.state().music_ui().unwrap().muted(), [true, false, true]);
+    assert!(h.state().preview().is_some_and(|p| p.progress() >= 1.0), "it plays on");
+    // (The solo came while the unmuted version started up: it follows that one.)
+    let mut settled = 0;
+    for _ in 0..1200 {
+        h.step();
+        settled = if h.state().preview().is_some_and(|p| !p.changing()) { settled + 1 } else { 0 };
+        if settled == 5 {
+            break;
+        }
+    }
+    assert_eq!(settled, 5, "the new version took over");
     let bits = seen(&mut h);
     assert_eq!(bits & 3, 2, "the bass only: {bits:08b}");
     h.get_by_label("Stop").click();
@@ -1002,6 +1014,32 @@ fn loop_plays_the_selection_over_and_over() {
     }
     assert_eq!(seen, [4, 5, 6, 7, 4, 5, 6, 7, 4], "only the selection's rows, again and again");
     shot(&mut h, "music-loop");
+    // G4 alone selected (inside the loop) and moved up a semitone while it plays: the loop
+    // stays on rows 4-7, and the new version, with G#4, takes over without a stop.
+    click_score(&mut h, 0, 4, position(67, Clef::Treble).0, Modifiers::NONE);
+    press(&mut h, Modifiers::NONE, &[Key::ArrowUp]);
+    assert_eq!(row(&h, 0, 4), "G#4");
+    let mut inside: Vec<usize> = vec![];
+    let mut swapped = false;
+    for _ in 0..3000 {
+        h.step();
+        let Some(pv) = h.state().preview() else { break };
+        assert!(pv.progress() >= 1.0, "it plays on: no start again");
+        swapped |= pv.changing();
+        if let Some(r) = pv.row()
+            && inside.last() != Some(&r)
+        {
+            inside.push(r);
+        }
+        if swapped && !pv.changing() && inside.len() >= 9 {
+            break;
+        }
+    }
+    assert!(swapped && !h.state().preview().unwrap().changing(), "the edit taken over");
+    assert!(inside.iter().all(|r| (4..8).contains(r)), "the loop stays: {inside:?}");
+    for w in inside.windows(2) {
+        assert_eq!(w[1], if w[0] == 7 { 4 } else { w[0] + 1 }, "on a row at a time: {inside:?}");
+    }
     // F4 (rows 8-9) selected instead, while it plays: the loop starts again on its rows.
     click_score(&mut h, 0, 8, position(65, Clef::Treble).0, Modifiers::NONE);
     assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 8)]);

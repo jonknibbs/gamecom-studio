@@ -66,7 +66,9 @@ seconds, and the music is silent while it plays.
 ## Preview
 
 **Preview** plays the tune or sound effect through your speakers, as the console will. A ▶
-marks the row playing. The first preview takes a couple of seconds to start.
+marks the row playing. The first preview takes a couple of seconds to start. While music
+plays, your changes are heard as you make them: change a note, an instrument or the speed and
+the music carries on with the change, a moment later, without stopping.
 
 **M** (mute) and **S** (solo), next to each channel's name beside the view tabs, choose what
 Preview plays: a muted channel is silent, and once any channel is soloed only the soloed
@@ -78,15 +80,17 @@ on the first beat of each bar. Only you hear it: the game doesn't.
 **Loop selection** makes Preview play part of the tune over and over, which helps while you
 work on a few bars. Select notes on the score or in the piano roll (click one, Shift-click
 another) and Preview repeats from the first to the end of the last. With nothing selected it
-repeats the bar the cursor is in. The rows it repeats are shaded. Select other notes while it plays
-and the loop moves to them.
+repeats the bar the cursor is in. The rows it repeats are shaded. While it plays, add, change
+and click notes inside the loop and it stays where it is, playing your changes as it goes
+round. Select notes outside it and
+the loop moves to them.
 
 ## The piano
 
 The piano under the rows plays the instrument you're editing, at once, for as long as you
 hold a key down. Choose the channel it plays on beside it (on Noise, a key picks how the
 noise sounds, not a pitch). While Preview plays, the keys being played light up in each
-channel's colour.
+channel's colour, and what you play sounds along with the music.
 
 A **MIDI keyboard** plugged into your computer plays the piano too. The editor uses the first
 one it finds, even one you plug in later; choose another, or none, in **MIDI keyboard**

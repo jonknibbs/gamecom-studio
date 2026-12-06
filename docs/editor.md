@@ -404,7 +404,16 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   plays it through the speakers as the game will: the editor builds a small cart that plays
   it as it starts and runs it in the emulator under the BIOS. The first Preview or Play of a
   session takes about two seconds to start; later ones under a second, as the console's
-  start up to the BIOS menu is kept and reused. It plays what you last previewed (press it
+  start up to the BIOS menu is kept and reused. Edits to music are heard while it plays
+  (`Preview::update`): when the music (or Mute and Solo) changes, the new version's cart is
+  built and started on a thread of its own (so the window, and the sound, never wait for
+  it), silently, a few rows ahead of the playhead (as many as the last start-up took, with a
+  quarter to spare; a loop's rows turned round to start there, `preview_project_at`), plays
+  until its first row change and waits; the one playing hands
+  over as it starts that row, the frame after coming from the new console, so the music goes
+  on, changed, without a gap or a jump (a start-up slower than the estimate takes over at
+  once, a row or two back). Edits made meanwhile are taken by the one after. An effect, or
+  music played from a recording, plays what you last previewed (press it
   again after a change). While it plays, a ▶ marks the row playing, read from the sound
   driver's player in the console's RAM, and the tracker scrolls to follow it. **Preview from
   here** (right-click a row number) starts at that row: each channel keeps the instrument
@@ -412,8 +421,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   before at the end, as it would. It stops when you leave the view or press Play.
   **Mute** and **Solo** (M and S for each channel of music, beside the view tabs; not saved):
   Preview leaves muted channels silent (their rows emptied in the cart, so they keep time)
-  and, with any soloed, plays only those; changing them while it plays plays again from
-  the row playing. **Metronome** (beside Preview, for music; kept from file to file):
+  and, with any soloed, plays only those; changing them while it plays is heard as an edit
+  is. **Metronome** (beside Preview, for music; kept from file to file):
   Preview clicks on every beat of the score's meter, higher on a bar's first, in the editor
   only. The console runs a frame at a time (`Console::advance_with`); after each, a row
   that has just started on a beat puts a click (`preview::click`, 30 ms dying away in 6)
@@ -426,11 +435,14 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   to loop (`music::loop_rows`: `start_at`, so the instrument and a held note carry in, then
   cut; a channel with nothing sounding at the start begins with `off`, so its last note
   doesn't ring into it). Turning it on or off while Preview plays plays again, and so does
-  selecting other notes (or moving the cursor to another bar) while a loop plays: the loop
-  starts again on the new rows (`MusicUi::looped` keeps the rows playing).
+  selecting notes outside the loop playing (or moving the cursor to a bar outside it): the loop
+  starts again on the new rows (`MusicUi::looped` keeps the rows playing). Notes selected,
+  written or changed inside it leave the loop where it is, so it can be worked on as it
+  plays (the edits heard as above).
 - **The piano** (under the rows, C2 to C7): a key held down sounds the instrument being
   edited on the channel chosen (an effect's own channel) until it's let go, and at least a
-  quarter of a second; a press stops Preview. It doesn't wait for the emulator:
+  quarter of a second; while Preview plays it sounds along with it (as do notes written,
+  clicked or moved on the score and in the roll). It doesn't wait for the emulator:
   `src/synth.rs` works out the chip's channels in the editor (`gc_core`'s `Audio` can't be
   stepped alone), following its rules: a tone steps through its 32-step wave every n - 1
   ticks of the 5 MHz clock, noise steps a 15-bit LFSR, each adds step x level, a sample is

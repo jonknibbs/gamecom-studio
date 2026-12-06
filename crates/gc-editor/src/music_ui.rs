@@ -427,7 +427,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 if ui.button("Stop").clicked() {
                     action = Some(Action::Stop);
                 }
-                ui.weak("Playing. Stop and Preview again to hear your changes.");
+                ui.weak("Playing. Your changes are heard as you make them.");
             }
         }
         if is_music {
@@ -564,12 +564,10 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 let m = ui.add(egui::Button::selectable(st.mute[c], "M").small()).accessible_name(format!("Mute {n}")).on_hover_text("Mute: Preview leaves this channel silent");
                 if m.clicked() {
                     st.mute[c] = !st.mute[c];
-                    st.restart = true;
                 }
                 let s = ui.add(egui::Button::selectable(st.solo[c], "S").small()).accessible_name(format!("Solo {n}")).on_hover_text("Solo: Preview plays only the channels soloed");
                 if s.clicked() {
                     st.solo[c] = !st.solo[c];
-                    st.restart = true;
                 }
                 ui.add_space(8.0);
             }
@@ -586,8 +584,14 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     }
     let busy = matches!(preview, PreviewState::Playing(_) | PreviewState::Starting(_));
     let range = st.loop_range(&v).filter(|_| is_music);
-    // A loop playing, and the notes selected (or the cursor's bar) moved: loop those instead.
-    let moved = st.looping && st.looped.is_some() && range != st.looped;
+    // A loop playing, and notes selected (or the cursor's bar) outside it: loop those instead.
+    // Inside it the loop stays, so notes can be clicked, written and changed in it as it plays.
+    let moved = st.looping
+        && match (st.looped, range) {
+            (Some((a, b)), Some((c, d))) => c < a || d > b,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
     if (std::mem::take(&mut st.restart) || moved) && busy && action.is_none() {
         action = Some(match range {
             Some((a, b)) => Action::Preview(a, Some(b)),
