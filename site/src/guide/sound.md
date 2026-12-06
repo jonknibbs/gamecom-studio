@@ -99,6 +99,13 @@ row A S D F G H J K L ; is the white keys and W E T Y U O P the black ones (the 
 which letter plays which key). **Z** and **X** go down and up an octave. It's off at first,
 because while it's on the letters play notes instead of writing them by name on the score.
 
+**Record**, beside Loop selection, writes what you play in time with the music. Preview
+starts, and each key you play goes on the piano's channel with the instrument you're
+editing, from the row playing when you press it to the row playing when you let go. Notes
+start and end on the piano roll's **Snap to**, so pick Half beats or Beats to tidy your
+timing. With Loop on, play over the tune as it goes round. Turn Record off, or stop Preview,
+when you're done: the whole take is one undo.
+
 ## The piano roll
 
 The **Piano roll** tab above the rows shows the same rows as notes: time goes across, a

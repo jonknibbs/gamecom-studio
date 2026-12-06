@@ -1161,6 +1161,69 @@ fn the_keyboard_plays_the_piano_and_writes_on_the_score() {
     assert_eq!(row(&h, 0, 12), "F4");
 }
 
+/// Recording in time: Record starts Preview; a key pressed while it plays is written at the
+/// row playing and lasts until it's let go; a key pressed while another is held ends that
+/// one there (legato); Stop ends the take, and one Undo takes the take back.
+#[test]
+fn a_midi_keyboard_records_in_time() {
+    use gc_editor::midi_in::Msg;
+    use gc_editor::music_ui::note_midi;
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    let before = file(&h, "mu_1");
+    let tx = h.state_mut().midi().sender();
+    h.get_by_label("Record").click();
+    h.step();
+    // The row playing, once Preview plays; then wait for it to get to `r`.
+    let row_now = |h: &Harness<App>| h.state().music_ui().unwrap().rec_row;
+    let wait_for = |h: &mut Harness<App>, r: usize| {
+        for _ in 0..1200 {
+            if row_now(h).is_some_and(|n| n >= r) {
+                return row_now(h).unwrap();
+            }
+            h.step();
+        }
+        panic!("Preview never got to row {r}: {:?}", row_now(h));
+    };
+    let send = |h: &mut Harness<App>, m: Msg| {
+        tx.send(m).unwrap();
+        h.step();
+    };
+    let r1 = wait_for(&mut h, 1);
+    send(&mut h, Msg::On(72));
+    h.step();
+    // The key sounds along with Preview, which keeps playing.
+    assert!(h.state().audition().synth.voices[0].on && !h.state().audition().last.is_empty(), "the key is mixed into Preview");
+    let r2 = wait_for(&mut h, r1 + 3);
+    send(&mut h, Msg::Off(72));
+    // Legato: E5 pressed while D5 is held ends D5 there.
+    let r3 = wait_for(&mut h, r2 + 1);
+    send(&mut h, Msg::On(74));
+    let r4 = wait_for(&mut h, r3 + 2);
+    send(&mut h, Msg::On(76));
+    let r5 = wait_for(&mut h, r4 + 2);
+    send(&mut h, Msg::Off(76));
+    send(&mut h, Msg::Off(74));
+    h.get_by_label("Stop").click();
+    h.run();
+    assert!(!h.state().music_ui().unwrap().recording, "Stop ends the take");
+    let notes: Vec<(usize, usize, u8)> = gc_editor::roll::channel_notes(&file(&h, "mu_1"), 0).iter().filter(|n| n.start >= r1 && n.midi >= 72).map(|n| (n.start, n.len, n.midi)).take(3).collect();
+    // (The new music's own notes are in octave 4; what was played is in octave 5.)
+    // Within a row of where it was played (a message lands on the next frame).
+    let near = |got: usize, want: usize| got.abs_diff(want) <= 1;
+    assert_eq!(notes.iter().map(|n| n.2).collect::<Vec<_>>(), [72, 74, 76], "{notes:?}");
+    assert!(near(notes[0].0, r1) && near(notes[0].0 + notes[0].1, r2), "C5 from {r1} to {r2}: {notes:?}");
+    assert!(near(notes[1].0, r3) && near(notes[1].0 + notes[1].1, r4), "D5 from {r3} to {r4}: {notes:?}");
+    assert!(near(notes[2].0, r4) && near(notes[2].0 + notes[2].1, r5), "E5 from {r4} to {r5}: {notes:?}");
+    assert_eq!(note_midi(&row(&h, 0, notes[0].0)), Some(72));
+    shot(&mut h, "recorded");
+    h.get_by_label("Undo").click();
+    h.run();
+    assert_eq!(file(&h, "mu_1"), before, "one undo step");
+}
+
 /// A MIDI keyboard (its messages sent from the test; no device is opened): a key sounds while
 /// it's held, of two held the last sounds, and letting it go goes back to the first; writing
 /// on the score, each key is written at the cursor, and one the chip can't play is not. Keys

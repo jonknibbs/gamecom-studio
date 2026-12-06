@@ -408,8 +408,15 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   each frame. A key sounds as a held piano key does; of keys held, the last pressed sounds,
   and letting it go goes back to one still held. Writing on the score, each key pressed is
   written at the cursor, as from the piano (one the chip can't play is neither sounded nor
-  written). Keys played away from the Music view are dropped. Left: recording in time,
-  quantised to the snap.
+  written). Keys played away from the Music view are dropped.
+- **Recording** (Record, beside Loop selection): Preview plays (it starts if it's off) and
+  each key played on the piano, the MIDI keyboard or the keyboard as a piano is written on
+  the piano's channel, with the instrument being edited, from the row playing when it was
+  pressed to the row playing when it was let go (or another key was pressed: a channel plays
+  one note), both snapped to the piano roll's Snap to. A key held over the loop's end runs
+  to the end. Preview doesn't stop for the keys while recording: the piano's synth is mixed
+  into its samples, so the two share the one output queue. A take (from Record on to off, or
+  Preview stopping) is one undo step.
 - **The keyboard as a piano** (Keyboard as piano, beside MIDI keyboard; off by default,
   since it takes the letters): the home row A S D F G H J K L ; plays the white keys and W E
   T Y U O P the black ones, an octave and a half from C ("A is C4" beside it), as in

@@ -262,9 +262,18 @@ impl App {
         &self.audition
     }
 
-    /// Sound the piano's keys pressed and let go: a key stops Preview, so the two don't mix.
+    /// Sound the piano's keys pressed and let go. A key stops Preview, unless it's recording:
+    /// then Preview plays the keys along with the music.
     fn piano(&mut self, events: Vec<music_ui::PianoEvent>) {
+        let along = self.preview.is_some() && self.music_ui.as_ref().is_some_and(|s| s.recording);
         for e in &events {
+            if along {
+                match e {
+                    music_ui::PianoEvent::On { ch, period, wave, levels, .. } => self.audition.synth.note_on(*ch, *period, *wave, levels.clone()),
+                    music_ui::PianoEvent::Off { ch } => self.audition.synth.note_off(*ch),
+                }
+                continue;
+            }
             if matches!(e, music_ui::PianoEvent::On { .. }) {
                 if self.preview.is_some() {
                     self.stop_preview();
@@ -279,8 +288,8 @@ impl App {
 
     /// Keep the piano's note going for this frame.
     fn run_audition(&mut self, ui: &Ui) {
-        if !self.audition.synth.sounding() {
-            return;
+        if !self.audition.synth.sounding() || self.preview.is_some() {
+            return; // Preview mixes it in
         }
         self.audition.last.clear();
         let dt = ui.input(|i| i.stable_dt) as f64;
@@ -300,7 +309,12 @@ impl App {
         let Some(pv) = &mut self.preview else { return };
         pv.metronome = self.music_ui.as_ref().is_some_and(|s| s.metronome && s.id == pv.id);
         let dt = ui.input(|i| i.stable_dt) as f64;
-        pv.advance(dt, self.audio.as_ref().and_then(|a| a.as_ref().ok()));
+        pv.advance(dt, None);
+        self.audition.last.clear();
+        self.audition.mix(&mut pv.last);
+        if let Some(Ok(o)) = &self.audio {
+            o.push(&pv.last);
+        }
         ui.ctx().request_repaint();
     }
 

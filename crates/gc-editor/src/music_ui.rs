@@ -148,6 +148,19 @@ pub struct MusicUi {
     pub metronome: bool,
     /// Loop selection: Preview plays the selection's rows over and over (`loop_range`).
     pub looping: bool,
+    /// Recording: while Preview plays, keys pressed on a MIDI keyboard (or the computer's, as
+    /// a piano) are written on the piano's channel at the row playing, until let go.
+    pub recording: bool,
+    /// Recording has seen Preview start, so its stopping ends the take.
+    rec_live: bool,
+    /// Counts takes: each is one undo step.
+    rec_take: u32,
+    /// The key sounding in the take and the row it started on (a channel plays one note).
+    rec_open: Option<(u8, usize)>,
+    /// The last row playing seen while recording.
+    pub rec_row: Option<usize>,
+    /// Notes the take made this frame (start, length, pitch), for `show` to write.
+    recorded: Vec<(usize, usize, u8)>,
     /// The rows the loop playing repeats (None when Preview plays straight through): when
     /// the selection's change, the loop starts again on them.
     looped: Option<(usize, usize)>,
@@ -303,6 +316,12 @@ impl MusicUi {
             kb_piano: false,
             metronome: false,
             looping: false,
+            recording: false,
+            rec_live: false,
+            rec_take: 0,
+            rec_open: None,
+            rec_row: None,
+            recorded: vec![],
             looped: None,
             kb_octave: 4,
             kb_down: vec![],
@@ -330,6 +349,18 @@ impl MusicUi {
             score_geom: None,
             score_drag: None,
         }
+    }
+
+    /// End the key sounding in the take at row `r` (`end`: where the rows playing go back to
+    /// the start), snapped to the roll's Snap in meter `m`: a note for `show` to write.
+    fn rec_close(&mut self, r: usize, end: usize, m: &crate::score::Meter) {
+        let Some((key, s)) = self.rec_open.take() else { return };
+        // Let go after the rows went round (a loop): it lasts to where they went back.
+        let len = if r >= s { r - s } else { end.saturating_sub(s) }.max(1);
+        let g = self.roll_snap.rows(m);
+        let a = snap_round(s as i64, g).max(0);
+        let b = snap_round((s + len) as i64, g).max(a + g as i64);
+        self.recorded.push((a as usize, (b - a) as usize, key));
     }
 
     /// The channels Preview leaves silent: those muted, and with any soloed, the others.
@@ -404,6 +435,23 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
             if ui.toggle_value(&mut st.looping, "Loop selection").on_hover_text("Preview plays the notes selected (on the score or in the piano roll) over and over; with none selected, the bar the cursor is in").changed() {
                 st.restart = true;
             }
+            let rec = ui
+                .toggle_value(&mut st.recording, "Record")
+                .on_hover_text("Preview plays, and what you play on a MIDI keyboard (or the keyboard as piano) is written on the piano's channel as you play it, snapped as the piano roll's Snap to says. Click again or Stop to end the take; Undo takes it all back");
+            if rec.changed() {
+                if st.recording {
+                    (st.rec_take, st.rec_live, st.rec_open, st.rec_row) = (st.rec_take + 1, false, None, None);
+                    if preview == PreviewState::Off {
+                        action = Some(match st.loop_range(&v) {
+                            Some((a, b)) => Action::Preview(a, Some(b)),
+                            None => Action::Preview(0, None),
+                        });
+                    }
+                } else if let Some(r) = st.rec_row {
+                    let end = st.looped.map_or(music::row_count(&v), |l| l.1);
+                    st.rec_close(r, end, &crate::score::Meter::of(&v));
+                }
+            }
         }
         if ui.button("Export MIDI...").on_hover_text("A MIDI file of it, for other music programs").clicked()
             && let Some(path) = rfd::FileDialog::new().set_title("Export MIDI").add_filter("MIDI", &["mid"]).set_file_name(format!("{name}.mid")).save_file()
@@ -466,7 +514,31 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         PreviewState::Playing(r) => r,
         _ => None,
     };
+    // The take: it goes live when Preview starts, and ends when Preview stops (a key still
+    // held ends at the last row seen).
+    if st.recording {
+        match preview {
+            PreviewState::Off if st.rec_live => {
+                if let Some(r) = st.rec_row {
+                    let end = st.looped.map_or(music::row_count(&v), |l| l.1);
+                    st.rec_close(r, end, &crate::score::Meter::of(&v));
+                }
+                st.recording = false;
+            }
+            PreviewState::Starting(_) | PreviewState::Playing(_) => st.rec_live = true,
+            PreviewState::Off => {}
+        }
+    }
     egui::Panel::bottom(egui::Id::unique(("music-piano", &id))).resizable(false).show(ui, |ui| piano(ui, st, &v, is_music, playing, midi));
+    // What the take played: written on the piano's channel, the take one undo step.
+    let tag = format!("music:{id}:record:{}", st.rec_take);
+    let ch = st.piano_ch;
+    for (a, len, m) in std::mem::take(&mut st.recorded) {
+        match st.inst.clone() {
+            Some(inst) => edit(h, &id, Some(&tag), |v| crate::roll::add(v, ch, a, len, m, Some(&inst))),
+            None => st.problem = Some("Add an instrument first: a note needs one.".into()),
+        }
+    }
     ui.horizontal(|ui| {
         // A sound effect is short and on one channel: no score.
         if !is_music && st.view == View::Score {
@@ -1132,13 +1204,21 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         }
         st.keys.push((*m, *r));
     }
-    // A key pressed sounds; on the score, writing, it's also written at the cursor.
+    // A key pressed sounds; on the score, writing (not recording), it's also written at the
+    // cursor.
     let start = |st: &mut MusicUi, m: u8| {
         sound_key(st, v, m, now);
-        if st.writing && st.view == View::Score {
+        if st.writing && st.view == View::Score && !st.recording {
             st.step_keys.push(m);
         }
     };
+    // Recording: the row playing, the meter for Snap, and where the rows go round.
+    let rec = playing.filter(|_| st.recording && is_music);
+    if rec.is_some() {
+        st.rec_row = rec;
+    }
+    let meter = crate::score::Meter::of(v);
+    let rec_end = st.looped.map_or(music::row_count(v), |l| l.1);
     // The MIDI keyboard: the last key held sounds (the channel plays one note), and goes back
     // to one still held when it's let go. Each key pressed is written, as from the piano.
     let mut msgs = midi.take();
@@ -1154,10 +1234,24 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
                 if gc_studio::sound::period(&note_name(m)).is_ok() {
                     start(st, m);
                     st.release_at = None;
+                    // Recording: the key before ends here, this one starts.
+                    if let Some(r) = rec {
+                        st.rec_close(r, rec_end, &meter);
+                        st.rec_open = Some((m, r));
+                    }
                 }
             }
             Msg::Off(m) => {
                 st.midi_down.retain(|k| *k != m);
+                // Recording: let go, it ends; a key still held sounds again from here.
+                if let Some(r) = rec
+                    && st.rec_open.is_some_and(|o| o.0 == m)
+                {
+                    st.rec_close(r, rec_end, &meter);
+                    if let Some(&k) = st.midi_down.last().filter(|k| gc_studio::sound::period(&note_name(**k)).is_ok()) {
+                        st.rec_open = Some((k, r));
+                    }
+                }
                 if st.held == Some(m) {
                     match st.midi_down.last() {
                         Some(&k) if gc_studio::sound::period(&note_name(k)).is_ok() => sound_key(st, v, k, now),

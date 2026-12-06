@@ -174,6 +174,20 @@ impl Audition {
         }
     }
 
+    /// Play along with Preview: add what sounds to its samples, which go to the output with
+    /// them (the two can't both fill it). What's made is added to `last`.
+    pub fn mix(&mut self, into: &mut [f32]) {
+        if !self.synth.sounding() {
+            return;
+        }
+        let stage = &mut self.stage;
+        let made: Vec<f32> = self.synth.render(into.len()).into_iter().map(|x| stage.process(x) / 32768.0).collect();
+        for (s, m) in into.iter_mut().zip(&made) {
+            *s += m;
+        }
+        self.last.extend(made);
+    }
+
     /// Keep the output `LEAD` ahead while something sounds (without an output, make `dt`
     /// seconds' worth). What's made is added to `last`.
     pub fn fill(&mut self, out: Option<&crate::audio::Output>, dt: f64) {
