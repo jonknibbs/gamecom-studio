@@ -56,7 +56,7 @@ crates/gc-editor
                lays out: a row per animation and facing, written again as frames change;
                an Aseprite sprite made a studio sprite
   walk.rs      a sprite walking with the D-pad as the engine walks the player
-  outside.rs   pictures saved by other programs (reloaded; a thread watches them), opening
+  outside.rs   pictures and JSON saved by other programs (reloaded; a thread watches them), opening
                them in Aseprite or the system's program
   synth.rs     the sound chip's channels in the editor, for the piano
   roll.rs      the piano roll's notes: a channel's rows read as notes and written back
@@ -301,9 +301,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   one of four). A stroke, a shape or a move is one undo step. An Aseprite sprite is drawn in
   Aseprite.
 - **Pictures from other programs** (`src/outside.rs`): while a project is open from a
-  folder, a thread looks at its pictures (PNG and Aseprite) twice a second (each one's time
-  and size) and wakes the window when one changes; one another program has saved reloads: a step Undo takes back, the note
-  saying so (and that unsaved changes to it were replaced, if there were any). A reload
+  folder, a thread looks at its pictures (PNG and Aseprite) and JSON files (scenes, sprites,
+  backgrounds, music, scripts, project.json: those the project has) twice a second (each
+  one's time and size) and wakes the window when one changes; one another program has saved
+  reloads: a step Undo takes back, the note saying so (and that unsaved changes to it were
+  replaced, if there were any). A JSON file that doesn't parse (saved half-done) is left as
+  it was, the note naming it, until it's saved again. A reload
   doesn't make the project unsaved: the folder already has it. **Open in another program**
   (a PNG sprite or background) opens it with the program the system opens PNGs with; **Open
   in Aseprite** (an Aseprite sprite) opens it in Aseprite, found where it installs (and
@@ -656,7 +659,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   another program reloads and shows (the project still saved; Undo takes it back, and then
   it won't open until saved), Open in another program asks the system to open the file; an
   Aseprite sprite opens in Aseprite (a stand-in program), reloads when Aseprite saves it, and
-  is made a studio sprite. `src/outside.rs` finds a saved picture once (not one saved with
+  is made a studio sprite; a scene's JSON saved elsewhere (renamed, an actor moved) reloads
+  and shows, a half-saved one doesn't (the note says so) until it's fixed, and Undo takes
+  each back. `src/outside.rs` finds a saved picture or JSON file once (not one saved with
   the same bytes, not other files); `src/sprites.rs` checks a studio sprite made from an
   Aseprite file frame for frame and builds it.
   `tests/areas.rs`: an area made from the Room's background with Animate this area, its two

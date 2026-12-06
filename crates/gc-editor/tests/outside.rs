@@ -2,7 +2,8 @@
 //! the demo in the temp folder: the Hero's PNG saved by another program reloads (the
 //! project stays saved, Undo takes it back), Open in another program asks the system to
 //! open it; an Aseprite sprite opens in Aseprite, reloads when Aseprite saves it, and is
-//! made a studio sprite. Screenshots go to the temp folder as `gcstudio-outside-*.png`.
+//! made a studio sprite. Another saves a scene's JSON elsewhere: it reloads (a half-saved
+//! file doesn't). Screenshots go to the temp folder as `gcstudio-outside-*.png`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -131,5 +132,52 @@ fn pictures_saved_in_other_programs_reload() {
     assert!(h.query_by_label("Open in another program").is_some());
     assert!(h.query_by_label("Open in Aseprite").is_none());
     shot(&mut h, "2-studio");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The project's JSON saved by another program (a text editor, say) reloads: a scene renamed
+/// and its old man moved shows at once in the scene's view, still saved, and Undo takes it
+/// back; a file saved half-done (not JSON) isn't reloaded, and says so, until it's fixed.
+#[test]
+fn json_saved_in_other_programs_reloads() {
+    let dir: PathBuf = std::env::temp_dir().join(format!("gcstudio-outside-json-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo"), &dir);
+    let d2 = dir.clone();
+    let mut h = Harness::builder().with_size((1280.0, 900.0)).wgpu().build_eframe(move |_| App::new(Some(d2)));
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click(); // the scene
+    h.run();
+    let room = |a: &App| gc_editor::model::scene_by_id(a.project(), "sc_room").unwrap().scene;
+    let before = room(h.state());
+
+    // Saved with another name and the old man moved, as another program writes it.
+    let path = dir.join("scenes/room.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    v["name"] = "Parlour".into();
+    v["actors"]["a_old_man"]["x"] = 150.into();
+    std::fs::write(&path, serde_json::to_string(&v).unwrap()).unwrap();
+    until(&mut h, |a| room(a)["name"] == "Parlour");
+    assert_eq!(room(h.state())["actors"]["a_old_man"]["x"], 150);
+    assert_eq!(room(h.state())["actors"].as_object().unwrap().len(), before["actors"].as_object().unwrap().len());
+    assert!(h.state().note().contains("Reloaded scenes/room.json"), "{}", h.state().note());
+    assert!(h.query_by_label("Parlour").is_some(), "the scene list shows the new name");
+    assert!(h.query_by_label_contains("(unsaved)").is_none(), "the folder has it: still saved");
+    shot(&mut h, "3-json");
+
+    // Saved half-done: left as it was, and the note says why.
+    std::fs::write(&path, b"{ \"format\": \"gcs-scene\", ").unwrap();
+    until(&mut h, |a| a.note().contains("Not reloaded: scenes/room.json"));
+    assert_eq!(room(h.state())["name"], "Parlour");
+    // Fixed: it reloads.
+    v["name"] = "Hall".into();
+    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    until(&mut h, |a| room(a)["name"] == "Hall");
+
+    // Undo takes each reload back.
+    click(&mut h, "Undo");
+    assert_eq!(room(h.state())["name"], "Parlour");
+    click(&mut h, "Undo");
+    assert_eq!(room(h.state()), before);
     let _ = std::fs::remove_dir_all(&dir);
 }

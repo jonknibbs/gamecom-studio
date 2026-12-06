@@ -1,6 +1,6 @@
-//! Pictures drawn in other programs: the project's pictures reload when another program
-//! saves them (a thread looks at each picture's time and size twice a second and wakes the
-//! window when one changes), and a picture opens in Aseprite or in the program the system
+//! Files changed by other programs: the project's pictures and JSON files reload when another
+//! program saves them (a thread looks at each one's time and size twice a second and wakes
+//! the window when one changes), and a picture opens in Aseprite or in the program the system
 //! opens PNGs with.
 
 use std::collections::BTreeMap;
@@ -16,7 +16,13 @@ pub fn is_picture(path: &str) -> bool {
     l.ends_with(".png") || l.ends_with(".aseprite") || l.ends_with(".ase")
 }
 
-/// Each picture's modified time and size on disk, as last seen.
+/// The files watched for saves from other programs: pictures, and the project's JSON (scenes,
+/// sprites, backgrounds, music, scripts, project.json).
+pub fn is_watched(path: &str) -> bool {
+    is_picture(path) || path.to_lowercase().ends_with(".json")
+}
+
+/// Each watched file's modified time and size on disk, as last seen.
 #[derive(Default, Debug, Clone)]
 pub struct Stamps(BTreeMap<String, (Option<SystemTime>, u64)>);
 
@@ -26,16 +32,16 @@ fn stamp(full: &Path) -> Option<(Option<SystemTime>, u64)> {
 }
 
 impl Stamps {
-    /// The project's pictures in `dir` as they are now.
+    /// The project's watched files in `dir` as they are now.
     pub fn of(dir: &Path, p: &Project) -> Stamps {
-        Stamps(p.files.keys().filter(|k| is_picture(k)).filter_map(|k| Some((k.clone(), stamp(&dir.join(k))?))).collect())
+        Stamps(p.files.keys().filter(|k| is_watched(k)).filter_map(|k| Some((k.clone(), stamp(&dir.join(k))?))).collect())
     }
 
-    /// The project's pictures that another program has saved since they were last seen,
+    /// The project's watched files that another program has saved since they were last seen,
     /// with their new contents (those that read the same as `p` has them are left out).
     pub fn changed(&mut self, dir: &Path, p: &Project) -> Vec<(String, Vec<u8>)> {
         let mut out = vec![];
-        for (path, data) in p.files.iter().filter(|(k, _)| is_picture(k)) {
+        for (path, data) in p.files.iter().filter(|(k, _)| is_watched(k)) {
             let full = dir.join(path);
             let Some(now) = stamp(&full) else { continue };
             if self.0.get(path) == Some(&now) {
@@ -78,7 +84,7 @@ impl Watch {
     pub fn set(&self, dir: Option<&Path>, p: &Project, known: &Stamps) {
         if let Ok(mut w) = self.shared.lock() {
             w.dir = dir.map(Path::to_owned);
-            w.paths = p.files.keys().filter(|k| is_picture(k)).cloned().collect();
+            w.paths = p.files.keys().filter(|k| is_watched(k)).cloned().collect();
             w.known = known.clone();
         }
     }
@@ -90,7 +96,7 @@ impl Watch {
         }
         let shared = Arc::downgrade(&self.shared);
         let ctx = ctx.clone();
-        let _ = std::thread::Builder::new().name("picture watch".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("file watch".into()).spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(500));
                 let Some(shared) = shared.upgrade() else { return };
@@ -192,20 +198,22 @@ pub fn launch(l: &Launch) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// A picture saved by another program is found once, with its new bytes; a picture
-    /// saved with what the project already has, and other files, aren't.
+    /// A picture or JSON file saved by another program is found once, with its new bytes; a
+    /// picture saved with what the project already has, and other files (a WAV), aren't.
     #[test]
-    fn pictures_saved_elsewhere_are_found() {
+    fn files_saved_elsewhere_are_found() {
         let dir = std::env::temp_dir().join(format!("gcstudio-outside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sprites")).unwrap();
-        let p = Project::new("T").with_file("sprites/a.png", Some(vec![1, 2, 3])).with_file("sprites/b.aseprite", Some(vec![4])).with_file("project.json", Some(b"{}".to_vec()));
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        let p = Project::new("T").with_file("sprites/a.png", Some(vec![1, 2, 3])).with_file("sprites/b.aseprite", Some(vec![4])).with_file("project.json", Some(b"{}".to_vec())).with_file("sounds/s.wav", Some(vec![5]));
         crate::project::save_to_folder(&dir, &p, None).unwrap();
         let mut st = Stamps::of(&dir, &p);
         assert!(st.changed(&dir, &p).is_empty());
         std::fs::write(dir.join("sprites/a.png"), [9, 9, 9, 9]).unwrap();
         std::fs::write(dir.join("project.json"), b"{ }").unwrap();
-        assert_eq!(st.changed(&dir, &p), [("sprites/a.png".to_owned(), vec![9, 9, 9, 9])]);
+        std::fs::write(dir.join("sounds/s.wav"), [6]).unwrap();
+        assert_eq!(st.changed(&dir, &p), [("project.json".to_owned(), b"{ }".to_vec()), ("sprites/a.png".to_owned(), vec![9, 9, 9, 9])]);
         assert!(st.changed(&dir, &p).is_empty(), "once");
         // The same bytes as the project's (our own save) aren't a change.
         std::fs::write(dir.join("sprites/b.aseprite"), [4]).unwrap();

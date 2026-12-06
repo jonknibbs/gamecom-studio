@@ -16,6 +16,11 @@ Problems with the game, such as a script that uses a variable you deleted, are l
 too. The editor builds the game again a moment after each change, so the list is always up to
 date.
 
+A game is a folder of PNG pictures and JSON text files, so you can change them in other
+programs while the editor is open. When another program saves one, the editor loads it again
+(Undo takes that back). A JSON file it can't read, perhaps saved half-finished, is left as it
+was until it's saved again.
+
 ## Keys
 
 | Key | What |

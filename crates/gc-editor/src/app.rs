@@ -600,7 +600,7 @@ impl App {
         }
     }
 
-    /// Reload the pictures another program has saved (the watching thread wakes the window
+    /// Reload the pictures and JSON files another program has saved (the watching thread wakes the window
     /// when one changes). Each reload is a step Undo takes back.
     fn reload_pictures(&mut self, ui: &Ui) {
         self.watch.start(ui.ctx());
@@ -612,8 +612,19 @@ impl App {
             return;
         }
         let Some(dir) = self.dir.clone() else { return };
-        let changed = self.stamps.changed(&dir, &self.history.present);
+        // A JSON file that doesn't read (saved half-done, or broken) is left as it was until
+        // it's saved again.
+        let (changed, bad): (Vec<_>, Vec<_>) = self
+            .stamps
+            .changed(&dir, &self.history.present)
+            .into_iter()
+            .partition(|(k, d)| !k.to_lowercase().ends_with(".json") || serde_json::from_slice::<serde_json::Value>(d).is_ok());
+        let bad: Vec<&str> = bad.iter().map(|(k, _)| k.as_str()).collect();
+        let bad_note = (!bad.is_empty()).then(|| format!(" Not reloaded: {} (not JSON the editor can read; fix it and save again).", bad.join(", ")));
         if changed.is_empty() {
+            if let Some(n) = bad_note {
+                self.note = n.trim_start().to_owned();
+            }
             return;
         }
         let was_saved = self.saved.as_ref().is_some_and(|s| s.same(self.project()));
@@ -636,6 +647,9 @@ impl App {
         self.note = format!("Reloaded {}: another program saved it.", names.join(", "));
         if lost {
             self.note.push_str(" Your unsaved changes to it were replaced: Undo brings them back.");
+        }
+        if let Some(n) = bad_note {
+            self.note.push_str(&n);
         }
     }
 
