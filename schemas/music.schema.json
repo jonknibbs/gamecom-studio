@@ -23,6 +23,16 @@
       "items": { "$ref": "#/$defs/rows" }
     },
     "loop": { "description": "Music: play round and round.", "type": "boolean", "default": true },
+    "meter": {
+      "description": "Music: how the editor counts the rows into beats and bars (the score, the piano roll's lines, the metronome). The game ignores it. Default: 4 rows a beat, 4 beats a bar (4/4, a row a sixteenth); 6 rows a beat is a dotted quarter (6/8, 9/8, 12/8).",
+      "type": "object",
+      "properties": {
+        "rowsPerBeat": { "type": "integer", "minimum": 1, "maximum": 16, "default": 4 },
+        "beatsPerBar": { "type": "integer", "minimum": 1, "maximum": 16, "default": 4 }
+      },
+      "additionalProperties": false
+    },
+    "key": { "description": "Music: the score's key signature, in sharps (flats negative). The game ignores it.", "type": "integer", "minimum": -7, "maximum": 7, "default": 0 },
     "channel": { "description": "A sound effect: the channel it takes over from the music (0, 1 tone; 2 noise).", "type": "integer", "minimum": 0, "maximum": 2, "default": 0 },
     "rows": { "description": "A sound effect's rows; it ends after the last.", "$ref": "#/$defs/rows" },
     "sample": {

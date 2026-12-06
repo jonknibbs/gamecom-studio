@@ -21,6 +21,22 @@ impl Default for Meter {
 }
 
 impl Meter {
+    /// The meters the editor offers (a row a sixteenth): 4/4, 3/4, 2/4, 5/4, 6/8, 9/8, 12/8.
+    pub const CHOICES: [Meter; 7] = [
+        Meter { rows_per_beat: 4, beats_per_bar: 4 },
+        Meter { rows_per_beat: 4, beats_per_bar: 3 },
+        Meter { rows_per_beat: 4, beats_per_bar: 2 },
+        Meter { rows_per_beat: 4, beats_per_bar: 5 },
+        Meter { rows_per_beat: 6, beats_per_bar: 2 },
+        Meter { rows_per_beat: 6, beats_per_bar: 3 },
+        Meter { rows_per_beat: 6, beats_per_bar: 4 },
+    ];
+
+    /// As a music file's `meter`.
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "rowsPerBeat": self.rows_per_beat, "beatsPerBar": self.beats_per_bar })
+    }
+
     /// A music file's meter: its `meter` (`rowsPerBeat`, `beatsPerBar`), or 4 rows a beat
     /// and 4 beats a bar.
     pub fn of(v: &serde_json::Value) -> Meter {
@@ -231,51 +247,108 @@ pub fn step(midi: u8) -> (i32, bool) {
 /// Half-spaces above the stave's bottom line (a line every two), and whether it's sharp.
 pub fn position(midi: u8, clef: Clef) -> (i32, bool) {
     let (s, sharp) = step(midi);
-    let bottom = match clef {
+    (s - bottom(clef), sharp)
+}
+
+/// The semitones of the white keys above C: C D E F G A B.
+const WHITE: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+
+/// The keys, by sharps (flats negative), as a music file's `key` gives it: -7 to 7.
+pub fn key_of(v: &serde_json::Value) -> i32 {
+    v["key"].as_i64().map_or(0, |k| k.clamp(-7, 7) as i32)
+}
+
+/// The major key with `key` sharps (flats negative), and its relative minor.
+pub fn key_name(key: i32) -> String {
+    const MAJOR: [&str; 15] = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"];
+    const MINOR: [&str; 15] = ["Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#"];
+    let k = (key.clamp(-7, 7) + 7) as usize;
+    let marks = match key {
+        0 => "no sharps or flats".to_owned(),
+        1 => "1 sharp".to_owned(),
+        -1 => "1 flat".to_owned(),
+        k if k > 0 => format!("{k} sharps"),
+        k => format!("{} flats", -k),
+    };
+    format!("{} major / {} minor ({marks})", MAJOR[k], MINOR[k])
+}
+
+/// The letters a key sharpens, in order (F C G D A E B), or flattens (B E A D G C F), as
+/// white-key steps above C.
+pub const SHARP_ORDER: [usize; 7] = [3, 0, 4, 1, 5, 2, 6];
+pub const FLAT_ORDER: [usize; 7] = [6, 2, 5, 1, 4, 0, 3];
+
+/// What the key does to letter `l` (0 C ... 6 B): +1 sharp, -1 flat, 0 natural.
+pub fn key_alter(l: usize, key: i32) -> i32 {
+    if key > 0 && SHARP_ORDER[..key as usize].contains(&l) {
+        1
+    } else if key < 0 && FLAT_ORDER[..(-key) as usize].contains(&l) {
+        -1
+    } else {
+        0
+    }
+}
+
+/// How a note is written in a key: its white-key step (C4 is 28) and its sharp (+1), flat
+/// (-1) or natural (0). The key's own notes are written as the key has them (F# in G major,
+/// Bb in F major, Cb in Cb major); other white keys as naturals; other black keys as sharps
+/// in sharp keys (and C major), as flats in flat keys.
+pub fn spell(midi: u8, key: i32) -> (i32, i32) {
+    let pc = midi as i32 % 12;
+    let letter = (0..7).find(|&l| (WHITE[l] + key_alter(l, key)).rem_euclid(12) == pc).map(|l| (l, key_alter(l, key)));
+    let (l, alter) = letter.or_else(|| WHITE.iter().position(|&w| w == pc).map(|l| (l, 0))).unwrap_or_else(|| {
+        if key >= 0 { (WHITE.iter().position(|&w| w == pc - 1).unwrap_or(0), 1) } else { (WHITE.iter().position(|&w| w == pc + 1).unwrap_or(0), -1) }
+    });
+    // The octave of the white key it's written on (Cb4 is B3; B#3 is C4).
+    let natural = midi as i32 - alter;
+    ((natural.div_euclid(12) - 1) * 7 + l as i32, alter)
+}
+
+/// The bottom line's white-key step for a clef.
+fn bottom(clef: Clef) -> i32 {
+    match clef {
         Clef::Treble => 30,     // E4
         Clef::Bass => 18,       // G2
         Clef::Percussion => 32, // the line (pos 4) stands for B4: unused, notes sit on it
-    };
-    (s - bottom, sharp)
+    }
+}
+
+/// Where a note goes in a key: half-spaces above the bottom line, and its sharp, flat or
+/// natural.
+pub fn place(midi: u8, clef: Clef, key: i32) -> (i32, i32) {
+    let (s, alter) = spell(midi, key);
+    (s - bottom(clef), alter)
 }
 
 /// The semitone of a note letter above C.
-fn letter_semitone(letter: char) -> Option<i32> {
-    Some(match letter.to_ascii_uppercase() {
-        'C' => 0,
-        'D' => 2,
-        'E' => 4,
-        'F' => 5,
-        'G' => 7,
-        'A' => 9,
-        'B' => 11,
-        _ => return None,
-    })
+fn letter_semitone(letter: char, key: i32) -> Option<i32> {
+    let l = "CDEFGAB".find(letter.to_ascii_uppercase())?;
+    Some(WHITE[l] + key_alter(l, key))
 }
 
-/// The note `letter` names closest to `near` (as a score program picks the octave; a tie
-/// goes down).
-pub fn letter_pitch(letter: char, near: u8) -> Option<u8> {
-    let s = letter_semitone(letter)?;
+/// The note `letter` names in `key` closest to `near` (as a score program picks the octave;
+/// a tie goes down).
+pub fn letter_pitch(letter: char, near: u8, key: i32) -> Option<u8> {
+    let s = letter_semitone(letter, key)?;
     (0..11).map(|o| o * 12 + s).filter(|m| (0..=127).contains(m)).min_by_key(|&m| ((m - near as i32).abs(), m)).map(|m| m as u8)
 }
 
-/// The note `letter` names just above `below` (a note added over another).
-pub fn letter_above(letter: char, below: u8) -> Option<u8> {
-    let s = letter_semitone(letter)?;
-    (0..11).map(|o| o * 12 + s).find(|&m| m > below as i32 && m <= 127).map(|m| m as u8)
+/// The note `letter` names in `key` just above `below` (a note added over another).
+pub fn letter_above(letter: char, below: u8, key: i32) -> Option<u8> {
+    let s = letter_semitone(letter, key)?;
+    (-1..11).map(|o| o * 12 + s).find(|&m| m > below as i32 && m <= 127).map(|m| m as u8)
 }
 
 /// The natural note at `pos` half-spaces above the bottom line.
 pub fn pitch_at(pos: i32, clef: Clef) -> u8 {
-    let bottom = match clef {
-        Clef::Treble => 30,
-        Clef::Bass => 18,
-        Clef::Percussion => 32,
-    };
-    let s = pos + bottom;
-    const WHITE: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
-    ((s.div_euclid(7) + 1) * 12 + WHITE[s.rem_euclid(7) as usize]).clamp(0, 127) as u8
+    pitch_in(pos, clef, 0)
+}
+
+/// The note at `pos` in `key` (F on the top line is F# in G major).
+pub fn pitch_in(pos: i32, clef: Clef, key: i32) -> u8 {
+    let s = pos + bottom(clef);
+    let l = s.rem_euclid(7) as usize;
+    ((s.div_euclid(7) + 1) * 12 + WHITE[l] + key_alter(l, key)).clamp(0, 127) as u8
 }
 
 #[cfg(test)]
@@ -386,17 +459,47 @@ mod tests {
         assert_eq!(step(61), (28, true));
     }
 
+    /// Notes are written as their key has them: the key's own notes with its sharps or flats,
+    /// other black keys sharp in sharp keys and flat in flat keys; Cb and B# on the white key
+    /// of the right octave. The meters offered are what they say.
+    #[test]
+    fn notes_are_spelled_in_their_key() {
+        assert_eq!(spell(61, 0), (28, 1), "C#4 in C major");
+        assert_eq!(spell(61, -1), (29, -1), "Db4 in F major");
+        assert_eq!(spell(66, 1), (31, 1), "F#4 in G major");
+        assert_eq!(spell(65, 1), (31, 0), "F natural in G major");
+        assert_eq!(spell(70, -1), (34, -1), "Bb4 in F major");
+        assert_eq!(spell(71, -1), (34, 0), "B natural in F major");
+        assert_eq!(spell(59, -7), (28, -1), "Cb4 in Cb major is B3's pitch");
+        assert_eq!(spell(60, 7), (27, 1), "B#3 in C# major is C4's pitch");
+        assert_eq!(place(78, Clef::Treble, 1), (8, 1));
+        assert_eq!([key_alter(3, 1), key_alter(0, 1), key_alter(6, -1), key_alter(6, 1)], [1, 0, -1, 0]);
+        assert_eq!(key_name(0), "C major / A minor (no sharps or flats)");
+        assert_eq!(key_name(-3), "Eb major / C minor (3 flats)");
+        assert_eq!(key_of(&serde_json::json!({ "key": 2 })), 2);
+        assert_eq!(key_of(&serde_json::json!({ "key": 12 })), 7);
+        let names: Vec<(usize, usize)> = Meter::CHOICES.iter().map(|m| m.time_signature()).collect();
+        assert_eq!(names, [(4, 4), (3, 4), (2, 4), (5, 4), (6, 8), (9, 8), (12, 8)]);
+        assert_eq!(Meter::of(&serde_json::json!({ "meter": { "rowsPerBeat": 6, "beatsPerBar": 2 } })).time_signature(), (6, 8));
+    }
+
     /// Letters take the octave nearest the note before; Shift's chord note goes above; a
     /// place on the stave is its natural note.
     #[test]
     fn pitches_from_letters_and_places() {
-        assert_eq!(letter_pitch('D', 60), Some(62));
-        assert_eq!(letter_pitch('B', 60), Some(59));
-        assert_eq!(letter_pitch('G', 48), Some(43), "G below C3, not above");
-        assert_eq!(letter_pitch('F', 59), Some(53), "a tie (a tritone) goes down");
-        assert_eq!(letter_pitch('H', 60), None);
-        assert_eq!(letter_above('E', 60), Some(64));
-        assert_eq!(letter_above('C', 60), Some(72));
+        assert_eq!(letter_pitch('D', 60, 0), Some(62));
+        assert_eq!(letter_pitch('B', 60, 0), Some(59));
+        assert_eq!(letter_pitch('G', 48, 0), Some(43), "G below C3, not above");
+        assert_eq!(letter_pitch('F', 59, 0), Some(53), "a tie (a tritone) goes down");
+        assert_eq!(letter_pitch('H', 60, 0), None);
+        assert_eq!(letter_above('E', 60, 0), Some(64));
+        assert_eq!(letter_above('C', 60, 0), Some(72));
+        // In a key, letters are its notes: F is F# in G major, B is Bb in F major.
+        assert_eq!(letter_pitch('F', 64, 1), Some(66));
+        assert_eq!(letter_pitch('B', 69, -1), Some(70));
+        assert_eq!(letter_above('F', 60, 1), Some(66));
+        assert_eq!(pitch_in(8, Clef::Treble, 1), 78, "the top line in G major: F#5");
+        assert_eq!(pitch_in(4, Clef::Treble, -1), 70, "the middle line in F major: Bb4");
         for m in [36u8, 43, 48, 55, 60, 64, 71, 77, 84, 96] {
             for clef in [Clef::Treble, Clef::Bass] {
                 assert_eq!(pitch_at(position(m, clef).0, clef), m, "{m} {clef:?}");

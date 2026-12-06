@@ -52,6 +52,7 @@ const FLAGS_DOWN: [char; 4] = ['\u{E241}', '\u{E243}', '\u{E245}', '\u{E247}'];
 const RESTS: [char; 7] = ['\u{E4E3}', '\u{E4E4}', '\u{E4E5}', '\u{E4E6}', '\u{E4E7}', '\u{E4E8}', '\u{E4E9}'];
 const SHARP: char = '\u{E262}';
 const NATURAL: char = '\u{E261}';
+const FLAT: char = '\u{E260}';
 const DOT: char = '\u{E1E7}';
 const TIME_DIGITS: u32 = 0xE080;
 
@@ -103,6 +104,8 @@ struct Laid {
     beams: Vec<Vec<usize>>,
     /// On the noise line, each instrument (drum) has a height, the lowest-pitched lowest.
     drums: Vec<(Option<String>, i32, u8)>,
+    /// The key: sharps, or flats if negative.
+    key: i32,
 }
 
 impl Laid {
@@ -110,31 +113,35 @@ impl Laid {
     fn pos(&self, n: &crate::roll::Note) -> i32 {
         match self.staff.clef {
             Clef::Percussion => self.drums.iter().find(|d| d.0 == n.inst).map_or(4, |d| d.1),
-            c => score::position(n.midi, c).0,
+            c => score::place(n.midi, c, self.key).0,
         }
     }
 }
 
-fn lay(ch: usize, staff: Staff, m: &Meter) -> Laid {
+fn lay(ch: usize, staff: Staff, m: &Meter, key: i32) -> Laid {
     let mut accidentals = vec![None; staff.syms.len()];
-    // Sharps last written in the bar, by white-key step.
-    let mut sharp_in_bar: std::collections::HashMap<i32, bool> = Default::default();
+    // What each white-key step was last written as in the bar (at first, the key's).
+    let mut in_bar: std::collections::HashMap<i32, i32> = Default::default();
     let mut bar = usize::MAX;
     for (k, y) in staff.syms.iter().enumerate() {
         if y.start / m.bar() != bar {
             bar = y.start / m.bar();
-            sharp_in_bar.clear();
+            in_bar.clear();
         }
         let Some(n) = y.note.map(|n| &staff.notes[n]) else { continue };
         if staff.clef == Clef::Percussion {
             continue;
         }
-        let (step, sharp) = score::step(n.midi);
-        let was = sharp_in_bar.get(&step).copied().unwrap_or(false);
-        if !y.cont && sharp != was {
-            accidentals[k] = Some(if sharp { SHARP } else { NATURAL });
+        let (step, alter) = score::spell(n.midi, key);
+        let was = in_bar.get(&step).copied().unwrap_or_else(|| score::key_alter(step.rem_euclid(7) as usize, key));
+        if !y.cont && alter != was {
+            accidentals[k] = Some(match alter {
+                1 => SHARP,
+                -1 => FLAT,
+                _ => NATURAL,
+            });
         }
-        sharp_in_bar.insert(step, sharp);
+        in_bar.insert(step, alter);
     }
     // Notes of an eighth or shorter within one beat, with no rest between, share beams.
     let mut beams: Vec<Vec<usize>> = vec![];
@@ -172,7 +179,7 @@ fn lay(ch: usize, staff: Staff, m: &Meter) -> Laid {
         _ => &[0, 2, 4, 6, 8],
     };
     let drums = drums.into_iter().enumerate().map(|(k, (i, mean))| (i, at[k % at.len()], mean.round() as u8)).collect();
-    Laid { ch, staff, accidentals, beams, drums }
+    Laid { ch, staff, accidentals, beams, drums, key }
 }
 
 /// The colour for each instrument of the file, in name order.
@@ -321,7 +328,7 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
                 },
                 |n| n.midi,
             );
-            if let Some(midi) = score::letter_pitch(c, near) {
+            if let Some(midi) = score::letter_pitch(c, near, l.key) {
                 write(h, st, midi, inst, true);
             }
         }
@@ -341,7 +348,7 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
                 st.problem = Some("Add the second tone channel (+ Channel) to write chords.".into());
                 return;
             }
-            let (Some(midi), Some(inst)) = (score::letter_above(c, below), inst) else { return };
+            let (Some(midi), Some(inst)) = (score::letter_above(c, below, l.key), inst) else { return };
             if !roll::free(v, other, start, n) {
                 st.problem = Some("Both tone channels are busy here.".into());
                 return;
@@ -466,7 +473,8 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
 /// The score of `v`: the palette, the staves with the row `playing` marked, and writing on
 /// them with the keyboard, the mouse and the piano.
 pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, playing: Option<usize>) {
-    let m = Meter::default();
+    let m = Meter::of(v);
+    let key_sig = score::key_of(v);
     let mut acts: Vec<Act> = vec![];
     // The palette.
     ui.horizontal_wrapped(|ui| {
@@ -553,7 +561,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         .enumerate()
         .map(|(c, rows)| {
             let ch = if is_music { c } else { effect_ch.min(2) };
-            lay(ch, score::staff(rows, &m, ch == 2), &m)
+            lay(ch, score::staff(rows, &m, ch == 2), &m, key_sig)
         })
         .collect();
     if laid.is_empty() {
@@ -584,7 +592,9 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         }
     }
     let bar_gap = SP * 1.2;
-    let start_x = SP * 9.0;
+    // Room for the key signature, between the clef and the time signature.
+    let key_w = key_sig.unsigned_abs() as f32 * SP * 1.0;
+    let start_x = SP * 9.0 + key_w;
     let mut x_of = Vec::with_capacity(shown + 1);
     let mut x = start_x;
     for (r, w) in row_w.iter().enumerate() {
@@ -728,7 +738,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                         None => (60, None),
                     }
                 } else {
-                    (score::pitch_at(pos, l.staff.clef), None)
+                    (score::pitch_in(pos, l.staff.clef, l.key), None)
                 };
                 acts.push(Act::Pitch(midi, inst, true));
             } else {
@@ -777,7 +787,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             let by = (by as f64 / unit as f64).round() as i64 * unit;
             let dp = geom.pos_at(d.s, p.y) - d.pos;
             let clef = laid[d.s].staff.clef;
-            let semis = if dp == 0 || clef == Clef::Percussion { 0 } else { score::pitch_at(d.head + dp, clef) as i32 - d.midi as i32 };
+            let semis = if dp == 0 || clef == Clef::Percussion { 0 } else { score::pitch_in(d.head + dp, clef, laid[d.s].key) as i32 - d.midi as i32 };
             (by.max(-(d.start as i64)), semis)
         };
         let pointer = ui.input(|i| i.pointer.latest_pos());
@@ -887,11 +897,20 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 Clef::Percussion => (PERCUSSION_CLEF, 4),
             };
             e.glyph(clef, Pos2::new(x0 + SP * 1.6, y(at)), Color32::from_gray(200));
+            // The key signature: its sharps (F C G D A E B) or flats (B E A D G C F) on their
+            // lines and spaces, a third lower in the bass clef.
+            if !perc {
+                let shift = if l.staff.clef == Clef::Bass { -2 } else { 0 };
+                let (glyph, places): (char, [i32; 7]) = if key_sig > 0 { (SHARP, [8, 5, 9, 6, 3, 7, 4]) } else { (FLAT, [4, 7, 3, 6, 2, 5, 1]) };
+                for (k, p) in places.iter().take(key_sig.unsigned_abs() as usize).enumerate() {
+                    e.glyph(glyph, Pos2::new(x0 + SP * (4.6 + k as f32), y(p + shift)), Color32::from_gray(200));
+                }
+            }
             let (num, den) = m.time_signature();
             for (n, pos) in [(num, 6), (den, 2)] {
                 let digits: Vec<char> = n.to_string().chars().map(|d| char::from_u32(TIME_DIGITS + d.to_digit(10).unwrap_or(0)).unwrap_or(' ')).collect();
                 let w: f32 = digits.iter().map(|&d| e.width(d)).sum();
-                let mut dx = x0 + SP * 6.2 - w / 2.0;
+                let mut dx = x0 + SP * 6.2 + key_w - w / 2.0;
                 for d in digits {
                     dx += e.glyph(d, Pos2::new(dx, y(pos)), Color32::from_gray(200));
                 }
@@ -1044,7 +1063,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         }
         // Where the notes dragged would go: hollow noteheads.
         for (s, r, midi) in ghosts {
-            let pos = if laid[s].staff.clef == Clef::Percussion { laid[s].staff.notes.iter().find(|n| n.midi == midi).map_or(4, |n| laid[s].pos(n)) } else { score::position(midi, laid[s].staff.clef).0 };
+            let pos = if laid[s].staff.clef == Clef::Percussion { laid[s].staff.notes.iter().find(|n| n.midi == midi).map_or(4, |n| laid[s].pos(n)) } else { score::place(midi, laid[s].staff.clef, laid[s].key).0 };
             let x = geom.x_of[r.min(geom.x_of.len() - 1)] + SP * 0.4 + head_w / 2.0;
             painter.circle_stroke(Pos2::new(x, geom.y(s, pos)), SP * 0.55, Stroke::new(1.5, Color32::WHITE));
         }

@@ -529,19 +529,55 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
 }
 
 fn settings(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let l = ui.label("Ticks per row").id;
         let mut t = v["ticksPerRow"].as_i64().unwrap_or(6);
         if ui.add(egui::DragValue::new(&mut t).range(1..=255)).labelled_by(l).on_hover_text("A tick is 1/60 of a second").changed() {
             edit(h, id, Some(&format!("music:{id}:ticks")), |v| v["ticksPerRow"] = t.into());
         }
-        ui.weak(format!("{} ms a row; {:.0} beats a minute at 4 rows a beat", t * 1000 / 60, 900.0 / t as f64));
+        let meter = crate::score::Meter::of(v);
+        ui.weak(format!("{} ms a row; {:.0} beats a minute at {} rows a beat", t * 1000 / 60, 3600.0 / (t as f64 * meter.beat() as f64), meter.beat()));
         ui.separator();
         if is_music {
             let mut lp = v["loop"].as_bool().unwrap_or(true);
             if ui.checkbox(&mut lp, "Loop").on_hover_text("Play round and round, or stop after the last row").changed() {
                 edit(h, id, None, |v| v["loop"] = lp.into());
             }
+            // The meter and key: how the score, the roll's lines and the metronome count the
+            // rows, and how the score writes the notes. The rows (and the game) don't change.
+            ui.separator();
+            let sig = |m: &crate::score::Meter| {
+                let (n, d) = m.time_signature();
+                format!("{n}/{d}")
+            };
+            let l = ui.label("Meter").id;
+            egui::ComboBox::from_id_salt(("music-meter", id))
+                .selected_text(sig(&meter))
+                .show_ui(ui, |ui| {
+                    for m in crate::score::Meter::CHOICES {
+                        if ui.selectable_label(m == meter, sig(&m)).clicked() && m != meter {
+                            edit(h, id, None, |v| v["meter"] = m.json());
+                        }
+                    }
+                })
+                .response
+                .labelled_by(l)
+                .on_hover_text("The beats in a bar and how long a beat is (a row is a sixteenth): the score's bars, the piano roll's lines and the metronome follow it");
+            let key = crate::score::key_of(v);
+            let l = ui.label("Key").id;
+            egui::ComboBox::from_id_salt(("music-key", id))
+                .width(200.0)
+                .selected_text(crate::score::key_name(key))
+                .show_ui(ui, |ui| {
+                    for k in -7..=7 {
+                        if ui.selectable_label(k == key, crate::score::key_name(k)).clicked() && k != key {
+                            edit(h, id, None, |v| v["key"] = k.into());
+                        }
+                    }
+                })
+                .response
+                .labelled_by(l)
+                .on_hover_text("The score's key signature: its notes get its sharps or flats, and letters you type are its notes");
         } else {
             let l = ui.label("Channel").id;
             let before = v["channel"].as_u64().unwrap_or(0).min(2) as usize;

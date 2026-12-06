@@ -39,6 +39,8 @@ pub struct Smf {
     pub tempos: Vec<(u64, u32)>,
     /// Time signatures: (tick, beats, beat as a power of two).
     pub meters: Vec<(u64, u8, u8)>,
+    /// Key signatures: (tick, sharps, or flats if negative).
+    pub keys: Vec<(u64, i8)>,
 }
 
 fn varlen(b: &[u8], at: &mut usize) -> Result<u64, String> {
@@ -88,6 +90,7 @@ pub fn read(b: &[u8]) -> Result<Smf, String> {
     }
     smf.tempos.sort();
     smf.meters.sort();
+    smf.keys.sort();
     Ok(smf)
 }
 
@@ -127,6 +130,7 @@ fn read_track(b: &[u8], smf: &mut Smf) -> Result<Track, String> {
                     0x03 if t.name.is_none() => t.name = Some(String::from_utf8_lossy(&d).trim().to_owned()),
                     0x51 if d.len() == 3 => smf.tempos.push((tick, be(&d))),
                     0x58 if d.len() >= 2 => smf.meters.push((tick, d[0], d[1])),
+                    0x59 if !d.is_empty() => smf.keys.push((tick, d[0] as i8)),
                     0x2f => break,
                     _ => {}
                 }
@@ -277,7 +281,22 @@ pub struct Import {
     pub ticks_per_row: u8,
     pub channels: Vec<Vec<String>>,
     pub instruments: Value,
+    /// The file's first time signature, if the editor offers it; its first key signature.
+    pub meter: Option<crate::score::Meter>,
+    pub key: i32,
     pub changes: Vec<String>,
+}
+
+/// A MIDI time signature (beats, the beat as a power of two) as a meter the editor offers,
+/// a row a sixteenth: 3/4 is 3 beats of 4 rows, 6/8 2 beats of 6.
+pub fn meter_of(n: u8, d: u8) -> Option<crate::score::Meter> {
+    use crate::score::Meter;
+    let m = match d {
+        2 => Meter { rows_per_beat: 4, beats_per_bar: n as usize },
+        3 if n % 3 == 0 => Meter { rows_per_beat: 6, beats_per_bar: n as usize / 3 },
+        _ => return None,
+    };
+    Meter::CHOICES.contains(&m).then_some(m)
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -303,8 +322,24 @@ pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
     if distinct_tempos > 1 {
         changes.push(format!("The tempo changes {} in the file; the tune keeps the first.", plural(distinct_tempos - 1, "time", "times")));
     }
-    if let Some(&(_, n, d)) = smf.meters.iter().find(|m| (m.1, m.2) != (4, 2)) {
-        changes.push(format!("The file is in {n}/{}; the score shows it in 4/4 (the rows are the same).", 1u32 << d));
+    // The meter and key: the first of each (a row stays a sixteenth).
+    let meter = smf.meters.first().and_then(|&(_, n, d)| {
+        let m = meter_of(n, d);
+        if m.is_none() {
+            changes.push(format!("The file is in {n}/{}; the score shows it in 4/4 (the rows are the same).", 1u32 << d));
+        }
+        m
+    });
+    let mut sigs: Vec<(u8, u8)> = smf.meters.iter().map(|m| (m.1, m.2)).collect();
+    sigs.dedup();
+    if sigs.len() > 1 {
+        changes.push("The meter changes in the file; the score keeps the first.".into());
+    }
+    let key = smf.keys.first().map_or(0, |k| (k.1 as i32).clamp(-7, 7));
+    let mut keys: Vec<i8> = smf.keys.iter().map(|k| k.1).collect();
+    keys.dedup();
+    if keys.len() > 1 {
+        changes.push("The key changes in the file; the score keeps the first.".into());
     }
     let per_row = smf.division as f64 / 4.0;
     let row = |t: u64| (t as f64 / per_row).round() as usize;
@@ -393,7 +428,7 @@ pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
         };
         instruments.insert(i, v);
     }
-    Import { ticks_per_row: ticks, channels, instruments: Value::Object(instruments), changes }
+    Import { ticks_per_row: ticks, channels, instruments: Value::Object(instruments), meter, key, changes }
 }
 
 /// A number with one decimal, if it has one.
@@ -404,7 +439,7 @@ fn short(x: f64) -> String {
 
 /// The music file an import makes.
 pub fn music_file(id: &str, name: &str, i: &Import) -> Value {
-    json!({
+    let mut v = json!({
         "format": "gcs-music",
         "version": 1,
         "id": id,
@@ -413,7 +448,14 @@ pub fn music_file(id: &str, name: &str, i: &Import) -> Value {
         "loop": true,
         "instruments": i.instruments,
         "channels": i.channels,
-    })
+    });
+    if let Some(m) = i.meter.filter(|m| *m != crate::score::Meter::default()) {
+        v["meter"] = m.json();
+    }
+    if i.key != 0 {
+        v["key"] = i.key.into();
+    }
+    v
 }
 
 fn put_varlen(out: &mut Vec<u8>, mut v: u64) {
@@ -456,7 +498,15 @@ pub fn export(v: &Value) -> Vec<u8> {
     let ticks = v["ticksPerRow"].as_u64().unwrap_or(6).max(1);
     let tempo = ((ticks * 4) as f64 / 60.0 * 1e6).round() as u32;
     let name = v["name"].as_str().unwrap_or("Music");
-    let mut head = vec![(0, meta(0x03, name.as_bytes())), (0, meta(0x51, &tempo.to_be_bytes()[1..])), (0, meta(0x58, &[4, 2, 24, 8]))];
+    // The meter (as a time signature, the beat a power of two) and the key.
+    let (num, den) = crate::score::Meter::of(v).time_signature();
+    let key = crate::score::key_of(v) as i8 as u8;
+    let mut head = vec![
+        (0, meta(0x03, name.as_bytes())),
+        (0, meta(0x51, &tempo.to_be_bytes()[1..])),
+        (0, meta(0x58, &[num as u8, den.trailing_zeros() as u8, 24, 8])),
+        (0, meta(0x59, &[key, 0])),
+    ];
     let mut tracks = vec![track_chunk(&std::mem::take(&mut head))];
     let effect_ch = v["channel"].as_u64().unwrap_or(0) as usize;
     for (c, rows) in music::channels(v).iter().enumerate() {
@@ -568,7 +618,6 @@ mod tests {
             [
                 "Plays at 112.5 beats a minute (120 in the file): a row is a whole number of ticks (8).",
                 "The tempo changes 1 time in the file; the tune keeps the first.",
-                "The file is in 3/4; the score shows it in 4/4 (the rows are the same).",
                 "1 note of a chord cut to the highest note (a channel plays one note at a time).",
                 "1 drum hit at the same time as another left out (the lowest drum plays).",
                 "1 note moved by octaves into the sound chip's range (D#1 and up).",
@@ -581,9 +630,13 @@ mod tests {
         assert_eq!(i.channels[1], s(&["C2 bass", "-", "-", "-", "-", "-", "-", "-", "G2", "-", "-", "-", "-", "-", "-", "-"]));
         assert_eq!(i.channels[2], s(&["C2 kick", "off", "-", "-", "-", "-", "-", "-", "A4 snare", "off", "-", "-", "-", "-", "-", "-"]));
         assert_eq!(i.instruments.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), ["lead", "bass", "kick", "snare"]);
+        // In 3/4, which the music keeps (the key is C, which it needn't say).
+        assert_eq!(i.meter, Some(crate::score::Meter { rows_per_beat: 4, beats_per_bar: 3 }));
         // It builds.
         let (p, mu) = music::add_music(&blank_project("T"), "Song");
         let v = music_file(&mu, "Song", &i);
+        assert_eq!(v["meter"], serde_json::json!({ "rowsPerBeat": 4, "beatsPerBar": 3 }));
+        assert!(v.get("key").is_none());
         let p = music::update(&p, &mu, |x| *x = v.clone());
         let pq = crate::preview::preview_project(&p, &mu, 0).unwrap();
         gc_studio::build(&pq.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
@@ -595,24 +648,37 @@ mod tests {
         assert!(i.channels[1].iter().all(|r| r == "-"), "Tone 2 empty, Noise after it");
     }
 
-    /// Exported and imported again, music comes back row for row: the template, and an
-    /// example's tune with drums.
+    /// Exported and imported again, music comes back row for row, with its meter and key:
+    /// the template, the template in 6/8 in Eb, and an example's tune with drums.
     #[test]
     fn exported_music_imports_the_same() {
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let hills = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/platformer");
         let hp = crate::project::read_folder(&hills).unwrap();
-        for v in [music::find(&p, &mu).unwrap().value, hp.read_json("music/hills.json").unwrap()] {
+        let mut eb = music::find(&p, &mu).unwrap().value;
+        eb["meter"] = serde_json::json!({ "rowsPerBeat": 6, "beatsPerBar": 2 });
+        eb["key"] = (-3).into();
+        for v in [music::find(&p, &mu).unwrap().value, eb, hp.read_json("music/hills.json").unwrap()] {
             let smf = read(&export(&v)).unwrap();
             let src = sources(&smf);
             let i = import(&smf, &src, default_pick(&src));
             assert_eq!(i.ticks_per_row as u64, v["ticksPerRow"].as_u64().unwrap());
             assert_eq!(i.changes, Vec::<String>::new(), "nothing to change");
+            assert_eq!(i.meter, Some(crate::score::Meter::of(&v)), "{} meter", v["name"]);
+            assert_eq!(i.key, crate::score::key_of(&v));
             for (c, rows) in music::channels(&v).iter().enumerate() {
                 let want = roll::rows(&roll::notes(rows), rows.len());
                 assert_eq!(i.channels[c], want, "{} channel {c}", v["name"]);
             }
         }
+    }
+
+    #[test]
+    fn time_signatures_become_meters() {
+        use crate::score::Meter;
+        assert_eq!(meter_of(4, 2), Some(Meter { rows_per_beat: 4, beats_per_bar: 4 }));
+        assert_eq!(meter_of(12, 3), Some(Meter { rows_per_beat: 6, beats_per_bar: 4 }));
+        assert_eq!([meter_of(7, 3), meter_of(2, 1), meter_of(11, 2)], [None, None, None]);
     }
 
     /// `testdata/clean-room.mid` (which the window's test imports) is the file written here.

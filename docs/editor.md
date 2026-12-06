@@ -444,13 +444,20 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   symbols: a note row and its holds are one note, `off` and empty rows are rests, each cut at
   the bar lines and written as the longest note values that fit (tied), starting on a
   multiple of their length or a beat and not crossing a beat unless a beat long or more; an
-  empty bar is a whole-bar rest. The meter is 4 rows a beat, 4/4 (`Meter` also does 3 or 6
-  rows a beat as 12/8). The clef is treble or bass from the channel's mean pitch; Noise is
+  empty bar is a whole-bar rest. The meter is the file's `meter` (`Meter::of`; 4/4 when it
+  has none), chosen beside Ticks per row from 4/4, 3/4, 2/4, 5/4, 6/8, 9/8 and 12/8 (a row
+  stays a sixteenth; 6 rows a beat is a dotted quarter); the piano roll's lines, Snap to, Loop
+  selection's bar and the metronome follow it. The key is the file's `key` (sharps, flats
+  negative), chosen beside it by name (G major / E minor, 1 sharp): the key signature is drawn
+  after the clef (a third lower in the bass), notes are spelled in it (`score::spell`: its own
+  notes as it has them, other black keys sharp in sharp keys and flat in flat keys), letters
+  typed and places clicked are its notes (F is F# in G major), and MIDI files carry both
+  (their first time and key signatures, imported and exported). The game ignores both. The clef is treble or bass from the channel's mean pitch; Noise is
   one line, each instrument a drum at its own height (the lowest-pitched lowest), named
   above it from the top. `src/score_ui.rs` paints it with Bravura (SMuFL glyphs, SIL Open
   Font License, unmodified in `fonts/` with its licence): clef, time signature, noteheads,
   stems, flags, beams within a beat (flat, a level for each halving), dots, ties, ledger
-  lines, and sharps and naturals in C major (once a bar). Notes take their instrument's
+  lines, and sharps, flats and naturals against the key (once a bar). Notes take their instrument's
   colour, red where the chip can't play them; spacing follows the notes' lengths, the same in
   every stave so beats line up. While Preview plays, a line marks the row playing and the
   score scrolls to follow it.
@@ -652,7 +659,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   right-click deleting C5, and the result builds. Snapping to beats: two clicks start notes on
   the beats before them, both selected and one dragged move together to the next beats up a
   tone (one undo step, the selection following), an end dragged ends on the beat, and the rows
-  widen by the Zoom button and by Ctrl and the wheel. The score: every example's music (and new
+  widen by the Zoom button and by Ctrl and the wheel. The meter and key: 3/4 chosen makes Loop
+  selection's bar 12 rows; in G major F typed after E4 is F#4 and the top line clicked F#5
+  (one undo step); in F major B is Bb. The score: every example's music (and new
   music in the demo) draws a notehead for each part of each note on every stave, and while
   Preview plays the shmup's tune it follows the rows. Writing on the score by keyboard: a
   melody (N, 3, C D E F G, Up and Down, 0) and a bass line (Alt+Down, which picks the bass,

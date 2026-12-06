@@ -803,6 +803,54 @@ fn the_selection_changes_instrument() {
     assert_eq!(combo(&h), "Mixed");
 }
 
+/// The meter and key, in the file: 3/4 makes a bar 12 rows (Loop selection's bar); in G major
+/// F typed is F#, the top line clicked is F#5, and C# needs a sharp but F# doesn't (the
+/// key has it); in F major Bb typed is the key's B, and C# is written Db. One undo step each.
+#[test]
+fn the_meter_and_key_are_the_files() {
+    use gc_editor::music_ui::note_midi;
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    h.get_by_label("Meter").click();
+    h.run();
+    h.get_by_label("3/4").click();
+    h.run();
+    assert_eq!(file(&h, "mu_1")["meter"], serde_json::json!({ "rowsPerBeat": 4, "beatsPerBar": 3 }));
+    h.get_by_label("Loop selection").click();
+    h.run();
+    let v = file(&h, "mu_1");
+    assert_eq!(h.state().music_ui().unwrap().loop_range(&v), Some((0, 12)), "a bar of 3/4");
+
+    h.get_by_label("Key").click();
+    h.run();
+    h.get_by_label("G major / E minor (1 sharp)").click();
+    h.run();
+    assert_eq!(file(&h, "mu_1")["key"], 1);
+    click_score(&mut h, 0, 0, 4, Modifiers::NONE);
+    // E4, then F (the nearest F to it: F#4 in G major).
+    press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::E, Key::F]);
+    assert_eq!(note_midi(&row(&h, 0, 4)), Some(66), "F is F#4 in G major");
+    // The top line, clicked while writing, at row 8.
+    click_score(&mut h, 0, 8, 8, Modifiers::NONE);
+    assert_eq!(note_midi(&row(&h, 0, 8)), Some(78), "the top line is F#5");
+    shot(&mut h, "score-key");
+    h.get_by_label("Undo").click();
+    h.run();
+    assert_ne!(note_midi(&row(&h, 0, 8)), Some(78), "one undo step");
+
+    h.get_by_label("Key").click();
+    h.run();
+    h.get_by_label("F major / D minor (1 flat)").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, &[Key::Home, Key::B]);
+    assert_eq!(note_midi(&row(&h, 0, 0)), Some(58), "B is Bb in F major (Bb3, the nearest to middle C)");
+    let v = file(&h, "mu_1");
+    assert_eq!(gc_editor::score::spell(61, gc_editor::score::key_of(&v)), (29, -1), "C#4 is written Db4 here");
+    shot(&mut h, "score-flat-key");
+}
+
 /// Drag on the score from (stave, row, place) to (row, place), in steps (a screenshot
 /// before letting go if `mid` names it).
 fn score_drag(h: &mut Harness<App>, s: usize, from: (usize, i32), to: (usize, i32), mid: Option<&str>) {
@@ -1140,7 +1188,8 @@ fn a_midi_keyboard_plays_the_piano_and_writes_on_the_score() {
 /// MIDI import: the clean-room test file (`testdata/clean-room.mid`, written byte by byte in
 /// `src/midi.rs`) opens the import window with its tracks picked (the melody on Tone 1, the
 /// bass on Tone 2, the drums on Noise) and every change listed; picking nothing for Tone 2
-/// takes its change off the list; Import makes the music. A file that isn't MIDI says so.
+/// takes its change off the list; Import makes the music, in 3/4 as the file is. A file that
+/// isn't MIDI says so.
 /// Sound effect presets: + Sound, Explosion, on the noise channel, in the piano roll.
 #[test]
 fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
@@ -1152,7 +1201,6 @@ fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
     for change in [
         "Plays at 112.5 beats a minute (120 in the file)",
         "The tempo changes 1 time in the file",
-        "The file is in 3/4",
         "1 note of a chord cut to the highest note",
         "1 drum hit at the same time as another left out",
         "1 note moved by octaves into the sound chip's range",
@@ -1183,6 +1231,7 @@ fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
     let v = file(&h, &id);
     assert_eq!(v["name"], "clean-room");
     assert_eq!(v["ticksPerRow"], 8);
+    assert_eq!(v["meter"]["beatsPerBar"], 3, "in 3/4, as the file is");
     assert_eq!(music::channels(&v)[0][..5], ["C5 lead", "-", "-", "-", "G5"]);
     assert_eq!(music::channels(&v)[2][8], "A4 snare");
     if let Err(f) = gc_studio::build(&h.state().project().mem_files()) {

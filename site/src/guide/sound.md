@@ -31,7 +31,10 @@ tempo rounded to the nearest the console can play. **Export MIDI...** saves any 
 sound effect as a MIDI file for other music programs.
 
 **Ticks per row** sets the speed; the editor shows it in beats a minute too. Tick **Loop** to
-play the tune round and round.
+play the tune round and round. **Meter** says how the rows make beats and bars (4/4, 3/4, 6/8
+and others; a row is always a sixteenth note), and **Key** picks the key signature the score
+writes the notes in. Neither changes how the game plays the music: they're for you, the
+score, the piano roll's lines and the metronome.
 
 ## Instruments
 
@@ -119,7 +122,9 @@ it holds, and `off` where it ends.
 The **Score** tab shows music as written music: a stave for each channel. Tone channels get
 a treble or bass clef, whichever suits their notes, and Noise gets a single line with each
 instrument as a drum at its own height (their names are above it, top to bottom). A row is a
-sixteenth note, four rows make a beat and sixteen make a bar. Notes are drawn in their
+sixteenth note; the **Meter** says how many make a beat and a bar (in 4/4, four and sixteen).
+Notes are written in the **Key**, with its sharps or flats at the start of each stave, and
+the letters you type are the key's notes (in G major, F writes F sharp). Notes are drawn in their
 instrument's colour, and in red if the console can't play them. While Preview plays, a line
 follows the row playing.
 

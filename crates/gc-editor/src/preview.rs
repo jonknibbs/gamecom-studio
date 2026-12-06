@@ -75,6 +75,8 @@ pub struct Preview {
     pub last: Vec<f32>,
     /// Click on every beat (higher on a bar's first), heard in the editor only.
     pub metronome: bool,
+    /// The music's meter (from when it started), for the clicks.
+    pub meter: crate::score::Meter,
     /// The row after the last frame, and what's left of a click to mix in.
     last_row: Option<usize>,
     click: Vec<f32>,
@@ -140,7 +142,7 @@ impl Preview {
             let span = music::row_count(&s.value);
             Some(Follow { player, rows: music::channels(&s.value).swap_remove(ch), from, span, len })
         })();
-        Ok(Preview { id: id.to_owned(), follow, console, stage: OutputStage::default(), last: vec![], metronome: false, last_row: None, click: vec![], clicked: vec![] })
+        Ok(Preview { id: id.to_owned(), follow, console, stage: OutputStage::default(), last: vec![], metronome: false, meter: crate::score::Meter::of(&s.value), last_row: None, click: vec![], clicked: vec![] })
     }
 
     /// The file's row playing now, if it's playing rows.
@@ -163,7 +165,7 @@ impl Preview {
             self.console.sys.audio_mut().clear_samples();
             return;
         }
-        let meter = crate::score::Meter::default();
+        let meter = self.meter;
         let Preview { console, stage, follow, metronome, last_row, click: left, clicked, .. } = self;
         let mut sound = vec![];
         clicked.clear();
