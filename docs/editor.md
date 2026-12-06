@@ -140,7 +140,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   name means there are changes to save; opening another project asks first.
 - **Scenes** (left) list the start scene first.
 - **World**: every scene at its place, with arrows from each door to where it arrives. Drag
-  to arrange (snapped to 8 pixels), click to open, **+ Scene**.
+  to arrange (snapped to 8 pixels), click to open, **+ Scene**. In a new game a new scene gets
+  the Room turned round, its doorway on the left (`model::with_left_room`: the background
+  "Room, door on the left", made once and shared), so it has no gap leading nowhere.
 - **A scene**: **Select** moves actors, triggers and the start, and resizes a trigger by its
   corner; **Walls** paints collision cells (red) and rubs them out; **Trigger** draws a
   rectangle (one drawn over the outer cells, such as a doorway in an edge wall, reaches a
@@ -148,7 +150,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   out of line with the gap); **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
   canvas fits the space (Zoom: Fit) unless a zoom is picked. Where a door brings the player in
   is shown in the scene it leads to, a faint player labelled "from <scene>": click it to see
-  which door, drag it to move it. **+ Actor** puts the new actor on the floor near the middle,
+  which door, drag it to move it. A door's arrival starts 16 pixels inside the other scene's
+  door back, or else inside the opening facing it, or by that wall (`model::default_arrival`),
+  never in the middle, where doors both ways would send the player round and round. **+ Actor** puts the new actor on the floor near the middle,
   clear of the start, the arrival points and the other actors, in a sprite that isn't the
   player's when there is one. **+ Area** places a sprite's animation as one of the scene's own
   animated areas (its `animatedAreas`: the first sprite not the player's, its first animation,
@@ -591,7 +595,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   keeps its start.
 - `tests/first_time.rs`: the first-time-user pass. The same two-room game made in the real
   window with only the mouse and keyboard, from New: + Scene, a trigger dragged over the
-  doorway, Leads to, the arrival marker dragged near the left wall, + Actor, its words typed,
+  doorway, Leads to, the arrival marker (inside the new room's doorway) dragged a little, + Actor, its words typed,
   the actor dragged beside the marker. Then Play: the arrow keys walk the player up to the
   doorway and through it, it arrives at the marker, and Z opens the actor's text box.
   Screenshots of each step are `gcstudio-first-*.png` in the temp folder.
@@ -812,6 +816,10 @@ point and a new actor were both placed at 100, 80, so the player arrived inside 
 actor now goes to a free spot, and the arrival point is shown and draggable); the arrival
 point could only be set as numbers in the other scene; the scenes list put "Scene 2" before
 "Start"; and a new game's only sprite was the player's, so every actor looked like the player.
+A second pass (2026-12-06, the first-time-tester agent) found that a new scene copied the
+first room's gap in the right wall, which led nowhere, and that arrivals at the middle sent
+the player round and round through doors both ways: new scenes now open on the left, and
+arrivals start beside the doors.
 Phase 5's last check still needs a person who hasn't seen the editor.
 
 Things the UI test found: egui's built-in fonts have no ✓ ▶ ■ ↶ ↷ glyphs (the labels are

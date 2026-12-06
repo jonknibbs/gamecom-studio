@@ -824,7 +824,8 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                         }
                         for s in &all {
                             let label = if s.id() == sid { format!("{} (this scene)", s.name()) } else { s.name().to_owned() };
-                            if ui.selectable_label(to.as_deref() == Some(s.id()), label).clicked() {
+                            if ui.selectable_label(to.as_deref() == Some(s.id()), label).clicked() && to.as_deref() != Some(s.id()) {
+                                let (ax, ay) = model::default_arrival(p, &sid, &id, s.id());
                                 h.apply(model::set_door(p, &sid, &id, Some((s.id(), ax, ay))), None);
                             }
                         }

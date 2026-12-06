@@ -118,14 +118,15 @@ fn a_new_user_makes_a_two_room_game() {
     let door = room["triggers"].as_object().unwrap().values().next().unwrap().clone();
     assert_eq!(door["scripts"]["enter"][0]["scene"], second.as_str(), "{door}");
 
-    // The second scene shows where the door brings the player in: drag it near the left wall.
+    // The second scene shows where the door brings the player in: by its own doorway, on the
+    // left. Dragged a little, to move it.
     h.get_by_label("Scene 2").click();
     h.run();
     let arrival = &arrivals(h.state().project(), &second)[0];
-    assert_eq!((arrival.x, arrival.y), (100, 80), "the door's arrival point, before moving it");
-    click(&mut h, 100.0, 72.0);
+    assert_eq!((arrival.x, arrival.y), (32, 86), "the door's arrival point, inside the doorway on the left");
+    click(&mut h, 32.0, 78.0);
     assert!(matches!(h.state().scene_ui().unwrap().sel, Some(Sel::Arrival { .. })), "selected by clicking the marker");
-    drag(&mut h, (100.0, 72.0), (30.0, 76.0));
+    drag(&mut h, (32.0, 78.0), (30.0, 76.0));
     let arrival = &arrivals(h.state().project(), &second)[0];
     assert_eq!((arrival.x, arrival.y), (30, 84), "dragged");
     shot(&mut h, "08-arrival");

@@ -120,3 +120,50 @@ fn a_door_drawn_over_the_doorway_is_reached_walking_straight_in() {
         assert!(walks_through(&mut c), "through the door");
     }
 }
+
+#[test]
+fn doors_both_ways_arrive_beside_each_other_and_never_loop() {
+    // A new room has its doorway on the left; doors drawn in both doorways, with the arrival
+    // points the editor gives them. Holding Right goes through once and stays in the shop;
+    // holding Left comes back once and stays in the start room.
+    use gc_editor::model::default_arrival;
+    use gc_editor::scene::reach_in;
+    let p = blank_project("Doors");
+    let (p, shop) = add_scene(&p, "Shop");
+    let r = reach_in((193, 73, 7, 15));
+    let (p, door) = add_trigger(&p, "sc_start", r.0, r.1, r.2, r.3);
+    let (x, y) = default_arrival(&p, "sc_start", &door, &shop);
+    let p = set_door(&p, "sc_start", &door, Some((&shop, x, y)));
+    let r = reach_in((0, 73, 7, 15));
+    let (p, back) = add_trigger(&p, &shop, r.0, r.1, r.2, r.3);
+    let (bx, by) = default_arrival(&p, &shop, &back, "sc_start");
+    let p = set_door(&p, &shop, &back, Some(("sc_start", bx, by)));
+    let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+
+    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    while !c.launched() {
+        c.launch_step();
+    }
+    let at = b.label("cur_scene").unwrap();
+    let scene = |c: &Console| (c.sys.peek(at), c.sys.peek(at + 1)); // a word: the scene's
+    let px = |c: &Console| c.sys.peek(0xE102) as i64 + 5; // the player's x (origin)
+    let start = scene(&c);
+    let hold = |c: &mut Console, button: u16, frames: u32| {
+        let mut changes = 0;
+        c.sys.input_mut().buttons = button;
+        for _ in 0..frames {
+            let s = scene(c);
+            c.frame();
+            changes += (scene(c) != s) as u32;
+        }
+        c.sys.input_mut().buttons = 0;
+        c.frame();
+        changes
+    };
+    assert_eq!(hold(&mut c, gc_core::button::RIGHT, 300), 1, "through the door once");
+    assert_ne!(scene(&c), start, "in the shop");
+    assert!(px(&c) > x, "walked on from the arrival point, away from the door back");
+    assert_eq!(hold(&mut c, gc_core::button::LEFT, 400), 1, "back through the shop's door once");
+    assert_eq!(scene(&c), start, "in the start room");
+    assert!(px(&c) < bx, "walked on from the arrival point, away from the door");
+}

@@ -48,7 +48,12 @@ into it, and **On leaving** when they walk out.
 
 The simplest trigger is a door: pick a scene under **Leads to**, and the trigger takes the
 player there. In the scene it leads to, a faint player labelled *from ...* marks where they
-arrive: drag it to the right spot. Click it to see which door it belongs to.
+arrive. It starts just inside that scene's door back, or else just inside the doorway facing
+this one (the left wall's, for a door on the right), so the player never arrives on a door.
+Drag it to move it. Click it to see which door it belongs to.
+
+A new scene in a new game has the first room's picture turned round, with its doorway on the
+left, ready for a door from the first room's doorway on the right.
 
 A door is just a trigger whose script says **Go to a scene**, so you can add events before it,
 as in [A locked door](../tutorials/locked-door.md).

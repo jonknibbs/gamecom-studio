@@ -160,7 +160,8 @@ fn first_game(h: &mut Harness<App>, shots: bool) -> String {
 
     h.get_all_by_label("Garden").next().unwrap().click(); // the scenes list's
     h.run();
-    drag(h, (100.0, 72.0), (30.0, 76.0));
+    let arrival = &gc_editor::model::arrivals(h.state().project(), &garden)[0];
+    assert_eq!((arrival.x, arrival.y), (32, 86), "inside the garden's doorway, as the tutorial says");
     shot(h, "first-06-arrival");
 
     h.get_by_label("+ Actor").click();

@@ -26,7 +26,8 @@ click **Create**. The editor opens the new scene.
 
 ![The new Garden scene](../images/first-03-garden.png)
 
-It uses the same picture as the first room for now. Changing a scene's picture is covered in
+It uses the first room's picture turned round, with its doorway in the left-hand wall.
+Changing a scene's picture is covered in
 [Pictures and animation](../guide/art.md).
 
 ## 3. A door
@@ -49,10 +50,10 @@ The trigger turns into a door, and its script says **Go to Garden**.
 ## 4. Where the player arrives
 
 Click **Garden** in the list. A faint player labelled *from Start* shows where the door brings
-the player in. It starts in the middle of the room: drag it over to the left wall, so the
-player comes in by the garden's own doorway.
+the player in. It is just inside the garden's own doorway, on the left, so the player comes
+in by it. To bring them in somewhere else, drag it there.
 
-![The arrival point, dragged near the left wall](../images/first-06-arrival.png)
+![The arrival point, inside the garden's doorway](../images/first-06-arrival.png)
 
 ## 5. Someone to talk to
 
