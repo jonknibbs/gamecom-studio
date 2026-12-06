@@ -4,7 +4,7 @@
 mod common;
 
 use common::{open_bios, real_bios};
-use gc_core::memory::BankSource;
+use gc_core::bus::BankSource;
 use gc_core::{Bios, Cart, System, button};
 
 fn example(name: &str) -> gc_studio::Build {

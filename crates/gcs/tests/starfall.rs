@@ -12,7 +12,7 @@ mod boot;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gc_core::memory::button;
+use gc_core::bus::button;
 
 const BATTERY: std::ops::Range<u16> = 0xFC60..0xFEE0;
 const PROGRAM_ID: [u8; 2] = [0x53, 0x46];

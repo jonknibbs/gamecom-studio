@@ -8,7 +8,7 @@
 mod boot;
 
 use boot::{open_bios, real_bios};
-use gc_core::memory::BankSource;
+use gc_core::bus::BankSource;
 use gc_core::{Bios, Cart, System, button};
 
 fn starfall() -> Vec<u8> {

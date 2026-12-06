@@ -63,7 +63,7 @@ pub fn launch(rom: &[u8], before_game: impl FnOnce(&mut System)) -> System {
     let start = sys.frame();
     loop {
         sys.step();
-        let cart = matches!(sys.bus().banks()[1].source, gc_core::memory::BankSource::Cart(_));
+        let cart = matches!(sys.bus().banks()[1].source, gc_core::bus::BankSource::Cart(_));
         if sys.cpu().pc == 0x4020 && cart && sys.cpu().r(2) == 0 {
             return sys;
         }
