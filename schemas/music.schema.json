@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "music.schema.json",
+  "$id": "https://schemas.gcstudio.invalid/v1/music.schema.json",
   "title": "Music (music/*.json) or a sound effect (sounds/*.json)",
   "description": "Rows on the sound chip's channels, played by the engine's sound driver (docs/engine.md, Sound). A row is text: \"C4 lead\" starts a note with an instrument, \"C4\" with the channel's last one, \"off\" silences it, \"-\" or \"\" holds what's playing.",
   "type": "object",

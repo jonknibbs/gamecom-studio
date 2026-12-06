@@ -197,8 +197,8 @@ an error; so is `then` on an animation that isn't `once`.
 Scripts (each with its strings), scene data and collision grids (500 bytes each; identical
 grids are shared) are packed into 8 KiB data banks, two to an image bank, from the same pool
 as the pictures; the engine's banks keep a three-byte far pointer to each. A script or a
-scene's data larger than 8 KiB, or a scene's data over 512 bytes, is an error. What stays in
-the engine's 16 KiB is the engine (11.3 KB; the text box's code and font are in a bank of
+scene's data larger than 8 KiB, or a scene's data over 1024 bytes, is an error. What stays in
+the engine's 16 KiB is the engine (12,134 bytes, held to 12,800 by `tests/layout.rs`; the text box's code and font are in a bank of
 their own, `docs/engine.md`, Banks) and the game's tables: sprites, animations,
 frames, frame events, sounds and the variables' initial values.
 

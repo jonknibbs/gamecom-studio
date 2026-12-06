@@ -18,3 +18,6 @@ zune-jpeg = "0.5"
 [dev-dependencies]
 gc-core.workspace = true
 gc-host.workspace = true
+# tests/schemas.rs: the JSON schemas in schemas/ against the examples (draft 2020-12).
+jsonschema = { version = "0.64", default-features = false }
+serde_json = "1"

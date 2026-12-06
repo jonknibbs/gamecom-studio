@@ -23,4 +23,6 @@ egui = "0.37"
 midir = "0.11.2"
 
 [dev-dependencies]
+# tests/schemas.rs: a new project's files against schemas/ (draft 2020-12).
+jsonschema = { version = "0.64", default-features = false }
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }

@@ -243,6 +243,8 @@ launch_spd: .ds 2               ;   speed (8.8),
 launch_grp: .ds 1               ;   group
 launch_life: .ds 1              ;   and lifetime
 players:    .ds 16 * 6          ; music on channels 0-2, then an effect per channel
+e000_end:                       ; the assembler doesn't check .ds blocks for overlap, so
+                                ; crates/gc-studio/tests/layout.rs checks every block's end
 
         .org $E100
 actors:     .ds ACTOR_SIZE * MAX_ACTORS
@@ -285,3 +287,4 @@ actor_ext_end:
 SCENE_MAX = 1024                ; the most bytes a scene's data takes
         .org $EB00
 scene_ram:  .ds SCENE_MAX       ; the scene's data, copied at its start
+scene_ram_end:

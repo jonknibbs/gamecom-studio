@@ -83,6 +83,9 @@ pub struct Build {
     pub map: String,
     /// The generated assembly, for reading and debugging.
     pub source: String,
+    /// The assembler's `=` constants (`AF_ONCE`, `SAVE_BYTES`, `SCENE_MAX`) by name: what
+    /// tests check the compiler's own copies against.
+    pub consts: Vec<(String, i64)>,
     pub warnings: Vec<Diag>,
     /// A few lines on what was built and how much space it takes.
     pub summary: String,
@@ -95,6 +98,11 @@ impl Build {
     pub fn label(&self, name: &str) -> Option<u16> {
         let l = self.sym.lines().find(|l| l.split_whitespace().nth(1) == Some(name))?;
         u16::from_str_radix(l.get(3..7)?, 16).ok()
+    }
+
+    /// The value of an assembler constant (`NAME = value` in the engine or the generated source).
+    pub fn constant(&self, name: &str) -> Option<i64> {
+        self.consts.iter().find(|(n, _)| n == name).map(|&(_, v)| v)
     }
 }
 
@@ -142,7 +150,7 @@ pub const MAX_SCENE: usize = 8 * project::MAX_CELLS;
 /// A data bank: 8 KiB, read through MMU4 at $8000 (scripts, scene data, collision grids).
 pub const DATA_BANK_SIZE: usize = 0x2000;
 /// The most bytes of a scene's data (engine/ram.s, SCENE_MAX).
-pub const SCENE_MAX: usize = 512;
+pub const SCENE_MAX: usize = 1024;
 
 pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut r = Report { errors: vec![], warnings: vec![] };
@@ -186,10 +194,11 @@ struct Tables {
 /// frame, ticks, frame events (0: none, n: list n - 1).
 type AnimRec = (u8, u8, Vec<(usize, u8, usize)>);
 
-const AF_MIRROR: u8 = 1;
-const AF_ONCE: u8 = 2;
-const AF_HOLD: u8 = 4;
-const AF_EVENTS: u8 = 8;
+/// Animation record flags (engine.s), checked against the engine by tests/layout.rs.
+pub const AF_MIRROR: u8 = 1;
+pub const AF_ONCE: u8 = 2;
+pub const AF_HOLD: u8 = 4;
+pub const AF_EVENTS: u8 = 8;
 /// Steps an animation record can hold (the engine reaches them with byte offsets).
 const MAX_STEPS: usize = 126;
 /// Named animations scripts can play (the engine's sprite records hold 32 in all).
@@ -1151,6 +1160,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     line("        .bank $20");
     line("        .org $4020");
     line("        .include \"engine.s\"");
+    line("engine_end:");
     line("");
     line(&format!("PLAYER_SPEED = ${:04X}", p.player_speed));
     // Platformer physics (engine.s, move_platform) and the animations it plays (0: idle).
@@ -1447,6 +1457,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         }
     };
     let sym = cart::symbol_file(&out);
+    let consts = out.symbols.iter().filter(|(_, s)| !s.label).map(|(n, s)| (n.clone(), s.value)).collect();
     let map = symbol_map(p, &syms, &out, nglobal);
     let cart_banks = banks.len() + sample_banks.len() + skipped_banks + data_image_banks;
     let summary = format!(
@@ -1471,7 +1482,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         save_bits,
         save_bit_limit: SAVE_BITS,
     };
-    Some(Build { rom, sym, map, source: s, warnings: vec![], summary, usage })
+    Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage })
 }
 
 /// Turn prologue items "OP_X, w:label" into separate .db and .dw lines.

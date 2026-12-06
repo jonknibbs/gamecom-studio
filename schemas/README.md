@@ -14,8 +14,11 @@ has no art yet: it exists to test the schemas.
 | `music/*.json`, `sounds/*.json` | `music.schema.json` | `gcs-music`, `gcs-sound` |
 | (shared definitions) | `common.schema.json` | |
 
-Check them with `python tools/check_schemas.py` (needs `pip install jsonschema`). It validates
-the schemas themselves, the example project, and 25 deliberately broken copies that must fail.
+`cargo test` checks them: `crates/gc-studio/tests/schemas.rs` validates the schemas
+themselves, the example project here, every studio project in `examples/`, and 25
+deliberately broken copies that must fail. `crates/gc-editor/tests/schemas.rs` validates the
+files the editor writes for a new project. Every schema's `$id` is
+`https://schemas.gcstudio.invalid/v1/<file>`, so their references to each other resolve.
 
 ## Conventions
 
