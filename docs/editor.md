@@ -271,7 +271,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   background (the axes drawn in blue). **Rotate right** and **left** turn the selection a
   quarter about its middle (or a square frame), **Outline** draws the chosen shade round
   anything not shade 0, and **Replace shade** ... **with the chosen one** works in the
-  selection, the frame, or a sprite's every frame. Zoom (fits unless set), a pixel grid and a
+  selection, the frame, or a sprite's every frame. LCD colours (on at first; not saved)
+  shows every picture in the editor in the LCD's greens or, unticked, in greys
+  (`images::shade`, read by every texture made; textures follow it). Zoom (fits unless set), a pixel grid and a
   tile grid every so many pixels, and for a sprite the frames before and after as an onion
   skin (red before, blue after). Select drags out a rectangle; dragging inside it moves what
   it holds (Ctrl-drag copies it); Copy (Ctrl+C) and Ctrl+X keep its pixels in the editor's

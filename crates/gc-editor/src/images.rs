@@ -18,6 +18,30 @@ pub const LCD: [Color32; 4] = [
     Color32::from_rgb(0x00, 0x00, 0x00),
 ];
 
+/// The same pens as plain greys, for those who'd rather judge shades without the green.
+pub const GREYS: [Color32; 4] = [
+    Color32::from_rgb(0xff, 0xff, 0xff),
+    Color32::from_rgb(0xaa, 0xaa, 0xaa),
+    Color32::from_rgb(0x55, 0x55, 0x55),
+    Color32::from_rgb(0x00, 0x00, 0x00),
+];
+
+static SHOW_GREYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Show pictures in greys rather than the LCD's colours (the editor's setting, for every view).
+pub fn set_greys(on: bool) {
+    SHOW_GREYS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn greys() -> bool {
+    SHOW_GREYS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How pen `v` (0-3) is shown: the LCD's colour, or a grey.
+pub fn shade(v: u8) -> Color32 {
+    if greys() { GREYS[v as usize & 3] } else { LCD[v as usize & 3] }
+}
+
 /// A picture, or why it couldn't be made.
 pub type Converted = Arc<Result<Picture, String>>;
 
@@ -69,6 +93,8 @@ impl Images {
 
     /// A texture for pens (a background or a frame), made once per `key` and `version`.
     pub fn texture(&mut self, ctx: &egui::Context, key: &str, version: usize, make: impl FnOnce() -> ColorImage) -> TextureHandle {
+        // Textures follow the greys setting: switching it makes them again.
+        let version = version.wrapping_mul(2) | greys() as usize;
         if let Some((v, t)) = self.textures.get(key)
             && *v == version
         {
@@ -110,7 +136,7 @@ pub fn color_image(p: &Pens, r: (usize, usize, usize, usize), mirror: bool, tran
         for x in 0..rw {
             let sx = rx + if mirror { rw - 1 - x } else { x };
             let v = if sx < p.w && ry + y < p.h { p.at(sx, ry + y) } else { 0 };
-            px.push(if transparent && v == 0 { Color32::TRANSPARENT } else { LCD[v as usize & 3] });
+            px.push(if transparent && v == 0 { Color32::TRANSPARENT } else { shade(v) });
         }
     }
     ColorImage::new([rw, rh], px)

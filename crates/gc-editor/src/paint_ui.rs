@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::assets::{self, Kind};
 use crate::history::History;
-use crate::images::{Images, LCD};
+use crate::images::Images;
 use crate::paint::{self, Area, Brush, TOOLS, Tool};
 
 pub struct PaintUi {
@@ -159,6 +159,7 @@ struct Block {
     at: Area,
     pens: Vec<u8>,
     transparent: bool,
+    greys: bool,
     tex: TextureHandle,
 }
 
@@ -303,11 +304,11 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             }
         }
         ui.separator();
-        for (k, colour) in LCD.iter().enumerate() {
+        for (k, colour) in (0..4u8).map(crate::images::shade).enumerate() {
             let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
             let name = format!("Shade {}", k);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.pen == k as u8, &name));
-            ui.painter().rect_filled(r, 3.0, *colour);
+            ui.painter().rect_filled(r, 3.0, colour);
             if ps.pen == k as u8 {
                 ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, Color32::from_rgb(240, 120, 40)), StrokeKind::Outside);
             }
@@ -511,6 +512,10 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             ps.pan = Vec2::ZERO;
         }
         ui.checkbox(&mut ps.grid, "Pixel grid");
+        let mut lcd = !crate::images::greys();
+        if ui.checkbox(&mut lcd, "LCD colours").on_hover_text("Show the shades in the green of the console's screen, or untick for greys (every picture in the editor)").changed() {
+            crate::images::set_greys(!lcd);
+        }
         let l = ui.label("Tile grid every").id;
         ui.add(DragValue::new(&mut ps.tiles).range(0..=64).suffix(" px")).labelled_by(l);
         if kind == Kind::Background && (area.2 > 200 || area.3 > 160) {
@@ -568,6 +573,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
 
     // What shows through shade 0: an animated area's background.
     let transparent = ps.backdrop.is_some();
+    let greys = crate::images::greys();
     if let Some(b) = &ps.backdrop {
         let t = images.texture(ui.ctx(), &format!("backdrop:{id}"), crate::images::hash_pens(b), || pens_image(b, (0, 0, b.w as i64, b.h as i64), false));
         painter.image(t.id(), Rect::from_min_size(rect.min, vec2(b.w as f32 * z, b.h as f32 * z)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
@@ -583,13 +589,14 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             let on = Rect::from_min_size(rect.min + vec2(bx as f32 * z, by as f32 * z), vec2(at.2 as f32 * z, at.3 as f32 * z));
             if k >= ps.blocks.len() {
                 let tex = ui.ctx().load_texture(format!("paint:{id}:{k}"), pens_image(&shown, at, transparent), TextureOptions::NEAREST);
-                ps.blocks.push(Block { at, pens: region(&shown, at), transparent, tex });
-            } else if ps.blocks[k].at != at || ps.blocks[k].transparent != transparent || !same_region(&shown, at, &ps.blocks[k].pens) {
+                ps.blocks.push(Block { at, pens: region(&shown, at), transparent, greys, tex });
+            } else if ps.blocks[k].at != at || ps.blocks[k].transparent != transparent || ps.blocks[k].greys != greys || !same_region(&shown, at, &ps.blocks[k].pens) {
                 let b = &mut ps.blocks[k];
                 b.tex.set(pens_image(&shown, at, transparent), TextureOptions::NEAREST);
                 b.pens = region(&shown, at);
                 b.at = at;
                 b.transparent = transparent;
+                b.greys = greys;
             }
             if on.intersects(view) {
                 painter.image(ps.blocks[k].tex.id(), on, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);

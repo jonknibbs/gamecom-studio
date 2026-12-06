@@ -14,7 +14,7 @@ use gc_studio::image::{self as img, Pens, Rgba};
 use serde_json::{Map, Value, json};
 
 use crate::assets::{self, Kind};
-use crate::images::{self, Images, LCD};
+use crate::images::{self, Images};
 use crate::project::Project;
 
 /// What the window does when it's done.
@@ -853,7 +853,7 @@ impl ImportUi {
         let edges = [0.0, levels[0] as f32, levels[1] as f32, levels[2] as f32, 255.0];
         for i in 0..4 {
             let band = Rect::from_min_max(pos2(x_of(edges[i]), r.min.y), pos2(x_of(edges[i + 1]), r.max.y));
-            painter.rect_filled(band, 0.0, LCD[3 - i].gamma_multiply(0.55));
+            painter.rect_filled(band, 0.0, images::shade(3 - i as u8).gamma_multiply(0.55));
         }
         let most = hist.iter().copied().max().unwrap_or(0).max(1) as f32;
         for (v, &n) in hist.iter().enumerate() {

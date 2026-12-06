@@ -1086,7 +1086,7 @@ fn preview(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Pictu
     ui.horizontal_top(|ui| {
         for z in [1.0f32, 3.0] {
             let (area, _) = ui.allocate_exact_size(vec2((l + r + 4) as f32 * z, (u + d + 4) as f32 * z), Sense::hover());
-            ui.painter().rect_filled(area, 0.0, crate::images::LCD[0]);
+            ui.painter().rect_filled(area, 0.0, crate::images::shade(0));
             let o = area.min + vec2((l + 2) as f32 * z, (u + 2) as f32 * z);
             // A mirrored frame is reflected about the origin, as the cart draws it.
             let x0 = if mirror { ox - rc.2 as i64 } else { -ox };
@@ -1193,7 +1193,7 @@ fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Pictu
     // The screen follows the sprite, inside the scene.
     let (ox, oy) = (w.x - hx, w.y - hy);
     let cam = ((ox - 100).clamp(0, scene.0 - 200), (oy - 80).clamp(0, scene.1 - 160));
-    painter.rect_filled(area, 0.0, crate::images::LCD[0]);
+    painter.rect_filled(area, 0.0, crate::images::shade(0));
     if let Some((t, bw, bh)) = &bg {
         let at = Rect::from_min_size(area.min - vec2(cam.0 as f32, cam.1 as f32), vec2(*bw as f32, *bh as f32));
         painter.image(t.id(), at, uv(), Color32::WHITE);
@@ -1274,7 +1274,7 @@ fn timeline(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &
                 let k = (room.x / rc.2.max(1) as f32).min(room.y / rc.3.max(1) as f32).clamp(0.25, 4.0);
                 let size = vec2(rc.2 as f32 * k, rc.3 as f32 * k);
                 let at = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 6.0 + 25.0), size);
-                painter.rect_filled(at, 0.0, crate::images::LCD[0]);
+                painter.rect_filled(at, 0.0, crate::images::shade(0));
                 painter.image(t.id(), at, uv(), Color32::WHITE);
                 painter.text(rect.left_bottom() + vec2(4.0, -3.0), Align2::LEFT_BOTTOM, format!("{}", i + 1), FontId::proportional(11.0), Color32::WHITE);
                 painter.text(rect.right_bottom() + vec2(-9.0, -3.0), Align2::RIGHT_BOTTOM, format!("{d}t"), FontId::proportional(11.0), Color32::LIGHT_GRAY);

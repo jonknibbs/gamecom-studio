@@ -3,7 +3,8 @@
 //! resized and the origin moved on the canvas (each one undo step), a frame added and
 //! deleted in a walk facing; then it's made the player's sprite and walks in Play, its walk
 //! frames changing. Another makes a four-frame walk by dragging in the timeline, and another
-//! walks a new character in the preview with the arrow keys and then on the console.
+//! walks a new character in the preview with the arrow keys and then on the console. One
+//! copies pixels from one frame and pastes them into another frame and another sprite.
 //! Screenshots go to the temp folder as `gcstudio-sprites-*.png`.
 
 use std::collections::BTreeSet;
@@ -398,4 +399,33 @@ fn pixels_are_copied_and_pasted_between_frames_and_sprites() {
     h.event(Event::Cut);
     h.run();
     assert!(frame_pens(&h, "idle", "all", 0).px.iter().all(|&p| p == 0), "cut");
+}
+
+/// LCD colours, unticked, shows the pictures in greys: the canvas's see-through shade turns
+/// from the LCD's light green to white, and back when ticked again.
+#[test]
+fn the_canvas_shows_greys_or_the_lcds_colours() {
+    let mut h = harness();
+    h.run();
+    click(&mut h, "+ Sprite");
+    click(&mut h, "Projectile");
+    click(&mut h, "8x8");
+    click(&mut h, "Create");
+    let colour = |h: &mut Harness<App>| {
+        let p = on(h, 0, 0);
+        let img = h.render().expect("a render");
+        let ppp = img.width() as f32 / 1280.0;
+        let c = img.get_pixel((p.x * ppp) as u32, (p.y * ppp) as u32).0;
+        [c[0], c[1], c[2]]
+    };
+    let lcd = gc_editor::images::LCD[0].to_array();
+    assert_eq!(colour(&mut h), [lcd[0], lcd[1], lcd[2]], "the LCD's colours at first");
+    click(&mut h, "LCD colours");
+    assert!(gc_editor::images::greys());
+    let grey = colour(&mut h);
+    shot(&mut h, "8-greys");
+    click(&mut h, "LCD colours");
+    assert!(!gc_editor::images::greys());
+    assert_eq!(grey, [255, 255, 255], "shade 0 in greys");
+    assert_eq!(colour(&mut h), [lcd[0], lcd[1], lcd[2]], "and back");
 }

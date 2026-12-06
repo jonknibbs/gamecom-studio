@@ -164,7 +164,8 @@ it (red before, blue after).
 
 Zoom with the mouse wheel or a pinch, about the pointer; when the picture is bigger than
 the view the wheel scrolls it instead. Drag with the middle button, or hold Space and drag,
-to move it. **Fit** shows it all again.
+to move it. **Fit** shows it all again. Pictures show in the greens of the console's
+screen; untick **LCD colours** to see them in plain greys, everywhere in the editor.
 
 **Make a stamp** turns the selection into a stamp, kept with the project and shared by every
 picture. Pick one in the **Stamp** list: the **Stamp** tool draws it centred where you
