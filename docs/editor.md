@@ -137,14 +137,21 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 
 - **New**, **Open...** (a project folder), **Save** (Ctrl+S; a new project asks for a
   folder), **Undo** and **Redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z). "(unsaved)" after the
-  name means there are changes to save; opening another project asks first.
-- **Scenes** (left) list the start scene first.
+  name means there are changes to save; opening another project asks first. The title is the
+  game's name alone; the cart's name is in its tooltip and Game settings.
+- **The note** (the bottom line: saved, exported, reloaded, a new game) goes with the next
+  change to the project (`App::age_note`). After Export it shows the cart's path, in the
+  system's separators, in green with **Show in folder** (through the launcher).
+- **Scenes** (left) list the start scene first. While the game plays, the scene it is in
+  (the engine's `cur_scene` looked up in the build's map, `App::playing_scene`) is the one
+  selected, as "<name> (playing)".
 - **World**: every scene at its place, with arrows from each door to where it arrives. Drag
-  to arrange (snapped to 8 pixels), click to open, **+ Scene**. In a new game a new scene gets
+  to arrange (snapped to 8 pixels), click to open, **+ Scene** (a name and a picture:
+  `model::new_scene_backgrounds`, `add_scene_on`). In a new game a new scene gets
   the Room turned round, its doorway on the left (`model::with_left_room`: the background
   "Room, door on the left", made once and shared), so it has no gap leading nowhere.
 - **A scene**: **Select** moves actors, triggers and the start, and resizes a trigger by its
-  corner; **Walls** paints collision cells (red) and rubs them out; **Trigger** draws a
+  corner; **Walls** paints collision cells (red) and rubs them out; **Door / trigger** draws a
   rectangle (one drawn over the outer cells, such as a doorway in an edge wall, reaches a
   cell further in, so the player touches it at the face of the wall even when a pixel or two
   out of line with the gap); **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
@@ -184,7 +191,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   at blank lines, each shown under it as the console draws it ("On the console":
   `gc_studio::engine::textbox_page`, in capitals and the engine's font, checked against the
   emulator pixel for pixel by `gc-studio/tests/text.rs`) or why it doesn't fit), a trigger (position, size, the scene
-  it leads to and the arrival point), the start (position, facing). The plain "it says" box
+  it leads to and the arrival point; a default name such as "Trigger 1" becomes "Door to
+  <scene>" and follows it, a name of the user's own stays), the start (position, facing). Delete
+  actor and Delete trigger sit beside the heading, above the scripts. The plain "it says" box
   and "leads to" stay for the simple cases; anything more is in the scripts below them.
 - **Scripts**, in the inspector of an actor (when talked to, at the start, every tick, when
   hit, when an animation ends), a
@@ -576,7 +585,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   engine and the game's tables share 16 KiB), cart banks (pictures, recordings, and the data
   banks scripts and scenes are packed into), number variables (the game's
   plus the most any scene has) and flags. Amber from 75%, red from 90%; hover for what each
-  holds. The project is built again 0.4 s after the last edit, so the bar and the build
+  holds. Code's colour counts only the game's part (`Usage::engine`, the engine's own bytes to
+  `engine_end`, is left out), so a new game's 12 of 16 KiB is green, not amber. The project is built again 0.4 s after the last edit, so the bar and the build
   problems follow the edits; after a failed build the bar keeps the last good numbers.
   **Save data** counts the saved variables' bits. The per-scene DMA meter comes with the
   hardware calibration (phase 2).

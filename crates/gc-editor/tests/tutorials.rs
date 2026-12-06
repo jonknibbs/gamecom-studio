@@ -148,7 +148,7 @@ fn first_game(h: &mut Harness<App>, shots: bool) -> String {
 
     h.get_by_label("Start").click();
     h.run();
-    h.get_by_label("Trigger").click();
+    h.get_by_label("Door / trigger").click();
     h.run();
     drag(h, (192.0, 72.0), (199.0, 87.0));
     h.get_by_label("Leads to").click();

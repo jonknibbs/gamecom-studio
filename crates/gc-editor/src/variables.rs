@@ -30,7 +30,7 @@ pub fn delete_button(ui: &mut Ui, su: &mut ScriptUi, id: &str, uses: &[(String, 
     if su.confirm.as_deref() == Some(id) {
         let mut go = false;
         ui.vertical(|ui| {
-            ui.colored_label(ui.visuals().warn_fg_color, format!("Used in {} place(s); those events will need fixing:", uses.len()));
+            ui.colored_label(ui.visuals().warn_fg_color, format!("Used in {}; those events will need fixing:", crate::model::count(uses.len(), "place", "places")));
             for u in uses.iter().take(6) {
                 ui.label(RichText::new(&u.0).small());
             }

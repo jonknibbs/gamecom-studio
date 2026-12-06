@@ -250,18 +250,33 @@ fn export_writes_the_cart_into_the_project_folder() {
         move |_| App::new(Some(dir))
     });
     h.run();
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    h.state_mut().launcher = Box::new({
+        let opened = opened.clone();
+        move |l| {
+            opened.borrow_mut().push(l.file.clone());
+            Ok(())
+        }
+    });
     h.state_mut().export();
+    h.run();
+    // The result stands out, with a button to its folder.
+    h.get_by_label("Show in folder").click();
+    h.run();
     let carts: Vec<_> = std::fs::read_dir(dir.join("build")).unwrap().map(|e| e.unwrap().path()).collect();
     assert_eq!(carts.len(), 1, "{carts:?}");
     assert_eq!(carts[0].extension().unwrap(), "tgc");
     let rom = std::fs::read(&carts[0]).unwrap();
     assert!(gc_pack::verify(&rom).is_ok(), "a cart whose header checks pass");
     let note = h.state().note().to_owned();
+    let opened = opened.borrow().clone();
     if let (Some(c), Some(b)) = (&config, &saved_config) {
         let _ = std::fs::write(c, b);
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(note.starts_with("Exported"), "{note}");
+    assert!(!(note.contains('/') && note.contains('\\')), "one kind of separator: {note}");
+    assert_eq!(opened, [dir.join("build")], "Show in folder opens the build folder");
 }
 
 #[test]
@@ -515,6 +530,7 @@ fn the_budget_bar_follows_the_edits() {
     let u = *h.state().usage().unwrap();
     assert_eq!((u.flags, u.image_banks), (1, 3), "two image banks and one for scripts and scenes");
     assert!(u.code > 4096 && u.code < u.code_limit, "{u:?}");
+    assert!(u.engine > 10_000 && u.engine < u.code, "the engine's own part of Code: {u:?}");
     for meter in ["Code", "Banks", "Numbers", "Flags"] {
         assert!(h.query_by_label(meter).is_some(), "the {meter} meter");
     }

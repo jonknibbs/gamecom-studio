@@ -97,6 +97,6 @@ mod tests {
     #[test]
     fn a_blank_project_builds() {
         let b = gc_studio::build(&blank_project("Test game").mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-        assert!(b.summary.starts_with("TEST GAME: 1 scenes"), "{}", b.summary);
+        assert!(b.summary.starts_with("TEST GAME: 1 scene,"), "{}", b.summary);
     }
 }

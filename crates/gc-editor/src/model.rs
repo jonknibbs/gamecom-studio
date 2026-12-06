@@ -123,6 +123,11 @@ pub fn update_scene(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Projec
     p.with_json(&s.path, &s.scene)
 }
 
+/// "1 actor", "2 actors": a count and its noun.
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// An id no JSON file mentions: `prefix_n`.
 pub fn new_id(p: &Project, prefix: &str) -> String {
     let text: String = p
@@ -265,16 +270,50 @@ pub fn fit_collision(scene: &mut Value, cols: usize, rows: usize) {
     scene["collision"] = json!(fitted);
 }
 
-/// A new scene with the first background, right of the others in the world view. A new
-/// project's Room becomes the room with its doorway on the left (`with_left_room`).
+/// A new game's Room: background `bg_room`, one screen.
+fn has_room(p: &Project) -> bool {
+    backgrounds(p).iter().any(|b| b["id"] == "bg_room") && background_size(p, "bg_room") == (200, 160)
+}
+
+/// The backgrounds a new scene can have, id and name, the one it gets unless another is picked
+/// first: in a new game the Room with its doorway on the left (made when picked, if it isn't
+/// there yet), then every background.
+pub fn new_scene_backgrounds(p: &Project) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let all = backgrounds(p);
+    if has_room(p) && !all.iter().any(|b| b["id"] == ROOM_LEFT) {
+        out.push((ROOM_LEFT.to_owned(), "Room, door on the left".to_owned()));
+    }
+    let mut rest: Vec<(String, String)> = all
+        .iter()
+        .filter_map(|b| Some((b["id"].as_str()?.to_owned(), b["name"].as_str().or(b["id"].as_str())?.to_owned())))
+        .collect();
+    // The turned room first when it is there already, as when it is offered.
+    rest.sort_by_key(|(id, _)| id != ROOM_LEFT);
+    out.extend(rest);
+    out
+}
+
+/// A new scene with the first of `new_scene_backgrounds`, right of the others in the world view.
 pub fn add_scene(p: &Project, name: &str) -> (Project, String) {
+    let bg = new_scene_backgrounds(p).first().map(|(id, _)| id.clone());
+    add_scene_on(p, name, bg.as_deref())
+}
+
+/// A new scene on background `bg`. The Room and the Room turned round (`with_left_room`,
+/// made if need be) come with their walls; any other background with none.
+pub fn add_scene_on(p: &Project, name: &str, bg: Option<&str>) -> (Project, String) {
     let id = new_id(p, "sc");
-    let bg = backgrounds(p).first().and_then(|b| b["id"].as_str().map(str::to_owned)).unwrap_or("bg_room".into());
     let right = scenes(p).iter().map(|s| s.scene["world"]["x"].as_i64().unwrap_or(0)).max().map_or(0, |x| x + 240);
-    let (w, h) = background_size(p, &bg);
-    let room = bg == "bg_room" && (w, h) == (200, 160);
-    let (p, bg) = if room { (with_left_room(p), ROOM_LEFT.to_owned()) } else { (p.clone(), bg) };
-    let collision: Vec<String> = if room { room_left_collision() } else { vec![".".repeat(w / 8); h / 8] };
+    let bg = bg.unwrap_or("bg_room").to_owned();
+    let (p, collision) = if bg == ROOM_LEFT && (has_room(p) || backgrounds(p).iter().any(|b| b["id"] == ROOM_LEFT)) {
+        (with_left_room(p), room_left_collision())
+    } else if bg == "bg_room" && has_room(p) {
+        (p.clone(), room_collision())
+    } else {
+        let (w, h) = background_size(p, &bg);
+        (p.clone(), vec![".".repeat(w / 8); h / 8])
+    };
     let scene = json!({
         "format": "gcs-scene",
         "version": 1,
@@ -463,10 +502,23 @@ pub fn door_of(trigger: &Value) -> Door {
 }
 
 /// Make a trigger a door to `to` (scene, arrival x, y), or clear its enter script.
+/// A trigger keeps the name it was given; a default one ("Trigger 2") or one this named
+/// ("Door to Shop") follows where the door leads.
 pub fn set_door(p: &Project, scene: &str, trigger: &str, to: Option<(&str, i64, i64)>) -> Project {
     let event = new_id(p, "e");
+    let names: Vec<String> = scenes(p).iter().map(|s| format!("Door to {}", s.name())).collect();
+    let to_name = to.and_then(|(t, ..)| scene_by_id(p, t)).map(|s| format!("Door to {}", s.name()));
     update_scene(p, scene, |s| {
         let t = &mut s["triggers"][trigger];
+        let name = t["name"].as_str().unwrap_or("");
+        let default = name.strip_prefix("Trigger ").is_some_and(|n| n.parse::<u32>().is_ok()) || name.is_empty();
+        if default || names.iter().any(|n| n == name) {
+            match &to_name {
+                Some(n) => t["name"] = n.clone().into(),
+                None if !default => t["name"] = "Trigger".into(),
+                None => {}
+            }
+        }
         let id = t["scripts"]["enter"][0]["id"].as_str().map_or(event, str::to_owned);
         if !t["scripts"].is_object() {
             t["scripts"] = json!({});
@@ -1152,6 +1204,44 @@ mod tests {
         let (p, top) = add_trigger(&p, "sc_start", 96, 0, 16, 8);
         assert_eq!(default_arrival(&p, "sc_start", &top, &third), (104, 144));
         gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
+    #[test]
+    fn doors_are_named_for_where_they_lead() {
+        assert_eq!((count(1, "actor", "actors"), count(0, "actor", "actors")), ("1 actor".into(), "0 actors".into()));
+        let p = crate::template::blank_project("T");
+        let (p, shop) = add_scene(&p, "Shop");
+        let (p, cellar) = add_scene(&p, "Cellar");
+        let (p, door) = add_trigger(&p, "sc_start", 184, 72, 16, 16);
+        let name = |p: &Project| scene_by_id(p, "sc_start").unwrap().scene["triggers"][&door]["name"].clone();
+        assert_eq!(name(&p), "Trigger 1");
+        let p = set_door(&p, "sc_start", &door, Some((&shop, 32, 86)));
+        assert_eq!(name(&p), "Door to Shop");
+        let p = set_door(&p, "sc_start", &door, Some((&cellar, 32, 86)));
+        assert_eq!(name(&p), "Door to Cellar", "follows a new target");
+        let q = set_door(&p, "sc_start", &door, None);
+        assert_eq!(name(&q), "Trigger", "no longer a door");
+        // A name of the user's own stays.
+        let p = update_scene(&p, "sc_start", |s| s["triggers"][&door]["name"] = "Trapdoor".into());
+        let p = set_door(&p, "sc_start", &door, Some((&shop, 32, 86)));
+        assert_eq!(name(&p), "Trapdoor");
+    }
+
+    #[test]
+    fn a_new_scene_picks_its_background() {
+        let p = crate::template::blank_project("T");
+        let names = |p: &Project| new_scene_backgrounds(p).into_iter().map(|(_, n)| n).collect::<Vec<_>>();
+        assert_eq!(names(&p), ["Room, door on the left", "Room"], "the turned room offered before it exists");
+        let (p, a) = add_scene_on(&p, "Right", Some("bg_room"));
+        let s = scene_by_id(&p, &a).unwrap().scene;
+        assert_eq!((s["background"].as_str(), s["collision"].clone()), (Some("bg_room"), json!(room_collision())), "the Room, walls and all");
+        assert_eq!(backgrounds(&p).len(), 1, "nothing made for it");
+        let (p, b) = add_scene(&p, "Left");
+        assert_eq!(scene_by_id(&p, &b).unwrap().scene["background"], ROOM_LEFT);
+        assert_eq!(names(&p), ["Room, door on the left", "Room"], "listed once it exists, still first");
+        let (p, c) = add_scene_on(&p, "Again", Some(ROOM_LEFT));
+        assert_eq!(scene_by_id(&p, &c).unwrap().scene["collision"], json!(room_left_collision()));
+        assert_eq!(backgrounds(&p).len(), 2);
     }
 
     #[test]

@@ -2,7 +2,8 @@
 
 **Export** makes your game's cartridge image: a `.tgc` file in the game's `build` folder,
 named after **Name on the cart**. It's the same file the command line's
-`gcs studio build` makes (see [The command line](../programmers/command-line.md)).
+`gcs studio build` makes (see [The command line](../programmers/command-line.md)). The line
+along the bottom says where it went; **Show in folder** opens that folder.
 
 ## In an emulator
 

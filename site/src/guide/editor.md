@@ -4,7 +4,7 @@ The editor's window has four parts:
 
 - **The top bar**: **New**, **Open...**, **Save**, **Undo** and **Redo**, then **Play**,
   **Export** and the **BIOS** button. "(unsaved)" after the game's name means there are
-  changes to save.
+  changes to save. Hover over the name to see the name on the cart.
 - **The list on the left**: **Game settings**, the **World** view and **Variables**, then
   everything in your game, by kind: scenes, scripts, sprites, backgrounds, music and sounds.
   Each kind has a **+** button to add one.
@@ -14,7 +14,8 @@ The editor's window has four parts:
 Along the bottom, the **budget bar** shows how full the cartridge is (see [Limits](limits.md)).
 Problems with the game, such as a script that uses a variable you deleted, are listed there
 too. The editor builds the game again a moment after each change, so the list is always up to
-date.
+date. Below them, a line says what just happened (saved, exported, reloaded); it goes with
+your next change. After **Export** it shows where the cartridge went, with **Show in folder**.
 
 A game is a folder of PNG pictures and JSON text files, so you can change them in other
 programs while the editor is open. When another program saves one, the editor loads it again
@@ -32,7 +33,8 @@ was until it's saved again.
 
 Each drag, stroke or typed field is one undo step.
 
-While the game plays:
+While the game plays, the list on the left marks the scene the game is in with *(playing)*.
+
 
 | Key | Game.com |
 |---|---|

@@ -88,15 +88,24 @@ fn a_new_user_makes_a_two_room_game() {
     h.get_by_label("Create").click();
     h.run();
     assert_eq!(scenes(h.state().project()).len(), 1);
+    assert!(h.query_by_label("My game (unsaved)").is_some(), "the title: the game's name, once");
+    assert!(h.state().note().starts_with("A new game"), "{}", h.state().note());
     shot(&mut h, "02-new-game");
 
-    // A second scene.
+    // A second scene: the dialog offers the room turned round, its doorway on the left.
     h.get_by_label("+ Scene").click();
+    h.run();
+    assert!(h.query_by_label("Its picture:").is_some(), "the new scene's picture can be picked");
+    h.get_by_label("Its picture:").click();
+    h.run();
+    assert_eq!(h.query_all_by_label("Room").count(), 2, "the Room is offered too (and listed on the left)");
+    h.get_all_by_label("Room, door on the left").last().unwrap().click(); // the turned room, as it starts
     h.run();
     h.get_by_label("Create").click();
     h.run();
     let second = scenes(h.state().project()).iter().find(|s| s.id() != "sc_start").unwrap().id().to_owned();
     assert_eq!(h.state().view(), format!("scene:{second}"));
+    assert_eq!(h.state().note(), "", "the new game's note goes with the first change");
     shot(&mut h, "03-second-scene");
 
     // Back to the first room; a trigger over the doorway in the right wall.
@@ -104,7 +113,7 @@ fn a_new_user_makes_a_two_room_game() {
     h.run();
     assert_eq!(h.state().view(), "scene:sc_start");
     shot(&mut h, "04-first-room");
-    h.get_by_label("Trigger").click();
+    h.get_by_label("Door / trigger").click();
     h.run();
     drag(&mut h, (192.0, 72.0), (199.0, 87.0));
     shot(&mut h, "05-trigger");
@@ -117,6 +126,7 @@ fn a_new_user_makes_a_two_room_game() {
     let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;
     let door = room["triggers"].as_object().unwrap().values().next().unwrap().clone();
     assert_eq!(door["scripts"]["enter"][0]["scene"], second.as_str(), "{door}");
+    assert_eq!(door["name"], "Door to Scene 2", "named for where it leads");
 
     // The second scene shows where the door brings the player in: by its own doorway, on the
     // left. Dragged a little, to move it.
@@ -169,6 +179,8 @@ fn a_new_user_makes_a_two_room_game() {
         h.step();
     }
     assert!(h.state().console().unwrap().launched());
+    assert_eq!(h.state().playing_scene().as_deref(), Some("sc_start"));
+    assert!(h.query_by_label("Start (playing)").is_some(), "the scenes list marks the scene the game is in");
     shot(&mut h, "10-playing");
 
     // Up into line with the doorway (a window step runs several frames, so watch the y),
@@ -193,6 +205,8 @@ fn a_new_user_makes_a_two_room_game() {
     press_key(&mut h, Key::ArrowRight, false);
     h.step();
     assert!(arrived, "through the door");
+    assert_eq!(h.state().playing_scene(), Some(second.clone()));
+    assert!(h.query_by_label("Scene 2 (playing)").is_some() && h.query_by_label("Start (playing)").is_none(), "the mark follows the game");
     // Arrived at 25 (origin 30, hitbox 5 to the left), then walked on for the rest of the step.
     assert!((25..30).contains(&player_x(&h)), "arrived where the marker was dragged: {}", player_x(&h));
     shot(&mut h, "11-second-room");

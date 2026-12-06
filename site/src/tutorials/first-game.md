@@ -21,8 +21,8 @@ You could press **Play** already: the player walks around the room with the arro
 
 ## 2. A second room
 
-Click **+ Scene** at the top of the World view. Call it *Garden* and
-click **Create**. The editor opens the new scene.
+Click **+ Scene** at the top of the World view. Call it *Garden*, leave its picture as
+*Room, door on the left*, and click **Create**. The editor opens the new scene.
 
 ![The new Garden scene](../images/first-03-garden.png)
 
@@ -37,13 +37,14 @@ it. This one takes the player to the garden.
 
 1. Click **Start** in the list on the left to go back to the first room. It has a gap in its
    right-hand wall: that's the doorway.
-2. Click **Trigger** in the tools above the scene, then drag a rectangle over the doorway.
+2. Click **Door / trigger** in the tools above the scene, then drag a rectangle over the
+   doorway.
 3. On the right, the trigger's settings appear. Click the box under **Leads to** and pick
    **Garden**.
 
 ![Choosing where the door leads](../images/first-04-leads-to.png)
 
-The trigger turns into a door, and its script says **Go to Garden**.
+The trigger turns into a door called *Door to Garden*, and its script says **Go to Garden**.
 
 ![The finished door](../images/first-05-door.png)
 

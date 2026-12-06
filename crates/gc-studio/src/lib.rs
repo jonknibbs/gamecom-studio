@@ -112,6 +112,8 @@ pub struct Usage {
     /// The engine and the game's tables (sprites, animations, frames, sounds), in bytes (banks $20-$21).
     pub code: usize,
     pub code_limit: usize,
+    /// The engine's own part of `code`, the same in every game: the rest is the game's.
+    pub engine: usize,
     /// 16 KiB cart banks for backgrounds, sprite frames, the icon, samples, and the 8 KiB data
     /// banks of scripts and scenes (two to an image bank).
     pub image_banks: usize,
@@ -1440,6 +1442,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     };
     let end = &lookup(&out, "g_end").expect("g_end is defined");
     let used = (end.bank.unwrap_or(0x22) as usize - 0x20) * 0x2000 + (end.value as usize & 0x1FFF) - 0x20;
+    let engine_used = lookup(&out, "engine_end").map_or(0, |e| (e.bank.unwrap_or(0x20) as usize - 0x20) * 0x2000 + (e.value as usize & 0x1FFF) - 0x20);
     if end.bank.is_none_or(|b| b > 0x21) || (end.bank == Some(0x21) && end.value > 0x8000) {
         r.error("", format!("the engine and the game's tables (sprites, animations, frames, sounds, variables) take more than {CODE_LIMIT} bytes"));
         return None;
@@ -1460,19 +1463,21 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let consts = out.symbols.iter().filter(|(_, s)| !s.label).map(|(n, s)| (n.clone(), s.value)).collect();
     let map = symbol_map(p, &syms, &out, nglobal);
     let cart_banks = banks.len() + sample_banks.len() + skipped_banks + data_image_banks;
+    let n = |count: usize, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
     let summary = format!(
-        "{}: {} scenes, {} sprite frames in {} image banks, scripts and scenes in {} data banks; engine and tables {used} of {CODE_LIMIT} bytes; {cart_banks} of {} cart banks; {} KiB cart",
+        "{}: {}, {} in {}, scripts and scenes in {}; engine and tables {used} of {CODE_LIMIT} bytes; {cart_banks} of {} cart banks; {} KiB cart",
         p.title,
-        p.scenes.len(),
-        t.frames.len(),
-        banks.len(),
-        data_banks.len(),
+        n(p.scenes.len(), "scene", "scenes"),
+        n(t.frames.len(), "sprite frame", "sprite frames"),
+        n(banks.len(), "image bank", "image banks"),
+        n(data_banks.len(), "data bank", "data banks"),
         (0x11u8..0x80).filter(|&b| Some(b) != reserved).count(),
         rom.len() / 1024
     );
     let usage = Usage {
         code: used,
         code_limit: CODE_LIMIT,
+        engine: engine_used,
         image_banks: cart_banks,
         image_bank_limit: (0x11u8..0x80).filter(|&b| Some(b) != reserved).count(),
         variables: nglobal + scene_var_max,

@@ -143,7 +143,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
     let mut closing = None;
     egui::CentralPanel::default().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Trigger"), (Tool::Touch, "Touch"), (Tool::PlayHere, "Play here")] {
+            for (t, name) in [(Tool::Select, "Select"), (Tool::Walls, "Walls"), (Tool::Trigger, "Door / trigger"), (Tool::Touch, "Touch"), (Tool::PlayHere, "Play here")] {
                 if ui.selectable_label(st.tool == t, name).on_hover_text(help(t)).clicked() {
                     st.tool = t;
                 }
@@ -242,7 +242,7 @@ fn help(t: Tool) -> &'static str {
     match t {
         Tool::Select => "Click to select, drag to move. Delete removes the selection. Drag a trigger's corner to resize it.",
         Tool::Walls => "Click or drag to paint walls (red) the player can't walk through; on a wall, it rubs them out.",
-        Tool::Trigger => "Drag a rectangle for a trigger: something happens when the player steps in, such as going to another scene.",
+        Tool::Trigger => "Drag a rectangle for a door or a trigger: something happens when the player steps in. For a door, pick where it leads beside.",
         Tool::Touch => "Drag over the touch grid's cells for a touch region: tapping it with the stylus runs its script.",
         Tool::PlayHere => "Click where the player should stand: the game plays from this scene. The game's start doesn't change.",
     }
@@ -657,7 +657,15 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             let set = |h: &mut History, field: &str, f: &dyn Fn(&mut Value)| {
                 h.apply(model::update_scene(p, &sid, |s| f(&mut s["actors"][&id])), Some(&format!("actor:{id}:{field}")));
             };
-            ui.heading("Actor");
+            // Delete beside the heading: the scripts below can be long.
+            ui.horizontal(|ui| {
+                ui.heading("Actor");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Delete actor").clicked() {
+                        remove_selected(h, st);
+                    }
+                });
+            });
             let mut name = a["name"].as_str().unwrap_or("").to_owned();
             let ln = ui.label("Name").id;
             if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
@@ -807,17 +815,20 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.separator();
             ui.strong("Scripts");
             script_ui::slots(ui, h, su, path, &format!("/actors/{id}"), &ACTOR_SLOTS, &at(Some(&id)));
-            ui.separator();
-            if ui.button("Delete actor").clicked() {
-                remove_selected(h, st);
-            }
         }
         Some(Sel::Trigger(id)) if scene["triggers"].get(&id).is_some() => {
             let t = &scene["triggers"][&id];
             let set = |h: &mut History, field: &str, f: &dyn Fn(&mut Value)| {
                 h.apply(model::update_scene(p, &sid, |s| f(&mut s["triggers"][&id])), Some(&format!("trigger:{id}:{field}")));
             };
-            ui.heading("Trigger");
+            ui.horizontal(|ui| {
+                ui.heading("Trigger");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Delete trigger").clicked() {
+                        remove_selected(h, st);
+                    }
+                });
+            });
             let mut name = t["name"].as_str().unwrap_or("").to_owned();
             let ln = ui.label("Name").id;
             if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
@@ -882,10 +893,6 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.separator();
             ui.strong("Scripts");
             script_ui::slots(ui, h, su, path, &format!("/triggers/{id}"), &TRIGGER_SLOTS, &at(None));
-            ui.separator();
-            if ui.button("Delete trigger").clicked() {
-                remove_selected(h, st);
-            }
         }
         Some(Sel::Touch(id)) if scene["touchRegions"].get(&id).is_some() => {
             let t = &scene["touchRegions"][&id];
@@ -1068,7 +1075,8 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         h.apply(model::update_scene(p, &sid, |s| cleared = model::set_kind(s, ty)), None);
                         if cleared > 0 {
                             st.problem = Some(format!(
-                                "{cleared} one-way and ladder cell(s) became open: they work in platformers only. Undo brings them back."
+                                "{} became open: they work in platformers only. Undo brings them back.",
+                                model::count(cleared, "one-way or ladder cell", "one-way and ladder cells")
                             ));
                         }
                     }
@@ -1076,17 +1084,21 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             }).response.labelled_by(lk);
             let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
             ui.weak(format!(
-                "{} actor(s), {} trigger(s), {} touch region(s). Select one on the scene to change it.",
-                count("actors"),
-                count("triggers"),
-                count("touchRegions")
+                "{}, {}, {}. Select one on the scene to change it.",
+                model::count(count("actors"), "actor", "actors"),
+                model::count(count("triggers"), "trigger", "triggers"),
+                model::count(count("touchRegions"), "touch region", "touch regions")
             ));
             // The engine's actor slots: the player (its slot is kept in every scene), the
             // actors and the animated areas.
             let areas = crate::areas::of_scene(p, scene).len();
             let used = 1 + count("actors") + areas;
             let max = gc_studio::engine::ram::MAX_ACTORS;
-            let text = format!("Actor slots: {used} of {max} (the player, {} actor(s), {areas} animated area(s)).", count("actors"));
+            let text = format!(
+                "Actor slots: {used} of {max} (the player, {}, {}).",
+                model::count(count("actors"), "actor", "actors"),
+                model::count(areas, "animated area", "animated areas")
+            );
             if used > max {
                 ui.colored_label(ui.visuals().error_fg_color, text);
             } else {

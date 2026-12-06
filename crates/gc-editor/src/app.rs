@@ -55,7 +55,8 @@ impl NewSprite {
 
 enum Dialog {
     NewProject(String),
-    NewScene(String),
+    /// The new scene's name and background.
+    NewScene(String, Option<String>),
     NewScript(String),
     /// New music (true) or a new sound effect (false), its name, and (an effect) the preset.
     NewSound(bool, String, usize),
@@ -127,6 +128,10 @@ pub struct App {
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
     note: String,
+    /// The note and the project when it was first shown: the next change clears it.
+    note_at: Option<(String, Project)>,
+    /// The cart just exported, while its note shows: "Show in folder" opens its folder.
+    exported: Option<std::path::PathBuf>,
     dialog: Option<Dialog>,
     /// The import window, while it's open.
     import: Option<ImportUi>,
@@ -182,6 +187,8 @@ impl App {
             watching: None,
             launcher: Box::new(crate::outside::launch),
             note: "A new game: one room and the player. Press Play to try it.".into(),
+            note_at: None,
+            exported: None,
             dialog: None,
             import: None,
         };
@@ -196,6 +203,18 @@ impl App {
 
     pub fn project(&self) -> &Project {
         &self.history.present
+    }
+
+    /// The scene the game being played is in: the engine's `cur_scene` (a scene's entry in
+    /// its tables, `g_sc_<id>`) looked up in the build's map. None when nothing plays.
+    pub fn playing_scene(&self) -> Option<String> {
+        let c = self.console.as_ref()?;
+        let Some(Ok(b)) = &self.build else { return None };
+        let at = b.label("cur_scene")?;
+        let word = u16::from_be_bytes([c.sys.peek(at), c.sys.peek(at.wrapping_add(1))]);
+        let map: serde_json::Value = serde_json::from_str(&b.map).ok()?;
+        let entry = |v: &serde_json::Value| v.as_str().and_then(|s| s.split(':').nth(1)).and_then(|h| u16::from_str_radix(h, 16).ok());
+        map["scenes"].as_object()?.iter().find(|(_, v)| entry(v) == Some(word)).map(|(id, _)| id.clone())
     }
 
     /// What the main area shows: "settings", "world", "variables", "scene:<id>" or
@@ -524,7 +543,7 @@ impl App {
         let first = self.dir.is_none();
         match save_to_folder(&dir, self.project(), if first { None } else { self.saved.as_ref() }) {
             Ok(n) => {
-                self.note = if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {n} file(s).") };
+                self.note = if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) };
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
                 self.watching = None;
@@ -724,10 +743,32 @@ impl App {
             }
         };
         let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, rom));
-        self.note = match written {
-            Ok(()) => format!("Exported {}.", path.display()),
-            Err(e) => format!("Couldn't export: {e}"),
-        };
+        // One kind of separator: the system's.
+        let path: std::path::PathBuf = path.components().collect();
+        match written {
+            Ok(()) => {
+                self.note = format!("Exported the cart: {}", path.display());
+                self.exported = Some(path);
+            }
+            Err(e) => self.note = format!("Couldn't export: {e}"),
+        }
+    }
+
+    /// A note stays until the project changes after it was shown (a step done, undone or
+    /// reloaded), so it never describes a game that has moved on.
+    fn age_note(&mut self) {
+        match &self.note_at {
+            Some((n, p)) if *n == self.note => {
+                if !p.same(self.project()) {
+                    self.note.clear();
+                    self.note_at = None;
+                }
+            }
+            _ => self.note_at = (!self.note.is_empty()).then(|| (self.note.clone(), self.project().clone())),
+        }
+        if self.note.is_empty() || !self.note.starts_with("Exported") {
+            self.exported = None;
+        }
     }
 
     /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
@@ -778,8 +819,8 @@ impl App {
     fn top_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.strong("Game.com Studio");
-            let title = format!("{} ({}){}", self.project().cart_name(), self.project().name, if self.dirty() { " (unsaved)" } else { "" });
-            ui.weak(title);
+            let title = format!("{}{}", self.project().name, if self.dirty() { " (unsaved)" } else { "" });
+            ui.weak(title).on_hover_text(format!("The cart's name is {} (in Game settings).", self.project().cart_name()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (label, tip) = match self.bios() {
                     BiosChoice::Dumps(_) => ("BIOS: yours", "Play uses your console's BIOS dumps. Click to choose another folder."),
@@ -839,10 +880,18 @@ impl App {
         let start = model::project_json(self.project())["start"]["scene"].as_str().unwrap_or("").to_owned();
         let mut scenes = model::scenes(self.project());
         scenes.sort_by_key(|s| s.id() != start); // the start first, the rest as they are
+        // While the game plays, the list marks the scene it is in rather than the one edited.
+        let playing = self.playing_scene();
         for s in scenes {
             let v = View::Scene(s.id().to_owned());
-            let r = ui.selectable_label(self.view == v, s.name());
-            let r = if s.id() == start { r.on_hover_text("The game starts in this scene") } else { r };
+            let here = self.console.is_some() && playing.as_deref() == Some(s.id());
+            let r = if self.console.is_some() {
+                let r = ui.selectable_label(here, if here { format!("{} (playing)", s.name()) } else { s.name().to_owned() });
+                if here { r.on_hover_text("The game is in this scene. Click to edit it.") } else { r }
+            } else {
+                ui.selectable_label(self.view == v, s.name())
+            };
+            let r = if s.id() == start && !here { r.on_hover_text("The game starts in this scene") } else { r };
             if r.clicked() {
                 go = Some(v);
             }
@@ -974,7 +1023,7 @@ impl App {
                 }
             }
             Some(Err(f)) => {
-                ui.colored_label(err, format!("{} problem(s) stop the build:", f.errors.len()));
+                ui.colored_label(err, format!("{} the build:", model::count(f.errors.len(), "problem stops", "problems stop")));
                 for e in &f.errors {
                     ui.colored_label(err, e.to_string());
                 }
@@ -984,7 +1033,16 @@ impl App {
             }
             None => {}
         }
-        if !self.note.is_empty() {
+        if let Some(path) = &self.exported {
+            ui.horizontal(|ui| {
+                ui.colored_label(Color32::from_rgb(0x6f, 0xd0, 0x7a), &self.note);
+                if ui.button("Show in folder").clicked()
+                    && let Some(dir) = path.parent()
+                {
+                    let _ = (self.launcher)(&crate::outside::Launch { program: None, file: dir.to_owned() });
+                }
+            });
+        } else if !self.note.is_empty() {
             ui.weak(&self.note);
         }
     }
@@ -1063,16 +1121,33 @@ impl App {
                         }
                     });
                 }
-                Dialog::NewScene(name) => {
+                Dialog::NewScene(name, bg) => {
                     ui.heading("New scene");
                     let l = ui.label("Its name:").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
+                    let choices = model::new_scene_backgrounds(&self.history.present);
+                    if bg.is_none() {
+                        *bg = choices.first().map(|(id, _)| id.clone());
+                    }
+                    let lb = ui.label("Its picture:").id;
+                    let shown = choices.iter().find(|(id, _)| Some(id) == bg.as_ref()).map_or("none".to_owned(), |(_, n)| n.clone());
+                    egui::ComboBox::from_id_salt("new-scene-bg")
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            for (id, n) in &choices {
+                                ui.selectable_value(bg, Some(id.clone()), n);
+                            }
+                        })
+                        .response
+                        .labelled_by(lb);
+                    ui.weak("Change it, and draw on it, any time: Backgrounds, on the left.");
                     ui.horizontal(|ui| {
                         if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
+                            let bg = bg.clone();
                             action = Some(Box::new(move |app: &mut App| {
-                                let (p, id) = model::add_scene(app.project(), &name);
+                                let (p, id) = model::add_scene_on(app.project(), &name, bg.as_deref());
                                 app.history.apply(p, None);
                                 app.go(View::Scene(id));
                             }));
@@ -1417,38 +1492,43 @@ const IDLE_BUILD: f64 = 0.4;
 /// How full each of the cart's limited spaces is, from the last build that worked.
 fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
     let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
+    // The engine is most of Code in every game: the colour warns by the game's own share.
+    let game_share = u.code.saturating_sub(u.engine) as f32 / u.code_limit.saturating_sub(u.engine).max(1) as f32;
+    let code_hint = format!(
+        "The engine and the game's tables (sprites, animations, sounds) share 16 KiB. The engine takes {} KiB of it in every game, so a new game starts most of the way along: your game has {} KiB left. Scripts and scenes have banks of their own.",
+        kib(u.engine),
+        kib(u.code_limit.saturating_sub(u.code)),
+    );
     let meters = [
-        (
-            "Code",
-            u.code as f32 / u.code_limit as f32,
-            format!("{} / {} KiB", kib(u.code), kib(u.code_limit)),
-            "The engine and the game's tables (sprites, animations, sounds) share 16 KiB. Scripts and scenes have banks of their own.",
-        ),
+        ("Code", u.code as f32 / u.code_limit as f32, game_share, format!("{} / {} KiB", kib(u.code), kib(u.code_limit)), code_hint),
         (
             "Banks",
             u.image_banks as f32 / u.image_bank_limit as f32,
+            u.image_banks as f32 / u.image_bank_limit as f32,
             format!("{} / {}", u.image_banks, u.image_bank_limit),
-            "The cart's 16 KiB banks: backgrounds and sprite frames (each background takes most of one), sound recordings, and the scripts and scenes (two 8 KiB banks to one).",
+            "The cart's 16 KiB banks: backgrounds and sprite frames (each background takes most of one), sound recordings, and the scripts and scenes (two 8 KiB banks to one).".to_owned(),
         ),
         (
             "Numbers",
             u.variables as f32 / u.variable_limit as f32,
+            u.variables as f32 / u.variable_limit as f32,
             format!("{} / {}", u.variables, u.variable_limit),
-            "Number variables: the game's, plus the most any one scene has.",
+            "Number variables: the game's, plus the most any one scene has.".to_owned(),
         ),
-        ("Flags", u.flags as f32 / u.flag_limit as f32, format!("{} / {}", u.flags, u.flag_limit), "On/off variables."),
+        ("Flags", u.flags as f32 / u.flag_limit as f32, u.flags as f32 / u.flag_limit as f32, format!("{} / {}", u.flags, u.flag_limit), "On/off variables.".to_owned()),
         (
             "Save data",
             u.save_bits as f32 / u.save_bit_limit as f32,
+            u.save_bits as f32 / u.save_bit_limit as f32,
             format!("{} / {} bits", u.save_bits, u.save_bit_limit),
-            "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.",
+            "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.".to_owned(),
         ),
     ];
     ui.horizontal(|ui| {
-        for (name, full, text, hint) in meters {
-            let colour = if full >= 0.9 {
+        for (name, full, warn, text, hint) in meters {
+            let colour = if warn >= 0.9 {
                 ui.visuals().error_fg_color
-            } else if full >= 0.75 {
+            } else if warn >= 0.75 {
                 ui.visuals().warn_fg_color
             } else {
                 Color32::from_rgb(0x3f, 0x7a, 0x4a)
@@ -1504,6 +1584,7 @@ impl eframe::App for App {
             self.shortcuts(ui);
             self.paste_picture(ui);
         }
+        self.age_note();
         self.build_when_idle(ui);
         self.run_preview(ui);
         self.run_audition(ui);
@@ -1534,7 +1615,7 @@ impl eframe::App for App {
                     Some(world::Action::Open(id)) => self.go(View::Scene(id)),
                     Some(world::Action::NewScene) => {
                         let n = model::scenes(self.project()).len() + 1;
-                        self.dialog = Some(Dialog::NewScene(format!("Scene {n}")));
+                        self.dialog = Some(Dialog::NewScene(format!("Scene {n}"), None));
                     }
                     None => {}
                 },

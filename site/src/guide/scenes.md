@@ -8,7 +8,8 @@ walks in.
 
 **World**, in the list on the left, shows every scene at once, with an arrow from each door
 to where it leads. Drag scenes around to arrange them; it's only for you, and doesn't change
-the game. Click a scene to open it. **+ Scene** makes a new one.
+the game. Click a scene to open it. **+ Scene** makes a new one: give it a name and pick its
+picture (you can change it later in the scene's settings).
 
 ## Kinds of scene
 
@@ -32,7 +33,7 @@ Above the scene are its tools:
   trigger's corner to resize it. **Delete** removes what's selected.
 - **Walls**: click or drag to paint walls (red) that the player and other characters can't go
   through. Clicking a wall rubs it out. Walls are painted in cells of 8 by 8 pixels.
-- **Trigger**: drag out a rectangle for a new trigger.
+- **Door / trigger**: drag out a rectangle for a new door or trigger.
 - **Touch**: drag over the cells of the touch grid for a new touch region.
 - **+ Actor**: adds a character (see [Characters](actors.md)).
 - **+ Area**: plays any sprite's animation in a spot of this scene, over and over (water,
@@ -47,7 +48,8 @@ A **trigger** is an invisible rectangle. Its **On entering** script runs when th
 into it, and **On leaving** when they walk out.
 
 The simplest trigger is a door: pick a scene under **Leads to**, and the trigger takes the
-player there. In the scene it leads to, a faint player in a dashed box, labelled *from ...*,
+player there. It is named after where it leads, such as *Door to Garden*, unless you have
+named it yourself. In the scene it leads to, a faint player in a dashed box, labelled *from ...*,
 marks where they arrive (hover over it to be reminded). It starts just inside that scene's door back, or else just inside the doorway facing
 this one (the left wall's, for a door on the right), so the player never arrives on a door.
 Drag it to move it. Click it to see which door it belongs to.
