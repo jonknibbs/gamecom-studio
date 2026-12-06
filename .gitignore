@@ -3,3 +3,4 @@
 *.tgc
 *.bin
 build/
+/.vscode
