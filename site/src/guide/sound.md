@@ -100,11 +100,16 @@ piano; the other channels show faintly behind it.
 
 - Click an empty place to add a note there. It lasts **New notes last** rows and is played
   by the instrument you're editing.
-- Drag a note to move it, in time and pitch.
+- Drag a note to move it, in time and pitch. If it's selected, the other notes selected move
+  with it.
 - Drag a note's right end to make it longer or shorter.
 - Right-click a note to delete it.
 - Click a note to select it, and Shift-click to select more. The score shares the selection,
   and **Loop selection** repeats it.
+- **Snap to** keeps notes on the beat: choose Rows (no snapping), Half beats, Beats or Bars.
+  A new note starts on the one at or before your click; moved notes and dragged ends go to
+  the nearest one.
+- **Zoom** - and + (or Ctrl and the mouse wheel) make the rows wider or narrower.
 
 **Tracker** goes back to the rows, which show what you did: each note is its row, `-` while
 it holds, and `off` where it ends.

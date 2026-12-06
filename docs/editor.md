@@ -428,7 +428,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   right-click it to delete it. Each is one undo step, and a note added or moved sounds.
   Click a note to select it (outlined; Shift-click adds or takes one away); the selection is
   the score's, which Loop selection uses, and a click on an empty place clears it and puts
-  the score's cursor there.
+  the score's cursor there. Dragging a selected note moves every note selected on that
+  channel together (`roll::move_notes`). **Snap to** (Rows, Half beats, Beats, Bars, from the
+  file's meter) puts a click's note on the place at or before it, a moved note's start on the
+  nearest place and a dragged end on the nearest; the beat and bar lines follow the meter.
+  **Zoom** (- and +, or Ctrl and the wheel) widens or narrows the rows, a quarter to four times.
   Notes come from the rows (`src/roll.rs`): a note row starts one, `-` and empty rows hold
   it, `off`, the next note or the end end it. Written back, a note is its row (the instrument
   named where it changes or where the file named it), holds, and `off` after it unless
@@ -645,7 +649,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   turns the second tone channel on, and soloing the bass while it plays plays again with
   only the bass. The piano roll: C5, D5 and E5 added by clicking, D5 dragged to F5 later, E5's
   end dragged longer, each checked in the rows and in the Tracker's cells; Undo and Redo, a
-  right-click deleting C5, and the result builds. The score: every example's music (and new
+  right-click deleting C5, and the result builds. Snapping to beats: two clicks start notes on
+  the beats before them, both selected and one dragged move together to the next beats up a
+  tone (one undo step, the selection following), an end dragged ends on the beat, and the rows
+  widen by the Zoom button and by Ctrl and the wheel. The score: every example's music (and new
   music in the demo) draws a notehead for each part of each note on every stave, and while
   Preview plays the shmup's tune it follows the rows. Writing on the score by keyboard: a
   melody (N, 3, C D E F G, Up and Down, 0) and a bass line (Alt+Down, which picks the bass,

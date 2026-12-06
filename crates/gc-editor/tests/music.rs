@@ -438,6 +438,63 @@ fn a_tune_is_entered_moved_and_lengthened_in_the_piano_roll() {
     gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 }
 
+/// Snapping to beats: clicks start notes on the beat before them; two notes selected and one
+/// dragged move together (six rows later snaps to two beats, up a tone); an end dragged
+/// lengthens to the beat; one undo step each. Zoom makes the rows wider, by the buttons and
+/// by Ctrl and the wheel.
+#[test]
+fn notes_snap_to_beats_move_together_and_the_roll_zooms() {
+    use gc_editor::roll::channel_notes;
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "+ Music");
+    h.get_by_label("Piano roll").click();
+    h.run();
+    h.get_by_label("Snap to").click();
+    h.run();
+    h.get_by_label("Beats").click();
+    h.run();
+    let lead = |h: &Harness<App>| -> Vec<(usize, usize, u8)> { channel_notes(&file(h, "mu_1"), 0).iter().filter(|n| n.start >= 16).map(|n| (n.start, n.len, n.midi)).collect() };
+
+    roll_click(&mut h, 17, 72);
+    roll_click(&mut h, 22, 74);
+    assert_eq!(lead(&h), [(16, 2, 72), (20, 2, 74)], "on the beats before the clicks");
+
+    // Both selected, the first dragged six rows later and up a tone: row 22 snaps to 24, so
+    // both go two beats later and two semitones up.
+    roll_click(&mut h, 16, 72);
+    roll_click_with(&mut h, 20, 74, Modifiers::SHIFT);
+    roll_drag(&mut h, (16.5, 72), (22.5, 74));
+    assert_eq!(lead(&h), [(24, 2, 74), (28, 2, 76)]);
+    assert_eq!(h.state().music_ui().unwrap().score_sel.iter().filter(|q| q.0 == 0).map(|q| q.1).collect::<Vec<_>>(), [24, 28], "the selection moved with them");
+    shot(&mut h, "roll-snapped");
+    h.get_by_label("Undo").click();
+    h.run();
+    assert_eq!(lead(&h), [(16, 2, 72), (20, 2, 74)], "one undo step");
+    h.get_by_label("Redo").click();
+    h.run();
+
+    // E5's end dragged to row 30: it ends on the beat, row 32.
+    roll_drag(&mut h, (29.9, 76), (30.5, 76));
+    assert_eq!(lead(&h), [(24, 2, 74), (28, 4, 76)]);
+
+    // Zoom.
+    let w = |h: &Harness<App>| h.state().music_ui().unwrap().roll_at.unwrap().1;
+    assert_eq!(w(&h), 16.0);
+    h.get_by_label("Zoom in").click();
+    h.run();
+    assert_eq!(w(&h), 24.0);
+    let (o, _, kh) = h.state().music_ui().unwrap().roll_at.unwrap();
+    h.event(Event::PointerMoved(Pos2::new(o.x + 40.0, o.y + 20.0 * kh)));
+    h.event(Event::Zoom(0.5));
+    h.run();
+    assert_eq!(w(&h), 12.0, "Ctrl and the wheel");
+    // Still snapping, at the new width.
+    roll_click(&mut h, 34, 60);
+    assert_eq!(lead(&h).last(), Some(&(32, 2, 60)));
+}
+
 /// The noteheads each stave of `v` should have: a note's parts, tied, each have one.
 fn heads(v: &Value) -> Vec<usize> {
     let m = gc_editor::score::Meter::default();

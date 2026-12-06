@@ -21,6 +21,14 @@ impl Default for Meter {
 }
 
 impl Meter {
+    /// A music file's meter: its `meter` (`rowsPerBeat`, `beatsPerBar`), or 4 rows a beat
+    /// and 4 beats a bar.
+    pub fn of(v: &serde_json::Value) -> Meter {
+        let d = Meter::default();
+        let get = |k: &str, or: usize| v["meter"][k].as_u64().filter(|n| (1..=16).contains(n)).map_or(or, |n| n as usize);
+        Meter { rows_per_beat: get("rowsPerBeat", d.rows_per_beat), beats_per_bar: get("beatsPerBar", d.beats_per_bar) }
+    }
+
     pub fn beat(&self) -> usize {
         self.rows_per_beat.max(1)
     }

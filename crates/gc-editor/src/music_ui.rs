@@ -159,6 +159,10 @@ pub struct MusicUi {
     pub view: View,
     /// How many rows a note added in the roll lasts.
     pub roll_len: usize,
+    /// What notes in the roll snap to (their starts and ends).
+    pub roll_snap: Snap,
+    /// How wide the roll draws a row, times `ROLL_W` (Ctrl and the wheel, or - and +).
+    pub roll_zoom: f32,
     roll_drag: Option<RollDrag>,
     /// Where the roll was drawn: its top-left (row 0, the highest key), a row's width and a
     /// key's height (for tests).
@@ -206,6 +210,47 @@ enum RollDrag {
     Resize { k: usize },
 }
 
+/// What the roll's notes snap to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Snap {
+    Row,
+    HalfBeat,
+    Beat,
+    Bar,
+}
+
+impl Snap {
+    pub const ALL: [Snap; 4] = [Snap::Row, Snap::HalfBeat, Snap::Beat, Snap::Bar];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Snap::Row => "Rows",
+            Snap::HalfBeat => "Half beats",
+            Snap::Beat => "Beats",
+            Snap::Bar => "Bars",
+        }
+    }
+
+    /// The rows between the places it snaps to, in this meter.
+    pub fn rows(self, m: &crate::score::Meter) -> usize {
+        match self {
+            Snap::Row => 1,
+            Snap::HalfBeat => (m.beat() / 2).max(1),
+            Snap::Beat => m.beat(),
+            Snap::Bar => m.bar(),
+        }
+    }
+}
+
+/// `r` to the nearest multiple of `g` (halves up).
+pub fn snap_round(r: i64, g: usize) -> i64 {
+    let g = g.max(1) as i64;
+    (r + g / 2).div_euclid(g) * g
+}
+
+/// The roll's zoom: the narrowest and widest, times `ROLL_W`.
+const ROLL_ZOOM: (f32, f32) = (0.25, 4.0);
+
 /// The roll's sizes: a row's width, a key's height, the names' gutter.
 const ROLL_W: f32 = 16.0;
 const ROLL_H: f32 = 8.0;
@@ -228,7 +273,7 @@ impl MusicUi {
         let (a, b) = match (notes.iter().map(|n| n.start).min(), notes.iter().map(|n| n.end()).max()) {
             (Some(a), Some(b)) => (a, b),
             _ => {
-                let bar = crate::score::Meter::default().bar();
+                let bar = crate::score::Meter::of(v).bar();
                 let a = self.cursor.1 / bar * bar;
                 (a, a + bar)
             }
@@ -266,6 +311,8 @@ impl MusicUi {
             keys: vec![],
             view: View::Score,
             roll_len: 2,
+            roll_snap: Snap::Row,
+            roll_zoom: 1.0,
             roll_drag: None,
             roll_at: None,
             score_follow: None,
@@ -1127,12 +1174,38 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
 fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool, playing: Option<usize>) {
     let chans = music::channels(v);
     let ch = if is_music { st.piano_ch.min(chans.len().saturating_sub(1)) } else { 0 };
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.weak(format!("Editing {} (choose the channel beside the piano).", if is_music { CHANNEL_NAMES[ch] } else { "the effect" }));
         let l = ui.label("New notes last").id;
         ui.add(egui::DragValue::new(&mut st.roll_len).range(1..=64).suffix(" rows")).labelled_by(l);
+        ui.separator();
+        let l = ui.label("Snap to").id;
+        egui::ComboBox::from_id_salt(("roll-snap", id))
+            .selected_text(st.roll_snap.name())
+            .show_ui(ui, |ui| {
+                for s in Snap::ALL {
+                    ui.selectable_value(&mut st.roll_snap, s, s.name());
+                }
+            })
+            .response
+            .labelled_by(l)
+            .on_hover_text("Where notes start and end when you add, move or lengthen them");
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Zoom");
+            if ui.small_button("-").accessible_name("Zoom out").on_hover_text("Narrower (Ctrl and the mouse wheel)").clicked() {
+                st.roll_zoom = (st.roll_zoom / 1.5).max(ROLL_ZOOM.0);
+            }
+            ui.weak(format!("{:.0}%", st.roll_zoom * 100.0));
+            if ui.small_button("+").accessible_name("Zoom in").on_hover_text("Wider (Ctrl and the mouse wheel)").clicked() {
+                st.roll_zoom = (st.roll_zoom * 1.5).min(ROLL_ZOOM.1);
+            }
+        });
     });
-    ui.weak("Click to add a note, click a note to select it (Shift for more), drag it to move it, drag its end to make it longer, right-click it to delete it.");
+    ui.weak("Click to add a note, click a note to select it (Shift for more), drag it to move it (the selection moves together), drag its end to make it longer, right-click it to delete it.");
+    let meter = crate::score::Meter::of(v);
+    let grid_rows = st.roll_snap.rows(&meter);
+    let roll_w = ROLL_W * st.roll_zoom;
     if st.inst.is_none() {
         ui.colored_label(ui.visuals().error_fg_color, "Add an instrument first: a note needs one.");
     }
@@ -1141,17 +1214,23 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
     let keys = (PIANO_HIGH - PIANO_LOW + 1) as usize;
     let now = ui.input(|i| i.time);
     egui::ScrollArea::both().auto_shrink(false).id_salt(("roll", id)).show(ui, |ui| {
-        let size = vec2(ROLL_GUTTER + shown as f32 * ROLL_W, keys as f32 * ROLL_H);
+        let size = vec2(ROLL_GUTTER + shown as f32 * roll_w, keys as f32 * ROLL_H);
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let grid = Rect::from_min_max(Pos2::new(area.left() + ROLL_GUTTER, area.top()), area.max);
         let resp = ui.interact(grid, egui::Id::unique(("roll-grid", id)), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Notes (the piano roll)"));
-        st.roll_at = Some((grid.min, ROLL_W, ROLL_H));
+        st.roll_at = Some((grid.min, roll_w, ROLL_H));
+        // Ctrl and the wheel zoom (from the next frame).
+        let zd = ui.input(|i| i.zoom_delta());
+        if resp.hovered() && zd != 1.0 {
+            st.roll_zoom = (st.roll_zoom * zd).clamp(ROLL_ZOOM.0, ROLL_ZOOM.1);
+            ui.ctx().request_repaint();
+        }
         let painter = ui.painter_at(area);
         let y_of = |m: u8| grid.top() + (PIANO_HIGH - m) as f32 * ROLL_H;
-        let x_of = |r: usize| grid.left() + r as f32 * ROLL_W;
+        let x_of = |r: usize| grid.left() + r as f32 * roll_w;
         let at = |p: Pos2| -> (i64, u8) {
-            let r = ((p.x - grid.left()) / ROLL_W).floor() as i64;
+            let r = ((p.x - grid.left()) / roll_w).floor() as i64;
             let k = ((p.y - grid.top()) / ROLL_H).floor().clamp(0.0, keys as f32 - 1.0) as u8;
             (r, PIANO_HIGH - k)
         };
@@ -1169,8 +1248,8 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             }
         }
         for r in 0..=shown {
-            let strong = r % 16 == 0;
-            if r % 4 == 0 {
+            let strong = r % meter.bar() == 0;
+            if r % meter.beat() == 0 {
                 let c = if strong { Color32::from_gray(80) } else { Color32::from_gray(48) };
                 painter.line_segment([Pos2::new(x_of(r), grid.top()), Pos2::new(x_of(r), grid.bottom())], Stroke::new(1.0, c));
             }
@@ -1182,7 +1261,7 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
         }
         // The notes: the other channels faintly, then the one edited.
         let note_rect = |n: &crate::roll::Note| {
-            Rect::from_min_size(Pos2::new(x_of(n.start), y_of(n.midi)), vec2(n.len as f32 * ROLL_W, ROLL_H)).shrink2(vec2(0.5, 0.5))
+            Rect::from_min_size(Pos2::new(x_of(n.start), y_of(n.midi)), vec2(n.len as f32 * roll_w, ROLL_H)).shrink2(vec2(0.5, 0.5))
         };
         for (c, rws) in chans.iter().enumerate() {
             if c == ch {
@@ -1211,7 +1290,7 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             painter.rect_filled(Rect::from_min_max(Pos2::new(r.right() - 3.0, r.top() + 1.0), Pos2::new(r.right() - 1.0, r.bottom() - 1.0)), 0.0, Color32::from_black_alpha(90));
         }
         if let Some(r) = playing {
-            painter.line_segment([Pos2::new(x_of(r) + ROLL_W / 2.0, grid.top()), Pos2::new(x_of(r) + ROLL_W / 2.0, grid.bottom())], Stroke::new(2.0, BAR));
+            painter.line_segment([Pos2::new(x_of(r) + roll_w / 2.0, grid.top()), Pos2::new(x_of(r) + roll_w / 2.0, grid.bottom())], Stroke::new(2.0, BAR));
         }
 
         // Dragging: where it would go, shown as it moves; done on release.
@@ -1228,17 +1307,39 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
                 RollDrag::Move { k, grab: at(p).0 - notes[k].start as i64 }
             });
         }
+        // A note dragged takes the notes selected with it (on this channel), if it's one of them.
+        let group = |k: usize| -> Vec<usize> {
+            let s = notes[k].start;
+            if st.score_sel.contains(&(ch, s)) { st.score_sel.iter().filter(|q| q.0 == ch).map(|q| q.1).collect() } else { vec![s] }
+        };
+        // Where the dragged note goes (its start snapped), or its new length (its end snapped).
         let target = |d: RollDrag, p: Pos2| -> Option<crate::roll::Note> {
             let (r, m) = at(p);
             match d {
-                RollDrag::Move { k, grab } => notes.get(k).map(|n| crate::roll::Note { start: (r - grab).max(0) as usize, midi: m, ..n.clone() }),
-                RollDrag::Resize { k } => notes.get(k).map(|n| crate::roll::Note { len: (r - n.start as i64 + 1).max(1) as usize, ..n.clone() }),
+                RollDrag::Move { k, grab } => notes.get(k).map(|n| crate::roll::Note { start: snap_round(r - grab, grid_rows).max(0) as usize, midi: m, ..n.clone() }),
+                RollDrag::Resize { k } => notes.get(k).map(|n| {
+                    let end = if grid_rows > 1 { snap_round(r + 1, grid_rows) } else { r + 1 };
+                    crate::roll::Note { len: (end - n.start as i64).max(1) as usize, ..n.clone() }
+                }),
             }
         };
         if let (Some(d), Some(p)) = (st.roll_drag, pos)
             && let Some(n) = target(d, p)
         {
-            painter.rect_stroke(note_rect(&n), 2.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
+            let outline = |r: Rect| {
+                painter.rect_stroke(r, 2.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
+            };
+            match d {
+                RollDrag::Move { k, .. } => {
+                    let (by, semis) = (n.start as i64 - notes[k].start as i64, n.midi as i32 - notes[k].midi as i32);
+                    let g = group(k);
+                    let by = by.max(-(g.iter().copied().min().unwrap_or(0) as i64));
+                    for m in notes.iter().filter(|m| g.contains(&m.start)) {
+                        outline(note_rect(&crate::roll::Note { start: (m.start as i64 + by) as usize, midi: (m.midi as i32 + semis).clamp(0, 127) as u8, ..m.clone() }));
+                    }
+                }
+                RollDrag::Resize { .. } => outline(note_rect(&n)),
+            }
         }
         if resp.drag_stopped()
             && let Some(d) = st.roll_drag.take()
@@ -1248,10 +1349,14 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             match d {
                 RollDrag::Move { k, .. } => {
                     if (n.start, n.midi) != (notes[k].start, notes[k].midi) {
-                        edit(h, id, None, |v| crate::roll::move_note(v, ch, k, n.start, n.midi));
-                        // The selection moves with it (the same selection as the score's).
-                        for q in st.score_sel.iter_mut().filter(|q| **q == (ch, notes[k].start)) {
-                            q.1 = n.start;
+                        let g = group(k);
+                        let (by, semis) = (n.start as i64 - notes[k].start as i64, n.midi as i32 - notes[k].midi as i32);
+                        let mut moved = vec![];
+                        edit(h, id, None, |v| moved = crate::roll::move_notes(v, ch, &g, by, semis));
+                        // The selection moves with them (the same selection as the score's).
+                        if st.score_sel.contains(&(ch, notes[k].start)) {
+                            st.score_sel.retain(|q| q.0 != ch);
+                            st.score_sel.extend(moved.iter().map(|&r| (ch, r)));
                         }
                         sound_key(st, v, n.midi, now);
                         st.release_at = Some(now + MIN_NOTE);
@@ -1285,6 +1390,8 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
                 }
                 None => {
                     let (r, m) = at(p);
+                    // A click starts the note at the place it snaps to at or before it.
+                    let r = r.div_euclid(grid_rows as i64) * grid_rows as i64;
                     if r >= 0 {
                         st.score_sel.clear();
                         st.cursor = (ch, r as usize);
