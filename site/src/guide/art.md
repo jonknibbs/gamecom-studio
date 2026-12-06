@@ -154,7 +154,9 @@ The **Brush** row sets how the tools draw:
   the middle, shown by a blue line: handy for faces and anything seen from the front.
 
 With **Select**, drag out a rectangle, then drag inside it to move what it holds (Ctrl-drag
-copies it). **Flip left-right**, **Flip top-bottom**, **Shift**, **Rotate right** and
+copies it). **Copy** (Ctrl+C) keeps what it holds, and **Paste** (Ctrl+V) puts it in any
+frame, sprite or background: at the top-left, or at the top-left of the selection there,
+selected so you can drag it into place. Ctrl+X cuts. **Flip left-right**, **Flip top-bottom**, **Shift**, **Rotate right** and
 **Rotate left** work on the selection, or on the whole frame. **Outline** draws the chosen
 shade round whatever's drawn, and **Replace shade** changes one shade into the chosen one
 (for a sprite, in every frame if you tick it). When drawing a sprite, the frames before and after show faintly behind

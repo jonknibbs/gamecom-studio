@@ -274,7 +274,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   selection, the frame, or a sprite's every frame. Zoom (fits unless set), a pixel grid and a
   tile grid every so many pixels, and for a sprite the frames before and after as an onion
   skin (red before, blue after). Select drags out a rectangle; dragging inside it moves what
-  it holds (Ctrl-drag copies it); Flip left-right, Flip top-bottom and Shift (a pixel, round
+  it holds (Ctrl-drag copies it); Copy (Ctrl+C) and Ctrl+X keep its pixels in the editor's
+  memory (egui temp data, so they outlive the view) and put a line of text on the system
+  clipboard, and Paste (Ctrl+V, a paste of that text) puts them in any frame, sprite or
+  background, at the top-left or the selection's, selected; a picture copied in another
+  program afterwards replaces the text, so Ctrl+V opens the import window instead. Flip
+  left-right, Flip top-bottom and Shift (a pixel, round
   the edge) work on the selection or the whole frame. A sprite draws on its selected frame's
   rectangle of the picture. Every change is saved into the PNG as it happens, so other tools
   still open it: each shade keeps the colour the picture had for it (or a grey), and the

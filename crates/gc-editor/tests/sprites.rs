@@ -347,3 +347,55 @@ fn a_sprite_walks_in_the_preview_and_on_the_console() {
     assert!(x > x0, "the engine walked it right: {x0} to {x}");
     key(&mut h, Key::ArrowRight, false);
 }
+
+/// Copy and paste between frames and sprites: a selection copied (Ctrl+C) in one frame is
+/// pasted (Ctrl+V) into another frame at its top-left, selected; pasted into another sprite;
+/// a cut leaves shade 0. Each paste is one undo step. Text pasted from elsewhere pastes nothing.
+#[test]
+fn pixels_are_copied_and_pasted_between_frames_and_sprites() {
+    let mut h = harness();
+    h.run();
+    let new_projectile = |h: &mut Harness<App>| {
+        click(h, "+ Sprite");
+        click(h, "Projectile");
+        click(h, "8x8");
+        click(h, "Create");
+    };
+    new_projectile(&mut h);
+    let first = h.state().view().to_owned();
+    drag(&mut h, (1, 1), (3, 1));
+    // Select the stroke (S), copy it.
+    click(&mut h, "Select");
+    drag(&mut h, (1, 1), (3, 2));
+    assert_eq!(h.state().sprite_ui().unwrap().paint.sel, Some((1, 1, 3, 2)));
+    h.event(Event::Copy);
+    h.run();
+    let copied = frame_pens(&h, "idle", "all", 0).crop(1, 1, 3, 2);
+    let paste = |h: &mut Harness<App>| {
+        h.event(Event::Paste(format!("{} 3x2", gc_editor::paint_ui::CLIP_TEXT)));
+        h.run();
+    };
+    // Into frame 2: at its top-left, selected (and so can be dragged into place).
+    click(&mut h, "Frame 2");
+    let before = frame_pens(&h, "idle", "all", 1);
+    paste(&mut h);
+    assert_eq!(frame_pens(&h, "idle", "all", 1).crop(0, 0, 3, 2), copied);
+    let s = h.state().sprite_ui().unwrap();
+    assert_eq!((s.paint.sel.map(|a| (a.2, a.3)), s.paint.tool), (Some((3, 2)), Tool::Select));
+    click(&mut h, "Undo");
+    assert_eq!(frame_pens(&h, "idle", "all", 1), before, "one undo step");
+    // Text from another program pastes nothing.
+    h.event(Event::Paste("hello".into()));
+    h.run();
+    assert_eq!(frame_pens(&h, "idle", "all", 1), before);
+    // Into another sprite.
+    new_projectile(&mut h);
+    assert_ne!(h.state().view(), first);
+    click(&mut h, "Paste"); // the button does as Ctrl+V
+    assert_eq!(frame_pens(&h, "idle", "all", 0).crop(0, 0, 3, 2), copied);
+    shot(&mut h, "7-pasted");
+    // A cut leaves shade 0.
+    h.event(Event::Cut);
+    h.run();
+    assert!(frame_pens(&h, "idle", "all", 0).px.iter().all(|&p| p == 0), "cut");
+}

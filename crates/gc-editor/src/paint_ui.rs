@@ -142,6 +142,18 @@ impl Default for PaintUi {
     }
 }
 
+/// Copy, cut or paste (Ctrl+C, X, V).
+#[derive(Clone, Copy, PartialEq)]
+enum ClipAct {
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// What a copy puts on the system clipboard; a paste of it pastes the pixels copied.
+pub const CLIP_TEXT: &str = "Game.com Studio pixels";
+const CLIP_ID: &str = "paint-clipboard";
+
 /// A block of the picture's texture: its area and the pens it was made from.
 struct Block {
     at: Area,
@@ -240,6 +252,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     }
 
     // Keys, unless a text field is being typed in.
+    let mut clip_act = None;
     if !ui.ctx().egui_wants_keyboard_input() {
         ui.input(|i| {
             for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4].into_iter().enumerate() {
@@ -254,6 +267,14 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             }
             if i.key_pressed(egui::Key::Escape) {
                 ps.sel = None;
+            }
+            for e in &i.events {
+                match e {
+                    egui::Event::Copy => clip_act = Some(ClipAct::Copy),
+                    egui::Event::Cut => clip_act = Some(ClipAct::Cut),
+                    egui::Event::Paste(t) if t.starts_with(CLIP_TEXT) => clip_act = Some(ClipAct::Paste),
+                    _ => {}
+                }
             }
             if i.modifiers.is_none() {
                 if i.key_pressed(egui::Key::D) {
@@ -397,15 +418,51 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 ps.stamp = Some(path);
                 ps.tool = Tool::Stamp;
             }
+            if ui.button("Copy").on_hover_text("Ctrl+C; paste it into any frame, sprite or background with Ctrl+V").clicked() {
+                clip_act = Some(ClipAct::Copy);
+            }
             if ui.button("Deselect").clicked() {
                 ps.sel = None;
             }
+        }
+        if ui.ctx().data(|d| d.get_temp::<Pens>(egui::Id::unique(CLIP_ID)).is_some()) && ui.button("Paste").on_hover_text("Ctrl+V: what was copied, at the top-left (or the selection's), selected to drag into place").clicked() {
+            clip_act = Some(ClipAct::Paste);
         }
     });
     if let Some(n) = changed.or(rotated)
         && !locked
     {
         save(h, ps, kind, &id, &n, None);
+    }
+    // Copy, cut and paste: the pixels are kept in the editor (for any frame, sprite or
+    // background), and the system clipboard gets a line of text saying so, so that a picture
+    // copied in another program afterwards is pasted as a picture (the import window), not this.
+    let clip_id = egui::Id::unique(CLIP_ID);
+    match clip_act {
+        Some(ClipAct::Copy | ClipAct::Cut) if let Some(s) = ps.sel => {
+            let c = paint::copy(&pens, s);
+            ui.ctx().copy_text(format!("{CLIP_TEXT} {}x{}", c.w, c.h));
+            ui.ctx().data_mut(|d| d.insert_temp(clip_id, c));
+            if clip_act == Some(ClipAct::Cut) && !locked {
+                let mut n = pens.clone();
+                paint::clear(&mut n, area, s, 0);
+                save(h, ps, kind, &id, &n, None);
+            }
+        }
+        Some(ClipAct::Paste) if !locked => {
+            if let Some(c) = ui.ctx().data(|d| d.get_temp::<Pens>(clip_id)) {
+                // At the selection's top-left, else the top-left of the frame; selected, so it
+                // can be dragged into place.
+                let at = ps.sel.map_or((area.0, area.1), |s| (s.0, s.1));
+                let mut n = pens.clone();
+                paint::paste(&mut n, area, &c, at);
+                save(h, ps, kind, &id, &n, None);
+                let s = paint::clip(&pens, area, (at.0, at.1, c.w as i64, c.h as i64));
+                ps.sel = (s.2 > 0 && s.3 > 0).then_some(s);
+                ps.tool = Tool::Select;
+            }
+        }
+        _ => {}
     }
     if !stamps.is_empty() || matches!(ps.tool, Tool::Stamp | Tool::Pattern) {
         ui.horizontal_wrapped(|ui| {
