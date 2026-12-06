@@ -2,7 +2,10 @@
 //! player and kept inside the scene, backgrounds in 256x256 blocks drawn in up to four pieces,
 //! actors cut at the screen's edges, and 16-bit positions for walls, talking and triggers.
 //! Every check compares the whole screen with the background at the camera plus the actors.
-//! Runs under the real BIOS (skipped without it).
+//! Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_core::button;
 use gc_studio::image::{Pens, encode_png};
@@ -73,18 +76,12 @@ struct Console {
 }
 
 impl Console {
-    fn launch(b: Build) -> Option<Console> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    fn launch(b: Build) -> Console {
+        let sys = common::launch(&b.rom, |_| {});
         let map = gc_studio::json::parse(&b.map).unwrap();
         let mut c = Console { sys, b, map };
-        c.frames(700);
-        c.sys.input_mut().set_stylus_pixel(30, 40);
-        c.frames(30);
-        c.sys.input_mut().stylus = None;
         c.frames(500);
-        Some(c)
+        c
     }
 
     fn frames(&mut self, n: u32) {
@@ -148,7 +145,7 @@ impl Console {
 fn the_camera_follows_across_a_wide_scene() {
     // 600x160: three blocks across (256, 256, 88). A wall at column 60 (x 480).
     let b = compiled(&project(600, 160, (20, 76), Some(60), "", ""));
-    let Some(mut c) = Console::launch(b) else { return };
+    let mut c = Console::launch(b);
     assert_eq!((c.pos(0), c.camera()), ((20, 76), (0, 0)), "the camera stays at the scene's left");
     c.check_screen();
     // Right: the camera keeps the player's centre (x + 4) in the middle of the screen.
@@ -173,7 +170,7 @@ fn a_view_across_four_blocks_and_actors_cut_at_the_edges() {
     // 520x520: the view at the middle crosses the blocks' corner at 256, 256.
     let actors = r#""a_npc": { "name": "Npc", "sprite": "sp_box", "x": 300, "y": 240, "solid": false }"#;
     let b = compiled(&project(520, 520, (100, 100), None, actors, ""));
-    let Some(mut c) = Console::launch(b) else { return };
+    let mut c = Console::launch(b);
     c.check_screen();
     c.hold(button::RIGHT | button::DOWN, 80); // to about 260, 260
     let (x, y) = c.pos(0);
@@ -202,7 +199,7 @@ fn walls_talk_and_triggers_work_far_into_the_scene() {
     let trig = r#", "triggers": { "t_end": { "name": "End", "rect": { "x": 560, "y": 0, "w": 40, "h": 160 },
         "scripts": { "enter": [{ "id": "e_e", "type": "var.add", "var": "v_far", "value": 1 }] } } }"#;
     let b = compiled(&project(600, 160, (480, 76), None, actors, trig));
-    let Some(mut c) = Console::launch(b) else { return };
+    let mut c = Console::launch(b);
     c.hold(button::RIGHT, 40);
     assert_eq!(c.pos(0).0, 520 - 8, "the solid NPC stops the player");
     c.hold(button::A, 2);
@@ -221,7 +218,7 @@ fn scrolling_keeps_up_in_the_emulator() {
     // whole background. The logic must still run a tick per tick; report how often the pages
     // flip (the emulator's DMA model; hardware numbers come from the calibration ROM).
     let b = compiled(&project(2040, 160, (8, 76), None, "", ""));
-    let Some(mut c) = Console::launch(b) else { return };
+    let mut c = Console::launch(b);
     let page = c.b.label("back_page").unwrap();
     let t0 = c.word("tick_count");
     let mut flips = 0;
@@ -246,7 +243,7 @@ fn the_example_trail_scrolls() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scroller");
     let b = build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.summary.contains("4 image banks"), "800x160 is four blocks across: {}", b.summary);
-    let Some(mut c) = Console::launch(b) else { return };
+    let mut c = Console::launch(b);
     c.hold(button::A, 3); // the intro text
     c.frames(5);
     // Right, jumping every so often (over the steps): the camera follows along the trail.

@@ -1,6 +1,9 @@
 //! Saves: a game that loads its save, changes it and saves again, played across three
 //! power-ups of the console with the battery RAM kept, then with a new layout version, and
-//! the errors for saves that can't work. Runs under the real BIOS (skipped without it).
+//! the errors for saves that can't work. Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::json::Value;
@@ -91,20 +94,15 @@ struct Console {
 
 impl Console {
     /// Power on with `battery` in the battery RAM, launch the game and let its script run.
-    fn play(b: &Build, battery: &[u8]) -> Option<Console> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    fn play(b: &Build, battery: &[u8]) -> Console {
+        let sys = common::launch(&b.rom, |sys| {
+            for (a, &v) in BATTERY.zip(battery) {
+                sys.poke(a, v);
+            }
+        });
         let mut c = Console { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        c.frames(700);
-        for (a, &v) in BATTERY.zip(battery) {
-            c.sys.poke(a, v);
-        }
-        c.sys.input_mut().set_stylus_pixel(30, 40);
-        c.frames(30);
-        c.sys.input_mut().stylus = None;
         c.frames(500);
-        Some(c)
+        c
     }
 
     fn frames(&mut self, n: u32) {
@@ -144,19 +142,19 @@ impl Console {
 fn a_save_lasts_across_power_ups() {
     let b = compiled(&project(1, PLAY));
     assert_eq!(b.usage.save_bits, 8 + 11 + 16 + 1, "boots 0-255, score -500..1500, lives unranged, key");
-    let Some(first) = Console::play(&b, &[0; 0x280]) else { return };
+    let first = Console::play(&b, &[0; 0x280]);
     assert_eq!(first.state(), (99, 123, -1000, true, false), "no save yet: the else part, then saved");
     assert_eq!(first.var("v_temp"), 55);
 
     // The battery keeps the record; a new power-up loads it.
-    let second = Console::play(&b, &first.battery()).unwrap();
+    let second = Console::play(&b, &first.battery());
     assert_eq!(second.state(), (99, 246, -2000, false, true), "loaded boots 1, score 123, lives -1000, key on");
-    let third = Console::play(&b, &second.battery()).unwrap();
+    let third = Console::play(&b, &second.battery());
     assert_eq!(third.state(), (99, 369, -3000, true, true), "loaded boots 2, the rest as saved");
 
     // Another layout version: the old save reads as no save.
     let b2 = compiled(&project(2, PLAY));
-    let other = Console::play(&b2, &third.battery()).unwrap();
+    let other = Console::play(&b2, &third.battery());
     assert_eq!(other.state(), (99, 123, -1000, true, false));
 }
 
@@ -168,15 +166,15 @@ fn erase_and_a_damaged_save() {
       { "id": "e4", "type": "save.load" }
     ]"#;
     let b = compiled(&project(1, PLAY));
-    let Some(saved) = Console::play(&b, &[0; 0x280]) else { return };
-    let c = Console::play(&compiled(&project(1, erase)), &saved.battery()).unwrap();
+    let saved = Console::play(&b, &[0; 0x280]);
+    let c = Console::play(&compiled(&project(1, erase)), &saved.battery());
     assert_eq!(c.state(), (0, 0, 0, false, false), "erased: no save, and loading changes nothing");
 
     // One changed byte in the packed data: the checksum no longer matches.
     let mut battery = saved.battery();
     let rec = battery.chunks(64).position(|r| r[..2] == [0x5A, 0x17]).expect("the game's record") * 64;
     battery[rec + 3 + 4] ^= 0x10;
-    let c = Console::play(&b, &battery).unwrap();
+    let c = Console::play(&b, &battery);
     assert!(!c.flag("f_loaded"), "a damaged save reads as no save");
 }
 
@@ -205,19 +203,19 @@ fn another_game_never_loads_this_ones_save() {
     // The BIOS makes a new record by moving the others along and writing only its header, so
     // a new record's data is the previous game's: game B must still see no save.
     let a = compiled(&project(1, PLAY));
-    let Some(saved) = Console::play(&a, &[0; 0x280]) else { return };
+    let saved = Console::play(&a, &[0; 0x280]);
     let b = compiled(&project_with_id(1, PLAY, "175A")); // same layout, an id with the same byte sum
-    let c = Console::play(&b, &saved.battery()).unwrap();
+    let c = Console::play(&b, &saved.battery());
     assert_eq!(c.state(), (99, 123, -1000, true, false), "game B starts afresh");
     // And A's save is still there afterwards.
-    let again = Console::play(&a, &c.battery()).unwrap();
+    let again = Console::play(&a, &c.battery());
     assert!(again.flag("f_loaded"), "game A still has its save");
 }
 
 #[test]
 fn checking_for_a_save_makes_no_record() {
     let check = r#"[{ "id": "e1", "type": "save.if_saved", "then": [{ "id": "e2", "type": "save.load" }] }, { "id": "e3", "type": "save.erase" }]"#;
-    let Some(c) = Console::play(&compiled(&project(1, check)), &[0; 0x280]) else { return };
+    let c = Console::play(&compiled(&project(1, check)), &[0; 0x280]);
     assert!(c.battery().chunks(64).all(|r| r[..2] != [0x5A, 0x17]), "no record for this game");
 }
 
@@ -226,8 +224,8 @@ fn checking_for_a_save_makes_no_record() {
 fn the_save_call_leaves_stack_to_spare() {
     // The BIOS call runs on the engine's stack (03C0-03FF, growing down): fill what's free with
     // a marker while the script waits, let it save, and see how deep the stack went.
-    let late = PLAY.replace(r#"{ "id": "e9", "type": "save.save" }"#, r#"{ "id": "w1", "type": "control.wait", "ticks": 300 }, { "id": "e9", "type": "save.save" }"#);
-    let Some(mut c) = Console::play(&compiled(&project(1, &late)), &[0; 0x280]) else { return };
+    let late = PLAY.replace(r#"{ "id": "e9", "type": "save.save" }"#, r#"{ "id": "w1", "type": "control.wait", "ticks": 700 }, { "id": "e9", "type": "save.save" }"#);
+    let mut c = Console::play(&compiled(&project(1, &late)), &[0; 0x280]);
     assert!(c.battery().chunks(64).all(|r| r[..2] != [0x5A, 0x17]), "not saved yet");
     let sp = u16::from_be_bytes([c.sys.peek(gc_core::regs::SPH), c.sys.peek(gc_core::regs::SPL)]);
     assert!((0x03E0..=0x0400).contains(&sp), "the main loop's stack pointer: {sp:04X}");

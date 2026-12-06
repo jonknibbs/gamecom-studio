@@ -1,8 +1,11 @@
 //! Passwords: password.show writes the same password as gc_studio::password, and typing it
 //! on the entry screen's keyboard (the D-pad, A, B) loads its variables and takes the then
 //! branch; a wrong one, or giving up, takes the else branch and changes nothing. Runs under
-//! the real BIOS (skipped without it). A screenshot of the entry screen goes to the temp
+//! the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch). A screenshot of the entry screen goes to the temp
 //! folder (gcstudio-password.png).
+
+mod common;
 
 use gc_core::button;
 use gc_studio::image::{Pens, encode_png};
@@ -81,17 +84,11 @@ struct Run {
 }
 
 impl Run {
-    fn start(b: &Build) -> Option<Run> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    fn start(b: &Build) -> Run {
+        let sys = common::launch(&b.rom, |_| {});
         let mut run = Run { sys, map: gc_studio::json::parse(&b.map).unwrap(), sym: b.sym.clone() };
-        run.frames(700, 0);
-        run.sys.input_mut().set_stylus_pixel(30, 40);
-        run.frames(30, 0);
-        run.sys.input_mut().stylus = None;
         run.frames(400, 0);
-        Some(run)
+        run
     }
 
     fn frames(&mut self, n: u32, buttons: u16) {
@@ -187,7 +184,7 @@ fn the_shown_password_is_the_one_the_compiler_makes() {
       { "id": "e5", "type": "flag.set", "flag": "f_ok", "value": true }
     ]"#,
     ));
-    let Some(mut run) = Run::start(&b) else { return };
+    let mut run = Run::start(&b);
     let p = the_password();
     assert_eq!(p.len(), 7, "23 bits: 3 packed bytes and the checksum, 32 bits, 7 characters");
     assert_eq!(run.pw_text(), format!("YOUR PASSWORD:\n{}", grouped(&p)));
@@ -200,7 +197,7 @@ fn the_shown_password_is_the_one_the_compiler_makes() {
 #[test]
 fn typing_the_password_loads_its_variables() {
     let b = compiled(&project(ENTER));
-    let Some(mut run) = Run::start(&b) else { return };
+    let mut run = Run::start(&b);
     let p = the_password();
     let mut cur = 0;
     // A wrong character, rubbed out with B.
@@ -221,7 +218,7 @@ fn typing_the_password_loads_its_variables() {
 #[test]
 fn a_wrong_password_or_giving_up_changes_nothing() {
     let b = compiled(&project(ENTER));
-    let Some(mut run) = Run::start(&b) else { return };
+    let mut run = Run::start(&b);
     let p = the_password();
     let wrong: String = p.chars().take(6).chain(std::iter::once(if p.ends_with('A') { 'B' } else { 'A' })).collect();
     assert!(decode(ID, VERSION, &[6, 16, 1], &wrong).is_none());
@@ -232,7 +229,7 @@ fn a_wrong_password_or_giving_up_changes_nothing() {
     assert_eq!((run.flag("f_ok"), run.var("v_else")), (false, 1), "the else branch");
 
     // B with nothing typed gives up.
-    let Some(mut run) = Run::start(&b) else { return };
+    let mut run = Run::start(&b);
     run.press(button::B);
     assert_eq!((run.flag("f_ok"), run.var("v_else")), (false, 1));
 }

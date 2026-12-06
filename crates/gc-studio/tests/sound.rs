@@ -1,6 +1,8 @@
 //! Sound: music on the tone and noise channels, an effect taking a channel over and giving it
-//! back, stopping the music, and the pitch the emulator plays. Runs under the real BIOS
-//! (skipped without it).
+//! back, stopping the music, and the pitch the emulator plays. Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::sound::period;
@@ -65,20 +67,12 @@ fn compiled(files: &MemFiles) -> Build {
     build(files).unwrap_or_else(|f| panic!("{}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")))
 }
 
-/// Power on and tap the Cartridge icon; the game starts a few hundred frames later.
-fn launch(b: &Build) -> Option<gc_core::System> {
-    let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-    let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-    sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
-    for f in 0..731 {
-        match f {
-            700 => sys.input_mut().set_stylus_pixel(30, 40),
-            730 => sys.input_mut().stylus = None,
-            _ => {}
-        }
-        sys.run_frame();
-    }
-    Some(sys)
+/// Power on and start the game (common::launch): under the console's BIOS it starts a few
+/// hundred frames later, under the open BIOS at once.
+fn launch(b: &Build) -> gc_core::System {
+    let mut sys = common::launch(&b.rom, |_| {});
+    sys.run_frame();
+    sys
 }
 
 /// What the sound chip is doing in a frame.
@@ -114,7 +108,7 @@ fn music_an_effect_and_stopping() {
       { "id": "e5", "type": "sound.stop_music" }
     ]"#;
     let b = compiled(&project(&theme(), init));
-    let Some(mut sys) = launch(&b) else { return };
+    let mut sys = launch(&b);
     let frames: Vec<Chip> = (0..800)
         .map(|_| {
             sys.run_frame();
@@ -162,7 +156,7 @@ fn the_emulator_plays_the_right_pitch() {
   "instruments": {{ "lead": {{ "wave": {SQUARE}, "volume": [31] }} }}, "channels": [["A4 lead"]] }}"#
     );
     let b = compiled(&project(&held, r#"[{ "id": "e1", "type": "sound.music", "music": "mu_theme" }]"#));
-    let Some(mut sys) = launch(&b) else { return };
+    let mut sys = launch(&b);
     for _ in 0..500 {
         sys.run_frame(); // the game starts and the note sounds
     }
@@ -220,7 +214,7 @@ fn a_sample_plays_through_the_dac_and_the_music_comes_back() {
     f.0.insert("sounds/boom.wav".into(), gc_studio::sound::wav_16(8000, &wave));
     let b = compiled(&f);
     assert!(b.usage.image_banks >= 3, "the sample has banks of its own: {:?}", b.usage);
-    let Some(mut sys) = launch(&b) else { return };
+    let mut sys = launch(&b);
     sys.audio_mut().set_capture(true);
     let mut sgc = vec![];
     let mut audio: Vec<Vec<i16>> = vec![];

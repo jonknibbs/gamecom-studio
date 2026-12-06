@@ -1,18 +1,11 @@
 //! The open BIOS (phase 8, `bios/bios.s`): studio games run under it with no BIOS dumps
 //! present, and play as they do under the console's BIOS (compared when the dumps are there).
 
+mod common;
+
+use common::{open_bios, real_bios};
 use gc_core::memory::BankSource;
 use gc_core::{Bios, Cart, System, button};
-
-fn open_bios() -> Bios {
-    let img = gc_studio::bios::images();
-    Bios::from_bytes(&img.internal, &img.kernel).unwrap()
-}
-
-fn real_bios() -> Option<Bios> {
-    let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-    Bios::find_in_dir(&dir).ok()
-}
 
 fn example(name: &str) -> gc_studio::Build {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(name);

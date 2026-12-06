@@ -1,6 +1,8 @@
 //! Platformer scenes (phase 7, milestone 1): gravity, jumping, one-way cells, ladders, the
-//! jump, fall and climb animations, and talking with B. Runs under the real BIOS (skipped
-//! without it).
+//! jump, fall and climb animations, and talking with B. Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_core::button;
 use gc_studio::image::{Pens, encode_png};
@@ -118,17 +120,11 @@ struct Console {
 }
 
 impl Console {
-    fn launch(b: &Build) -> Option<Console> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    fn launch(b: &Build) -> Console {
+        let sys = common::launch(&b.rom, |_| {});
         let mut c = Console { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        c.frames(700);
-        c.sys.input_mut().set_stylus_pixel(30, 40);
-        c.frames(30);
-        c.sys.input_mut().stylus = None;
         c.frames(500);
-        Some(c)
+        c
     }
 
     fn frames(&mut self, n: u32) {
@@ -188,7 +184,7 @@ fn the_jump_speed_rises_the_jump_height() {
 fn the_player_stands_walks_and_jumps_its_height() {
     // Between the one-way platform and the ladder, which it walks past.
     let b = compiled(&project(80, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let anim = |n: &str| constant(&b, &format!("ANIM_{n}")) as u8;
     assert!(anim("JUMP") >= 2 && anim("FALL") >= 2 && anim("CLIMB") >= 2);
 
@@ -237,7 +233,7 @@ fn the_player_stands_walks_and_jumps_its_height() {
 #[test]
 fn one_way_platforms_are_jumped_through_and_stood_on() {
     let b = compiled(&project(40, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     // Under the platform (y 128-135): jump up through it and land on top.
     c.sys.input_mut().buttons = button::A;
     let top = c.until_landed();
@@ -273,7 +269,7 @@ fn one_way_platforms_are_jumped_through_and_stood_on() {
 #[test]
 fn ladders_are_climbed_and_stood_on() {
     let b = compiled(&project(120, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let climb_anim = constant(&b, "ANIM_CLIMB") as u8;
     assert_eq!((c.y(), c.peek(CLIMB)), (144, 0), "standing in front of the ladder");
 
@@ -318,7 +314,7 @@ fn ladders_are_climbed_and_stood_on() {
 #[test]
 fn ceilings_stop_a_jump() {
     let b = compiled(&project(160, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     c.sys.input_mut().buttons = button::A;
     c.frames(4);
     let top = c.until_landed();
@@ -331,7 +327,7 @@ fn b_talks_and_a_jumps() {
     let man = r#""a_man": { "name": "Man", "sprite": "sp_box", "x": 52, "y": 144,
       "scripts": { "interact": [{ "id": "m1", "type": "var.add", "var": "v_talks", "value": 1 }] } }"#;
     let b = compiled(&project(40, man));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     c.hold(button::RIGHT, 6);
     c.frames(2);
     assert_eq!(c.x(), 44, "walked up to the man, who is solid");
@@ -378,7 +374,7 @@ fn shot(c: &Console, name: &str) {
 fn the_example_plays() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/platformer");
     let b = compiled_dir(&dir);
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let text_open = symbol(&b, "text_open");
     let bg = symbol(&b, "bg_bank");
     let hills = c.peek(bg);

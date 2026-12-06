@@ -1,6 +1,9 @@
 //! Animations scripts play (once, hold, `then`, release), frame events (a sound effect, a
 //! signal, a palette flash), waiting for an animation or a signal, palette effects and the
-//! animation-end script. Runs under the real BIOS (skipped without it).
+//! animation-end script. Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::json::Value;
@@ -121,24 +124,14 @@ struct Run {
 }
 
 impl Run {
-    /// Power on and tap the Cartridge icon; stop as the game starts.
-    fn start(b: &Build) -> Option<Run> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    /// Power on and start the game (common::launch); stop as the game starts.
+    fn start(b: &Build) -> Run {
+        let sys = common::launch(&b.rom, |_| {});
         let mut run = Run { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        for f in 0..730 {
-            match f {
-                700 => run.sys.input_mut().set_stylus_pixel(30, 40),
-                729 => run.sys.input_mut().stylus = None,
-                _ => {}
-            }
-            run.sys.run_frame();
-        }
         // Until the game is running: the player is active.
         for _ in 0..1000 {
             if run.sys.peek(ACTORS) & 1 == 1 {
-                return Some(run);
+                return run;
             }
             run.sys.run_frame();
         }
@@ -167,7 +160,7 @@ impl Run {
 #[test]
 fn scripts_play_animations_with_frame_events() {
     let b = compiled(&project(SCRIPT));
-    let Some(mut run) = Run::start(&b) else { return };
+    let mut run = Run::start(&b);
     // The NPC's frame is 8x8 with its origin at the bottom middle: (36, 32)-(43, 39).
     let (nx, ny) = (40, 36);
     assert_eq!(run.pen(nx, ny), 1, "standing: frame D");
@@ -238,7 +231,7 @@ fn releasing_goes_back_to_idle() {
       { "id": "n4", "type": "var.set", "var": "v_rel", "value": 1 }
     ]"#,
     ));
-    let Some(mut run) = Run::start(&b) else { return };
+    let mut run = Run::start(&b);
     for _ in 0..20 {
         run.sys.run_frame();
     }

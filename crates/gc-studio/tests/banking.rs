@@ -1,7 +1,10 @@
 //! Scripts, scenes and collision grids in data banks (read through MMU4): a game with far more
 //! script than the engine's 16 KiB holds runs every script, far calls with parameters come
 //! back to the caller's bank, text shows from a far bank, and each scene reads its own grid
-//! in its bank. Runs under the real BIOS (skipped without it).
+//! in its bank. Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::{Build, MemFiles, build};
@@ -121,10 +124,7 @@ fn far_more_script_than_the_engine_banks_hold_runs() {
     assert!(b.usage.code < 14 * 1024, "the engine's banks hold only the engine and tables: {}", b.usage.code);
     assert!(b.summary.contains("data banks"), "{}", b.summary);
 
-    let Some(dir) = gc_core::bios::default_rom_dir().filter(|d| d.is_dir()) else { return };
-    let Ok(bios) = gc_core::Bios::find_in_dir(&dir) else { return };
-    let mut sys = gc_core::System::new(bios);
-    sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    let mut sys = common::launch(&b.rom, |_| {});
     let map = gc_studio::json::parse(&b.map).unwrap();
     let var = |sys: &gc_core::System, id: &str| {
         let v = map.get("variables").and_then(|v| v.get(id)).unwrap();
@@ -132,14 +132,6 @@ fn far_more_script_than_the_engine_banks_hold_runs() {
         let a = u16::from_str_radix(a, 16).unwrap();
         i16::from_be_bytes([sys.peek(a), sys.peek(a + 1)])
     };
-    for _ in 0..700 {
-        sys.run_frame();
-    }
-    sys.input_mut().set_stylus_pixel(30, 40);
-    for _ in 0..30 {
-        sys.run_frame();
-    }
-    sys.input_mut().stylus = None;
     for _ in 0..900 {
         sys.run_frame();
         if var(&sys, "v_done") == 1 {

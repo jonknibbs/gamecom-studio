@@ -1,6 +1,9 @@
 //! Shmup scenes (phase 7, milestone 3): the player flies eight ways keeping its facing, A fires
 //! the project's shot (again every cooldown while held), the fly and zigzag patterns wrap round
-//! the screen, and projectiles fly the diagonals. Runs under the real BIOS (skipped without it).
+//! the screen, and projectiles fly the diagonals. Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_core::button;
 use gc_studio::image::{Pens, encode_png};
@@ -76,17 +79,11 @@ struct Console {
 }
 
 impl Console {
-    fn launch(b: &Build) -> Option<Console> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    fn launch(b: &Build) -> Console {
+        let sys = common::launch(&b.rom, |_| {});
         let mut c = Console { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        c.frames(700);
-        c.sys.input_mut().set_stylus_pixel(30, 40);
-        c.frames(30);
-        c.sys.input_mut().stylus = None;
         c.frames(500);
-        Some(c)
+        c
     }
 
     fn frames(&mut self, n: u32) {
@@ -122,7 +119,7 @@ impl Console {
 #[test]
 fn the_ship_flies_eight_ways_facing_up() {
     let b = compiled(&project(SHOT, "", ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     assert_eq!((c.pos(0), c.actor(0, DIR)), ((96, 140), 1), "where it starts, facing up");
     c.hold(button::UP | button::LEFT, 10);
     let (x, y) = c.pos(0);
@@ -138,7 +135,7 @@ fn the_ship_flies_eight_ways_facing_up() {
 #[test]
 fn a_fires_and_holding_it_fires_every_cooldown() {
     let b = compiled(&project(SHOT, "", ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let bullets = |c: &Console| (1..16).filter(|&i| c.active(i)).count();
     assert_eq!(bullets(&c), 0);
     c.hold(button::A, 1);
@@ -174,7 +171,7 @@ fn shots_hit_enemies_in_their_group() {
           { "id": "e_h1", "type": "var.add", "var": "v_hits", "value": 1 },
           { "id": "e_h2", "type": "actor.hide", "actor": "$self" } ] } }"#;
     let b = compiled(&project(SHOT, actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     c.hold(button::A, 1);
     c.frames(60);
     assert_eq!(c.var("v_hits"), 1, "hit");
@@ -199,7 +196,7 @@ fn zigzag_and_fly_wrap_round_the_screen() {
         "....##...................", "....##...................", "....##...................", "....##...................",
         "....##..................." ]"#;
     let b = compiled(&project(SHOT, actors, wall));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let (mut zx, mut zy, mut fx) = ((255u8, 0u8), (255u8, 0u8), (255u8, 0u8));
     let (mut zwraps, mut fwraps) = (0, 0);
     let (mut last_zy, mut last_fx) = (c.actor(1, Y), c.actor(2, X));
@@ -230,7 +227,7 @@ fn projectiles_fly_the_diagonals() {
           { "id": "e_w", "type": "input.wait", "buttons": ["b"] },
           { "id": "e_f", "type": "actor.launch", "actor": "$self", "sprite": "sp_bullet", "speed": 1, "direction": "down_right", "group": "2" } ] }] } }"#;
     let b = compiled(&project(SHOT, actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     c.hold(button::B, 2);
     c.frames(1);
     let (x0, y0) = c.pos(2);
@@ -263,7 +260,7 @@ fn label(b: &Build, name: &str) -> u16 {
 fn the_example_plays() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shmup");
     let b = build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let text_open = label(&b, "text_open");
     let ticks = label(&b, "tick_count");
     assert_ne!(c.sys.peek(text_open), 0, "the intro text");
@@ -274,25 +271,32 @@ fn the_example_plays() {
     // Sweep left and right firing for 20 seconds: saucers are shot, and the logic keeps up
     // with every enemy, bomb and laser moving (a tick of logic per tick of the clock).
     let tick = |c: &Console| u16::from_be_bytes([c.sys.peek(ticks), c.sys.peek(ticks + 1)]);
-    let t0 = tick(&c);
+    let (t0, f0) = (tick(&c), c.sys.frame());
     let mut busiest = 0;
     let mut hit = false; // a game over puts the lives back to 3, so watch them as it plays
+    let mut best = 0; // and the score back to 0
     for i in 0..1200 {
         let way = if (i / 90) % 2 == 0 { button::LEFT } else { button::RIGHT };
         c.sys.input_mut().buttons = button::A | way;
         c.frames(1);
         busiest = busiest.max((1..16).filter(|&a| c.active(a)).count());
         hit |= c.var("v_lives") < 3;
+        best = best.max(c.var("v_score"));
         if c.sys.peek(text_open) != 0 {
-            c.hold(button::A, 3); // game over: start again
+            // Game over: start again. A is held while it plays, so let go of it first: the
+            // text box closes on a new press.
+            c.hold(0, 1);
+            c.hold(button::A, 3);
         }
     }
     c.sys.input_mut().buttons = 0;
-    let elapsed = tick(&c).wrapping_sub(t0);
-    assert!((1200..=1230).contains(&elapsed), "the logic kept up: {elapsed} ticks in 1200 frames");
+    // The clock ticks a little faster than the LCD's frames (60.3 Hz against 59.73): a game
+    // over's restart adds frames of its own, so compare with the frames that ran.
+    let elapsed = tick(&c).wrapping_sub(t0) as u64;
+    let frames = c.sys.frame() - f0;
+    assert!((frames..=frames + frames / 40).contains(&elapsed), "the logic kept up: {elapsed} ticks in {frames} frames");
     assert!(busiest >= 8, "busy: {busiest} actors at once");
-    let score = c.var("v_score");
-    assert!(score >= 100, "saucers and darts were shot: score {score}");
+    assert!(best >= 100, "saucers and darts were shot: score {best}");
     // Whether a bomb found the ship in that sweep is down to timing; held fire, the saucers
     // live to drop more, and one hits within half a minute.
     for i in 0..1800 {

@@ -1,6 +1,9 @@
 //! Touch: a point-and-click scene (no player) whose script waits for a tap, touch regions with
 //! tap scripts, the scene's script for a tap elsewhere, and the touch cell as engine values.
-//! Runs under the real BIOS (skipped without it).
+//! Runs under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::json::Value;
@@ -83,17 +86,11 @@ struct Console {
 }
 
 impl Console {
-    fn launch(b: &Build) -> Option<Console> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    fn launch(b: &Build) -> Console {
+        let sys = common::launch(&b.rom, |_| {});
         let mut c = Console { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        c.frames(700);
-        c.sys.input_mut().set_stylus_pixel(30, 40);
-        c.frames(30);
-        c.sys.input_mut().stylus = None;
         c.frames(500);
-        Some(c)
+        c
     }
 
     fn frames(&mut self, n: u32) {
@@ -121,7 +118,7 @@ impl Console {
 #[test]
 fn taps_run_the_regions_scripts() {
     let b = compiled(&project("pointclick"));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     assert_eq!(c.sys.peek(ACTORS) & 1, 0, "a point-and-click scene has no player");
     assert_eq!((c.var("v_waited"), c.var("v_hit")), (0, 0), "waiting for a tap");
 
@@ -146,7 +143,7 @@ fn taps_run_the_regions_scripts() {
 #[test]
 fn touch_works_in_top_down_scenes_too() {
     let b = compiled(&project("topdown"));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     assert_eq!(c.sys.peek(ACTORS) & 1, 1, "the player is there");
     c.tap(2, 1, 4);
     assert_eq!((c.var("v_waited"), c.var("v_hit"), c.var("v_col")), (1, 1, 2));
@@ -166,7 +163,7 @@ fn a_held_tap_leaves_the_pad_working() {
     // Every row and column: while the stylus is held, the D-pad still moves the player and no
     // other button appears pressed.
     let b = compiled(&project("topdown"));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     c.tap(1, 1, 4); // past the init script's wait
     const PAD2: u16 = 0xE005; // ram.s: ticks, done_ticks, back_page, bg_bank, pad, pad2
     for (col, row) in [(3, 9), (6, 8), (8, 9), (12, 9), (7, 4)] {
@@ -193,7 +190,7 @@ fn no_one_talks_without_a_player() {
     "scripts": { "interact": [{ "id": "m1", "type": "var.set", "var": "v_count", "value": 50 }] } } },"#,
     );
     f.0.insert("scenes/menu.json".into(), s.into_bytes());
-    let Some(mut c) = Console::launch(&compiled(&f)) else { return };
+    let mut c = Console::launch(&compiled(&f));
     for _ in 0..3 {
         c.sys.input_mut().buttons = gc_core::button::A;
         c.frames(3);
@@ -206,7 +203,7 @@ fn no_one_talks_without_a_player() {
     let mut f2 = f.clone();
     let s = String::from_utf8(f2.0["scenes/menu.json"].clone()).unwrap().replace("pointclick", "topdown");
     f2.0.insert("scenes/menu.json".into(), s.into_bytes());
-    let mut c = Console::launch(&compiled(&f2)).unwrap();
+    let mut c = Console::launch(&compiled(&f2));
     c.sys.input_mut().buttons = gc_core::button::A;
     c.frames(3);
     c.sys.input_mut().buttons = 0;

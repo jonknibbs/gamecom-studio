@@ -1,5 +1,8 @@
 //! The compiler's features, built from projects in memory and run in the emulator under the
-//! real BIOS (skipped when the BIOS isn't there), plus the errors it reports.
+//! console's BIOS when its dumps are found, otherwise the open BIOS (common::launch), plus
+//! the errors it reports.
+
+mod common;
 
 use gc_core::button;
 use gc_studio::image::{Pens, encode_png};
@@ -198,17 +201,11 @@ struct Run {
 }
 
 impl Run {
-    fn start(b: &Build) -> Option<Run> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    fn start(b: &Build) -> Run {
+        let sys = common::launch(&b.rom, |_| {});
         let mut run = Run { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        run.frames(700, 0);
-        run.sys.input_mut().set_stylus_pixel(30, 40);
-        run.frames(30, 0);
-        run.sys.input_mut().stylus = None;
         run.frames(400, 0);
-        Some(run)
+        run
     }
 
     fn frames(&mut self, n: u64, buttons: u16) {
@@ -250,7 +247,7 @@ impl Run {
 fn feature_project_runs() {
     let b = compiled(&project());
     assert!(b.warnings.is_empty(), "{:?}", b.warnings);
-    let Some(mut run) = Run::start(&b) else { return };
+    let mut run = Run::start(&b);
     // The init script stops at the text box; everything before it has run.
     assert_eq!((run.var("g_sum"), run.var("g_loop"), run.var("g_pa")), (7, 4, 30), "call with parameters, loop, PUT");
     assert_eq!(run.var("g_w"), 5, "while; the disabled event didn't run");
@@ -263,19 +260,24 @@ fn feature_project_runs() {
     assert!(run.var("sv_count") > 7, "the scene's update script, from the scene variable's initial value");
     assert!(run.var("g_npc_ticks") > 0, "the actor's update script");
     assert_eq!(run.var("g_after_text"), 0, "waiting for the text box");
-    // The animated area cycles 3, 4, 5, 4 (ping-pong), as actor 2.
+    // The animated area cycles 3, 4, 5, 4 (ping-pong), as actor 2. (Sheet frame 5 has frame
+    // 2's pixels, so the compiler shares one frame table entry between them.)
     let mut seen = vec![];
-    for _ in 0..12 {
+    for _ in 0..20 {
         run.frames(1, 0);
         let f = run.actor(2, 18);
         if seen.last() != Some(&f) {
             seen.push(f);
         }
     }
-    let at = seen.iter().position(|&f| f == seen[0]).unwrap();
-    assert!(seen.len() >= 5, "{seen:?}");
-    let cycle: Vec<u8> = seen[at..at + 4].to_vec();
-    assert!(cycle[1] == cycle[3] && cycle[0] != cycle[2] && cycle[1] != cycle[2], "ping-pong: a b c b: {seen:?}");
+    // Wherever the readings start in the cycle, an end of it (a) comes within four of them,
+    // then a b c b and a again.
+    assert!(seen.len() >= 8, "{seen:?}");
+    let ping_pong = (0..4).any(|i| {
+        let s = &seen[i..i + 5];
+        s[1] == s[3] && s[0] != s[2] && s[1] != s[2] && s[4] == s[0]
+    });
+    assert!(ping_pong, "ping-pong: a b c b: {seen:?}");
 
     run.press(button::A);
     assert_eq!(run.var("g_after_text"), 1);

@@ -1,7 +1,10 @@
 //! Actors that move themselves and hit things (phase 7, milestone 2): the wander, follow and
 //! patrol movement types, speeds, hit scripts and collision groups, projectiles launched and
 //! removed, removing actors, and patrolling enemies with gravity in a platformer. Runs under
-//! the real BIOS (skipped without it).
+//! the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (common::launch).
+
+mod common;
 
 use gc_core::button;
 use gc_studio::image::{Pens, encode_png};
@@ -102,17 +105,12 @@ struct Console {
 }
 
 impl Console {
-    fn launch(b: &Build) -> Option<Console> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+    /// Under the console's BIOS when its dumps are found, else the open BIOS (common::launch).
+    fn launch(b: &Build) -> Console {
+        let sys = common::launch(&b.rom, |_| {});
         let mut c = Console { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        c.frames(700);
-        c.sys.input_mut().set_stylus_pixel(30, 40);
-        c.frames(30);
-        c.sys.input_mut().stylus = None;
         c.frames(500);
-        Some(c)
+        c
     }
 
     /// Under the studio's open BIOS, which starts the game at once: never skipped.
@@ -172,7 +170,7 @@ fn patrol_walks_its_way_and_turns_back_at_the_edge() {
     let actors = r#""a_guard": { "name": "Guard", "sprite": "sp_box", "x": 100, "y": 20, "direction": "right", "solid": false,
                     "movement": { "type": "patrol", "speed": 2 } }"#;
     let b = compiled(&project("topdown", &open_rows(), (20, 140), actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     // It has been walking since the game started: watch it go back and forth for 300 frames.
     let (mut lo, mut hi, mut path, mut turns) = (255u8, 0u8, 0u32, 0);
     let (mut x, mut dir) = (c.actor(1, X), c.actor(1, DIR));
@@ -202,7 +200,7 @@ fn patrol_turns_at_walls() {
     let actors = r#""a_guard": { "name": "Guard", "sprite": "sp_box", "x": 64, "y": 40, "direction": "left",
                     "movement": { "type": "patrol", "speed": 1 } }"#;
     let b = compiled(&project("topdown", &rows, (20, 140), actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let (mut lo, mut hi) = (255u8, 0u8);
     for _ in 0..300 {
         c.frames(1);
@@ -217,7 +215,7 @@ fn follow_walks_to_the_player_and_stops_touching_it() {
     let actors = r#""a_dog": { "name": "Dog", "sprite": "sp_box", "x": 150, "y": 20, "solid": false,
                   "movement": { "type": "follow", "speed": 1 } }"#;
     let b = compiled(&project("topdown", &open_rows(), (40, 100), actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     c.frames(200);
     let (px, py) = c.pos(0);
     let (dx, dy) = c.pos(1);
@@ -253,7 +251,7 @@ fn wander_moves_about_and_stays_out_of_walls() {
     let actors = r#""a_hen": { "name": "Hen", "sprite": "sp_box", "x": 72, "y": 64,
                   "movement": { "type": "wander", "speed": 1 } }"#;
     let b = compiled(&project("topdown", &rows, (20, 140), actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let mut seen = std::collections::HashSet::new();
     let mut walked = 0;
     for _ in 0..600 {
@@ -278,7 +276,7 @@ fn hit_scripts_run_once_as_a_touch_starts() {
       "a_crate": { "name": "Crate", "sprite": "sp_box", "x": 120, "y": 120,
                    "scripts": { "hit": [{ "id": "e_h2", "type": "var.add", "var": "v_ouch", "value": 1 }] } }"#;
     let b = compiled(&project("topdown", &open_rows(), (100, 40), actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     // The ghost goes back and forth through the player: one hit each time a touch starts (the
     // hitboxes overlap or meet), however long it lasts.
     let touching = |c: &Console| c.actor(1, X).abs_diff(c.actor(0, X)) <= 8;
@@ -339,7 +337,7 @@ fn projectiles_fly_hit_and_are_removed() {
         { "id": "e_w", "type": "input.wait", "buttons": ["b"] },
         { "id": "e_f", "type": "actor.launch", "actor": "$player", "sprite": "sp_bullet", "speed": 2, "group": "1" } ] }] }"#;
     let b = compiled(&project("topdown", &rows, (20, 100), actors, fire));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     // Slot 3 is the first free one: after the player, the target and the ghost.
     assert!(!c.active(3));
     c.hold(button::B, 2);
@@ -397,16 +395,19 @@ fn the_player_is_hit_by_enemy_bullets_and_lifetimes_end() {
                       { "id": "e_s", "type": "actor.launch", "actor": "$self", "sprite": "sp_bullet", "speed": 1, "group": "3", "lifetime": 10 } ] } }"#;
     let hit = r#", "playerHitBy": ["2"], "scripts": { "playerHit": [{ "id": "e_p", "type": "var.add", "var": "v_ouch", "value": 1 }] }"#;
     let b = compiled(&project("topdown", &open_rows(), (40, 60), actors, hit));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     let n0 = c.var("v_ouch");
     assert!(n0 >= 2, "the turret has been firing since the game started: {n0}");
     c.frames(400);
     let n = c.var("v_ouch") - n0;
     assert!((9..=11).contains(&n), "a bullet every 40 ticks hit the player: {n} in 400 frames");
     // C: the short-lived one is gone within its lifetime, a few pixels from where it started.
-    c.hold(button::C, 2);
+    // Counted from the press, so none of its life passes uncounted while C is held (the
+    // script waits for C once, so holding it on does nothing more).
     let short = |c: &Console| (3..16).find(|&i| c.active(i) && c.actor(i, Y) > 120);
+    c.sys.input_mut().buttons = button::C;
     let alive = count(&mut c, 30, |c| short(c).is_some());
+    c.sys.input_mut().buttons = 0;
     assert!((8..=12).contains(&alive), "lived about 10 ticks: {alive}");
 }
 
@@ -421,7 +422,7 @@ fn platformer_enemies_fall_and_patrol_their_platform() {
                   "movement": { "type": "patrol", "speed": 1 } },
       "a_bat": { "name": "Bat", "sprite": "sp_box", "x": 150, "y": 20, "solid": false } "#;
     let b = compiled(&project("platformer", &rows, (20, 144), actors, ""));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     c.frames(60);
     assert_eq!((c.actor(1, Y), c.actor(1, GROUND)), (88, 1), "fell onto the platform");
     assert!(matches!(c.actor(1, DIR), 2 | 3), "facing across");
@@ -444,7 +445,7 @@ fn set_speed_changes_the_player_and_scripted_walks() {
                                           { "id": "e_d", "type": "var.set", "var": "v_hits", "value": 1 }] } }"#;
     let fast = r#", "scripts": { "init": [{ "id": "e_s", "type": "actor.set_speed", "actor": "$player", "speed": 2 }] }"#;
     let b = compiled(&project("topdown", &open_rows(), (20, 100), actors, fast));
-    let Some(mut c) = Console::launch(&b) else { return };
+    let mut c = Console::launch(&b);
     // 160 pixels at 4 a tick: there in about 40 ticks, long before.
     assert_eq!(c.var("v_hits"), 1, "the runner got there");
     assert_eq!(c.pos(1), (180, 20));
