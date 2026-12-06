@@ -514,9 +514,15 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   so the kick wins), cuts a note short where the next begins, moves notes below the chip's
   range up by octaves, makes notes shorter than a row a row long, names drums by General
   MIDI's map (kick, snare, hat, tom, crash, perc, each a noise instrument at its own pitch)
-  and rounds the length up to a bar. The window lists what changes, live as the picks
-  change: the tempo, tempo changes ignored, a meter other than 4/4, chords cut, drum hits
-  left out, notes moved, notes made longer. **Export MIDI...** (in each music or effect)
+  and rounds the length up to a bar. **Quantise to** puts starts and ends on sixteenths (a
+  row), eighths or beats (`Options::grid`); the **drum map** lists each General MIDI drum the
+  Noise source plays (its name and hits) and what it becomes, any of the noise instruments or
+  Left out (`Options::drum`). **Into** makes new music or puts the tune in music that's there
+  (`midi::merge`): replacing the channels picked, or after the end, the other channels kept;
+  instruments it lacks are added, its own keep their sound, and it keeps its speed, meter
+  and key (listed when they differ); one undo step. The window lists what changes, live as
+  the choices change: the tempo, tempo changes ignored, a meter the editor doesn't offer,
+  chords cut, drum hits at once or left out by the map, notes moved, notes made longer. **Export MIDI...** (in each music or effect)
   writes a format 1 file, 96 ticks a beat at the tune's tempo, a track a channel (Noise on
   channel 10, drums by their instrument's name), which imports back row for row.
 - **Export** writes the cart to `build/<cart name>.tgc` in the project folder, as
@@ -690,9 +696,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   loops the same rows, and F4 Shift-clicked off leaves the cursor's bar to loop;
   the piano's A4 is written at the cursor; and Preview plays C4 D4 E4 F4 G4 on the first tone
   channel and C3 G2 F2 G2 on the second. MIDI: the clean-room test file opens the import
-  window with its tracks picked and all seven changes listed; picking nothing for Tone 2
+  window with its tracks picked and every change listed; picking nothing for Tone 2
   takes the bass's change away and picking it again brings it back; Import makes music that
-  builds; text says it isn't a MIDI file. + Sound with Explosion makes a noise-channel effect
+  builds; imported again into that music after its end, on beats, the hi-hat left out, it
+  lists what changes, doubles the rows, puts the notes on beats and plays no hat (one undo
+  step); text says it isn't a MIDI file. + Sound with Explosion makes a noise-channel effect
   that opens in the piano roll, with no Score tab. A MIDI keyboard (its messages sent by
   the test; tests open no device): A4 held sounds, C5 over it sounds instead, letting C5 go
   goes back to A4, letting A4 go is silence; writing quarters, C4 D4 E4 are written with C0

@@ -27,8 +27,12 @@ number to preview from that row, or to insert or delete a row.
 **From a MIDI file...** in the New music window imports a tune from a MIDI file. Choose which
 of its tracks each channel plays (two tunes for the tone channels, drums for Noise); the
 window lists what will change to fit the console, such as chords cut to their top note or a
-tempo rounded to the nearest the console can play. **Export MIDI...** saves any music or
-sound effect as a MIDI file for other music programs.
+tempo rounded to the nearest the console can play. **Quantise to** tidies the timing: notes
+start and end on the nearest sixteenth, eighth or beat. The drum list says what each of the
+file's drums becomes (kick, snare, hat, crash, tom, perc), or leave one out. **Into** puts the
+tune in music you already have instead of new music: it can replace the channels you picked,
+or go on after the end. **Export MIDI...** saves any music or sound effect as a MIDI file for
+other music programs.
 
 **Ticks per row** sets the speed; the editor shows it in beats a minute too. Tick **Loop** to
 play the tune round and round. **Meter** says how the rows make beats and bars (4/4, 3/4, 6/8

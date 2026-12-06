@@ -1272,6 +1272,40 @@ fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
         panic!("it builds: {:?}", f.errors);
     }
 
+    // Again, into that music after its end, on beats, with the hi-hat left out.
+    h.state_mut().import_midi("clean-room.mid", include_bytes!("../testdata/clean-room.mid"));
+    h.run();
+    h.get_by_label("Into").click();
+    h.run();
+    h.get_all_by_label("clean-room").last().expect("in the list").click();
+    h.run();
+    h.get_by_label("After the end").click();
+    h.run();
+    h.get_by_label("Quantise to").click();
+    h.run();
+    h.get_by_label("Beats (4 rows)").click();
+    h.run();
+    h.get_by_label("Closed Hi-Hat (42), 1 hit").click();
+    h.run();
+    h.get_by_label("Left out").click();
+    h.run();
+    shot(&mut h, "midi-into");
+    for change in ["1 drum hit left out (the drum map leaves them out)", "shorter than a beat made a beat long", "The music's own instruments play the notes for"] {
+        assert!(h.query_by_label_contains(change).is_some(), "listed: {change}");
+    }
+    h.get_by_label("Import").click();
+    h.run();
+    let v = file(&h, &id);
+    let c = music::channels(&v);
+    assert!(c.iter().all(|ch| ch.len() == 32), "after the end: twice as long");
+    assert_eq!(c[0][..5], ["C5 lead", "-", "-", "-", "G5"], "what was there stays");
+    let notes: Vec<(usize, u8)> = gc_editor::roll::notes(&c[0]).iter().filter(|n| n.start >= 16).map(|n| (n.start, n.midi)).collect();
+    assert_eq!(notes, [(16, 72), (20, 79), (24, 74), (28, 77)], "on the beats");
+    assert_eq!(gc_editor::roll::notes(&c[2]).iter().filter(|n| n.start >= 16).map(|n| n.inst.clone().unwrap()).collect::<Vec<_>>(), ["kick", "snare"], "no hat");
+    h.get_by_label("Undo").click();
+    h.run();
+    assert_eq!(music::channels(&file(&h, &id))[0].len(), 16, "one undo step");
+
     h.state_mut().import_midi("notes.txt", b"just some text");
     h.run();
     assert_eq!(h.state().note(), "Couldn't import notes.txt: it isn't a MIDI file.");

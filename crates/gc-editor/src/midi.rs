@@ -2,10 +2,12 @@
 //! note; SMPTE time isn't taken), with running status and note-ons of velocity 0 as
 //! note-offs. Importing picks up to two melodic sources (a track's notes on one MIDI
 //! channel) for Tone 1 and 2 and one for Noise (General MIDI drums by name: kick, snare, hat,
-//! tom, crash, perc), quantises them to rows (4 a beat), takes the ticks a row nearest the
+//! tom, crash, perc, or as the drum map says), quantises them to rows (4 a beat) or a coarser
+//! grid, takes the ticks a row nearest the
 //! file's tempo, and lists what it changed: the tempo, chords cut to their highest note (drum
 //! hits to the lowest, so the kick wins), notes moved by octaves into the chip's range, notes
-//! shorter than a row made a row long. Exporting writes the rows back: a track a channel,
+//! shorter than a row made a row long. `merge` puts an import into music that's there.
+//! Exporting writes the rows back: a track a channel,
 //! drums by their instrument's name.
 
 use serde_json::{Value, json};
@@ -239,17 +241,88 @@ pub fn default_pick(src: &[Source]) -> Pick {
     Pick { tone1: two.first().copied(), tone2: two.get(1).copied(), noise: (0..src.len()).find(|&k| src[k].drums()) }
 }
 
-/// A General MIDI drum as the noise instrument it becomes, and the note played.
-fn drum(key: u8) -> (&'static str, u8) {
+/// The noise instruments General MIDI's drums become, and the note each plays.
+pub const DRUMS: [(&str, u8); 6] = [("kick", 36), ("snare", 69), ("hat", 96), ("crash", 93), ("tom", 52), ("perc", 72)];
+
+/// The noise instrument a General MIDI drum becomes unless the drum map says otherwise.
+pub fn default_drum(key: u8) -> &'static str {
     match key {
-        35 | 36 => ("kick", 36),
-        37..=40 => ("snare", 69),
-        42 | 44 | 46 => ("hat", 96),
-        49 | 52 | 55 | 57 => ("crash", 93),
-        41 | 43 | 45 | 47 | 48 | 50 => ("tom", 52),
-        _ => ("perc", 72),
+        35 | 36 => "kick",
+        37..=40 => "snare",
+        42 | 44 | 46 => "hat",
+        49 | 52 | 55 | 57 => "crash",
+        41 | 43 | 45 | 47 | 48 | 50 => "tom",
+        _ => "perc",
     }
 }
+
+/// The note the noise instrument `name` plays (one of `DRUMS`, else perc's).
+fn drum_pitch(name: &str) -> u8 {
+    DRUMS.iter().find(|d| d.0 == name).map_or(72, |d| d.1)
+}
+
+/// General MIDI's name for a drum key (35 to 81), for the drum map.
+pub fn gm_drum_name(key: u8) -> String {
+    const NAMES: [&str; 47] = [
+        "Acoustic Bass Drum", "Bass Drum 1", "Side Stick", "Acoustic Snare", "Hand Clap", "Electric Snare", "Low Floor Tom", "Closed Hi-Hat", "High Floor Tom", "Pedal Hi-Hat",
+        "Low Tom", "Open Hi-Hat", "Low-Mid Tom", "Hi-Mid Tom", "Crash Cymbal 1", "High Tom", "Ride Cymbal 1", "Chinese Cymbal", "Ride Bell", "Tambourine", "Splash Cymbal",
+        "Cowbell", "Crash Cymbal 2", "Vibraslap", "Ride Cymbal 2", "Hi Bongo", "Low Bongo", "Mute Hi Conga", "Open Hi Conga", "Low Conga", "High Timbale", "Low Timbale",
+        "High Agogo", "Low Agogo", "Cabasa", "Maracas", "Short Whistle", "Long Whistle", "Short Guiro", "Long Guiro", "Claves", "Hi Wood Block", "Low Wood Block", "Mute Cuica",
+        "Open Cuica", "Mute Triangle", "Open Triangle",
+    ];
+    match key.checked_sub(35).and_then(|k| NAMES.get(k as usize)) {
+        Some(n) => format!("{n} ({key})"),
+        None => format!("Drum {key}"),
+    }
+}
+
+/// The drum keys a source plays, lowest first, and how many hits each.
+pub fn drum_keys(src: &Source) -> Vec<(u8, usize)> {
+    let mut out: Vec<(u8, usize)> = vec![];
+    for n in &src.notes {
+        match out.iter_mut().find(|k| k.0 == n.key) {
+            Some(k) => k.1 += 1,
+            None => out.push((n.key, 1)),
+        }
+    }
+    out.sort();
+    out
+}
+
+/// How to import: the grid notes are put on, and the drum map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    /// Rows a note's start and end are rounded to: 1 (sixteenths), 2 (eighths) or 4 (beats).
+    pub grid: usize,
+    /// The drum map: a General MIDI drum key and the noise instrument it becomes (None: left
+    /// out). Keys not listed take `default_drum`.
+    pub drums: Vec<(u8, Option<String>)>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { grid: 1, drums: vec![] }
+    }
+}
+
+impl Options {
+    /// What drum `key` becomes: an instrument, or None if it's left out.
+    pub fn drum(&self, key: u8) -> Option<String> {
+        match self.drums.iter().find(|d| d.0 == key) {
+            Some((_, d)) => d.clone(),
+            None => Some(default_drum(key).to_owned()),
+        }
+    }
+
+    /// Make drum `key` become `to` (None: left out).
+    pub fn set_drum(&mut self, key: u8, to: Option<String>) {
+        self.drums.retain(|d| d.0 != key);
+        self.drums.push((key, to));
+    }
+}
+
+/// The grids notes can be quantised to: rows, and a name.
+pub const GRIDS: [(usize, &str); 3] = [(1, "Sixteenths (a row)"), (2, "Eighths (2 rows)"), (4, "Beats (4 rows)")];
 
 /// The noise instrument named `name` as a General MIDI drum.
 fn drum_key(name: &str) -> u8 {
@@ -284,6 +357,8 @@ pub struct Import {
     /// The file's first time signature, if the editor offers it; its first key signature.
     pub meter: Option<crate::score::Meter>,
     pub key: i32,
+    /// The channels a source was picked for (Tone 1, Tone 2, Noise).
+    pub picked: [bool; 3],
     pub changes: Vec<String>,
 }
 
@@ -303,8 +378,13 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
-/// Make music from the sources picked.
+/// Make music from the sources picked, as the options say by default.
 pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
+    import_with(smf, src, pick, &Options::default())
+}
+
+/// Make music from the sources picked: notes on the options' grid, drums by its drum map.
+pub fn import_with(smf: &Smf, src: &[Source], pick: Pick, opts: &Options) -> Import {
     let mut changes = vec![];
     // The tempo: whole ticks (1/60 s) a row, at 4 rows a beat.
     let tempo = smf.tempos.first().map_or(500_000, |t| t.1);
@@ -342,9 +422,10 @@ pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
         changes.push("The key changes in the file; the score keeps the first.".into());
     }
     let per_row = smf.division as f64 / 4.0;
-    let row = |t: u64| (t as f64 / per_row).round() as usize;
+    let grid = opts.grid.max(1);
+    let row = |t: u64| (t as f64 / per_row / grid as f64).round() as usize * grid;
     let (lo, hi) = chip_range();
-    let (mut chords, mut short_notes, mut moved, mut hits) = (0, 0, 0, 0);
+    let (mut chords, mut short_notes, mut moved, mut hits, mut left_out) = (0, 0, 0, 0, 0);
     let mut tracks: Vec<Vec<Note>> = vec![];
     let picks = [(pick.tone1, "lead"), (pick.tone2, "bass"), (pick.noise, "")];
     let used = picks.iter().rposition(|p| p.0.is_some()).map_or(0, |k| k + 1);
@@ -357,6 +438,12 @@ pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
         let drums = noise && s.drums();
         // One note a row: the highest (for drums the lowest key, so the kick wins).
         let mut ns: Vec<(usize, usize, u8)> = s.notes.iter().map(|n| (row(n.start), row(n.end), n.key)).collect();
+        if drums {
+            // The drums the drum map leaves out.
+            let before = ns.len();
+            ns.retain(|n| opts.drum(n.2).is_some());
+            left_out += before - ns.len();
+        }
         ns.sort_by_key(|&(r, _, k)| (r, if drums { k as i32 } else { -(k as i32) }));
         let before = ns.len();
         ns.dedup_by_key(|n| n.0);
@@ -369,15 +456,15 @@ pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
         for (k, &(start, end, key)) in ns.iter().enumerate() {
             let mut len = end.saturating_sub(start);
             if len == 0 {
-                len = 1;
+                len = grid;
                 short_notes += 1;
             }
             if let Some(&(next, _, _)) = ns.get(k + 1) {
                 len = len.min(next - start);
             }
             let (midi, inst) = if drums {
-                let (name, m) = drum(key);
-                (m, name.to_owned())
+                let name = opts.drum(key).unwrap_or_default();
+                (drum_pitch(&name), name)
             } else {
                 let mut m = key;
                 if !(lo..=hi).contains(&m) {
@@ -404,8 +491,17 @@ pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
     if moved > 0 {
         changes.push(format!("{} moved by octaves into the sound chip's range ({} and up).", plural(moved, "note", "notes"), note_name(lo)));
     }
+    if left_out > 0 {
+        changes.push(format!("{} left out (the drum map leaves them out).", plural(left_out, "drum hit", "drum hits")));
+    }
     if short_notes > 0 {
-        changes.push(format!("{} shorter than a row made a row long.", plural(short_notes, "note", "notes")));
+        let unit = match grid {
+            1 => "a row",
+            2 => "an eighth",
+            4 => "a beat",
+            _ => "a step",
+        };
+        changes.push(format!("{} shorter than {unit} made {unit} long.", plural(short_notes, "note", "notes")));
     }
     let end = tracks.iter().flatten().map(Note::end).max().unwrap_or(0);
     let total = end.div_ceil(16).max(1) * 16;
@@ -428,7 +524,8 @@ pub fn import(smf: &Smf, src: &[Source], pick: Pick) -> Import {
         };
         instruments.insert(i, v);
     }
-    Import { ticks_per_row: ticks, channels, instruments: Value::Object(instruments), meter, key, changes }
+    let picked = [pick.tone1.is_some(), pick.tone2.is_some(), pick.noise.is_some()];
+    Import { ticks_per_row: ticks, channels, instruments: Value::Object(instruments), meter, key, picked, changes }
 }
 
 /// A number with one decimal, if it has one.
@@ -456,6 +553,66 @@ pub fn music_file(id: &str, name: &str, i: &Import) -> Value {
         v["key"] = i.key.into();
     }
     v
+}
+
+/// Where an import goes in music that's already there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The channels picked lose their notes and take the file's.
+    Replace,
+    /// The file's notes go after the end of the music, on the channels picked.
+    After,
+}
+
+/// Put an import into music `v`: the channels it picked take its notes (replacing theirs, or
+/// after the end of the music), the others keep theirs; instruments it uses that the music
+/// doesn't have are added (one the music has keeps its sound). The music keeps its speed,
+/// meter and key. Gives the new file and what changes besides the import's own.
+pub fn merge(v: &Value, i: &Import, place: Place) -> (Value, Vec<String>) {
+    let mut chans = music::channels(v);
+    while chans.len() < i.channels.len() {
+        chans.push(vec![]);
+    }
+    let len = chans.iter().map(Vec::len).max().unwrap_or(0);
+    let start = match place {
+        Place::Replace => 0,
+        Place::After => len,
+    };
+    let mut notes: Vec<Vec<Note>> = chans.iter().map(|c| roll::notes(c)).collect();
+    let mut file_len = 0;
+    for (c, rows) in i.channels.iter().enumerate() {
+        if !i.picked[c] {
+            continue;
+        }
+        file_len = file_len.max(rows.len());
+        let new = roll::notes(rows).into_iter().map(|n| Note { start: n.start + start, ..n });
+        match place {
+            Place::Replace => notes[c] = new.collect(),
+            Place::After => notes[c].extend(new),
+        }
+    }
+    let total = (start + file_len).max(len);
+    let mut w = v.clone();
+    music::set_channels(&mut w, notes.iter().map(|n| roll::rows(n, total)).collect());
+    if let (Some(have), Some(add)) = (w["instruments"].as_object_mut(), i.instruments.as_object()) {
+        for (k, inst) in add {
+            have.entry(k.clone()).or_insert_with(|| inst.clone());
+        }
+    }
+    let mut changes = vec![];
+    let ticks = v["ticksPerRow"].as_u64().unwrap_or(6);
+    if ticks != i.ticks_per_row as u64 {
+        changes.push(format!("The music keeps its speed ({ticks} ticks a row; the file's is {}).", i.ticks_per_row));
+    }
+    if i.meter.unwrap_or_default() != crate::score::Meter::of(v) || i.key != crate::score::key_of(v) {
+        changes.push("The music keeps its meter and key.".to_owned());
+    }
+    let kept: Vec<&String> = i.instruments.as_object().into_iter().flat_map(|o| o.keys()).filter(|k| v["instruments"].get(k.as_str()).is_some()).collect();
+    if !kept.is_empty() {
+        let names: Vec<&str> = kept.iter().map(|k| k.as_str()).collect();
+        changes.push(format!("The music's own {} the notes for {}.", if names.len() == 1 { "instrument plays" } else { "instruments play" }, names.join(", ")));
+    }
+    (w, changes)
 }
 
 fn put_varlen(out: &mut Vec<u8>, mut v: u64) {
@@ -671,6 +828,63 @@ mod tests {
                 assert_eq!(i.channels[c], want, "{} channel {c}", v["name"]);
             }
         }
+    }
+
+    /// Quantised to beats, the melody's notes start and end on beats (D5, a 64th, made a beat
+    /// long); with the drum map leaving the kick out and the hat a crash, the hat that came
+    /// with the kick plays, as a crash, and what was left out is listed.
+    #[test]
+    fn the_grid_and_the_drum_map() {
+        let smf = read(&clean_room_file()).unwrap();
+        let src = sources(&smf);
+        let mut opts = Options { grid: 4, ..Default::default() };
+        let i = import_with(&smf, &src, Pick { tone1: Some(0), tone2: None, noise: None }, &opts);
+        let starts: Vec<(usize, usize, u8)> = roll::notes(&i.channels[0]).iter().map(|n| (n.start, n.len, n.midi)).collect();
+        assert_eq!(starts, [(0, 4, 72), (4, 4, 79), (8, 4, 74), (12, 4, 77)]);
+        assert!(i.changes.contains(&"1 note shorter than a beat made a beat long.".to_owned()), "{:?}", i.changes);
+
+        assert_eq!(drum_keys(&src[2]), [(36, 1), (38, 1), (42, 1)]);
+        assert_eq!(gm_drum_name(42), "Closed Hi-Hat (42)");
+        assert_eq!(opts.drum(42).as_deref(), Some("hat"), "by default");
+        opts.set_drum(36, None);
+        opts.set_drum(42, Some("crash".into()));
+        let i = import_with(&smf, &src, Pick { tone1: None, tone2: None, noise: Some(2) }, &opts);
+        assert_eq!(i.channels[2][0], format!("{} crash", note_name(93)));
+        assert!(i.changes.contains(&"1 drum hit left out (the drum map leaves them out).".to_owned()), "{:?}", i.changes);
+        assert!(!i.changes.iter().any(|c| c.contains("at the same time")), "the kick no longer drowns the hat");
+        assert!(i.instruments.get("crash").is_some() && i.instruments.get("kick").is_none());
+    }
+
+    /// Into music that's there: replacing Tone 1 keeps Tone 2's notes; after the end, Tone 1's
+    /// notes stay and the file's follow them, every channel as long; the music keeps its
+    /// speed and its own lead, and the bass it hadn't is added. It builds.
+    #[test]
+    fn imports_go_into_music_that_is_there() {
+        let smf = read(&clean_room_file()).unwrap();
+        let src = sources(&smf);
+        let (p, mu) = music::add_music(&blank_project("T"), "Theme");
+        let mut v = music::find(&p, &mu).unwrap().value;
+        v["instruments"].as_object_mut().unwrap().remove("bass");
+        v["ticksPerRow"] = 6.into();
+        let before = music::channels(&v);
+        let i = import(&smf, &src, Pick { tone1: Some(0), tone2: None, noise: None });
+        let (w, changes) = merge(&v, &i, Place::Replace);
+        assert_eq!(music::channels(&w)[0], i.channels[0]);
+        assert_eq!(roll::notes(&music::channels(&w)[1]), roll::notes(&before[1]), "Tone 2 keeps its notes");
+        assert_eq!(changes[..2], ["The music keeps its speed (6 ticks a row; the file's is 8).", "The music keeps its meter and key."]);
+        assert!(changes.iter().any(|c| c == "The music's own instrument plays the notes for lead."), "{changes:?}");
+
+        let i = import(&smf, &src, Pick { tone1: Some(0), tone2: Some(1), noise: None });
+        let (w, _) = merge(&v, &i, Place::After);
+        let c = music::channels(&w);
+        let len = before[0].len();
+        assert_eq!(roll::notes(&c[0][..len].to_vec()), roll::notes(&before[0]), "what was there stays");
+        assert_eq!(c[0][len], "C5 lead");
+        assert!(c.iter().all(|ch| ch.len() == len + 16), "every channel as long");
+        assert!(w["instruments"].get("bass").is_some(), "the bass added");
+        let q = music::update(&p, &mu, |x| *x = w.clone());
+        let pq = crate::preview::preview_project(&q, &mu, 0).unwrap();
+        gc_studio::build(&pq.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     }
 
     #[test]
