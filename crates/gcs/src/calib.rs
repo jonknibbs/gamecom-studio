@@ -78,33 +78,24 @@ mod tests {
         assert_eq!(loc.header.name_str(), "CALIB");
     }
 
-    /// Frames until every row is measured: launch (~950) plus 14 measurements of 1-2 s
-    /// (4-5 s for vblank), with margin.
-    const FRAMES: u64 = 3600;
+    /// Frames after the launch until every row is measured: 14 measurements of 1-2 s (4-5 s
+    /// for vblank), with margin.
+    const FRAMES: u64 = 2650;
 
-    fn run(dma_timing: bool) -> Option<Vec<u32>> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let bios = gc_core::Bios::find_in_dir(&dir).ok()?;
-        let mut sys = gc_core::System::new(bios);
-        sys.set_dma_timing(dma_timing);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&rom()).unwrap());
-        while sys.frame() < FRAMES {
-            let f = sys.frame();
-            sys.input_mut().stylus = None;
-            if (700..730).contains(&f) {
-                sys.input_mut().set_stylus_pixel(30, 40);
-            }
+    /// Launch (crate::test_boot::launch: the console's BIOS when its dumps are found, else
+    /// the open one) and read the results.
+    fn run(dma_timing: bool) -> Vec<u32> {
+        let mut sys = crate::test_boot::launch(&rom(), |sys| sys.set_dma_timing(dma_timing));
+        for _ in 0..FRAMES {
             sys.run_frame();
         }
         let read = |a: u16| sys.peek(a) as u32;
-        Some(
-            (0..ROWS.len() as u16)
-                .map(|i| {
-                    let a = RESULTS + 4 * i;
-                    read(a) << 24 | read(a + 1) << 16 | read(a + 2) << 8 | read(a + 3)
-                })
-                .collect(),
-        )
+        (0..ROWS.len() as u16)
+            .map(|i| {
+                let a = RESULTS + 4 * i;
+                read(a) << 24 | read(a + 1) << 16 | read(a + 2) << 8 | read(a + 3)
+            })
+            .collect()
     }
 
     /// The emulator's own numbers: the timer and vblank rows follow from its clock model
@@ -116,10 +107,6 @@ mod tests {
             let timed = s.spawn(|| run(true));
             (run(false), timed.join().unwrap())
         });
-        let (Some(instant), Some(timed)) = (instant, timed) else {
-            eprintln!("skipped: no BIOS");
-            return;
-        };
         for (i, label) in ROWS.iter().enumerate() {
             println!("{label:22} {:>8} {:>8}", instant[i], timed[i]);
         }

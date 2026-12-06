@@ -4,13 +4,12 @@
 //! calibration ROM times itself by the BIOS clock's seconds, which tick at other moments under
 //! each BIOS, so it is only run.
 
+#[path = "../../gc-studio/tests/boot/mod.rs"]
+mod boot;
+
+use boot::{open_bios, real_bios};
 use gc_core::memory::BankSource;
 use gc_core::{Bios, Cart, System, button};
-
-fn open_bios() -> Bios {
-    let img = gc_studio::bios::images();
-    Bios::from_bytes(&img.internal, &img.kernel).unwrap()
-}
 
 fn starfall() -> Vec<u8> {
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/asm/starfall");
@@ -60,7 +59,7 @@ fn play(sys: &mut System) -> Vec<Vec<u8>> {
 #[test]
 fn hand_written_roms_run_the_same_under_the_open_bios() {
     let roms = [("hello", gcs::hello::rom()), ("calib", gcs::calib::rom()), ("demo", gcs::demo::rom()), ("starfall", starfall())];
-    let real = gc_core::bios::default_rom_dir().and_then(|d| Bios::find_in_dir(&d).ok());
+    let real = real_bios();
     for (name, rom) in &roms {
         let mut o = to_run(open_bios(), rom);
         if let Some(real) = real.as_ref().filter(|_| *name != "calib") {

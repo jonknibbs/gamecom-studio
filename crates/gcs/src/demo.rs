@@ -288,23 +288,16 @@ mod tests {
     }
 
     impl Run {
-        /// Boot the BIOS, launch the demo from the menu and run until it is drawing.
-        fn start() -> Option<Run> {
+        /// Boot the BIOS, launch the demo (crate::test_boot::launch) and run until it is
+        /// drawing.
+        fn start() -> Run {
             Run::start_with(&rom())
         }
 
-        fn start_with(cart: &[u8]) -> Option<Run> {
-            let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-            let bios = gc_core::Bios::find_in_dir(&dir).ok()?;
-            let mut sys = gc_core::System::new(bios);
-            sys.insert_cart(0, gc_core::Cart::from_bytes(cart).unwrap());
-            let mut run = Run { sys };
-            run.frames(700, 0);
-            run.sys.input_mut().set_stylus_pixel(30, 40);
-            run.frames(30, 0);
-            run.sys.input_mut().stylus = None;
+        fn start_with(cart: &[u8]) -> Run {
+            let mut run = Run { sys: crate::test_boot::launch(cart, |_| {}) };
             run.frames(400, 0);
-            Some(run)
+            run
         }
 
         fn frames(&mut self, n: u64, buttons: u16) {
@@ -408,7 +401,7 @@ mod tests {
 
     #[test]
     fn draws_the_room_and_actors() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         assert_eq!(run.scene(), ROOM_BANK);
         assert_eq!(run.pos(0), (40, 80));
         assert_eq!(run.pos(1), (140, 60));
@@ -417,7 +410,7 @@ mod tests {
 
     #[test]
     fn the_hero_walks_animates_and_faces_the_way_it_goes() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         // 60 frames at 59.73 Hz is about 61 ticks of the 60.3 Hz tick.
         let mut seen = std::collections::BTreeSet::new();
         for _ in 0..60 {
@@ -441,7 +434,7 @@ mod tests {
 
     #[test]
     fn walls_and_the_old_man_block_the_hero() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         run.frames(120, button::UP);
         assert_eq!(run.pos(0).1, 8, "stopped by the top wall (row 0 of cells)");
         run.frames(120, button::LEFT);
@@ -458,7 +451,7 @@ mod tests {
 
     #[test]
     fn the_door_leads_to_the_garden_and_back() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         run.frames(5, button::DOWN); // from y = 80 to the doorway's rows (y 77-82 is inside 64-95)
         run.walk_until_scene(button::RIGHT, GARDEN_BANK);
         assert_eq!(run.scene(), GARDEN_BANK, "through the door");
@@ -476,7 +469,7 @@ mod tests {
 
     #[test]
     fn vm_ops_compute() {
-        let Some(mut run) = Run::start_with(&vmtest_rom()) else { return };
+        let mut run = Run::start_with(&vmtest_rom());
         run.frames(60, 0);
         assert_eq!(run.var(15), 0xBEEF, "the script ran to the end");
         let v: Vec<u16> = (0..15).map(|n| run.var(n)).collect();
@@ -512,7 +505,7 @@ mod tests {
 
     #[test]
     fn talking_to_the_old_man_runs_his_script() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         walk_up_to_the_old_man(&mut run);
         run.press(button::A);
         assert_ne!(run.sys.peek(label("lock")), 0, "the script locks the player");
@@ -560,7 +553,7 @@ mod tests {
 
     #[test]
     fn saying_no_leaves_the_old_man_where_he_is() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         walk_up_to_the_old_man(&mut run);
         run.press(button::A);
         run.press(button::A);
@@ -581,7 +574,7 @@ mod tests {
 
     #[test]
     fn text_is_cut_to_three_lines_of_31_and_mapped_to_the_font() {
-        let Some(mut run) = Run::start_with(&vmtest_rom()) else { return };
+        let mut run = Run::start_with(&vmtest_rom());
         run.frames(60, 0);
         // The hero stands half under the box (drawn at y 100-115; the box starts at 108):
         // the screen checks cover the box over him, and redrawing him once it closes.
@@ -602,7 +595,7 @@ mod tests {
     /// Phase 3's "done when": walk, talk to the NPC, change room.
     #[test]
     fn phase3_demo_walk_talk_change_room() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         run.check_screen();
         walk_up_to_the_old_man(&mut run);
         run.press(button::A);
@@ -626,7 +619,7 @@ mod tests {
 
     #[test]
     fn the_room_script_moves_the_old_man_on_the_third_visit() {
-        let Some(mut run) = Run::start() else { return };
+        let mut run = Run::start();
         assert_eq!(run.var(1), 1, "first visit");
         run.frames(5, button::DOWN);
         for visit in 2..=3 {
@@ -719,11 +712,12 @@ mod studio_example {
         }
     }
 
-    fn boot(cart: &[u8]) -> Option<gc_core::System> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
+    /// Power on with `cart` in slot 1, on the BIOS crate::test_boot picks (the console's or
+    /// the open one), and nothing run yet.
+    fn boot(cart: &[u8]) -> gc_core::System {
+        let mut sys = gc_core::System::new(crate::test_boot::bios().0);
         sys.insert_cart(0, gc_core::Cart::from_bytes(cart).unwrap());
-        Some(sys)
+        sys
     }
 
     /// The address of a variable in the build's map.
@@ -749,7 +743,7 @@ mod studio_example {
         let b = compiled();
         assert!(b.warnings.is_empty(), "{:?}", b.warnings);
         gc_pack::verify(&b.rom).unwrap();
-        let (Some(mut studio), Some(mut demo)) = (boot(&b.rom), boot(&rom())) else { return };
+        let (mut studio, mut demo) = (boot(&b.rom), boot(&rom()));
         type Step = (u64, u16, Option<(u32, u32)>); // frames, buttons, tap
         let mut schedule: Vec<Step> = vec![(700, 0, None), (30, 0, Some((30, 40))), (400, 0, None)];
         let press = |s: &mut Vec<_>, b: u16| s.extend([(2, b, None), (4, 0, None)]);
@@ -814,10 +808,19 @@ mod studio_example {
     /// and y are read: as sheet coordinates (x is the DMA line), like everything else.
     #[test]
     fn the_cart_icon_shows_in_the_two_cart_chooser() {
+        // The chooser is the console's BIOS's, and the second cart a commercial one: this
+        // needs the dumps (it says so when it skips; GCS_REQUIRE_ROMS=1 fails instead).
         let b = compiled();
-        let Some(mut sys) = boot(&b.rom) else { return };
+        let Some(bios) = crate::test_boot::real_bios() else { return };
+        let mut sys = gc_core::System::new(bios);
+        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
         let dir = gc_core::bios::default_rom_dir().unwrap();
-        let Ok(other) = std::fs::read(dir.join("Lights Out (1997) (71-735).tgc")) else { return };
+        let other = std::fs::read(dir.join("Lights Out (1997) (71-735).tgc"));
+        let Ok(other) = other else {
+            assert!(std::env::var_os("GCS_REQUIRE_ROMS").is_none_or(|v| v != "1"), "GCS_REQUIRE_ROMS=1, but Lights Out isn't in {}", dir.display());
+            eprintln!("note: Lights Out isn't in {}; skipping the two-cart chooser", dir.display());
+            return;
+        };
         sys.insert_cart(1, gc_core::Cart::from_bytes(&other).unwrap());
         for f in 0..900 {
             if f == 700 {

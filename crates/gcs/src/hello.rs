@@ -100,24 +100,12 @@ mod tests {
         assert_eq!(gc_core::crc32::crc32(&rom), 0xAEC9_FDDA);
     }
 
-    /// Boot the real BIOS, tap the cartridge icon, and check the screen shows our image.
+    /// Boot the BIOS (the console's when its dumps are found, else the open one), launch the
+    /// cart, and check the screen shows our image.
     #[test]
     fn boots_in_emulator() {
-        let Some(dir) = gc_core::bios::default_rom_dir().filter(|d| d.is_dir()) else {
-            eprintln!("skipped: no ROM dir");
-            return;
-        };
-        let Ok(bios) = gc_core::Bios::find_in_dir(&dir) else {
-            eprintln!("skipped: no BIOS");
-            return;
-        };
-        let mut sys = gc_core::System::new(bios);
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&rom()).unwrap());
-        for frame in 0..1200 {
-            sys.input_mut().stylus = None;
-            if (700..730).contains(&frame) {
-                sys.input_mut().set_stylus_pixel(30, 40);
-            }
+        let mut sys = crate::test_boot::launch(&rom(), |_| {});
+        for _ in 0..470 {
             sys.run_frame();
         }
         let pal = gc_core::system::lcd_palette(sys.peek(gc_core::regs::LCDC));

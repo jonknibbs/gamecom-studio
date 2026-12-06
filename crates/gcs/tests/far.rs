@@ -1,7 +1,11 @@
-//! `farcall`, `farmap` and macros, run under the real BIOS (skipped without it).
+//! `farcall`, `farmap` and macros, run under the console's BIOS when its dumps are found,
+//! otherwise the open BIOS (boot::launch).
 //! Two routines sit at the same address, 6000, in banks $26 and $27: only a farcall that
 //! maps the right bank each time adds up to the right count. MMU3 must be back to the
 //! caller's bank after both, and `farmap` must map a table at 8000 through MMU4.
+
+#[path = "../../gc-studio/tests/boot/mod.rs"]
+mod boot;
 
 const SOURCE: &str = r#"
         .title "FARTEST"
@@ -69,16 +73,10 @@ fn farcall_farmap_and_macros_run() {
     let rom = gcs::build::cart(&out).unwrap();
     gc_pack::verify(&rom).unwrap();
 
-    let Some(dir) = gc_core::bios::default_rom_dir().filter(|d| d.is_dir()) else { return };
-    let Ok(bios) = gc_core::Bios::find_in_dir(&dir) else { return };
-    let mut sys = gc_core::System::new(bios);
-    sys.insert_cart(0, gc_core::Cart::from_bytes(&rom).unwrap());
-    let frames = |sys: &mut gc_core::System, n| (0..n).for_each(|_| _ = sys.run_frame());
-    frames(&mut sys, 700);
-    sys.input_mut().set_stylus_pixel(30, 40); // the cart's icon in the BIOS menu
-    frames(&mut sys, 30);
-    sys.input_mut().stylus = None;
-    frames(&mut sys, 400);
+    let mut sys = boot::launch(&rom, |_| {});
+    for _ in 0..400 {
+        sys.run_frame();
+    }
 
     let ram = |n: &str| sys.peek(sym(n).value as u16);
     assert_eq!(ram("done"), 1, "the cart didn't finish");

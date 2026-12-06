@@ -1,9 +1,13 @@
 //! The assembly guide's example game (`examples/asm/starfall`, `docs/assembly.md`):
-//! assembled with gc-asm, packed like `gcs asm` does, then played under the real BIOS
-//! (skipped without it). A bot catches stars, the score counts in BCD, the stars speed up,
+//! assembled with gc-asm, packed like `gcs asm` does, then played under the console's BIOS
+//! when its dumps are found, otherwise the open BIOS (boot::launch). A bot catches stars,
+//! the score counts in BCD, the stars speed up,
 //! misses cost lives with a noise, the best score is saved to battery RAM and comes back
 //! after a power cycle, and the touch screen steers the basket. Every frame checked is
 //! compared pixel for pixel with the sprites RAM says were drawn on the shown page.
+
+#[path = "../../gc-studio/tests/boot/mod.rs"]
+mod boot;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -51,22 +55,17 @@ struct Console {
 }
 
 impl Console {
-    /// Power on with `battery` in the battery RAM and launch the game from the BIOS menu.
-    fn start(battery: &[u8]) -> Option<Console> {
-        let dir = gc_core::bios::default_rom_dir().filter(|d| d.is_dir())?;
-        let mut sys = gc_core::System::new(gc_core::Bios::find_in_dir(&dir).ok()?);
+    /// Power on with `battery` in the battery RAM and launch the game (boot::launch).
+    fn start(battery: &[u8]) -> Console {
         let b = build();
-        sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+        let sys = boot::launch(&b.rom, |sys| {
+            for (a, &v) in BATTERY.zip(battery) {
+                sys.poke(a, v);
+            }
+        });
         let mut c = Console { sys, b };
-        c.frames(700, 0);
-        for (a, &v) in BATTERY.zip(battery) {
-            c.sys.poke(a, v);
-        }
-        c.sys.input_mut().set_stylus_pixel(30, 40);
-        c.frames(30, 0);
-        c.sys.input_mut().stylus = None;
         c.frames(400, 0);
-        Some(c)
+        c
     }
 
     fn frames(&mut self, n: u32, buttons: u16) {
@@ -167,10 +166,7 @@ const SGC: u16 = 0x40;
 
 #[test]
 fn plays_saves_and_loads_the_best_score() {
-    let Some(mut c) = Console::start(&[]) else {
-        eprintln!("skipped: no BIOS");
-        return;
-    };
+    let mut c = Console::start(&[]);
     assert_eq!(c.byte("state"), ST_TITLE);
     assert_eq!(c.basket_x(), 88);
     c.check_screen();
@@ -232,7 +228,7 @@ fn plays_saves_and_loads_the_best_score() {
     // A new game that doesn't beat it leaves it alone; a power cycle brings it back.
     c.press(button::A);
     assert_eq!((c.byte("state"), c.word("score"), c.word("best")), (ST_PLAY, 0, score));
-    let again = Console::start(&battery).unwrap();
+    let again = Console::start(&battery);
     assert_eq!(again.word("best"), score);
     again.check_screen();
 
@@ -240,16 +236,13 @@ fn plays_saves_and_loads_the_best_score() {
     let mut bad = battery.clone();
     let at = bad.chunks(64).position(|r| r[..2] == PROGRAM_ID).unwrap() * 64;
     bad[at + 4] ^= 1;
-    let c = Console::start(&bad).unwrap();
+    let c = Console::start(&bad);
     assert_eq!(c.word("best"), 0);
 }
 
 #[test]
 fn the_d_pad_and_the_stylus_move_the_basket() {
-    let Some(mut c) = Console::start(&[]) else {
-        eprintln!("skipped: no BIOS");
-        return;
-    };
+    let mut c = Console::start(&[]);
     let target = |col: u8| (i32::from(col) * 15 - 5).clamp(0, 176) as u8;
 
     c.sys.input_mut().set_stylus_pixel(100, 60);
