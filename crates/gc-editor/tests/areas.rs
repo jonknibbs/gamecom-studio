@@ -2,7 +2,8 @@
 //! made an area with Animate this area, its two frames drawn over the background (a torch
 //! that flickers), a second area placed in the Room only, and both played: the first flickers
 //! on the console in the Room and in the Garden (given the same background), the second only
-//! in the Room. Screenshots go to the temp folder as `gcstudio-areas-*.png`.
+//! in the Room. Another reorders an area's frames by dragging. Screenshots go to the temp
+//! folder as `gcstudio-areas-*.png`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -151,4 +152,38 @@ fn a_torch_flickers_in_every_scene_using_its_background() {
     shot(&mut h, "6-garden");
     assert_eq!(torch_garden, BTreeSet::from([1, 3]), "the torch flickers in the Garden");
     assert_eq!(lamp_garden, BTreeSet::from([bg.at(168, 128)]), "the Garden shows the background there");
+}
+
+/// An area's frames reordered by dragging in its timeline: the second dragged before the
+/// first, a line showing where it goes, and the move one undo step.
+#[test]
+fn an_areas_frames_are_reordered_by_dragging() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").last().unwrap().click(); // the background
+    h.run();
+    let area = torch(&mut h, 16, 120, 3, 1);
+    let id = areas::of_background(h.state().project(), "bg_room").into_iter().find(|a| a.id == area).unwrap().sprite;
+    let rects = |h: &Harness<App>| {
+        let s = gc_editor::assets::find(h.state().project(), gc_editor::assets::Kind::Sprite, &id).unwrap().v;
+        areas::frames(&s).iter().map(|f| f["rect"].clone()).collect::<Vec<_>>()
+    };
+    let before = rects(&h);
+    let tiles = h.state().background_ui().unwrap().area_tiles.clone();
+    assert_eq!(tiles.len(), 2);
+    let (a, b) = (tiles[1].center(), tiles[0].left_center() + vec2(4.0, 0.0));
+    h.event(Event::PointerMoved(a));
+    h.event(Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    for k in 1..=5 {
+        h.event(Event::PointerMoved(a.lerp(b, k as f32 / 5.0)));
+        h.run();
+    }
+    shot(&mut h, "5-dragging");
+    h.event(Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    assert_eq!(rects(&h), [before[1].clone(), before[0].clone()], "the second first");
+    assert_eq!(h.state().background_ui().unwrap().frame, 0, "the moved frame picked");
+    click(&mut h, "Undo");
+    assert_eq!(rects(&h), before, "one undo step");
 }

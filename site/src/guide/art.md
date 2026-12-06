@@ -197,8 +197,8 @@ Water that ripples, a torch that flickers: part of a background can animate. Sel
 press **Animate this area**. Its first frame is the picture there; draw on it, and add
 frames with **+ Frame** (a copy of the frame you're on). Each frame is drawn over the
 background, and the lightest shade lets the background show through. Under the canvas the
-frames sit in a row, each as wide as it lasts: click one to draw it, move it with
-**Earlier** and **Later**, and set how long it shows with **Lasts** (60 ticks are a second).
+frames sit in a row, each as wide as it lasts: click one to draw it, drag it (or use
+**Earlier** and **Later**) to move it, and set how long it shows with **Lasts** (60 ticks are a second).
 The area plays beside them.
 
 An area plays in every scene that uses the background, or choose **Plays in** to keep it

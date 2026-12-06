@@ -348,7 +348,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   sprites) whose first frame is the picture there, and the canvas draws its frame over the
   background (shade 0 shows it through), with the onion skin and every tool. Below, its
   frames are a timeline, each as wide as it lasts: **+ Frame** copies the frame after
-  itself, **Delete frame**, **Earlier** and **Later** reorder, **Lasts** sets the ticks, and
+  itself, **Delete frame**, dragging a frame (a line where it will go) or **Earlier** and
+  **Later** reorder, **Lasts** sets the ticks, and
   the area plays beside it over its background. **Plays in**: every scene using the
   background (the area is kept in the background's `animatedAreas`, and the compiler adds it
   to each of them) or only one of them (it moves to that scene's `animatedAreas`). The

@@ -236,6 +236,17 @@ pub fn move_frame(p: &Project, sprite: &str, i: usize, later: bool) -> Project {
     })
 }
 
+/// Move frame `from` to before position `to` (0..=the number of frames), as dragged in the
+/// timeline.
+pub fn move_to(p: &Project, sprite: &str, from: usize, to: usize) -> Project {
+    assets::update_frames(p, sprite, ANIM, "all", |v| {
+        if from < v.len() && to <= v.len() {
+            let f = v.remove(from);
+            v.insert(crate::sprites::landing(from, to), f);
+        }
+    })
+}
+
 /// How long frame `i` shows, in ticks (1-255).
 pub fn set_duration(p: &Project, sprite: &str, i: usize, ticks: i64) -> Project {
     assets::update_frames(p, sprite, ANIM, "all", |v| {

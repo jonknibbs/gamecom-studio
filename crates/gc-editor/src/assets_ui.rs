@@ -240,6 +240,10 @@ pub struct BackgroundUi {
     /// Open the picture in another program (the app takes it).
     pub open_outside: bool,
     /// The scene whose walls are drawn over the picture.
+    /// An animated area's frame being dragged in its timeline, and where its frames were
+    /// drawn (for tests).
+    area_drag: Option<usize>,
+    pub area_tiles: Vec<Rect>,
     pub walls_of: Option<String>,
     /// The shade "Walls from the picture" makes walls of.
     pub wall_shade: u8,
@@ -261,6 +265,8 @@ impl BackgroundUi {
             paint: Default::default(),
             open_import: None,
             open_outside: false,
+            area_drag: None,
+            area_tiles: vec![],
             walls_of: None,
             wall_shade: 3,
             area: None,
@@ -533,15 +539,20 @@ fn area_timeline(ui: &mut Ui, h: &mut History, images: &mut Images, sprite: &Val
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label(RichText::new("FRAMES").small().weak());
-        ui.weak("Click one to draw it; each is as wide as it lasts.");
+        ui.weak("Click one to draw it, drag one to move it; each is as wide as it lasts.");
     });
     ui.horizontal(|ui| {
         egui::ScrollArea::horizontal().id_salt(("area-frames", &ar.id)).max_width((ui.available_width() - 150.0).max(200.0)).show(ui, |ui| {
+            let mut tiles = vec![];
             ui.horizontal(|ui| {
                 for (i, f) in fr.iter().enumerate() {
                     let d = f["duration"].as_i64().unwrap_or(1);
                     let w = (d as f32 * 3.0).clamp(56.0, 180.0);
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, 70.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w, 70.0), Sense::click_and_drag());
+                    tiles.push(rect);
+                    if resp.drag_started() {
+                        st.area_drag = Some(i);
+                    }
                     let label = format!("Frame {}", i + 1);
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == st.frame, &label));
                     let painter = ui.painter_at(rect);
@@ -556,6 +567,30 @@ fn area_timeline(ui: &mut Ui, h: &mut History, images: &mut Images, sprite: &Val
                         st.frame = i;
                     }
                 }
+                // A frame dragged: a line where it will go, and there when let go.
+                if let Some(from) = st.area_drag
+                    && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+                {
+                    let to = tiles.iter().position(|r| pos.x < r.center().x).unwrap_or(tiles.len());
+                    // Between two frames, or just inside the first's or the last's edge (the scroll area clips past them).
+                    let x = match (to.checked_sub(1).and_then(|k| tiles.get(k)), tiles.get(to)) {
+                        (Some(a), Some(b)) => (a.max.x + b.min.x) / 2.0,
+                        (None, Some(b)) => b.min.x + 1.0,
+                        (Some(a), None) => a.max.x - 1.0,
+                        (None, None) => 0.0,
+                    };
+                    if let Some(r) = tiles.first() {
+                        ui.painter().line_segment([pos2(x, r.min.y), pos2(x, r.max.y)], Stroke::new(2.0, Color32::from_rgb(240, 120, 40)));
+                    }
+                    if ui.input(|i| i.pointer.any_released()) {
+                        st.area_drag = None;
+                        if to != from && to != from + 1 {
+                            h.apply(areas::move_to(p, &id, from, to), None);
+                            st.frame = crate::sprites::landing(from, to);
+                        }
+                    }
+                }
+                st.area_tiles = tiles;
             });
         });
         // The area playing at true speed, over its background.
