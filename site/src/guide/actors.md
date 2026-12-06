@@ -19,8 +19,9 @@ chests, signs, bullets. The player is an actor too, in every scene.
 ## Talking
 
 **When the player talks to it (A), it says:** is the quickest way to give an actor words. A
-blank line starts a new text box. The editor checks each box as you type: a box holds 3 lines
-of 31 characters.
+blank line starts a new text box. Under it, **On the console** shows each box as the game
+will draw it: in capitals, wrapped into lines, in the console's font. A box holds 3 lines of
+31 characters; one that doesn't fit says so in place of its picture.
 
 The player talks to an actor by standing next to it, facing it, and pressing A (B in
 platformers and shoot-'em-ups). For anything more than words, such as questions, rewards or

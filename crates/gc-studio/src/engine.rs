@@ -61,6 +61,38 @@ pub fn textbox_pixel(x: usize, r: usize) -> u8 {
     }
 }
 
+/// Where the text box's first character is drawn, in the box (engine/text.s, TEXT_X and
+/// TEXT_Y - BOX_Y), and the rows from one line to the next.
+pub const TEXT_X: usize = 8;
+pub const TEXT_TOP: usize = 8;
+pub const LINE_H: usize = 12;
+
+/// A page of text as the engine draws it in the text box: 200 x `BOX_H` pens, laid out by
+/// `script::layout` (its error if the page doesn't fit), lowercase drawn as capitals. A value
+/// (`{$id}`) shows as 0. The editor shows this under what an actor says.
+pub fn textbox_page(text: &str) -> Result<crate::image::Pens, String> {
+    let (bytes, _) = crate::script::layout(text, TEXT_LINES)?;
+    let mut p = crate::image::Pens::new(200, BOX_H);
+    for r in 0..BOX_H {
+        for x in 0..200 {
+            p.px[r * 200 + x] = textbox_pixel(x, r);
+        }
+    }
+    for (line, l) in bytes.split(|&b| b == b'\n').enumerate() {
+        let chars = l.iter().map(|&b| if b == 1 { '0' } else { crate::font::engine_char(b as char) });
+        for (col, ch) in chars.enumerate() {
+            for (gy, row) in crate::font::glyph(ch).iter().enumerate() {
+                for (gx, px) in row.bytes().enumerate() {
+                    if px == b'#' {
+                        p.px[(TEXT_TOP + line * LINE_H + gy) * 200 + TEXT_X + col * crate::font::ADVANCE + gx] = crate::font::INK;
+                    }
+                }
+            }
+        }
+    }
+    Ok(p)
+}
+
 /// The engine's box column patterns: blank, edge and inside (13 VRAM bytes each).
 pub fn textbox() -> Vec<u8> {
     [0, 2, 10]

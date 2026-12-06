@@ -136,7 +136,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
 
     egui::Panel::right("inspector").resizable(true).default_size(420.0).min_size(300.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            closed = inspector(ui, h, &p, &path, &scene, &sprites, st, su);
+            closed = inspector(ui, h, images, &p, &path, &scene, &sprites, st, su);
         });
     });
 
@@ -427,10 +427,29 @@ fn canvas(
             painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(110));
         }
         let sel = Sel::Arrival { from: a.from.clone(), trigger: a.trigger.clone() };
-        let stroke = if st.sel.as_ref() == Some(&sel) { white } else { Stroke::new(1.0, Color32::from_rgb(40, 110, 230)) };
-        painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, stroke, StrokeKind::Inside);
-        painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, format!("from {}", a.from_name), FontId::proportional(12.0), Color32::WHITE);
+        let r = rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2));
+        if st.sel.as_ref() == Some(&sel) {
+            painter.rect_stroke(r, 0.0, white, StrokeKind::Inside);
+        } else {
+            // A ghost: dashed and faint, so it never looks selected beside what is.
+            let r = r.shrink(0.5);
+            let ring = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            painter.extend(egui::Shape::dashed_line(&ring, Stroke::new(1.0, Color32::from_white_alpha(140)), 3.0, 3.0));
+        }
+        painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, format!("from {}", a.from_name), FontId::proportional(12.0), Color32::from_white_alpha(200));
         hits.insert(0, (sel, b)); // under the actors and the start when they overlap
+    }
+    // Hovering a marker says what it is, unless something drawn over it is under the pointer.
+    if st.drag.is_none()
+        && let Some(pos) = resp.hover_pos()
+    {
+        let (x, y) = (((pos.x - o.x) / z).floor() as i64, ((pos.y - o.y) / z).floor() as i64);
+        if let Some((Sel::Arrival { from, trigger }, _)) = hits.iter().rev().find(|(_, b)| inside(*b, x, y))
+            && let Some(a) = arrivals.iter().find(|a| &a.from == from && &a.trigger == trigger)
+        {
+            let tip = format!("Where the player arrives through {}'s door. Drag to move it; click to see the door.", a.from_name);
+            resp.clone().on_hover_text_at_pointer(tip);
+        }
     }
     if let Some(b) = st.preview {
         painter.rect_stroke(rect(b), 0.0, white, StrokeKind::Inside);
@@ -626,7 +645,7 @@ fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -
 /// The inspector for the selection, or the scene. Returns Some(message) if the scene was
 /// deleted (the caller goes back to the world view).
 #[allow(clippy::too_many_arguments)]
-fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Value, sprites: &[Value], st: &mut SceneUi, su: &mut ScriptUi) -> Option<String> {
+fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, path: &str, scene: &Value, sprites: &[Value], st: &mut SceneUi, su: &mut ScriptUi) -> Option<String> {
     let sid = st.scene.clone();
     let at = |actor: Option<&str>| Place { scene: Some(sid.clone()), actor: actor.map(str::to_owned), custom: None };
     let err = ui.visuals().error_fg_color;
@@ -762,9 +781,23 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, path: &str, scene: &Valu
                         h.apply(model::set_speech(p, &sid, &id, &t), Some(&format!("actor:{id}:speech")));
                     }
                     let text = su.edits.get(&key).cloned().unwrap_or(text);
-                    for (i, page) in model::pages(&text).iter().enumerate() {
-                        if let Err(m) = gc_studio::script::layout(page, gc_studio::engine::TEXT_LINES) {
-                            ui.colored_label(err, format!("Box {}: {m}", i + 1));
+                    // Each box as the console draws it: in capitals, wrapped, in its font.
+                    let pages = model::pages(&text);
+                    if !pages.is_empty() {
+                        ui.weak("On the console:");
+                    }
+                    let scale = (ui.available_width() / 200.0).clamp(1.0, 2.0);
+                    for (i, page) in pages.iter().enumerate() {
+                        match gc_studio::engine::textbox_page(page) {
+                            Ok(pens) => {
+                                let key = format!("speech-preview:{id}:{i}");
+                                let tex = images.texture(ui.ctx(), &key, crate::images::hash_pens(&pens), || color_image(&pens, (0, 0, pens.w, pens.h), false, false));
+                                ui.add(egui::Image::new(&tex).fit_to_exact_size(vec2(200.0 * scale, pens.h as f32 * scale)))
+                                    .on_hover_text(format!("Box {}: what the player sees when they talk to it", i + 1));
+                            }
+                            Err(m) => {
+                                ui.colored_label(err, format!("Box {}: {m}", i + 1));
+                            }
                         }
                     }
                 }

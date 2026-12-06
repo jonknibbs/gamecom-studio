@@ -124,6 +124,16 @@ fn a_new_user_makes_a_two_room_game() {
     h.run();
     let arrival = &arrivals(h.state().project(), &second)[0];
     assert_eq!((arrival.x, arrival.y), (32, 86), "the door's arrival point, inside the doorway on the left");
+    // Hovering it says what it is (it is drawn dashed until selected, so it never looks selected).
+    h.event(Event::PointerMoved(on_canvas(&h, 32.0, 78.0)));
+    for _ in 0..10 {
+        h.run();
+    }
+    assert!(
+        h.query_all_by_label_contains("Where the player arrives through Start's door").next().is_some(),
+        "the marker's tooltip"
+    );
+    shot(&mut h, "08-arrival-tooltip");
     click(&mut h, 32.0, 78.0);
     assert!(matches!(h.state().scene_ui().unwrap().sel, Some(Sel::Arrival { .. })), "selected by clicking the marker");
     drag(&mut h, (32.0, 78.0), (30.0, 76.0));
@@ -144,6 +154,8 @@ fn a_new_user_makes_a_two_room_game() {
     h.run();
     h.get_by_label(says).type_text("Hello from the second room!");
     h.run();
+    // What it says, as the console draws it: the text box, in capitals.
+    assert!(h.query_by_label("On the console:").is_some(), "the text box preview");
     drag(&mut h, (ax as f32, ay as f32 - 6.0), (70.0, 78.0));
     let room = scene_by_id(h.state().project(), &second).unwrap().scene;
     assert_eq!((room["actors"][&id]["x"].as_i64(), room["actors"][&id]["y"].as_i64()), (Some(70), Some(84)));

@@ -47,8 +47,8 @@ A **trigger** is an invisible rectangle. Its **On entering** script runs when th
 into it, and **On leaving** when they walk out.
 
 The simplest trigger is a door: pick a scene under **Leads to**, and the trigger takes the
-player there. In the scene it leads to, a faint player labelled *from ...* marks where they
-arrive. It starts just inside that scene's door back, or else just inside the doorway facing
+player there. In the scene it leads to, a faint player in a dashed box, labelled *from ...*,
+marks where they arrive (hover over it to be reminded). It starts just inside that scene's door back, or else just inside the doorway facing
 this one (the left wall's, for a door on the right), so the player never arrives on a door.
 Drag it to move it. Click it to see which door it belongs to.
 

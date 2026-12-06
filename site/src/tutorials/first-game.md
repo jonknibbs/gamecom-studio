@@ -65,8 +65,9 @@ On the right, find **When the player talks to it (A), it says:** and type someth
 
 ![The old man, with what he says](../images/first-07-actor.png)
 
-If what you type is too long for the text box, the editor tells you underneath. A blank line
-starts a new box, so a character can say several things in turn.
+Underneath, **On the console** shows the text box as the game will draw it, in capitals. If
+what you type is too long for the box, the editor says so there instead. A blank line starts
+a new box, so a character can say several things in turn.
 
 ## 6. Play it
 

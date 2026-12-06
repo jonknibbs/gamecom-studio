@@ -236,3 +236,23 @@ fn the_compiler_checks_numbers() {
     let e = errors_of(&project(r#"{ "id": "n1", "type": "text.number", "var": "v_a", "min": 0, "max": 40000 }"#));
     assert!(e.contains("outside"), "{e}");
 }
+
+#[test]
+fn the_editors_text_box_preview_is_what_the_engine_draws() {
+    // Mixed case, punctuation and a line that wraps: the preview in the editor
+    // (`engine::textbox_page`) must match the screen pixel for pixel.
+    let page = "Welcome to my shop! Have a look around, take your time.";
+    let b = compiled(&project(&format!(r#"{{ "id": "t1", "type": "text.show", "pages": ["{page}"] }}"#)));
+    let mut r = Run::start(&b);
+    r.frames(2);
+    let want = gc_studio::engine::textbox_page(page).unwrap();
+    // The screen holds LCD levels: back to pens through the palette.
+    let pal = gc_core::system::lcd_palette(r.sys.peek(gc_core::regs::LCDC));
+    let pen = |x: usize, y: usize| (0..4).find(|&p| pal[p as usize] == r.sys.framebuffer()[y * W + x]).expect("an LCD shade");
+    let at = gc_studio::engine::BOX_Y;
+    let differ = (0..want.h).flat_map(|y| (0..200).map(move |x| (x, y))).filter(|&(x, y)| pen(x, at + y) != want.at(x, y)).count();
+    if differ > 0 {
+        r.shot("preview-mismatch");
+    }
+    assert_eq!(differ, 0, "pixels that differ from the preview");
+}

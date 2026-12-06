@@ -149,7 +149,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   cell further in, so the player touches it at the face of the wall even when a pixel or two
   out of line with the gap); **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
   canvas fits the space (Zoom: Fit) unless a zoom is picked. Where a door brings the player in
-  is shown in the scene it leads to, a faint player labelled "from <scene>": click it to see
+  is shown in the scene it leads to, a faint player in a dashed box (white when selected, so it
+  never looks selected beside what is) labelled "from <scene>", with a tooltip: click it to see
   which door, drag it to move it. A door's arrival starts 16 pixels inside the other scene's
   door back, or else inside the opening facing it, or by that wall (`model::default_arrival`),
   never in the middle, where doors both ways would send the player round and round. **+ Actor** puts the new actor on the floor near the middle,
@@ -180,7 +181,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   round the screen) and its speed (and a zigzag's sway),
   its group and what runs its "when hit" (checkboxes: the player, groups 1-3), and what it says
   when talked to, in boxes split
-  at blank lines, each checked against the text box), a trigger (position, size, the scene
+  at blank lines, each shown under it as the console draws it ("On the console":
+  `gc_studio::engine::textbox_page`, in capitals and the engine's font, checked against the
+  emulator pixel for pixel by `gc-studio/tests/text.rs`) or why it doesn't fit), a trigger (position, size, the scene
   it leads to and the arrival point), the start (position, facing). The plain "it says" box
   and "leads to" stay for the simple cases; anything more is in the scripts below them.
 - **Scripts**, in the inspector of an actor (when talked to, at the start, every tick, when
@@ -819,7 +822,9 @@ point could only be set as numbers in the other scene; the scenes list put "Scen
 A second pass (2026-12-06, the first-time-tester agent) found that a new scene copied the
 first room's gap in the right wall, which led nowhere, and that arrivals at the middle sent
 the player round and round through doors both ways: new scenes now open on the left, and
-arrivals start beside the doors.
+arrivals start beside the doors. Speech is previewed as the console draws it (the game
+showed capitals where the editor showed what was typed), and the arrival marker is dashed
+with a tooltip (its blue box looked selected beside the real selection).
 Phase 5's last check still needs a person who hasn't seen the editor.
 
 Things the UI test found: egui's built-in fonts have no ✓ ▶ ■ ↶ ↷ glyphs (the labels are
