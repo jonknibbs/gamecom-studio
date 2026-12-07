@@ -373,6 +373,23 @@ most action games need and every game would otherwise build by hand.
 | 7 | A newcomer's check, then a top-down kit: a sword, enemies with health, keys and locked doors, hearts | The check (2026-12-07): the first-time-tester made a two-room game with a door and a talking character, drew on a background and counted talks in a variable, with no docs and no dead end; its snags (text naming a variable by id, build problems in JSON paths, the actor's scripts below the fold) are milestone 8. The kit done the same day: **+ Sword**, **+ Enemy**, **+ Key**, **+ Locked door**, **+ Heart** for walk-around scenes, from existing events, no engine change (`docs/editor.md`, milestone 31; the book's Scenes page) |
 | 8 | The newcomer's snags: variables named in text, build problems that say where they are, scroll bars that show | Done (2026-12-07): text boxes, Print text and questions take `{$talks}` and store `{$v_1}` (`expr::text_ids`, `text_names`); a build problem reads "Room › Old man › when talked to › event 4 (If answer == 0) › then › event 2 (...)", and clicking it selects the actor, picks the script, opens the events and scrolls to the one at fault (`events::locate`); scroll bars show at rest; Shades by brightness no longer appears under the pen. `expr.rs`, `events.rs` and `tests/ui.rs` (`a_build_problem_says_where_it_is_and_goes_there`) test them (`docs/editor.md`, milestone 32) |
 
+### Phase 14 milestones (planned 2026-12-07): a commercial-quality editor
+
+The plan, with what falls short today, is `docs/polish-plan.md`.
+
+| # | What | State |
+|---|---|---|
+| 1 | Never losing work: ask on close, New, Open and Close project; recovery autosave; the panic hook; undo toasts; Save as | Done (2026-12-07): `app/work.rs`, `recovery.rs`, `tests/work.rs` (`docs/editor.md`, milestone 33). Close project waits for milestone 3's File menu |
+| 2 | The design system: `theme.rs` (dark and light), the UI and icon fonts, button kinds, shared widgets, UI scale | Not started |
+| 3 | The shell: menu bar, start screen, recent projects, window state, title, icon, About | Not started |
+| 4 | Feedback: toasts, a problems panel, the status bar, progress, dialogs as modals | Not started |
+| 5 | The keyboard: one shortcut table, the command palette, the shortcuts sheet, focus, AccessKit | Not started |
+| 6 | Per-view passes: sidebar, inspector and scripts, scene canvas | Not started |
+| 7 | Per-view passes: sprite editor and backgrounds (a tool palette) | Not started |
+| 8 | Per-view passes: music, Play and debug, the import window, Game settings, Variables | Not started |
+| 9 | Release: installer, portable zip, file association, drag and drop, single instance, what's new | Not started |
+| 10 | The polish review: first-time-tester, the book's screenshots retaken, a person's sign-off | Not started |
+
 ## 5. Testing
 
 - Assembler: the round-trip test over every commercial ROM, plus unit tests

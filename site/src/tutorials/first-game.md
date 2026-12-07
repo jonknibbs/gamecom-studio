@@ -93,7 +93,8 @@ in the next tutorial. Press **Stop** to go back to editing.
 
 ## 7. Keep it
 
-Click **Save** and choose a folder for your game. A game is a folder of ordinary files, so
+Click **Save** and choose a folder for your game: an empty one, or one the editor makes the
+game's own folder in. A game is a folder of ordinary files, so
 you can back it up or keep it in git like anything else.
 
 **Export** makes the cartridge image, a `.tgc` file, in the game's `build` folder. See

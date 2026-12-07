@@ -42,8 +42,10 @@ crates/gc-editor
   images.rs    pictures converted by gc_studio::source_pens (the build's own conversion)
   play.rs      the emulator: boot the BIOS, tap the Cartridge icon, run at 59.73 Hz
   app.rs       the window: menu, navigation, Play, Export, build problems; app/dialogs.rs
-               (the New ... dialogs, MIDI import, unsaved changes) and app/panels.rs (the
-               budget bar, the live watch, the script trace)
+               (the New ... dialogs, MIDI import, unsaved changes, recovered work),
+               app/panels.rs (the budget bar, the live watch, the script trace) and
+               app/work.rs (asking on close, recovery copies, the Undo toast)
+  recovery.rs  recovery copies of unsaved work on disk, and the panic hook
   script_ui.rs the event list and a form per event
   variables.rs the Variables view, scene and actor variables, custom scripts
   assets.rs    sprites and backgrounds: import (PNG, JPEG, Aseprite tags), import settings
@@ -140,15 +142,31 @@ crates/gc-editor
 | 31 | The top-down kit (phase 13, milestone 7): a walk-around scene's **+ Sword** (B calls the custom script Swing the sword: a slash projectile the way the player faces, group 1, 8 ticks; the player hit by group 2 only), **+ Enemy** (a wandering Slime in group 2, hit by group 1, with its own `health` of 3, flashing and removed at none; it brings lives), **+ Key** and **+ Locked door** (`keys`, KEYS n on row 1; a solid door that takes a key, or says it's locked) and **+ Heart** (a life back, up to the starting lives). Sprites drawn in `template.rs` (`pixel_sprite`). `template.rs` plays each in the emulator; `tests/ui.rs` adds them through the buttons | Done (2026-12-07) |
 | 32 | The newcomer's snags (phase 13, milestone 8): text takes variables by name (`{$talks}`, kept as `{$v_1}` in the files: `expr::text_ids`, `text_names`, in Show text, Print text, questions and an actor's "it says"); build problems name their place for people and link there (`events::locate`: the scene, the actor, trigger or touch region, the script, the events in it, opened and scrolled to; problems outside scripts keep the file and path); scroll bars visible at rest; Shades by brightness always shown, greyed out when it is already so | Done (2026-12-07) |
 
+| 33 | Never losing work (phase 14, milestone 1; `polish-plan.md` §4): Save, Don't save or Cancel on close, New and Open, a never-saved game included (New used to do nothing with unsaved changes: its dialog closed the question it opened); recovery copies written while working and offered back, Restore or Discard; the panic hook; the Undo toast for deletions; Save as, into a folder of its own when the one picked isn't empty. `tests/work.rs` | Done (2026-12-07) |
+
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
 
 ## Using it
 
 - **New**, **Open...** (a project folder), **Save** (Ctrl+S; a new project asks for a
-  folder), **Undo** and **Redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z). "(unsaved)" after the
-  name means there are changes to save; opening another project asks first. The title is the
-  game's name alone; the cart's name is in its tooltip and Game settings.
+  folder), **Save as...** (Ctrl+Shift+S), **Undo** and **Redo** (Ctrl+Z, Ctrl+Y or
+  Ctrl+Shift+Z). "(unsaved)" after the name means there are changes to save. A folder picked
+  to save in is used when empty, otherwise the game gets a folder of its own in it, named
+  after it (`project::target_folder`); one holding a project is refused.
+- **Not losing work** (phase 14, milestone 1; `app/work.rs`, `recovery.rs`): the window's
+  close button, New and Open ask **Save**, **Don't save** or **Cancel** when there is
+  unsaved work (`App::unsaved_work`: changes since the last save, or a never-saved game
+  changed since it was made). A recovery copy of unsaved work is written to
+  `%APPDATA%\gcstudio\recovery\<key>` (the key from the project folder's path, or `new`)
+  5 s after a change, only the files that changed; it goes when the work is saved or let go,
+  and opening the project (or starting, for `new`) offers it back: **Restore** applies it as
+  an undoable change, **Discard** removes it. Recovery is on only when the binary calls
+  `enable_recovery`, so tests use their own folders. The binary's panic hook writes the
+  latest project's copy, a report in `gcstudio\crashes`, and tells the person. Deleting a
+  scene, script, sprite, background, music or sound shows a toast with **Undo**.
+- **The title** is the game's name alone; the cart's name is in its tooltip and Game
+  settings.
 - **The note** (the bottom line: saved, exported, reloaded, a new game) goes with the next
   change to the project (`App::age_note`). After Export it shows the cart's path, in the
   system's separators, in green with **Show in folder** (through the launcher).

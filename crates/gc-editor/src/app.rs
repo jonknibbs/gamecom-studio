@@ -23,6 +23,7 @@ use crate::{assets, assets_ui, model, music, music_ui, scene, settings, template
 
 mod dialogs;
 mod panels;
+mod work;
 use panels::{budget_bar, live_watch};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -71,9 +72,31 @@ enum Dialog {
     NewBackground(String, usize, usize, u8),
     /// New sprite: its name, size, kind and whether to start from the mannequin.
     NewSprite(NewSprite),
-    /// Replacing the project would lose unsaved changes: ask first.
-    Discard(Project, Option<PathBuf>),
+    /// What was asked would lose unsaved work: Save, Don't save or Cancel first.
+    Unsaved(Pending),
+    /// A recovery copy of unsaved work, found as a project opened: Restore or Discard.
+    Recover(Box<crate::recovery::Found>),
 }
+
+/// What waits on the Unsaved changes dialog.
+pub enum Pending {
+    /// Open this project (from this folder; None: a new game).
+    Replace(Project, Option<PathBuf>),
+    /// Close the window.
+    Close,
+}
+
+/// A message at the bottom right that goes by itself, with Undo for what can be undone.
+struct Toast {
+    text: String,
+    /// The project just after the change: Undo shows while it is still the present.
+    undo: Option<Project>,
+    /// When it was shown (egui time).
+    at: f64,
+}
+
+/// Seconds a toast stays (longer while the pointer is on it).
+const TOAST_SECONDS: f64 = 8.0;
 
 /// A MIDI file being imported: its sources, the pick, the new music's name, the grid and drum
 /// map, and the music it goes into (None: new music) and where.
@@ -94,6 +117,17 @@ pub struct App {
     history: History,
     /// The value last opened or saved (None: never saved).
     saved: Option<Project>,
+    /// A game never saved, as it was made: changes since are work to save (None: all of it
+    /// is, as for a recovered game).
+    base: Option<Project>,
+    /// Recovery copies of unsaved work (`recovery.rs`); off unless `enable_recovery` is
+    /// called, as the gcstudio binary does, so tests don't write into the user's folders.
+    recovery: Option<crate::recovery::Recovery>,
+    /// The person chose to close the window (Don't save, or nothing unsaved).
+    closing: bool,
+    toast: Option<Toast>,
+    /// This frame's time (egui seconds).
+    now: f64,
     dir: Option<PathBuf>,
     view: View,
     images: Images,
@@ -164,9 +198,15 @@ impl App {
 
     pub fn new(open: Option<PathBuf>) -> Self {
         let config = Config::load();
+        let blank = template::blank_project("My game");
         let mut app = App {
-            history: History::new(template::blank_project("My game")),
+            history: History::new(blank.clone()),
             saved: None,
+            base: Some(blank),
+            recovery: None,
+            closing: false,
+            toast: None,
+            now: 0.0,
             dir: None,
             view: View::World,
             images: Images::default(),
@@ -498,9 +538,20 @@ impl App {
         }
     }
 
+    /// Whether there is work that closing or replacing the project would lose: changes since
+    /// the last save, or a new game changed since it was made.
+    pub fn unsaved_work(&self) -> bool {
+        match (&self.saved, &self.base) {
+            (Some(_), _) => self.dirty(),
+            (None, Some(b)) => !b.same(self.project()) && !changed_paths(b, self.project()).is_empty(),
+            (None, None) => true,
+        }
+    }
+
     /// Replace the project; `dir` is where it lives (None: not saved yet).
     fn load(&mut self, p: Project, dir: Option<PathBuf>) {
         self.saved = dir.as_ref().map(|_| p.clone());
+        self.base = Some(p.clone());
         self.stamps = dir.as_ref().map(|d| crate::outside::Stamps::of(d, &p)).unwrap_or_default();
         self.watching = None;
         self.history = History::new(p);
@@ -509,6 +560,13 @@ impl App {
             self.config.save();
         }
         self.dir = dir;
+        self.toast = None;
+        if let Some(r) = &mut self.recovery {
+            r.reset(self.dir.as_deref());
+            if self.dir.is_some() {
+                self.offer_recovery(false);
+            }
+        }
         self.view = View::World;
         self.scene_ui = None;
         self.sprite_ui = None;
@@ -524,10 +582,10 @@ impl App {
         self.note.clear();
     }
 
-    /// Load, asking first if there are unsaved changes.
+    /// Load, asking first if there is unsaved work.
     fn replace(&mut self, p: Project, dir: Option<PathBuf>) {
-        if self.dirty() && self.dir.is_some() {
-            self.dialog = Some(Dialog::Discard(p, dir));
+        if self.unsaved_work() {
+            self.dialog = Some(Dialog::Unsaved(Pending::Replace(p, dir)));
         } else {
             self.load(p, dir);
         }
@@ -541,15 +599,28 @@ impl App {
         }
     }
 
-    fn save(&mut self) {
-        let dir = match &self.dir {
-            Some(d) => d.clone(),
-            None => {
-                let Some(d) = rfd::FileDialog::new().set_title("Save the project in a folder").pick_folder() else { return };
-                d
-            }
-        };
-        let first = self.dir.is_none();
+    /// Save: into the project's folder, or (never saved) a folder the person picks.
+    pub fn save(&mut self) {
+        match self.dir.clone() {
+            Some(d) => self.save_into(d, false),
+            None => self.save_as(),
+        }
+    }
+
+    /// Save a copy in another folder, which the project then lives in.
+    pub fn save_as(&mut self) {
+        let title = if self.dir.is_some() { "Save the project in another folder" } else { "Save the project in a folder" };
+        let Some(chosen) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
+        match crate::project::target_folder(&chosen, &self.project().name) {
+            Ok(d) => self.save_into(d, true),
+            Err(e) => self.note = e,
+        }
+    }
+
+    /// Write the project into `dir`: every file when it is a new folder (`whole`), otherwise
+    /// only what changed since the last save.
+    pub fn save_into(&mut self, dir: PathBuf, whole: bool) {
+        let first = whole || self.dir.is_none();
         match save_to_folder(&dir, self.project(), if first { None } else { self.saved.as_ref() }) {
             Ok(n) => {
                 self.note = if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) };
@@ -558,6 +629,12 @@ impl App {
                 self.watching = None;
                 self.config.last_project = Some(dir.clone());
                 self.config.save();
+                if let Some(r) = &mut self.recovery {
+                    // The work is saved: its recovery copy goes, under the old key and the new.
+                    crate::recovery::remove(&r.root, &r.key);
+                    r.reset(Some(&dir));
+                    crate::recovery::remove(&r.root, &r.key);
+                }
                 self.dir = Some(dir);
             }
             Err(e) => self.note = format!("Couldn't save: {e}"),
@@ -823,6 +900,10 @@ impl App {
         if ui.input_mut(|i| i.consume_shortcut(&sc(Key::Y))) {
             self.step(ui, true);
         }
+        // Shift+S first: Ctrl+S would match it too.
+        if ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S))) {
+            self.save_as();
+        }
         if ui.input_mut(|i| i.consume_shortcut(&sc(Key::S))) {
             self.save();
         }
@@ -865,6 +946,9 @@ impl App {
                 ui.separator();
                 if ui.button("Save").on_hover_text("Ctrl+S").clicked() {
                     self.save();
+                }
+                if ui.button("Save as...").on_hover_text("Save a copy in another folder, and go on working there (Ctrl+Shift+S)").clicked() {
+                    self.save_as();
                 }
                 if ui.button("Open...").clicked() {
                     self.open();
@@ -1163,6 +1247,8 @@ impl eframe::App for App {
             });
             self.styled = true;
         }
+        self.now = ui.input(|i| i.time);
+        self.check_close(ui);
         if self.dialog.is_none() && self.import.is_none() {
             self.shortcuts(ui);
             self.paste_picture(ui);
@@ -1190,8 +1276,7 @@ impl eframe::App for App {
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
-                        self.note = "Script deleted.".into();
-                        self.go(View::World);
+                        self.deleted(&View::Script(id));
                     }
                 }
                 View::World => match world::show(ui, &mut self.history, &mut self.images, &mut self.world_ui) {
@@ -1204,9 +1289,8 @@ impl eframe::App for App {
                 },
                 View::Sprite(id) => {
                     let st = self.sprite_ui.get_or_insert_with(|| SpriteUi::new(&id));
-                    if let Some(note) = assets_ui::sprite(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
-                        self.note = note;
-                        self.go(View::World);
+                    if assets_ui::sprite(ui, &mut self.history, &mut self.images, st, &mut self.scripts).is_some() {
+                        self.deleted(&View::Sprite(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
                     } else if let Some(bg) = st.walk_console.take() {
@@ -1217,9 +1301,8 @@ impl eframe::App for App {
                 }
                 View::Background(id) => {
                     let st = self.background_ui.get_or_insert_with(|| BackgroundUi::new(&id));
-                    if let Some(note) = assets_ui::background(ui, &mut self.history, &mut self.images, st) {
-                        self.note = note;
-                        self.go(View::World);
+                    if assets_ui::background(ui, &mut self.history, &mut self.images, st).is_some() {
+                        self.deleted(&View::Background(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
                     } else if std::mem::take(&mut st.open_outside) {
@@ -1239,10 +1322,7 @@ impl eframe::App for App {
                     match shown {
                         Some(music_ui::Action::Preview(from, to)) => self.start_preview(&id, from, to),
                         Some(music_ui::Action::Stop) => self.stop_preview(),
-                        Some(music_ui::Action::Deleted(note)) => {
-                            self.note = note;
-                            self.go(View::World);
-                        }
+                        Some(music_ui::Action::Deleted(_)) => self.deleted(&View::Music(id)),
                         None => {}
                     }
                 }
@@ -1250,9 +1330,8 @@ impl eframe::App for App {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
-                    if let Some(note) = note {
-                        self.note = note;
-                        self.go(View::World);
+                    if note.is_some() {
+                        self.deleted(&View::Scene(id));
                     } else if let Some((x, y)) = from {
                         self.play_from(&id, x, y);
                     }
@@ -1261,6 +1340,8 @@ impl eframe::App for App {
         });
         self.dialogs(ui);
         self.import_window(ui);
+        self.toast(ui);
+        self.keep_recovery(ui);
         // A deleted scene or script (or one gone after undo) sends the view back to the world.
         let gone = match &self.view {
             View::Scene(id) => model::scene_by_id(self.project(), id).is_none(),

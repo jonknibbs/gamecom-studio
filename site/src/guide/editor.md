@@ -2,8 +2,8 @@
 
 The editor's window has four parts:
 
-- **The top bar**: **New**, **Open...**, **Save**, **Undo** and **Redo**, then **Play**,
-  **Export** and the **BIOS** button. "(unsaved)" after the game's name means there are
+- **The top bar**: **New**, **Open...**, **Save as...**, **Save**, **Undo** and **Redo**, then
+  **Play**, **Export** and the **BIOS** button. "(unsaved)" after the game's name means there are
   changes to save. Hover over the name to see the name on the cart.
 - **The list on the left**: **Game settings**, the **World** view and **Variables**, then
   everything in your game, by kind: scenes, scripts, sprites, backgrounds, music and sounds.
@@ -22,11 +22,27 @@ programs while the editor is open. When another program saves one, the editor lo
 (Undo takes that back). A JSON file it can't read, perhaps saved half-finished, is left as it
 was until it's saved again.
 
+## Not losing work
+
+Closing the window, **New** or **Open...** with changes you haven't saved asks first:
+**Save**, **Don't save** or **Cancel**. **Save as...** keeps a copy of the game in another
+folder and goes on working there. If the folder you pick already has things in it, the game
+gets a folder of its own inside it, named after the game.
+
+While you work, the editor keeps a copy of your unsaved changes on the side, a few seconds
+behind. If the editor or the computer stops before you save, the next time you open the game
+the editor offers them back: **Restore** puts them back (Undo takes them off again),
+**Discard** throws them away.
+
+Deleting a scene, sprite, background, tune, sound or script says so at the bottom right,
+with **Undo** to bring it back.
+
 ## Keys
 
 | Key | What |
 |---|---|
 | Ctrl+S | Save |
+| Ctrl+Shift+S | Save as |
 | Ctrl+Z | Undo |
 | Ctrl+Y or Ctrl+Shift+Z | Redo |
 | Delete | Delete the selected actor, trigger or touch region |

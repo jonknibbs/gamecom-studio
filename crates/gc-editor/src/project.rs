@@ -3,7 +3,7 @@
 //! new value that shares the unchanged files, so undo is a list of values.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -143,6 +143,31 @@ pub fn save_to_folder(dir: &Path, p: &Project, saved: Option<&Project>) -> Resul
     Ok(paths.len())
 }
 
+/// The folder to save a project called `name` in when `chosen` was picked: `chosen` itself
+/// when it is empty, otherwise a new folder in it named after the game, so a project never
+/// mixes its files with another's or with whatever else is there.
+pub fn target_folder(chosen: &Path, name: &str) -> Result<PathBuf, String> {
+    let empty = |d: &Path| std::fs::read_dir(d).map_or(true, |mut r| r.next().is_none());
+    if chosen.join("project.json").exists() {
+        return Err(format!("{} already holds a project. Choose an empty folder, or one to make the game's folder in.", chosen.display()));
+    }
+    if empty(chosen) {
+        return Ok(chosen.to_owned());
+    }
+    let sub = chosen.join(folder_name(name));
+    if !empty(&sub) {
+        return Err(format!("{} already exists. Choose another folder.", sub.display()));
+    }
+    Ok(sub)
+}
+
+/// A game's name as a folder name: no characters Windows refuses, no trailing dots or spaces.
+pub fn folder_name(name: &str) -> String {
+    let s: String = name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
+    let s = s.trim().trim_end_matches(['.', ' ']).to_owned();
+    if s.is_empty() { "My game".into() } else { s }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -152,6 +177,24 @@ pub mod tests {
         let mut p = read_folder(&dir).unwrap();
         p.name = "demo".into();
         p
+    }
+
+    #[test]
+    fn saving_into_a_folder_never_mixes_projects() {
+        let root = std::env::temp_dir().join(format!("gcstudio-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(target_folder(&root, "Quest").unwrap(), root, "an empty folder is used as it is");
+        std::fs::write(root.join("notes.txt"), "x").unwrap();
+        assert_eq!(target_folder(&root, "Quest: Part 2?").unwrap(), root.join("Quest_ Part 2_"), "a folder made for it");
+        std::fs::create_dir_all(root.join("Quest")).unwrap();
+        assert_eq!(target_folder(&root, "Quest").unwrap(), root.join("Quest"), "an empty one already there will do");
+        std::fs::write(root.join("Quest").join("a.txt"), "x").unwrap();
+        assert!(target_folder(&root, "Quest").is_err(), "a full one won't");
+        std::fs::write(root.join("project.json"), "{}").unwrap();
+        assert!(target_folder(&root, "Other").unwrap_err().contains("already holds a project"));
+        assert_eq!(folder_name(" ..."), "My game");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

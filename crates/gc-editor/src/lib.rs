@@ -18,6 +18,7 @@ pub mod midi;
 pub mod midi_in;
 pub mod model;
 pub mod music;
+pub mod recovery;
 pub mod music_ui;
 pub mod outside;
 pub mod paint;

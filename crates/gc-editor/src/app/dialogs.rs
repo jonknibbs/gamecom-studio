@@ -1,5 +1,6 @@
 //! The editor's dialogs (`Dialog`): a new project, scene, script, sound, background or
-//! sprite, importing a MIDI file, and asking before replacing a project with unsaved changes.
+//! sprite, importing a MIDI file, asking before unsaved work is lost, and offering recovered
+//! work back.
 
 use super::*;
 
@@ -14,6 +15,10 @@ impl App {
         let present = &self.history.present;
         let mut close = false;
         let mut action: Option<Then> = None;
+        // The Unsaved changes dialog's answer: Save (true) or Don't save (false).
+        let mut unsaved: Option<bool> = None;
+        // The Recover dialog's: Restore (true) or Discard (false).
+        let mut recover: Option<bool> = None;
         egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
             ui.set_width(320.0);
             match d {
@@ -397,33 +402,81 @@ impl App {
                         }
                     });
                 }
-                Dialog::Discard(..) => {
+                Dialog::Unsaved(pending) => {
                     ui.heading("Unsaved changes");
-                    ui.label("Your changes since the last save will be lost.");
-                    ui.horizontal(|ui| {
-                        if ui.button("Discard them").clicked() {
-                            action = Some(Box::new(|app: &mut App| {
-                                if let Some(Dialog::Discard(p, dir)) = app.dialog.take() {
-                                    app.load(p, dir);
-                                }
-                            }));
-                        }
-                        if ui.button("Cancel").clicked() {
+                    let what = match pending {
+                        Pending::Close => "before closing",
+                        Pending::Replace(..) => "first",
+                    };
+                    let name = &present.name;
+                    ui.label(format!("Save the changes to {name} {what}? If you don't, they will be lost."));
+                    ui.add_space(8.0);
+                    // Windows' order: Save (the default, Enter), Don't save, Cancel (Escape).
+                    buttons_row(ui, |ui| {
+                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                             close = true;
+                        }
+                        if ui.button("Don't save").clicked() {
+                            unsaved = Some(false);
+                        }
+                        let save = ui.add(egui::Button::new(RichText::new("Save").strong()));
+                        if save.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            unsaved = Some(true);
+                        }
+                    });
+                }
+                Dialog::Recover(f) => {
+                    ui.heading("Recovered work");
+                    let when = crate::recovery::ago(f.saved_at, crate::recovery::now());
+                    let what = match &f.dir {
+                        Some(d) => format!("to {} ({})", f.project.name, d.display()),
+                        None => format!("to {}, a game that was never saved", f.project.name),
+                    };
+                    ui.label(format!("The editor closed without saving changes {what}. A copy was kept {when}. Restore it?"));
+                    ui.add_space(8.0);
+                    buttons_row(ui, |ui| {
+                        if ui.button("Discard").on_hover_text("Throw the copy away").clicked() {
+                            recover = Some(false);
+                        }
+                        let restore = ui.add(egui::Button::new(RichText::new("Restore").strong())).on_hover_text("Put the changes back (Undo takes them off again)");
+                        if restore.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            recover = Some(true);
                         }
                     });
                 }
             }
         });
         if let Some(a) = action {
-            let keep = matches!(self.dialog, Some(Dialog::Discard(..)));
-            if !keep {
-                self.dialog = None;
-            }
-            a(self);
+            // Closed first: the action may open another dialog (New asking about unsaved work).
             self.dialog = None;
+            a(self);
         } else if close {
             self.dialog = None;
+        } else if let Some(save) = unsaved
+            && let Some(Dialog::Unsaved(pending)) = self.dialog.take()
+        {
+            if save {
+                self.save();
+                if self.unsaved_work() {
+                    return; // not saved (no folder picked, or it failed): nothing else happens
+                }
+            }
+            self.proceed(ui, pending, save);
+        } else if let Some(restore) = recover
+            && let Some(Dialog::Recover(f)) = self.dialog.take()
+        {
+            if restore {
+                self.restore(*f);
+            } else {
+                self.discard_recovery(&f);
+            }
         }
     }
+}
+
+/// A dialog's buttons, right-aligned on one row its own height (a right-to-left layout on its
+/// own would take all the height left in the dialog).
+fn buttons_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add);
 }
