@@ -8,6 +8,7 @@
 
 - [Your first game](tutorials/first-game.md)
 - [A locked door](tutorials/locked-door.md)
+- [A title screen and levels](tutorials/title-and-levels.md)
 
 # Guide
 

@@ -87,7 +87,7 @@ pub fn blank_project(name: &str) -> Project {
 pub enum Card {
     /// A top-down room, nothing in it.
     Room,
-    /// A picture, a blinking PRESS A, and A to the first level.
+    /// A picture, the game's name, a blinking PRESS A, and A to the first level.
     Title,
     /// LEVEL n (the level coming), a wait, then the next level.
     Intermission,
@@ -97,10 +97,16 @@ pub enum Card {
 
 pub const CARDS: [(Card, &str, &str); 4] = [
     (Card::Room, "Walk-around scene", "The player walks around it, seen from above (change its kind any time)."),
-    (Card::Title, "Title card", "No player: the picture, a blinking PRESS A, and A goes to the first level."),
+    (Card::Title, "Title card", "No player: the picture, the game's name, a blinking PRESS A, and A goes to the first level."),
     (Card::Intermission, "Intermission card", "No player: LEVEL and the number of the level coming, a wait, then on to it. Go to it at the end of each level."),
     (Card::Menu, "Menu screen", "No player: a menu of New game, Continue (when the game saves) and Options."),
 ];
+
+/// The game's name for its title card: the cart's name, which the font always has.
+fn title_text(j: &Value) -> String {
+    let name = j["cart"]["name"].as_str().unwrap_or("").trim();
+    if name.is_empty() { "MY GAME".into() } else { name.to_owned() }
+}
 
 /// A card's name for a new scene.
 pub fn card_name(card: Card) -> &'static str {
@@ -155,6 +161,7 @@ fn card_script(p: &Project, card: Card) -> (Value, Value) {
         Card::Room => (json!([]), json!({})),
         Card::Title => (
             json!([
+                { "id": "", "type": "text.print", "text": title_text(&j), "row": 3 },
                 { "id": "", "type": "input.attach", "button": "a", "script": [
                     { "id": "", "type": "level.next", "transition": "fade" } ] },
                 { "id": "", "type": "control.loop", "body": [

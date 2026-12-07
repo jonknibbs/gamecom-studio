@@ -21,7 +21,7 @@ as you like:
 
 | Card | Its script |
 |---|---|
-| Title card | **Print text** blinks PRESS A on the bottom rows, and A goes to the next level: the first. Tick **The game starts here** to make it the start |
+| Title card | **Print text** puts the game's name on row 3, PRESS A blinks on row 10, and A goes to the next level: the first. Tick **The game starts here** to make it the start. Add events above **Repeat forever**: it never ends, so nothing after it runs |
 | Intermission card | Prints LEVEL and the number of the level coming, waits two seconds, and goes to it. Have each level end by going to this card, so one card serves every level |
 | Menu screen | A **Menu** of New game (level 1), Continue and Options (a message, for you to replace). Continue is there only when the game saves something, and shows only once there's a save; it loads it and goes to the saved level, so tick **The save keeps the level** in Game settings |
 

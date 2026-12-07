@@ -36,6 +36,7 @@ The `examples` folder has a game of each kind to open, play and take apart:
 | `examples/platformer` | Two screens of running, jumping and climbing |
 | `examples/shmup` | A shoot-'em-up screen with enemies flying in patterns |
 | `examples/scroller` | A long trail that scrolls as you walk |
+| `examples/quest` | A title card, a menu with New game and Continue, two levels with an intermission card between them, and an ending |
 
 ## Do I need the Game.com's BIOS?
 

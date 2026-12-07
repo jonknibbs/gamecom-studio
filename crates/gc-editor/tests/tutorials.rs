@@ -345,3 +345,112 @@ fn tutorial_2_a_locked_door() {
     walk_to_y(&mut c, 76);
     assert!(through_the_door(&mut c), "the door opens with the key");
 }
+
+/// The printed text on a row of the game's screen (pt_cells).
+fn printed_row(c: &Console, b: &gc_studio::Build, row: u16) -> String {
+    let a = b.label("pt_cells").unwrap() + row * 33;
+    (0..33).map(|i| c.sys.peek(a + i) & 0x7F).map(|ch| if ch == 0 { ' ' } else { ch as char }).collect::<String>().trim().to_owned()
+}
+
+fn in_scene(c: &Console, b: &gc_studio::Build, id: &str) -> bool {
+    let a = b.label("cur_scene").unwrap();
+    u16::from_be_bytes([c.sys.peek(a), c.sys.peek(a + 1)]) == b.label(&format!("g_sc_{id}")).unwrap()
+}
+
+#[test]
+fn tutorial_3_a_title_screen_and_levels() {
+    let mut h = harness();
+    let garden = first_game(&mut h, false);
+
+    // 1. A title card, where the game starts, with the game's name on it.
+    h.get_by_label("World").click();
+    h.run();
+    h.get_by_label("+ Scene").click();
+    h.run();
+    h.get_by_label("Title card").click();
+    h.run();
+    shot(&mut h, "levels-01-title-card");
+    h.get_by_label("Create").click();
+    h.run();
+    let title = scenes(h.state().project()).iter().find(|s| s.name() == "Title").expect("the title").id().to_owned();
+    assert_eq!(project_json(h.state().project())["start"]["scene"], title.as_str());
+    // It prints the game's name; the tutorial adds a line under it.
+    let init = scene_by_id(h.state().project(), &title).unwrap().scene["scripts"]["init"].clone();
+    assert_eq!(init[0]["text"], "KEY QUEST");
+    click_label(&mut h, "Print \"KEY QUEST\" at the middle of row 3", 0);
+    retype(&mut h, "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", "THE KEY QUEST");
+    let init = scene_by_id(h.state().project(), &title).unwrap().scene["scripts"]["init"].clone();
+    assert_eq!(init[0]["text"], "THE KEY QUEST", "{init}");
+    shot(&mut h, "levels-02-title");
+
+    // 2. The levels: the start room, then the garden.
+    h.get_by_label("Game settings").click();
+    h.run();
+    for (n, scene) in [(1, "Start"), (2, "Garden")] {
+        click_label(&mut h, "+ Level", 0);
+        click_label(&mut h, &format!("Level {n}"), 0);
+        click_label(&mut h, scene, 0); // the menu's
+    }
+    let levels: Vec<String> = gc_editor::model::levels(h.state().project()).iter().map(|l| l["scene"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(levels, ["sc_start".to_owned(), garden.clone()]);
+    shot(&mut h, "levels-03-list");
+
+    // 3. An intermission card, and the door leading to it.
+    h.get_by_label("World").click();
+    h.run();
+    h.get_by_label("+ Scene").click();
+    h.run();
+    h.get_by_label("Intermission card").click();
+    h.run();
+    h.get_by_label("Create").click();
+    h.run();
+    let card = scenes(h.state().project()).iter().find(|s| s.name() == "Intermission").expect("the card").id().to_owned();
+    h.get_by_label("Start").click();
+    h.run();
+    click(&mut h, 196.0, 80.0);
+    h.get_by_label("Leads to").click();
+    h.run();
+    click_label(&mut h, "Intermission", 0);
+    let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;
+    let door = room["triggers"].as_object().unwrap().values().next().unwrap().clone();
+    assert_eq!(door["scripts"]["enter"][0]["scene"], card.as_str(), "{door}");
+    shot(&mut h, "levels-05-door");
+
+    // 4. Where level 2 begins: dragged from the garden's middle to inside its doorway.
+    h.get_all_by_label("Garden").next().unwrap().click(); // the scenes list's
+    h.run();
+    drag(&mut h, (100.0, 77.0), (32.0, 83.0));
+    let l2 = &gc_editor::model::levels(h.state().project())[1];
+    assert_eq!((l2["x"].as_i64(), l2["y"].as_i64()), (Some(32), Some(86)), "{l2}");
+    shot(&mut h, "levels-04-garden");
+
+    // 5. Play: the title, A, level 1; the door, LEVEL 2, the garden.
+    let (mut c, b) = console(&h);
+    for _ in 0..30 {
+        c.frame();
+    }
+    assert!(in_scene(&c, &b, &title));
+    assert_eq!(printed_row(&c, &b, 3), "THE KEY QUEST");
+    while printed_row(&c, &b, 10) != "PRESS A" {
+        c.frame();
+    }
+    c.frame(); // drawn on both pages
+    c.frame();
+    game_shot(&c, "levels-06-playing-title");
+    hold(&mut c, button::A, 3);
+    hold(&mut c, 0, 40);
+    assert!(in_scene(&c, &b, "sc_start"), "A: level 1");
+    walk_to_y(&mut c, 76);
+    for _ in 0..300 {
+        hold(&mut c, button::RIGHT, 1);
+        if in_scene(&c, &b, &card) {
+            break;
+        }
+    }
+    hold(&mut c, 0, 30);
+    assert_eq!(printed_row(&c, &b, 5), "LEVEL 2");
+    game_shot(&c, "levels-07-playing-card");
+    hold(&mut c, 0, 150);
+    assert!(in_scene(&c, &b, &garden), "on to level 2");
+    assert!(player(&c).0 < 40, "by the garden's doorway");
+}

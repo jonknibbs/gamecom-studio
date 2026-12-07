@@ -1,0 +1,42 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_end",
+  "name": "The end",
+  "type": "pointclick",
+  "world": {
+    "x": 480,
+    "y": 240
+  },
+  "background": "bg_room",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_q28",
+        "type": "text.print",
+        "text": "THE END",
+        "row": 5
+      },
+      {
+        "id": "e_q29",
+        "type": "text.print",
+        "text": "PRESS A",
+        "row": 10
+      },
+      {
+        "id": "e_q30",
+        "type": "input.wait",
+        "buttons": [
+          "a"
+        ]
+      },
+      {
+        "id": "e_q31",
+        "type": "scene.change",
+        "scene": "sc_title",
+        "transition": "fade"
+      }
+    ]
+  }
+}

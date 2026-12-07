@@ -1121,7 +1121,8 @@ fn a_title_card_and_levels_are_made_placed_and_drawn() {
     let title = scene_by_id(&p, "sc_1").expect("made").scene;
     assert_eq!((title["type"].as_str(), title["name"].as_str()), (Some("pointclick"), Some("Title")), "named for its kind");
     assert_ne!(title["background"], gc_editor::model::ROOM_LEFT, "a card isn't given the turned room");
-    assert_eq!(title["scripts"]["init"][0]["type"], "input.attach");
+    assert_eq!(title["scripts"]["init"][0], serde_json::json!({ "id": title["scripts"]["init"][0]["id"], "type": "text.print", "text": "DEMO", "row": 3 }), "the game's name");
+    assert_eq!(title["scripts"]["init"][1]["type"], "input.attach");
     assert_eq!(gc_editor::model::project_json(&p)["start"]["scene"], "sc_1", "the game starts there");
 
     // Two levels in Game settings, then the second moved up.

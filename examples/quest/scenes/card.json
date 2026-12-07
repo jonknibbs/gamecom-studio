@@ -1,0 +1,57 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_card",
+  "name": "Intermission",
+  "type": "pointclick",
+  "world": {
+    "x": 480,
+    "y": 0
+  },
+  "background": "bg_room",
+  "variables": {
+    "v_coming": {
+      "name": "coming"
+    }
+  },
+  "scripts": {
+    "init": [
+      {
+        "id": "e_q18",
+        "type": "comment",
+        "text": "Between levels: the level coming, a wait, and on to it."
+      },
+      {
+        "id": "e_q19",
+        "type": "var.set",
+        "var": "v_coming",
+        "value": {
+          "op": "+",
+          "args": [
+            {
+              "engine": "level"
+            },
+            1
+          ]
+        }
+      },
+      {
+        "id": "e_q20",
+        "type": "text.print",
+        "text": "LEVEL {$v_coming}",
+        "row": 5
+      },
+      {
+        "id": "e_q21",
+        "type": "control.wait",
+        "ticks": 120
+      },
+      {
+        "id": "e_q22",
+        "type": "level.next",
+        "transition": "fade"
+      }
+    ]
+  }
+}

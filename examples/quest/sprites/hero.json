@@ -1,0 +1,34 @@
+{
+  "$schema": "../../../schemas/sprite.schema.json",
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_hero",
+  "name": "Hero",
+  "source": "sprites/hero.png",
+  "hitbox": { "x": -5, "y": -6, "w": 10, "h": 6 },
+  "animations": {
+    "idle": {
+      "facings": {
+        "down": [{ "rect": { "x": 0, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 255 }],
+        "up": [{ "rect": { "x": 48, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 255 }],
+        "side": [{ "rect": { "x": 96, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 255 }]
+      }
+    },
+    "walk": {
+      "facings": {
+        "down": [
+          { "rect": { "x": 16, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 8 },
+          { "rect": { "x": 32, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 8 }
+        ],
+        "up": [
+          { "rect": { "x": 64, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 8 },
+          { "rect": { "x": 80, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 8 }
+        ],
+        "side": [
+          { "rect": { "x": 112, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 8 },
+          { "rect": { "x": 128, "y": 0, "w": 16, "h": 16 }, "origin": { "x": 8, "y": 16 }, "duration": 8 }
+        ]
+      }
+    }
+  }
+}

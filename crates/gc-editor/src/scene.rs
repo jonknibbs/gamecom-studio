@@ -944,7 +944,10 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                             }
                         }
                     }).response.labelled_by(lc4);
-                    if let Some(to) = &to {
+                    let no_player = to.as_ref().and_then(|t| model::scene_by_id(p, t)).filter(|t| t.scene["type"] == "pointclick").map(|t| t.name().to_owned());
+                    if let Some(name) = no_player {
+                        ui.weak(format!("{name} has no player, so there's nowhere to arrive."));
+                    } else if let Some(to) = &to {
                         let (tw, th) = model::scene_by_id(p, to).map_or((200, 160), |t| model::scene_size(p, &t.scene));
                         ui.horizontal(|ui| {
                             ui.label("arriving at");

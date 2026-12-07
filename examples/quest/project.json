@@ -1,0 +1,43 @@
+{
+  "$schema": "../../schemas/project.schema.json",
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "QUEST",
+    "programId": "7A21"
+  },
+  "start": {
+    "scene": "sc_title",
+    "x": 100,
+    "y": 80,
+    "direction": "down"
+  },
+  "player": {
+    "sprite": "sp_hero",
+    "speed": 1
+  },
+  "levels": {
+    "list": [
+      {
+        "scene": "sc_room",
+        "x": 45,
+        "y": 86,
+        "direction": "right"
+      },
+      {
+        "scene": "sc_garden",
+        "x": 30,
+        "y": 86,
+        "direction": "right"
+      }
+    ],
+    "after": {
+      "scene": "sc_end"
+    },
+    "saved": true
+  },
+  "save": {
+    "layoutVersion": 1
+  },
+  "variables": {}
+}

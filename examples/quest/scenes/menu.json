@@ -1,0 +1,103 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_menu",
+  "name": "Menu",
+  "type": "pointclick",
+  "world": {
+    "x": 240,
+    "y": 0
+  },
+  "background": "bg_garden",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_q17",
+        "type": "control.loop",
+        "body": [
+          {
+            "id": "e_q10",
+            "type": "menu",
+            "options": [
+              {
+                "text": "New game"
+              },
+              {
+                "text": "Continue",
+                "if": {
+                  "engine": "saved"
+                }
+              },
+              {
+                "text": "Options"
+              }
+            ],
+            "row": 5,
+            "spacing": 2,
+            "wrap": true
+          },
+          {
+            "id": "e_q16",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "engine": "choice"
+                },
+                0
+              ]
+            },
+            "then": [
+              {
+                "id": "e_q11",
+                "type": "level.go",
+                "level": 1,
+                "transition": "fade"
+              }
+            ],
+            "else": [
+              {
+                "id": "e_q15",
+                "type": "control.if",
+                "condition": {
+                  "op": "==",
+                  "args": [
+                    {
+                      "engine": "choice"
+                    },
+                    1
+                  ]
+                },
+                "then": [
+                  {
+                    "id": "e_q12",
+                    "type": "save.load"
+                  },
+                  {
+                    "id": "e_q13",
+                    "type": "level.go",
+                    "level": {
+                      "engine": "level"
+                    },
+                    "transition": "fade"
+                  }
+                ],
+                "else": [
+                  {
+                    "id": "e_q14",
+                    "type": "text.show",
+                    "pages": [
+                      "There are no options yet."
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

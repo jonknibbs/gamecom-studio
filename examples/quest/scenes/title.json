@@ -1,0 +1,69 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_title",
+  "name": "Title",
+  "type": "pointclick",
+  "world": {
+    "x": 0,
+    "y": 0
+  },
+  "background": "bg_garden",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_q1",
+        "type": "comment",
+        "text": "The title card: the name, a blinking PRESS A, and A opens the menu."
+      },
+      {
+        "id": "e_q2",
+        "type": "text.print",
+        "text": "THE GARDEN QUEST",
+        "row": 3
+      },
+      {
+        "id": "e_q4",
+        "type": "input.attach",
+        "button": "a",
+        "script": [
+          {
+            "id": "e_q3",
+            "type": "scene.change",
+            "scene": "sc_menu",
+            "transition": "fade"
+          }
+        ]
+      },
+      {
+        "id": "e_q9",
+        "type": "control.loop",
+        "body": [
+          {
+            "id": "e_q5",
+            "type": "text.print",
+            "text": "PRESS A",
+            "row": 10
+          },
+          {
+            "id": "e_q6",
+            "type": "control.wait",
+            "ticks": 40
+          },
+          {
+            "id": "e_q7",
+            "type": "text.clear",
+            "from": 10,
+            "to": 10
+          },
+          {
+            "id": "e_q8",
+            "type": "control.wait",
+            "ticks": 20
+          }
+        ]
+      }
+    ]
+  }
+}
