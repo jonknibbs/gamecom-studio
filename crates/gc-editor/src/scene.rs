@@ -1227,6 +1227,15 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 {
                     h.apply(crate::template::add_pause_menu(p, &sid), None);
                 }
+                let has = crate::template::has_lives(p, &scene);
+                if ui
+                    .add_enabled(!has, egui::Button::new("+ Lives"))
+                    .on_hover_text("LIVES and the number at the top left; a hit takes one, flashes the player (who can't be hit again for a second), and at none the game goes to a Game over card, then the start. Makes the lives variable (3) and the card if the game has none. It goes in On entering the scene and When the player is hit, to change as you like.")
+                    .on_disabled_hover_text("The scene has them: When the player is hit takes a life.")
+                    .clicked()
+                {
+                    h.apply(crate::template::add_lives(p, &sid), None);
+                }
             }
             ui.separator();
             if ui.button("Delete scene").clicked() {

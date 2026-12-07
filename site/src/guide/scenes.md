@@ -13,7 +13,7 @@ after it. Drag scenes around to arrange them; it's only for you, and doesn't cha
 Click a scene to open it. **+ Scene** makes a new one: give it a name and pick its picture
 (you can change it later in the scene's settings).
 
-## Title cards, intermission cards and menu screens
+## Title cards, intermission cards, menu screens and game over
 
 **+ Scene** can start a scene as one of these cards instead of a room. Each is a
 **Point and click** scene (no player) with its script ready, in **At the start**, to change
@@ -21,12 +21,13 @@ as you like:
 
 | Card | Its script |
 |---|---|
-| Title card | **Print text** puts the game's name on row 3, PRESS A blinks on row 10, and A goes to the next level: the first. Tick **The game starts here** to make it the start. Add events above **Repeat forever**: it never ends, so nothing after it runs |
+| Title card | **Print text** puts the game's name on row 3, PRESS A blinks on row 10, and A goes to level 1 (always the first, even after a game over or Quit to title). Tick **The game starts here** to make it the start. Add events above **Repeat forever**: it never ends, so nothing after it runs |
 | Intermission card | Prints LEVEL and the number of the level coming, waits two seconds, and goes to it. Have each level end by going to this card, so one card serves every level |
 | Menu screen | A **Menu** of New game (level 1), Continue and Options (a message, for you to replace). Continue is there only when the game saves something, and shows only once there's a save; it loads it and goes to the saved level, so tick **The save keeps the level** in Game settings |
+| Game over card | Prints GAME OVER, waits two and a half seconds, puts the lives back to full (in a game with [lives](#lives)) and goes to the start |
 
 The cards use the scene's picture, so draw your title on it. A new card's name follows its
-kind (Title, Intermission, Menu) until you type one.
+kind (Title, Intermission, Menu, Game over) until you type one.
 
 ## Kinds of scene
 
@@ -91,6 +92,24 @@ scripts. Its options are **Resume** (Pause and B pick it too), **Restart level**
 with [levels](#levels)) and **Quit to title**, which goes to the start. Change them as you
 like; any menu with **Pauses the game** ticked works the same way. Add one to each level's
 scene. The canvas doesn't show it, since it appears only when the game is paused.
+
+## Lives
+
+In a scene with a player, **+ Lives** (beside **+ Pause menu**) gives the player lives:
+
+- The game gets a **lives** variable, 3 at the start, unless it has one.
+- **On entering the scene** prints LIVES and the number at the top left.
+- **When the player is hit** takes a life, prints the number again and flashes the player,
+  who can't be hit again for a second (the scene's **hurt** variable is 1 meanwhile). With
+  none left, the game goes to a **Game over** card, which it makes if the game has none: it
+  puts the lives back to full and goes to the start.
+- If the start has no player (a title card or a menu), it puts the lives back too as it
+  starts, so a new game always has them all.
+
+What hits the player is set by **The player's "When the player is hit" runs when it is
+touched by**, in the same inspector, and each character's **Its group (for what it hits)**. Add lives to
+each level's scene; they all share the one variable. To take a life another way (falling
+into a pit, say), copy the If from **When the player is hit** into that trigger's script.
 
 ## Levels
 

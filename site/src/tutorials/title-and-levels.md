@@ -16,7 +16,7 @@ A title card is a **Point and click** scene, so there's no player in it. Its scr
 **On entering the scene**, is ready made:
 
 - **Print text** puts the game's name on row 3.
-- **When a is pressed** goes to the next level. No level is playing yet, so that's level 1.
+- **When a is pressed** goes to level 1.
 - **Repeat forever** prints PRESS A, waits, clears it and waits again, so it blinks.
 
 Click the **Print "KEY QUEST"** line to open it, and change the text to *THE KEY QUEST*. The
@@ -25,7 +25,7 @@ scene shows the text where the console will print it.
 ![The title card's script, with the game's name changed](../images/levels-02-title.png)
 
 The bottom of the window warns that the game has no levels yet. Until it has some, going to
-the next level goes back to the start.
+a level goes back to the start.
 
 ## 2. The levels
 

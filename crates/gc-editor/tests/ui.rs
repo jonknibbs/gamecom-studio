@@ -1228,3 +1228,41 @@ fn a_pause_menu_is_added_to_a_scene() {
     let b = gc_studio::build(&files).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.warnings.is_empty(), "{:?}", b.warnings);
 }
+
+#[test]
+fn lives_are_added_to_a_scene() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    h.get_by_label("+ Lives").scroll_to_me();
+    h.run_steps(10);
+    h.get_by_label("+ Lives").click();
+    h.run_steps(10);
+    let p = h.state().project().clone();
+    let pj = gc_editor::model::project_json(&p);
+    let (id, lives) = pj["variables"].as_object().unwrap().iter().find(|(_, v)| v["name"] == "lives").expect("a lives variable");
+    assert_eq!((lives["kind"].as_str(), lives["initial"].as_i64()), (Some("number"), Some(3)));
+    let room = scene_by_id(&p, "sc_room").unwrap().scene;
+    assert_eq!(room["scripts"]["init"][0]["text"], format!("LIVES {{${id}}}"), "printed first as the scene starts");
+    let hit = &room["scripts"]["playerHit"][0];
+    assert_eq!(hit["type"], "control.if");
+    let over = gc_editor::model::scenes(&p).into_iter().find(|s| s.name() == "Game over").expect("a Game over card");
+    assert!(hit.to_string().contains(&format!("\"scene\":\"{}\"", over.id())), "at none: the card");
+    // Once is enough: the button is off.
+    h.get_by_label("+ Lives").scroll_to_me();
+    h.run_steps(10);
+    h.get_by_label("+ Lives").click();
+    h.run_steps(10);
+    assert_eq!(scene_by_id(h.state().project(), "sc_room").unwrap().scene, room);
+    shot(&mut h, "27-lives");
+    // The Game over card is in the scene list, and the game builds without warnings.
+    assert!(h.query_by_label("Game over").is_some());
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    // Undo takes it all back.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(gc_editor::model::scenes(h.state().project()).iter().all(|s| s.name() != "Game over"));
+    assert!(scene_by_id(h.state().project(), "sc_room").unwrap().scene["scripts"]["playerHit"].is_null());
+}

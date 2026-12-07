@@ -15,7 +15,7 @@ the top, choices of 3-4 options, number entry, button scripts, scene transitions
 shakes, scripted moves that stop at walls, and the engine values `scene` and `choice` are done,
 so every schema event and option builds and plays. Phase 10, the user experience of the
 creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
-editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md`, and its milestones are done: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline, walking a sprite in a scene, pictures from other programs (reload, Aseprite), the piano with mute and solo, the piano roll, the score (read and written), MIDI files with sound effect presets, and a MIDI keyboard; its done-when waits for a person. Phase 11 (title cards, intermission cards, menus, levels and a pause menu) is done. Phase 12, room in the engine and a fuller platformer, has started. Hardware runs for 0-2 are waiting for a game.flash cart.
+editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md`, and its milestones are done: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline, walking a sprite in a scene, pictures from other programs (reload, Aseprite), the piano with mute and solo, the piano roll, the score (read and written), MIDI files with sound effect presets, and a MIDI keyboard; its done-when waits for a person. Phase 11 (title cards, intermission cards, menus, levels and a pause menu) is done. Phase 12, room in the engine, a fuller platformer and lives, is done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -31,7 +31,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 9 | The engine's "not yet" list | Done (2026-12-05; milestones in §4): what the schemas describe and the build refused. Milestones 1-6 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls, the engine values `scene` and `choice`. Every schema event and option builds and plays |
 | 10 | The music composer, the sprite editor and backgrounds | All 14 milestones are done (`docs/ux-plan.md`, milestones in §4): the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview, pictures from other programs, the piano with mute and solo, the piano roll, the score (read and written), MIDI files and sound effect presets, and a MIDI keyboard. Left: its done-when, a check by a person |
 | 11 | Title cards, intermission cards and menus | Done (2026-12-07; §4): room in the engine (saves, passwords, songs and movement moved out), text printed on the screen, menus, the level list, the editor's cards and Levels, `examples/quest`, the tutorial "A title screen and levels", and a pause menu over a running level |
-| 12 | Room in the engine; a fuller platformer | Started (2026-12-07; §4): the sound driver moved into the motion bank (engine 9,402 to 8,779 bytes); dropping through one-way cells and a run button |
+| 12 | Room in the engine; a fuller platformer; lives | Done (2026-12-07; §4): the sound driver moved into the motion bank (engine 9,402 to 8,779 bytes), dropping through one-way cells and a run button, and **+ Lives** with a Game over card |
 
 ## 1. What exists today
 
@@ -350,14 +350,14 @@ scenes and saves) and editor tests in the real window.
 
 After phase 11 the engine was at 9,402 of its 10,240-byte budget, with about 840 bytes left
 for everything after it. Room first, then what a platformer still lacks: the engine's own
-"not yet" list (dropping through a one-way cell, running with a button), and lives and
-health, which most action games need and every game would otherwise build by hand.
+"not yet" list (dropping through a one-way cell, running with a button), and lives, which
+most action games need and every game would otherwise build by hand.
 
 | # | What | State |
 |---|---|---|
 | 1 | Room: the sound driver (`sound.s`: the players, the channels, MUSIC, SFX and samples' start) into the motion bank, entered through `sound_tick`, `op_music` and `sfx_play`, which read the far pointer first; the layout test covers it as it does `motion.s` | Done (2026-12-07): engine 9,402 to 8,779 bytes, the motion bank 2,197 to 2,858 of 4,096 (`docs/engine.md`, Banks); every example's engine and tables 9.0-9.1 KB |
 | 2 | The platformer: Down and A drops through a one-way cell, and a run button (B, C, D or none) at a run speed with a run animation, in Game settings and the walking preview | Done (2026-12-07): `player.platform.runButton` and `runSpeed`, `RUN_MASK`, `RUN_SPEED` and `ANIM_RUN` (the walk one without a `run`), in the motion bank (`docs/engine.md`, Platformers); Game settings' Run while holding and Run speed; the preview drops with Down and Space and runs with Shift. `tests/platformer.rs`; the preview matches the engine tick by tick through both. A ladder's top is climbed down, not dropped through |
-| 3 | Lives and health: a template in the editor that makes the variables, prints them on the screen, loses one on a hit and goes to a game over card (or the title) at none; a tutorial section | |
+| 3 | Lives: a template in the editor that makes the variable, prints it on the screen, loses one on a hit and goes to a game over card at none; the book's section | Done (2026-12-07): **+ Lives** and the Game over card (`docs/editor.md`, milestone 28; the book's Scenes page, Lives). No engine code. Found on the way: the title card's A went to the next level, so after Quit to title or a game over it skipped levels; it goes to level 1 now |
 
 ## 5. Testing
 

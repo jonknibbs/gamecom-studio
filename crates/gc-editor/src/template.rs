@@ -93,13 +93,16 @@ pub enum Card {
     Intermission,
     /// New game, Continue (when the game saves) and Options.
     Menu,
+    /// GAME OVER, a wait, the lives back to full, then the start.
+    GameOver,
 }
 
-pub const CARDS: [(Card, &str, &str); 4] = [
+pub const CARDS: [(Card, &str, &str); 5] = [
     (Card::Room, "Walk-around scene", "The player walks around it, seen from above (change its kind any time)."),
     (Card::Title, "Title card", "No player: the picture, the game's name, a blinking PRESS A, and A goes to the first level."),
     (Card::Intermission, "Intermission card", "No player: LEVEL and the number of the level coming, a wait, then on to it. Go to it at the end of each level."),
     (Card::Menu, "Menu screen", "No player: a menu of New game, Continue (when the game saves) and Options."),
+    (Card::GameOver, "Game over card", "No player: GAME OVER, a wait, then back to the start, with the lives back to full if the game has them."),
 ];
 
 /// The game's name for its title card: the cart's name, which the font always has.
@@ -115,6 +118,7 @@ pub fn card_name(card: Card) -> &'static str {
         Card::Title => "Title",
         Card::Intermission => "Intermission",
         Card::Menu => "Menu",
+        Card::GameOver => "Game over",
     }
 }
 
@@ -153,6 +157,12 @@ fn number(p: &Project, events: &mut Value) {
     fill(events, &mut fresh);
 }
 
+/// Going to the start: its scene, where the player starts and its facing.
+fn to_start(j: &Value) -> Value {
+    let dir = j["start"]["direction"].as_str().unwrap_or("down").to_owned();
+    json!({ "id": "", "type": "scene.change", "scene": j["start"]["scene"].clone(), "x": j["start"]["x"].clone(), "y": j["start"]["y"].clone(), "direction": dir, "transition": "fade" })
+}
+
 /// The card's script (the scene's init) and scene variables.
 fn card_script(p: &Project, card: Card) -> (Value, Value) {
     let j = crate::model::project_json(p);
@@ -162,8 +172,10 @@ fn card_script(p: &Project, card: Card) -> (Value, Value) {
         Card::Title => (
             json!([
                 { "id": "", "type": "text.print", "text": title_text(&j), "row": 3 },
+                // Level 1, not the next: after Quit to title or Game over a level is
+                // still the engine's.
                 { "id": "", "type": "input.attach", "button": "a", "script": [
-                    { "id": "", "type": "level.next", "transition": "fade" } ] },
+                    { "id": "", "type": "level.go", "level": 1, "transition": "fade" } ] },
                 { "id": "", "type": "control.loop", "body": [
                     { "id": "", "type": "text.print", "text": "PRESS A", "row": 10 },
                     { "id": "", "type": "control.wait", "ticks": 40 },
@@ -210,7 +222,110 @@ fn card_script(p: &Project, card: Card) -> (Value, Value) {
                 json!({}),
             )
         }
+        Card::GameOver => {
+            let mut init = vec![
+                json!({ "id": "", "type": "text.print", "text": "GAME OVER", "row": 5 }),
+                json!({ "id": "", "type": "control.wait", "ticks": 150 }),
+            ];
+            if let Some((v, full)) = lives_var(p) {
+                init.push(json!({ "id": "", "type": "var.set", "var": v, "value": full }));
+            }
+            init.push(to_start(&j));
+            (Value::Array(init), json!({}))
+        }
     }
+}
+
+/// The game's lives: the global number variable named `lives`, and its initial value.
+pub fn lives_var(p: &Project) -> Option<(String, i64)> {
+    let j = crate::model::project_json(p);
+    j["variables"].as_object()?.iter().find(|(_, v)| v["name"] == "lives" && v["kind"] != "flag").map(|(id, v)| (id.clone(), v["initial"].as_i64().unwrap_or(0)))
+}
+
+/// Whether the scene's player-hit script takes a life (the lives template's, or one like it).
+pub fn has_lives(p: &Project, scene: &Value) -> bool {
+    let Some((v, _)) = lives_var(p) else { return false };
+    let text = scene["scripts"]["playerHit"].to_string();
+    text.contains(&format!("\"var\":\"{v}\"")) && text.contains("\"var.add\"")
+}
+
+/// Lives for scene `id`. The game gets a `lives` variable (3 at the start) if it has none, and
+/// a Game over card if it has none, which puts the lives back and goes to the start. The
+/// scene prints LIVES n at the top left as it starts; a hit (the player-hit script) takes a
+/// life, prints it again and flashes the player, who can't be hit again for a second; at
+/// none, the game goes to the Game over card. A start scene with no player (a title card or
+/// a menu) puts the lives back too, so a new game starts with them all.
+pub fn add_lives(p: &Project, id: &str) -> Project {
+    let mut q = p.clone();
+    let (lives, full) = match lives_var(&q) {
+        Some(l) => l,
+        None => {
+            let v = ids(&q, "v", 1).remove(0);
+            let name = if crate::model::check_name(&q, &v, "lives").is_ok() { "lives".to_owned() } else { crate::model::unique_name(&q, "lives") };
+            q = crate::model::update_project_json(&q, |j| {
+                j["variables"][&v] = json!({ "name": name, "kind": "number", "initial": 3, "description": "Hits the player can take before the game is over." });
+            });
+            (v, 3)
+        }
+    };
+    let Some(scene) = crate::model::scene_by_id(&q, id) else { return p.clone() };
+    let bg = scene.scene["background"].as_str().map(str::to_owned);
+    let over = match crate::model::scenes(&q).iter().find(|s| s.scene["name"] == "Game over") {
+        Some(s) => s.scene["id"].as_str().unwrap_or("").to_owned(),
+        None => {
+            let (r, over) = add_card(&q, Card::GameOver, "Game over", bg.as_deref(), false);
+            q = r;
+            over
+        }
+    };
+    // A start with no player puts the lives back each time it starts.
+    let j = crate::model::project_json(&q);
+    let start = j["start"]["scene"].as_str().unwrap_or("").to_owned();
+    if start != id
+        && let Some(s) = crate::model::scene_by_id(&q, &start)
+        && s.scene["type"] == "pointclick"
+        && !s.scene["scripts"]["init"].to_string().contains(&format!("\"var\":\"{lives}\""))
+    {
+        let mut reset = json!({ "id": "", "type": "var.set", "var": lives, "value": full });
+        number(&q, &mut reset);
+        q = crate::model::update_scene(&q, &start, |s| {
+            if !s["scripts"]["init"].is_array() {
+                s["scripts"]["init"] = json!([]);
+            }
+            s["scripts"]["init"].as_array_mut().unwrap().insert(0, reset);
+        });
+    }
+    let hurt = ids(&q, "v", 1).remove(0);
+    let hurt_name = if crate::model::check_name(&q, &hurt, "hurt").is_ok() { "hurt".to_owned() } else { crate::model::unique_name(&q, "hurt") };
+    let shown = format!("LIVES {{${lives}}}");
+    let print = json!({ "id": "", "type": "text.print", "text": shown, "row": 0, "column": 0 });
+    let var = |v: &str| json!({ "var": v });
+    let hit = json!({ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt), 0] }, "then": [
+        { "id": "", "type": "var.set", "var": hurt, "value": 1 },
+        { "id": "", "type": "var.add", "var": lives, "value": -1 },
+        print.clone(),
+        { "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } },
+        { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&lives), 0] },
+          "then": [{ "id": "", "type": "scene.change", "scene": over, "transition": "fade" }],
+          "else": [
+            { "id": "", "type": "control.wait", "ticks": 60 },
+            { "id": "", "type": "var.set", "var": hurt, "value": 0 } ] }
+    ] });
+    // Both numbered together, so their ids differ.
+    let mut both = json!([print, hit]);
+    number(&q, &mut both);
+    let (print, hit) = (both[0].take(), both[1].take());
+    crate::model::update_scene(&q, id, |s| {
+        if !s["scripts"]["init"].is_array() {
+            s["scripts"]["init"] = json!([]);
+        }
+        s["scripts"]["init"].as_array_mut().unwrap().insert(0, print);
+        if !s["scripts"]["playerHit"].is_array() {
+            s["scripts"]["playerHit"] = json!([]);
+        }
+        s["scripts"]["playerHit"].as_array_mut().unwrap().push(hit);
+        s["variables"][&hurt] = json!({ "name": hurt_name, "description": "1 while the player is hurt and can't be hit again." });
+    })
 }
 
 /// Whether the scene's init attaches the Pause button.
@@ -464,5 +579,60 @@ mod tests {
         press(&mut g, gc_core::button::A);
         g.frames(60);
         assert_eq!(g.row(3), "T", "the title ({title}), with the game's name");
+        g.press_a();
+        assert_eq!(g.level(), 1, "A on the title: level 1 again, not the next");
+    }
+    /// Lives: a ghost at the level's arrival shows itself twice, 5 ticks apart, every 115
+    /// ticks; the first touch of each pair takes a life, the second comes while the player is
+    /// hurt. At none, the Game over card, then the title, and a new game has all three again.
+    #[test]
+    fn lives_are_lost_to_hits_and_the_game_ends_at_none() {
+        let (p, title) = add_card(&blank_project("T"), Card::Title, "Title", None, true);
+        let p = with_levels(&p, &["sc_start"]);
+        let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
+        assert!(!has_lives(&p, &room));
+        let p = add_lives(&p, "sc_start");
+        let (lives, full) = lives_var(&p).expect("a lives variable");
+        assert_eq!(full, 3);
+        let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
+        assert!(has_lives(&p, &room), "the template is seen");
+        assert_eq!(room["scripts"]["init"][0]["text"], format!("LIVES {{${lives}}}"));
+        let over = crate::model::scenes(&p).into_iter().find(|s| s.name() == "Game over").expect("a Game over card");
+        assert_eq!(over.scene["type"], "pointclick");
+        let title_init = &crate::model::scene_by_id(&p, &title).unwrap().scene["scripts"]["init"];
+        assert_eq!((title_init[0]["type"].as_str(), title_init[0]["var"].as_str()), (Some("var.set"), Some(lives.as_str())), "the title puts the lives back");
+        // A second time changes nothing: the lives and the card are the game's.
+        let again = add_lives(&p, &title);
+        assert_eq!(crate::model::scenes(&again).iter().filter(|s| s.name() == "Game over").count(), 1);
+        assert_eq!(crate::model::project_json(&again)["variables"].as_object().unwrap().len(), crate::model::project_json(&p)["variables"].as_object().unwrap().len());
+
+        let arrival = crate::model::project_json(&p)["levels"]["list"][0].clone();
+        let p = crate::model::update_scene(&p, "sc_start", |s| {
+            s["actors"]["a_ghost"] = json!({ "name": "Ghost", "sprite": "sp_old_man", "x": arrival["x"], "y": arrival["y"],
+                "solid": false, "visible": false, "collisionGroup": "1" });
+            let pulse = json!([
+                { "id": "g_1", "type": "control.wait", "ticks": 100 },
+                { "id": "g_2", "type": "actor.show", "actor": "a_ghost" },
+                { "id": "g_3", "type": "control.wait", "ticks": 5 },
+                { "id": "g_4", "type": "actor.hide", "actor": "a_ghost" },
+                { "id": "g_5", "type": "control.wait", "ticks": 5 },
+                { "id": "g_6", "type": "actor.show", "actor": "a_ghost" },
+                { "id": "g_7", "type": "control.wait", "ticks": 5 },
+                { "id": "g_8", "type": "actor.hide", "actor": "a_ghost" } ]);
+            s["scripts"]["init"].as_array_mut().unwrap().push(json!({ "id": "g_0", "type": "control.loop", "body": pulse }));
+        });
+        let mut g = Game::start(&p);
+        g.press_a(); // level 1, at about tick 60
+        assert_eq!((g.level(), g.row(0)), (1, "LIVES 3".into()));
+        g.frames(70);
+        assert_eq!(g.row(0), "LIVES 2", "one life for two touches");
+        g.frames(115);
+        assert_eq!(g.row(0), "LIVES 1");
+        g.frames(115);
+        assert_eq!(g.row(5), "GAME OVER");
+        g.frames(200);
+        assert_eq!(g.row(3), "T", "back to the title");
+        g.press_a();
+        assert_eq!((g.level(), g.row(0)), (1, "LIVES 3".into()), "a new game with all three");
     }
 }
