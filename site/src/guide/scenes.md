@@ -122,6 +122,27 @@ it. Touching a coin calls the custom script **Collect a coin**, which adds one t
 every 100 coins is a life. The scene prints the count as it starts, and a start with no
 player puts it back to 0. Change the sprite and the script as you like.
 
+## Swords, enemies, keys and hearts
+
+A walk-around scene has its own pieces, under the same **Add to the scene**:
+
+- **+ Sword**: B swings a sword. The custom script **Swing the sword** sends a slash (the
+  **Sword** sprite) the way the player faces, fast and for a moment. The player is then hurt
+  by enemies only (group 2 in "When the player is hit" runs when it is touched by), never by
+  its own slash.
+- **+ Enemy**: a **Slime** that wanders, with its own **health** variable (3). Each slash
+  takes one and flashes it, and at none it goes. Its touch takes a life: the scene gets
+  lives if it has none.
+- **+ Key**: a key to pick up. It adds one to the game's **keys** variable and prints KEYS
+  and the number on the second row.
+- **+ Locked door**: a door that blocks the way. Walking into it with a key uses the key and
+  opens it; without one, it says it's locked.
+- **+ Heart**: gives back a life, up to as many as the game starts with.
+
+Each is made once (its sprite, its script, its variable) and then reused, so click again for
+another, or **Duplicate** one, and drag each where you want it. Change the sprites, the
+numbers and the scripts as you like: they are ordinary actors and events.
+
 ## Levels
 
 The **Levels** list in [Game settings](editor.md#levels) gives the game's levels in order.

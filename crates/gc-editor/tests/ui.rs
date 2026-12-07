@@ -1306,6 +1306,43 @@ fn lives_are_added_to_a_scene() {
 }
 
 #[test]
+fn a_walk_around_scene_gets_a_sword_enemies_keys_doors_and_hearts() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    let room = |h: &Harness<App>| scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+    let actors = |h: &Harness<App>| -> Vec<String> {
+        let mut n: Vec<String> = room(h)["actors"].as_object().map_or(vec![], |o| o.values().map(|v| v["name"].as_str().unwrap_or("").to_owned()).collect());
+        n.sort();
+        n
+    };
+    assert!(h.query_by_label("+ Pit").is_none() && h.query_by_label("+ Sword").is_some(), "a walk-around scene's pieces");
+    for b in ["+ Sword", "+ Enemy", "+ Enemy", "+ Key", "+ Locked door", "+ Heart"] {
+        h.get_by_label(b).scroll_to_me();
+        h.run_steps(10);
+        h.get_by_label(b).click();
+        h.run_steps(10);
+    }
+    let names = actors(&h);
+    for n in ["Enemy", "Enemy 2", "Key", "Locked door", "Heart"] {
+        assert!(names.contains(&n.to_owned()), "{n} in {names:?}");
+    }
+    assert_eq!(room(&h)["playerHitBy"], serde_json::json!(["2"]));
+    let init = room(&h)["scripts"]["init"].to_string();
+    assert!(init.contains("input.attach") && init.contains("LIVES") && init.contains("KEYS"), "{init}");
+    // One sword is enough: the button is off.
+    let before = room(&h);
+    h.get_by_label("+ Sword").scroll_to_me();
+    h.run_steps(10);
+    h.get_by_label("+ Sword").click();
+    h.run_steps(10);
+    assert_eq!(room(&h)["scripts"], before["scripts"]);
+    shot(&mut h, "topdown-kit");
+    assert!(gc_studio::build(&h.state().project().mem_files()).is_ok(), "it builds");
+}
+
+#[test]
 fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
     let mut h = harness();
     h.run();

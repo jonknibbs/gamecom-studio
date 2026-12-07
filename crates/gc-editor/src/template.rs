@@ -428,25 +428,23 @@ pub fn add_checkpoint(p: &Project, id: &str, x: i64, y: i64) -> Project {
     })
 }
 
-/// The Coin sprite (8x8, two frames turning), made if the project has none.
-fn coin_sprite(p: &Project) -> (Project, String) {
-    if let Some(s) = crate::model::sprites(p).iter().find(|s| s["name"] == "Coin") {
+/// The sprite named `name` (made if the project has none): `w` x `h`, of `kind`, each of its
+/// first frames drawn from `art`, a row of characters each: `#` the darkest pen, `2`, `1`,
+/// and `.` see-through.
+fn pixel_sprite(p: &Project, name: &str, (w, h): (usize, usize), kind: crate::sprites::NewKind, art: &[&[&str]]) -> (Project, String) {
+    if let Some(s) = crate::model::sprites(p).iter().find(|s| s["name"] == name) {
         return (p.clone(), s["id"].as_str().unwrap_or("").to_owned());
     }
-    let (q, id) = crate::sprites::new_sprite(p, "Coin", 8, 8, crate::sprites::NewKind::Projectile, false).expect("an 8x8 sprite");
+    let (q, id) = crate::sprites::new_sprite(p, name, w, h, kind, false).expect("a sprite of a size the editor offers");
     let Some(v) = crate::assets::find(&q, crate::assets::Kind::Sprite, &id).map(|a| a.v) else { return (q, id) };
     let src = v["source"].as_str().unwrap_or("").to_owned();
     // (A new sprite's picture is blank: start again from nothing at its size.)
     let Some(img) = q.files.get(&src).and_then(|b| gc_studio::image::decode_png(b).ok()) else { return (q, id) };
     let mut pens = gc_studio::image::Pens::new(img.w, img.h);
-    // Each frame: a round coin, then the same turned (narrower); dark rim, light face.
-    let coins = [
-        ["..####..", ".#2222#.", "#221122#", "#212222#", "#212222#", "#222222#", ".#2222#.", "..####.."],
-        ["...##...", "..#22#..", "..#12#..", "..#12#..", "..#12#..", "..#22#..", "..#22#..", "...##..."],
-    ];
-    for (k, f) in crate::assets::frames(&v, "idle", "all").iter().enumerate().take(2) {
+    assert!(art.iter().all(|f| f.len() == h && f.iter().all(|r| r.len() == w)), "{name}'s art is {w}x{h}");
+    for (frame, f) in art.iter().zip(crate::assets::frames(&v, "idle", "all")) {
         let (fx, fy) = (f["rect"]["x"].as_u64().unwrap_or(0) as usize, f["rect"]["y"].as_u64().unwrap_or(0) as usize);
-        for (y, row) in coins[k].iter().enumerate() {
+        for (y, row) in frame.iter().enumerate() {
             for (x, c) in row.bytes().enumerate() {
                 let pen = match c {
                     b'#' => 3,
@@ -459,6 +457,15 @@ fn coin_sprite(p: &Project) -> (Project, String) {
         }
     }
     (q.with_file(&src, Some(gc_studio::image::encode_png(&pens, true))), id)
+}
+
+/// The Coin sprite (8x8, two frames turning; dark rim, light face).
+fn coin_sprite(p: &Project) -> (Project, String) {
+    let coins: [&[&str]; 2] = [
+        &["..####..", ".#2222#.", "#221122#", "#212222#", "#212222#", "#222222#", ".#2222#.", "..####.."],
+        &["...##...", "..#22#..", "..#12#..", "..#12#..", "..#12#..", "..#22#..", "..#22#..", "...##..."],
+    ];
+    pixel_sprite(p, "Coin", (8, 8), crate::sprites::NewKind::Projectile, &coins)
 }
 
 /// A coin in scene `id` at x, y. The game gets `coins` (0) and the custom script Collect a
@@ -495,6 +502,177 @@ pub fn add_coin(p: &Project, id: &str, x: i64, y: i64) -> Project {
     crate::model::update_scene(&q, id, |s| {
         let a = &mut s["actors"][&aid];
         a["name"] = if n <= 1 { "Coin".into() } else { format!("Coin {n}").into() };
+        a["solid"] = false.into();
+        a["hitBy"] = json!(["player"]);
+        a["scripts"] = json!({ "hit": hit });
+    })
+}
+
+/// "Name", or "Name n" for the nth actor of `sprite` in scene `id`.
+fn numbered(p: &Project, id: &str, sprite: &str, name: &str) -> String {
+    let n = crate::model::scene_by_id(p, id).map_or(1, |s| s.scene["actors"].as_object().map_or(1, |a| a.values().filter(|a| a["sprite"] == sprite).count()));
+    if n <= 1 { name.to_owned() } else { format!("{name} {n}") }
+}
+
+/// The player is hit by enemies (group 2) only: not by its own sword (group 1).
+fn hit_by_enemies(p: &Project, id: &str) -> Project {
+    crate::model::update_scene(p, id, |s| s["playerHitBy"] = json!(["2"]))
+}
+
+pub const SWING: &str = "Swing the sword";
+
+/// Whether the scene's init attaches the sword.
+pub fn has_sword(p: &Project, scene: &Value) -> bool {
+    let text = scene["scripts"]["init"].to_string();
+    crate::model::custom_scripts(p).iter().any(|s| s.name() == SWING && text.contains(&format!("\"script\":\"{}\"", s.id())))
+}
+
+/// A sword for scene `id`: B calls the script Swing the sword, which sends a slash (the Sword
+/// sprite, made if the game has none) the way the player faces, fast and for 8 ticks, in
+/// group 1. Enemies are hit by group 1; the player is hit by group 2 only.
+pub fn add_sword(p: &Project, id: &str) -> Project {
+    let slash: [&[&str]; 2] = [
+        &["...##...", "..#11#..", ".#1..1#.", "#1....1#", "#1....1#", ".#1..1#.", "..#11#..", "...##..."],
+        &["#......#", ".#....#.", "..#11#..", "...##...", "...##...", "..#11#..", ".#....#.", "#......#"],
+    ];
+    let (q, sprite) = pixel_sprite(p, "Sword", (8, 8), crate::sprites::NewKind::Projectile, &slash);
+    let (q, script) = custom_or_new(&q, SWING, move |_| {
+        json!([{ "id": "", "type": "actor.launch", "actor": "$player", "sprite": sprite, "speed": 3, "group": "1", "lifetime": 8 }])
+    });
+    let q = hit_by_enemies(&q, id);
+    add_events(&q, id, "init", vec![json!({ "id": "", "type": "input.attach", "button": "b", "script": [{ "id": "", "type": "control.call", "script": script }] })], false)
+}
+
+/// An enemy in scene `id` at x, y: a Slime (made if the game has none) that wanders, in group
+/// 2, with its own `health` (3). The sword's slash (group 1) takes one and flashes it; at none
+/// it is removed. Touching the player is a hit (When the player is hit), which takes a life:
+/// the scene gets lives if it has none.
+pub fn add_enemy(p: &Project, id: &str, x: i64, y: i64) -> Project {
+    let slime: [&[&str]; 2] = [
+        &[
+            "................", "................", "................", "................",
+            "................", "......####......", "....##2222##....", "...#22222222#...",
+            "..#2211222222#..", "..#2112222222#..", ".#222#2222#222#.", ".#222#2222#222#.",
+            ".#222222222222#.", ".#222222222222#.", "..#2222222222#..", "...##########...",
+        ],
+        &[
+            "................", "................", "................", "................",
+            "................", "................", "................", ".....######.....",
+            "...##222222##...", "..#2112222222#..", ".#2211222222222#", "#222#222222#222#",
+            "#222#222222#222#", "#22222222222222#", ".#222222222222#.", "..############..",
+        ],
+    ];
+    let (q, sprite) = pixel_sprite(p, "Slime", (16, 16), crate::sprites::NewKind::Projectile, &slime);
+    let q = match crate::model::scene_by_id(&q, id) {
+        Some(s) if !has_lives(&q, &s.scene) => add_lives(&q, id),
+        _ => q,
+    };
+    let q = hit_by_enemies(&q, id);
+    let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
+    let health = ids(&q, "v", 1).remove(0);
+    let name = crate::model::unique_name(&q, "health");
+    let mut hit = json!([
+        { "id": "", "type": "var.add", "var": health, "value": -1 },
+        { "id": "", "type": "actor.set_palette", "actor": "$self", "effect": { "effect": "flash", "pen": 0, "ticks": 16 } },
+        { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [{ "var": health }, 0] },
+          "then": [{ "id": "", "type": "actor.remove", "actor": "$self" }] }
+    ]);
+    number(&q, &mut hit);
+    let actor_name = numbered(&q, id, &sprite, "Enemy");
+    crate::model::update_scene(&q, id, |s| {
+        let a = &mut s["actors"][&aid];
+        a["name"] = actor_name.into();
+        crate::model::set_movement(a, "wander");
+        a["collisionGroup"] = "2".into();
+        a["hitBy"] = json!(["1"]);
+        a["variables"] = json!({ health.clone(): { "name": name, "initial": 3 } });
+        a["scripts"] = json!({ "hit": hit });
+    })
+}
+
+/// The game's keys: `keys` (0), and "KEYS n" printed on the second row as scene `id` starts.
+fn keys_kit(p: &Project, id: &str) -> (Project, String, Value) {
+    let (q, keys) = global_or_new(p, "keys", 0, "Keys carried; each opens a locked door.");
+    let q = reset_at_start(&q, &keys, 0);
+    let print = json!({ "id": "", "type": "text.print", "text": format!("KEYS {{${keys}}}"), "row": 1, "column": 0 });
+    let printed = crate::model::scene_by_id(&q, id).is_some_and(|s| s.scene["scripts"]["init"].to_string().contains(&format!("{{${keys}}}")));
+    let q = if printed { q } else { add_events(&q, id, "init", vec![print.clone()], false) };
+    (q, keys, print)
+}
+
+/// A key in scene `id` at x, y (the Key sprite, made if the game has none): touching it adds
+/// one to `keys`, prints it, and the key goes.
+pub fn add_key(p: &Project, id: &str, x: i64, y: i64) -> Project {
+    let art: [&[&str]; 1] = [&["..##....", ".#11#...", ".#11#...", "..##....", "...#....", "...##...", "...#....", "...##..."]];
+    let (q, sprite) = pixel_sprite(p, "Key", (8, 8), crate::sprites::NewKind::Object, &art);
+    let (q, keys, print) = keys_kit(&q, id);
+    let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
+    let mut hit = json!([
+        { "id": "", "type": "var.add", "var": keys, "value": 1 },
+        print,
+        { "id": "", "type": "actor.remove", "actor": "$self" }
+    ]);
+    number(&q, &mut hit);
+    let name = numbered(&q, id, &sprite, "Key");
+    crate::model::update_scene(&q, id, |s| {
+        let a = &mut s["actors"][&aid];
+        a["name"] = name.into();
+        a["solid"] = false.into();
+        a["hitBy"] = json!(["player"]);
+        a["scripts"] = json!({ "hit": hit });
+    })
+}
+
+/// A locked door in scene `id` at x, y (the Locked door sprite, solid): the player walking
+/// into it with a key uses the key and the door goes; without one, it says so.
+pub fn add_locked_door(p: &Project, id: &str, x: i64, y: i64) -> Project {
+    let mut rows = vec!["################"];
+    rows.extend(["#22222222222222#"; 5]);
+    rows.extend(["#22222###222222#", "#22222###222222#", "#222222#2222222#", "#222222#2222222#"]);
+    rows.extend(["#22222222222222#"; 5]);
+    rows.push("################");
+    let art: [&[&str]; 1] = [&rows];
+    let (q, sprite) = pixel_sprite(p, "Locked door", (16, 16), crate::sprites::NewKind::Object, &art);
+    let (q, keys, print) = keys_kit(&q, id);
+    let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
+    let mut hit = json!([{ "id": "", "type": "control.if", "condition": { "op": ">", "args": [{ "var": keys }, 0] },
+        "then": [
+            { "id": "", "type": "var.add", "var": keys, "value": -1 },
+            print,
+            { "id": "", "type": "actor.remove", "actor": "$self" } ],
+        "else": [{ "id": "", "type": "text.show", "pages": ["LOCKED. FIND A KEY."] }] }]);
+    number(&q, &mut hit);
+    let name = numbered(&q, id, &sprite, "Locked door");
+    crate::model::update_scene(&q, id, |s| {
+        let a = &mut s["actors"][&aid];
+        a["name"] = name.into();
+        a["solid"] = true.into();
+        a["hitBy"] = json!(["player"]);
+        a["scripts"] = json!({ "hit": hit });
+    })
+}
+
+/// A heart in scene `id` at x, y (the Heart sprite): touching it gives back a life, up to
+/// the lives the game starts with, and the heart goes. The scene gets lives if it has none.
+pub fn add_heart(p: &Project, id: &str, x: i64, y: i64) -> Project {
+    let art: [&[&str]; 1] = [&[".##.##..", "#11#22#.", "#12222#.", "#22222#.", ".#222#..", "..#2#...", "...#....", "........"]];
+    let (q, sprite) = pixel_sprite(p, "Heart", (8, 8), crate::sprites::NewKind::Object, &art);
+    let q = match crate::model::scene_by_id(&q, id) {
+        Some(s) if !has_lives(&q, &s.scene) => add_lives(&q, id),
+        _ => q,
+    };
+    let Some((lives, full)) = lives_var(&q) else { return q };
+    let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
+    let mut hit = json!([
+        { "id": "", "type": "control.if", "condition": { "op": "<", "args": [{ "var": lives }, full] },
+          "then": [{ "id": "", "type": "var.add", "var": lives, "value": 1 }, lives_print(&lives)] },
+        { "id": "", "type": "actor.remove", "actor": "$self" }
+    ]);
+    number(&q, &mut hit);
+    let name = numbered(&q, id, &sprite, "Heart");
+    crate::model::update_scene(&q, id, |s| {
+        let a = &mut s["actors"][&aid];
+        a["name"] = name.into();
         a["solid"] = false.into();
         a["hitBy"] = json!(["player"]);
         a["scripts"] = json!({ "hit": hit });
@@ -950,6 +1128,102 @@ mod tests {
         g.frames(10);
         let top = g.row(0);
         assert!(top.starts_with("LIVES 4") && top.ends_with("COINS 100"), "{top}");
+    }
+
+    impl Game {
+        /// Actor k's flags (bit 0: active).
+        fn actor_flags(&self, k: u16) -> u8 {
+            self.sys.peek(self.label("actors") + 32 * k)
+        }
+        fn tap(&mut self, b: u16) {
+            self.hold(b, 3);
+            self.frames(20);
+        }
+    }
+
+    /// The first actor named `name` in the start room.
+    fn actor_named(p: &Project, name: &str) -> String {
+        let room = crate::model::scene_by_id(p, "sc_start").unwrap().scene;
+        room["actors"].as_object().unwrap().iter().find(|(_, a)| a["name"] == name).unwrap().0.clone()
+    }
+
+    /// The sword's slash takes an enemy's health, one a swing, and at none it goes; its touch
+    /// takes one of the player's lives, which the enemy brought.
+    #[test]
+    fn the_sword_slays_an_enemy_in_three_hits_and_enemies_hurt() {
+        let p = add_sword(&blank_project("T"), "sc_start");
+        let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
+        assert!(has_sword(&p, &room));
+        assert_eq!(room["playerHitBy"], json!(["2"]), "not by its own sword");
+        let p = add_enemy(&p, "sc_start", 130, 86);
+        let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
+        assert!(has_lives(&p, &room), "an enemy brings lives");
+        let enemy = actor_named(&p, "Enemy");
+        assert_eq!(room["actors"][&enemy]["movement"]["type"], "wander");
+        // Held still for the test, a little right of the player.
+        let still = crate::model::update_scene(&p, "sc_start", |s| crate::model::set_movement(&mut s["actors"][&enemy], "static"));
+        let mut g = Game::start(&still);
+        assert_eq!(g.row(0), "LIVES 3");
+        g.hold(gc_core::button::RIGHT, 1); // face it
+        g.frames(10);
+        assert_eq!(g.actor_flags(1) & 1, 1, "the enemy is there");
+        g.tap(gc_core::button::B);
+        g.tap(gc_core::button::B);
+        assert_eq!(g.actor_flags(1) & 1, 1, "two hits: one health left");
+        g.tap(gc_core::button::B);
+        assert_eq!(g.actor_flags(1) & 1, 0, "the third takes the last");
+        assert_eq!(g.row(0), "LIVES 3", "the sword never hurt the player");
+
+        // Walking into it: a life.
+        let mut g = Game::start(&still);
+        g.hold(gc_core::button::RIGHT, 30);
+        g.frames(5);
+        assert_eq!(g.row(0), "LIVES 2");
+    }
+
+    /// A key is counted; a locked door takes one and opens. Without a key the door says so
+    /// and stays.
+    #[test]
+    fn a_key_opens_a_locked_door() {
+        let p = add_key(&blank_project("T"), "sc_start", 124, 90);
+        let p = add_locked_door(&p, "sc_start", 150, 86);
+        let mut g = Game::start(&p);
+        assert_eq!(g.row(1), "KEYS 0");
+        g.hold(gc_core::button::RIGHT, 30);
+        g.frames(5);
+        assert_eq!(g.row(1), "KEYS 1");
+        g.hold(gc_core::button::RIGHT, 30);
+        g.frames(5);
+        assert_eq!(g.row(1), "KEYS 0", "the key used");
+        assert_eq!(g.actor_flags(2) & 1, 0, "the door opened");
+
+        let p = add_locked_door(&blank_project("T"), "sc_start", 130, 86);
+        let mut g = Game::start(&p);
+        g.hold(gc_core::button::RIGHT, 30);
+        g.frames(5);
+        assert_ne!(g.sys.peek(g.label("text_open")), 0, "it says it's locked");
+        assert_eq!(g.actor_flags(1) & 1, 1, "and stays");
+    }
+
+    /// A heart gives back a life, up to as many as the game starts with.
+    #[test]
+    fn a_heart_gives_back_a_life_up_to_full() {
+        let p = add_heart(&blank_project("T"), "sc_start", 124, 90);
+        let p = add_heart(&p, "sc_start", 150, 90);
+        assert!(!actor_named(&p, "Heart 2").is_empty());
+        let (lives, full) = lives_var(&p).unwrap();
+        assert_eq!(full, 3);
+        // Two lives left as the scene starts.
+        let p = add_events(&p, "sc_start", "init", vec![json!({ "id": "", "type": "var.set", "var": lives, "value": 2 })], true);
+        let mut g = Game::start(&p);
+        assert_eq!(g.row(0), "LIVES 2");
+        g.hold(gc_core::button::RIGHT, 30);
+        g.frames(5);
+        assert_eq!(g.row(0), "LIVES 3");
+        g.hold(gc_core::button::RIGHT, 30);
+        g.frames(5);
+        assert_eq!(g.row(0), "LIVES 3", "no more than full");
+        assert_eq!(g.actor_flags(2) & 1, 0, "the second heart went too");
     }
 
     #[test]

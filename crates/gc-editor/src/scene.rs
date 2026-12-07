@@ -1345,6 +1345,30 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         let (x, y) = model::free_spot(p, &sid);
                         h.apply(crate::template::add_checkpoint(p, &sid, x - 8, y - 24), None);
                     }
+                    if kind == "topdown" {
+                        let has = crate::template::has_sword(p, scene);
+                        if ui
+                            .add_enabled(!has, egui::Button::new("+ Sword"))
+                            .on_hover_text("B swings a sword: the script Swing the sword sends a slash the way the player faces. Enemies are hurt by it; the player is hurt by enemies only.")
+                            .on_disabled_hover_text("The scene has one: B is attached in On entering the scene.")
+                            .clicked()
+                        {
+                            h.apply(crate::template::add_sword(p, &sid), None);
+                        }
+                        type AddAt = fn(&Project, &str, i64, i64) -> Project;
+                        let pieces: [(&str, &str, AddAt); 4] = [
+                            ("+ Enemy", "A slime that wanders, with 3 health: each slash of the sword takes one, and at none it goes. Its touch takes a life (the scene gets lives if it has none).", crate::template::add_enemy),
+                            ("+ Key", "A key to pick up: KEYS and the number on the second row. Each opens one locked door.", crate::template::add_key),
+                            ("+ Locked door", "A door that blocks the way until the player walks into it with a key, which it uses. Without one it says it's locked.", crate::template::add_locked_door),
+                            ("+ Heart", "A heart to pick up: it gives back a life, up to as many as the game starts with (the scene gets lives if it has none).", crate::template::add_heart),
+                        ];
+                        for (label, hover, add) in pieces {
+                            if ui.button(label).on_hover_text(format!("{hover} Drag it where you want it.")).clicked() {
+                                let (x, y) = model::free_spot(p, &sid);
+                                h.apply(add(p, &sid, x, y), None);
+                            }
+                        }
+                    }
                     if kind == "platformer" {
                         let has = crate::template::has_pit(scene);
                         if ui
