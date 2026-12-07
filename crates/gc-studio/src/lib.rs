@@ -614,9 +614,18 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         }),
         _ => None,
     };
-    let save: Vec<(u8, u16, i32)> = p.vars.iter().filter(|v| v.saved).filter_map(entry).collect();
+    let mut save: Vec<(u8, u16, i32)> = p.vars.iter().filter(|v| v.saved).filter_map(entry).collect();
+    // The level (0 to the number of levels) is variable $FFFF to the engine: cur_level sits
+    // just below vars. It goes first in a save and a password.
+    let level_entry = (save_width(0, p.levels.len() as i32), 0xFFFF, 0);
+    if p.level_saved {
+        save.insert(0, level_entry);
+    }
     // The password's variables, in the same packing (password.rs).
     let mut pass: Vec<(u8, u16, i32)> = vec![];
+    if p.level_password {
+        pass.push(level_entry);
+    }
     for id in &p.password {
         match p.vars.iter().find(|v| &v.id == id).and_then(entry) {
             Some(e) => pass.push(e),
@@ -650,6 +659,23 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     }
     if sprite(&p.player_sprite).is_none() {
         r.error("project.json", format!("player: there is no sprite \"{}\"", p.player_sprite));
+    }
+    let after = p.after_levels.iter().map(|a| ("levels.after".to_owned(), a));
+    for (what, a) in p.levels.iter().enumerate().map(|(i, a)| (format!("level {}", i + 1), a)).chain(after) {
+        match scene(&a.scene) {
+            None => r.error("project.json", format!("{what}: there is no scene \"{}\"", a.scene)),
+            Some(s) if a.at.is_none() && s.kind != SceneKind::PointClick => r.error(
+                "project.json",
+                format!("{what}: give where the player arrives in \"{}\" (x and y)", a.scene),
+            ),
+            _ => {}
+        }
+    }
+    if p.levels.len() > 255 {
+        r.error("project.json", format!("there are {} levels; the most is 255", p.levels.len()));
+    }
+    if (p.level_saved || p.level_password) && p.levels.is_empty() {
+        r.error("project.json", "levels: the level is saved, but there are no levels".into());
     }
     if !r.errors.is_empty() {
         return None;
@@ -960,6 +986,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let g_launch = launch_sprites.clone();
     g.launch_sprites = launch_sprites;
     g.saves = !save.is_empty();
+    g.levels = p.levels.len();
     g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
     let mut bodies: Vec<(String, Body)> = vec![];
     let mut customs: HashMap<String, Body> = HashMap::new();
@@ -1347,6 +1374,18 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         let pl = placed[img].as_ref().unwrap();
         let px = &t.images[img];
         line(&format!("        .db ${:02X}, {}, {}, {}, {}, {dx}, {dy}, 0", pl.bank, pl.x, pl.y, px.w, px.h));
+    }
+    // The level list (op_level): the count, then per entry the scene, the player's hitbox x
+    // and y, and a facing ($FF: keep); entry 0 is where level.next goes after the last.
+    let start = project::Arrival { scene: p.start_scene.clone(), at: Some(p.start), dir: Some(p.start_dir) };
+    let (hx, hy, ..) = sprite(&p.player_sprite).map_or((0, 0, 1, 1), |s| s.hitbox);
+    line("g_levels:");
+    line(&format!("        .db {}", p.levels.len()));
+    for a in std::iter::once(p.after_levels.as_ref().unwrap_or(&start)).chain(&p.levels) {
+        let (x, y) = a.at.unwrap_or((0, 0));
+        let d = a.dir.map_or("$FF".to_owned(), |d| (d as u8).to_string());
+        line(&format!("        .dw g_sc_{}, {}, {}", a.scene, (x + hx) as u16, (y + hy) as u16));
+        line(&format!("        .db {d}"));
     }
     line("");
     line("g_end:");

@@ -996,9 +996,9 @@ fn text_is_printed_and_cleared_and_the_scene_shows_it() {
         h.get_by_label(label).type_text(text);
         h.run_steps(10);
     };
-    retype(&mut h, "Text (one line; {$id} shows a variable's value)", &wide);
+    retype(&mut h, "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", &wide);
     assert!(h.query_by_label("the text takes 34 columns (a value counts as 6); 33 fit from column 0").is_some());
-    retype(&mut h, "Text (one line; {$id} shows a variable's value)", "TALKS {$v_talks}");
+    retype(&mut h, "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", "TALKS {$v_talks}");
     assert_eq!(talk_script(&h)[n]["text"], "TALKS {$v_talks}");
 
     add(&mut h, "Clear text");
@@ -1066,4 +1066,42 @@ fn a_menu_is_made_and_shown_on_the_scene() {
     if let Err(f) = gc_studio::build(&files) {
         panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn level_events_are_made_in_the_window() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h, 146.0, 60.0);
+    let n = talk_script(&h).len();
+    for (i, name) in ["Go to the next level", "Go to a level"].into_iter().enumerate() {
+        h.get_all_by_label("+ Event").last().unwrap().scroll_to_me();
+        h.run_steps(10);
+        h.get_all_by_label("+ Event").last().unwrap().click();
+        h.run();
+        h.get_all_by_label("Scene").last().unwrap().click();
+        h.run();
+        h.get_by_label(name).click();
+        h.run_steps(10);
+        assert_eq!(talk_script(&h).len(), n + i + 1, "{name} added");
+    }
+    let (a, b) = (talk_script(&h)[n].clone(), talk_script(&h)[n + 1].clone());
+    assert_eq!(a, json!({ "id": a["id"], "type": "level.next", "transition": "none" }));
+    assert_eq!(b, json!({ "id": b["id"], "type": "level.go", "level": 1, "transition": "none" }));
+    assert!(h.query_by_label("Go to the next level").is_some() && h.query_by_label("Go to level 1").is_some(), "the summaries");
+    h.get_all_by_label("Transition").last().unwrap().scroll_to_me();
+    h.run_steps(10);
+    h.get_all_by_label("Transition").last().unwrap().click();
+    h.run_steps(10);
+    press_label(&mut h, "Fade through black");
+    assert_eq!(talk_script(&h)[n + 1]["transition"], "fade");
+    assert!(h.query_by_label("Go to level 1, fading").is_some());
+    shot(&mut h, "21-level-go");
+    // The demo lists no levels, so the build says where to list them.
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    let errors = gc_studio::build(&files).err().map(|f| f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("
+")).unwrap_or_default();
+    assert!(errors.contains("level.next: the game has no levels"), "{errors}");
 }

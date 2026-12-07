@@ -30,6 +30,10 @@ var_init:
         .dw 0, 0, 0, 0, 0, 0, 0
         .dw 1234                ; v31 starts at 1234
 VAR_INIT_LEN = 64
+g_levels:                       ; no levels (vm.s, op_level): only the scene after them
+        .db 0
+        .dw start_scene, 0, 0
+        .db $FF
 
 ; Far pointers to the scene and scripts, which are in the data bank ($28).
 start_scene: farptr scene

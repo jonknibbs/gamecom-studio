@@ -113,6 +113,7 @@ script (owned by the scene). Holding the stylus down is one tap.
 | `E000-E0FF` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
+| `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
@@ -332,7 +333,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 41 | LOADSAVE | table | if the record holds a save: read them back, push 1; else change nothing, push 0 |
 | 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
 | 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
-| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any) |
+| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any), 5 the level playing (`cur_level`, kept across scenes; 0 before any) |
 | 45 | MUSIC | song (word) | play it from the start on channels 0-2 (0: stop the music) |
 | 46 | SFX | effect (word) | play it on its channel, over the music |
 | 47 | PWSHOW | table (word), bytes, chars | show the password in the text box; wait for A (Passwords, below) |
@@ -357,6 +358,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 66 | PRINT | string (word), column (`$FF`: centred), row, ink | pop the string's values; write it in the printed text's cells (Printed text, below) |
 | 67 | CLEARTXT | first, last | empty the printed text's rows from first to last |
 | 68 | MENU | actor, count, column, column 2, row, flags, start, cancel, dx, dy, a string (word) per option | pop the options shown (bit n: option n); a menu in printed text; the thread waits; push the option picked (Menus, below) |
+| 69 | LEVEL | | pop n; queue level n's scene, where the player arrives and its facing, from `g_levels`, and n becomes `cur_level`; 0 or past the last level: the scene after the levels, and `cur_level` 0 (Levels, below) |
 
 Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
 banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
@@ -802,6 +804,32 @@ and picking, wrap, the start, B's cancel, hidden options (a Continue shown once 
 save), two columns, taps (and a tap beside the text), an actor as the cursor, and buttons
 waiting while a menu is open. It also checks the compiler's errors, and that the editor's
 layout (`gc_studio::script::menu_place`) matches the screen.
+
+## Levels (phase 11)
+
+`levels` in project.json lists the levels in order: each a scene and where the player arrives
+(its sprite's origin; left out only in a point-and-click scene) facing which way (left out:
+as it faced). `levels.after` is where the game goes after the last; left out, the start. The
+compiler writes `g_levels` with the engine's tables: the count, then 7 bytes an entry (the
+scene's word, the player's hitbox x and y, a facing or `$FF`), entry 0 being the scene after
+the levels. LEVEL (in the engine, about 60 bytes) pops n, takes entry n, or 0 when n is 0 or
+past the count, queues it as SCENEV does, sets `cur_level` and yields; the scene change ends
+every thread, as any does.
+
+- `level.next` compiles to `ENGINE ENGINE_LEVEL; PUSHB 1; ALU ADD; [TRANS fx]; LEVEL`, so it
+  begins at level 1 when none is playing, and after the last level goes to `levels.after`
+  with `cur_level` 0 again: a title card there starts the levels over.
+- `level.go` is its expression, then the same. `engine.level` reads `cur_level` (ENGINE 5).
+- `cur_level` sits at `E4FE`, the word below `vars`, so it is variable `$FFFF` to `var_at`.
+  `levels.saved` puts it first in the save table and `levels.password` first in the password
+  table, in the bits 0 to the number of levels need, with no engine code of their own.
+  Scene changes leave it alone; the engine clears it at power-on.
+
+`crates/gc-studio/tests/levels.rs` plays a list through to its end and round again (a scene
+used for two levels, a top-down level placing and turning the player), `level.go` from a
+variable, to 0 and past the end, and the level kept in a save and in the password; it also
+checks the compiler's errors. `tests/layout.rs` checks that `cur_level` is the word below
+`vars`.
 
 ## Milestone 1 (2026-11-30)
 

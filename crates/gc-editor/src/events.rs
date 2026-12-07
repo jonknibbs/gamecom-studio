@@ -55,6 +55,8 @@ pub const KINDS: &[Kind] = &[
     k("actor.remove", "Remove", "Actors"),
     k("scene.change", "Go to a scene", "Scene"),
     k("scene.shake", "Shake the screen", "Scene"),
+    k("level.next", "Go to the next level", "Scene"),
+    k("level.go", "Go to a level", "Scene"),
     k("input.wait", "Wait for a button", "Input"),
     k("input.attach", "When a button is pressed", "Input"),
     k("input.detach", "Forget a button", "Input"),
@@ -145,6 +147,8 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
             json!({ "scene": s, "x": 100, "y": 80, "transition": "none" })
         }
         "scene.shake" => json!({ "ticks": 30, "strength": 2 }),
+        "level.next" => json!({ "transition": "none" }),
+        "level.go" => json!({ "level": 1, "transition": "none" }),
         "input.wait" => json!({ "buttons": ["a"] }),
         "input.attach" => json!({ "button": "a", "script": [] }),
         "input.detach" => json!({ "button": "a" }),
@@ -312,6 +316,14 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             format!("Go to {name} at {}, {}{how}", e["x"].as_i64().unwrap_or(0), e["y"].as_i64().unwrap_or(0))
         }
         "scene.shake" => format!("Shake the screen for {} ticks", e["ticks"].as_i64().unwrap_or(0)),
+        "level.next" | "level.go" => {
+            let how = match e["transition"].as_str() {
+                Some("fade") => ", fading",
+                Some("flash") => ", with a flash",
+                _ => "",
+            };
+            if ty == "level.next" { format!("Go to the next level{how}") } else { format!("Go to level {}{how}", x("level")) }
+        }
         "input.wait" => {
             let b: Vec<&str> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str()).collect();
             format!("Wait for {}", b.join(" or "))
@@ -666,7 +678,10 @@ mod tests {
         let q = crate::assets::update(&q, crate::assets::Kind::Sprite, "sp_old_man", |s| {
             s["animations"]["idle"]["facings"]["all"][0]["events"] = json!([{ "type": "signal", "name": "blink" }]);
         });
-        let mut q = q;
+        // ...and the level events, a level.
+        let mut pj = model::project_json(&q);
+        pj["levels"] = json!({ "list": [{ "scene": "sc_room", "x": 40, "y": 40 }] });
+        let mut q = q.with_json("project.json", &pj);
         for k in KINDS {
             let e = new_event(&q, k.ty, &sc);
             assert!(!summary(&e, &sc, &q).contains("can't run"), "{}", k.ty);

@@ -32,6 +32,10 @@ SHOT_GROUP = GROUP_1
 SHOT_COOLDOWN = 10
 var_init:                       ; every variable starts at 0
 VAR_INIT_LEN = 0
+g_levels:                       ; no levels (vm.s, op_level): only the scene after them
+        .db 0
+        .dw start_scene, 0, 0
+        .db $FF
 
 ; ---------------------------------------------------------------- far pointers
 ; Scenes and scripts are referred to by these, in the engine's banks; the data is in bank $28.

@@ -88,6 +88,8 @@ on up or down.
 | Event | What it does |
 |---|---|
 | Go to a scene | Goes to a scene, with the player arriving at an x and y, facing a direction. **Transition**: a cut, a fade through black, or a white flash |
+| Go to the next level | Goes to the level after the one playing (the first, if none is), with a **Transition**. After the last level it goes to the scene after the levels, the start unless the project says another, and the level is 0 again |
+| Go to a level | Goes to level number **Level** (1 is the first), which can be a sum or a variable. 0, or a number past the last level, goes to the scene after the levels |
 | Shake the screen | Shakes everything on the screen for a number of ticks (60 is about a second), by 1 to 4 pixels. The script waits until it's over |
 
 ## Input

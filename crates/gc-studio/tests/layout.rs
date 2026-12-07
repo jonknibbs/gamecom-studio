@@ -30,7 +30,7 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
     let order = [
         ("e000_end", "actors"),
         ("actors_end", "threads"),
-        ("threads_end", "vars"),
+        ("threads_end", "cur_level"),
         ("ram_end", "actor_ext"),
         ("actor_ext_end", "scene_ram"),
     ];
@@ -45,6 +45,8 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
     }
     assert!(l("scene_ram_end") <= 0xF800, "scene_ram runs into the BIOS's battery-backed RAM at $F800");
     assert_eq!(l("actor_ext"), l("actors") + constant(&b, "A_EXT"), "actor_ext is A_EXT bytes after actors");
+    // A save or password reaches the level as variable $FFFF: the word just below vars.
+    assert_eq!(l("cur_level"), l("vars") - 2, "cur_level is the word below vars");
 }
 
 #[test]

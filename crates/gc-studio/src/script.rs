@@ -55,6 +55,8 @@ pub struct Gen<'a> {
     event_ids: HashSet<String>,
     /// Some variable is saved, so the save events have a table (`g_save`).
     pub saves: bool,
+    /// How many levels the project lists (`levels.list`).
+    pub levels: usize,
     /// Some variable is in the password: its length in bytes and characters (`g_pass`).
     pub password: Option<(usize, usize)>,
     /// The engine's numbers for the animations scripts play (`Names::anims`).
@@ -98,6 +100,7 @@ impl<'a> Gen<'a> {
             warnings: vec![],
             event_ids: HashSet::new(),
             saves: false,
+            levels: 0,
             password: None,
             anims: BTreeMap::new(),
             signals: BTreeMap::new(),
@@ -233,6 +236,19 @@ const BUTTONS: &[(&str, u8, u8)] = &[
     ("c", 0xFF, 1),
     ("d", 0xFF, 3),
 ];
+
+/// A scene change's `transition`: none (a cut), fade or flash.
+fn transition(e: &N) -> Result<Option<&'static str>, String> {
+    Ok(match e.get("transition") {
+        None => None,
+        Some(t) => match t.str()? {
+            "none" => None,
+            "fade" => Some("FX_FADE"),
+            "flash" => Some("FX_FLASH"),
+            _ => return Err(t.err("a transition is none, fade or flash")),
+        },
+    })
+}
 
 fn dir_name(s: &str) -> Option<&'static str> {
     Some(match s {
@@ -739,22 +755,31 @@ impl Sc<'_, '_, '_> {
                     Some(d) => dir_name(d.str()?).ok_or_else(|| d.err("not a direction"))?,
                     None => "$FF",
                 };
-                let fx = match e.get("transition") {
-                    None => None,
-                    Some(t) => match t.str()? {
-                        "none" => None,
-                        "fade" => Some("FX_FADE"),
-                        "flash" => Some("FX_FLASH"),
-                        _ => return Err(t.err("a transition is none, fade or flash")),
-                    },
-                };
-                if let Some(fx) = fx {
+                if let Some(fx) = transition(e)? {
                     self.op("TRANS", 0);
                     self.b(fx);
                 }
                 self.op("SCENEV", -2);
                 self.w(label);
                 self.b(d);
+            }
+            "level.next" | "level.go" => {
+                if self.g.levels == 0 {
+                    return Err(e.err(format!("{t}: the game has no levels (list them in project.json, levels.list)")));
+                }
+                if t == "level.next" {
+                    self.op("ENGINE", 1);
+                    self.b("ENGINE_LEVEL");
+                    self.push_const(1);
+                    self.alu("ADD");
+                } else {
+                    self.expr(&e.req("level")?)?;
+                }
+                if let Some(fx) = transition(e)? {
+                    self.op("TRANS", 0);
+                    self.b(fx);
+                }
+                self.op("LEVEL", -1);
             }
             "scene.shake" => {
                 let t = e.req("ticks")?.int_in(1, 255)?;
@@ -1011,6 +1036,31 @@ impl Sc<'_, '_, '_> {
         Ok(())
     }
 
+    /// Push engine value `name` (engine.saved, engine.level, ...); `v` for errors.
+    fn engine_value(&mut self, v: &N, name: &str) -> Result<(), String> {
+        if name == "saved" {
+            // 1 if there's a save: HASSAVE, which needs the save table.
+            if !self.g.saves {
+                return Err(v.err("engine.saved: no variable is saved, so there is never a save (tick \"saved\" on the ones a save keeps)"));
+            }
+            self.op("HASSAVE", 1);
+            self.w("g_save");
+            return Ok(());
+        }
+        let op = match name {
+            "touch_col" => "ENGINE_TOUCH_COL",
+            "touch_row" => "ENGINE_TOUCH_ROW",
+            "tick" => "ENGINE_TICK",
+            "scene" => "ENGINE_SCENE",
+            "choice" => "ENGINE_CHOICE",
+            "level" => "ENGINE_LEVEL",
+            other => return Err(v.err(format!("the engine has no value \"{other}\""))),
+        };
+        self.op("ENGINE", 1);
+        self.b(op);
+        Ok(())
+    }
+
     fn push_const(&mut self, v: i32) {
         let v = wrap16(v as i64);
         if (0..=255).contains(&v) {
@@ -1188,26 +1238,7 @@ impl Sc<'_, '_, '_> {
             return Err(c.err(format!("\"{id}\" is not a constant or a scene")));
         }
         if let Some(v) = e.get("engine") {
-            if v.str()? == "saved" {
-                // 1 if there's a save: HASSAVE, which needs the save table.
-                if !self.g.saves {
-                    return Err(v.err("engine.saved: no variable is saved, so there is never a save (tick \"saved\" on the ones a save keeps)"));
-                }
-                self.op("HASSAVE", 1);
-                self.w("g_save");
-                return Ok(());
-            }
-            let n = match v.str()? {
-                "touch_col" => "ENGINE_TOUCH_COL",
-                "touch_row" => "ENGINE_TOUCH_ROW",
-                "tick" => "ENGINE_TICK",
-                "scene" => "ENGINE_SCENE",
-                "choice" => "ENGINE_CHOICE",
-                other => return Err(v.err(format!("the engine has no value \"{other}\""))),
-            };
-            self.op("ENGINE", 1);
-            self.b(n);
-            return Ok(());
+            return self.engine_value(&v, v.str()?);
         }
         if let Some(a) = e.get("actor") {
             let a = self.actor(&a)?;
@@ -1293,7 +1324,10 @@ impl Sc<'_, '_, '_> {
         let (body, ids) = layout_width(s, max_lines, cols).map_err(|m| n.err(m))?;
         // The engine pops the first value first, so push them last to first.
         for id in ids.iter().rev() {
-            self.load(n, id)?;
+            match id.strip_prefix("engine.") {
+                Some(v) => self.engine_value(n, v)?,
+                None => self.load(n, id)?,
+            }
         }
         let mut bytes = body;
         for o in options {

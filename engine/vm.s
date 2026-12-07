@@ -98,12 +98,15 @@ OP_CLEARTXT = 67                ; first row, last row: clear the printed text th
 OP_MENU = 68                    ; actor, count, column, column 2, row, flags (MN_*), start,
                                 ; cancel ($FF: none), dx, dy, a string (word) per option: pop
                                 ; the options shown (bit n: option n); push the option picked
-VM_OP_COUNT = 69
+OP_LEVEL = 69                   ; pop n: go to level n (cur_level = n) or, if n is 0 or past the
+                                ; last, to the scene after the last (cur_level = 0)
+VM_OP_COUNT = 70
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
 ENGINE_SCENE = 3                ; the scene playing (its word)
 ENGINE_CHOICE = 4               ; the option last picked in a choice
+ENGINE_LEVEL = 5                ; the level playing (1-based; 0 before any or after the last)
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -314,7 +317,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
-        .dw op_print, op_cleartxt, op_menu
+        .dw op_print, op_cleartxt, op_menu, op_level
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:
@@ -989,6 +992,9 @@ op_engine:
         movw rr0, cur_scene
         cmp r4, #ENGINE_SCENE
         jmp z, push_next
+        movw rr0, cur_level
+        cmp r4, #ENGINE_LEVEL
+        jmp z, push_next
         cmp r4, #ENGINE_TICK
         br nz, .none
         movw rr0, tick_count
@@ -1007,6 +1013,42 @@ op_scenev:
         call vm_word
         movw next_scene, rr0
         mov r0, (rr12)+
+        mov next_dir, r0
+        jmp vm_yield
+
+; LEVEL: pop n. Entry n of g_levels (a count, then 7 bytes an entry: the scene word, the
+; player's hitbox x and y, a facing; entry 0 is the scene after the last level) is queued
+; as the next scene, and n becomes cur_level. Past the last level, n is 0.
+op_level:
+        call vm_pop
+        movw rr2, #g_levels
+        mov r4, @rr2            ; the count
+        cmp r0, #0
+        br nz, .after
+        cmp r4, r1
+        br nc, .go
+.after: clr r1
+.go:    clr r0
+        movw cur_level, rr0
+        movw rr2, rr0           ; 7n + 1: the entry
+        sll r3
+        rlc r2
+        sll r3
+        rlc r2
+        sll r3
+        rlc r2
+        subw rr2, rr0
+        addw rr2, #g_levels + 1
+        mov r0, 0(rr2)
+        mov r1, 1(rr2)
+        movw next_scene, rr0
+        mov r0, 2(rr2)
+        mov r1, 3(rr2)
+        movw next_x, rr0
+        mov r0, 4(rr2)
+        mov r1, 5(rr2)
+        movw next_y, rr0
+        mov r0, 6(rr2)
         mov next_dir, r0
         jmp vm_yield
 

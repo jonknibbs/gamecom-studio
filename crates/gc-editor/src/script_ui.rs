@@ -970,7 +970,7 @@ impl Cx<'_> {
                 for (i, page) in model::pages(&text).iter().enumerate() {
                     Self::check_text(ui, page, gc_studio::engine::TEXT_LINES, &format!("Box {}", i + 1));
                 }
-                ui.weak("{$id} shows a variable's value; Variables lists the ids.");
+                ui.weak("{$id} shows a variable's value (Variables lists the ids), and {$engine.level} an engine value.");
                 let l = ui.label("Where").id;
                 let top = e["position"] == "top";
                 ComboBox::from_id_salt("position")
@@ -990,7 +990,7 @@ impl Cx<'_> {
             }
             "text.print" => {
                 use gc_studio::engine::{PT_COLS, PT_ROWS};
-                self.text(ui, e, id, "text", "Text (one line; {$id} shows a variable's value)", false, |t| t.into());
+                self.text(ui, e, id, "text", "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", false, |t| t.into());
                 let column = e["column"].as_u64().map(|c| c as usize);
                 if let Err(m) = gc_studio::script::check_print(e["text"].as_str().unwrap_or(""), column) {
                     ui.colored_label(ui.visuals().error_fg_color, m);
@@ -1169,6 +1169,21 @@ impl Cx<'_> {
                     shown["transition"] = "none".into();
                 }
                 self.choose(ui, &shown, id, "transition", "Transition", &[("none", "Cut"), ("fade", "Fade through black"), ("flash", "Flash white")]);
+            }
+            "level.next" | "level.go" => {
+                if ty == "level.go" {
+                    self.expr(ui, e, id, "level", "Level (1 is the first)", false);
+                }
+                let mut shown = e.clone();
+                if shown["transition"].is_null() {
+                    shown["transition"] = "none".into();
+                }
+                self.choose(ui, &shown, id, "transition", "Transition", &[("none", "Cut"), ("fade", "Fade through black"), ("flash", "Flash white")]);
+                ui.weak(if ty == "level.next" {
+                    "To the level after the one playing (the first, if none is). After the last level, to the scene after the levels (the start, unless project.json's levels.after says), and engine.level is 0 again."
+                } else {
+                    "Level 0, or a number past the last level, goes to the scene after the levels (the start, unless project.json's levels.after says)."
+                });
             }
             "scene.shake" => {
                 ui.horizontal(|ui| {

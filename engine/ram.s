@@ -253,6 +253,9 @@ actors_end:
         .org $E300
 threads:    .ds THREAD_SIZE * MAX_THREADS
 threads_end:
+        .org $E4FE
+cur_level:  .ds 2               ; the level playing (ENGINE_LEVEL): just below vars, so a save
+                                ; or password reaches it as variable $FFFF
         .org $E500
 vars:       .ds 2 * MAX_VARS    ; global variables (words)
 flags:      .ds MAX_FLAGS / 8

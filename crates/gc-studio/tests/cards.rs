@@ -452,3 +452,28 @@ fn the_editor_places_menus_as_the_console_does() {
     let m = menu_place(&["Red", "Green", "Blue"], Some(10), 2, false, 2).unwrap();
     assert_eq!(m.slot(2), (10, 6));
 }
+
+#[test]
+fn an_intermission_card_prints_the_level() {
+    // One card is every level's: it prints the level, and A goes on to the next. After the
+    // last, the start: this card again, at level 0.
+    let mut f = halves(
+        r#"{ "id": "p1", "type": "text.print", "text": "LEVEL {$engine.level}", "column": 2, "row": 5 },
+           { "id": "w1", "type": "input.wait", "buttons": ["a"] },
+           { "id": "n1", "type": "level.next" }"#,
+        false,
+    );
+    let p = String::from_utf8(f.0["project.json"].clone())
+        .unwrap()
+        .replace(r#"  "variables""#, r#"  "levels": { "list": [ { "scene": "sc_main" }, { "scene": "sc_main" } ] }, "variables""#);
+    f.0.insert("project.json".into(), p.into_bytes());
+    let mut r = Run::start(&compiled(&f));
+    let (white, black) = shades(&r);
+    for level in [0, 1, 2, 0] {
+        printed_both(&mut r, &format!("LEVEL {level}"), 2, 5, black, Some(white));
+        r.press(gc_core::button::A);
+        r.frames(10);
+    }
+    let e = errors_of(&project(r#"{ "id": "p1", "type": "text.print", "text": "{$engine.lives}", "row": 0 }"#));
+    assert!(e.contains("the engine has no value \"lives\""), "{e}");
+}

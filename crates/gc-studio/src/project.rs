@@ -148,6 +148,24 @@ pub struct Var {
     pub range: Option<(i32, i32)>,
 }
 
+/// Where a level (or the scene after the last) starts: a scene, and where the player arrives
+/// in it (its sprite's origin; left out in a scene without a player) facing which way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arrival {
+    pub scene: String,
+    pub at: Option<(i32, i32)>,
+    pub dir: Option<Dir>,
+}
+
+pub fn arrival(n: &N) -> Result<Arrival, String> {
+    let at = match (n.opt_int_in("x", -32768, 32767)?, n.opt_int_in("y", -32768, 32767)?) {
+        (Some(x), Some(y)) => Some((x as i32, y as i32)),
+        (None, None) => None,
+        _ => return Err(n.err("give both x and y, or neither")),
+    };
+    Ok(Arrival { scene: n.req("scene")?.str()?.to_owned(), at, dir: n.get("direction").map(|d| dir(&d)).transpose()? })
+}
+
 pub struct Project {
     pub title: String,
     pub program_id: u16,
@@ -168,6 +186,14 @@ pub struct Project {
     pub save_version: u8,
     /// The variables a password holds (save.password), in order.
     pub password: Vec<String>,
+    /// The level list (`levels.list`), in order: level 1 first.
+    pub levels: Vec<Arrival>,
+    /// Where `level.next` goes after the last level (`levels.after`; the start when left out).
+    pub after_levels: Option<Arrival>,
+    /// The level is kept in the save record (`levels.saved`), and in the password, first
+    /// (`levels.password`).
+    pub level_saved: bool,
+    pub level_password: bool,
     pub consts: BTreeMap<String, i32>,
     pub scenes: Vec<Scene>,
     pub sprites: Vec<Sprite>,
@@ -865,6 +891,19 @@ fn load_project(n: &N) -> Result<Project, String> {
         password: match n.get("save").and_then(|s| s.get("password")) {
             Some(list) => list.arr()?.iter().map(|x| x.str().map(str::to_owned)).collect::<Result<_, _>>()?,
             None => vec![],
+        },
+        levels: match n.get("levels").and_then(|l| l.get("list")) {
+            Some(list) => list.arr()?.iter().map(arrival).collect::<Result<_, _>>()?,
+            None => vec![],
+        },
+        after_levels: n.get("levels").and_then(|l| l.get("after")).map(|a| arrival(&a)).transpose()?,
+        level_saved: match n.get("levels") {
+            Some(l) => l.opt_bool("saved", false)?,
+            None => false,
+        },
+        level_password: match n.get("levels") {
+            Some(l) => l.opt_bool("password", false)?,
+            None => false,
         },
         consts,
         scenes: vec![],

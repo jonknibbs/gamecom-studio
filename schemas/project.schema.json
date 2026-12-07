@@ -123,12 +123,35 @@
       },
       "required": ["layoutVersion"],
       "additionalProperties": false
+    },
+    "levels": {
+      "description": "The level list: level.next goes through it in order, level.go to a number, and engine.level is the level playing (1 for the first, 0 before any). docs/studio.md, Levels.",
+      "type": "object",
+      "properties": {
+        "list": { "type": "array", "items": { "$ref": "#/$defs/arrival" }, "maxItems": 255 },
+        "after": { "$ref": "#/$defs/arrival", "description": "Where level.next goes after the last level. Left out: the start." },
+        "saved": { "type": "boolean", "default": false, "description": "The level is kept in the save record, before the saved variables." },
+        "password": { "type": "boolean", "default": false, "description": "The level is in the password, before save.password's variables." }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["format", "version", "cart", "start", "player"],
   "additionalProperties": false,
 
   "$defs": {
+    "arrival": {
+      "description": "A scene and where the player arrives in it (its sprite's origin), facing which way (left out: as it faced). x and y may be left out only in a pointclick scene.",
+      "type": "object",
+      "properties": {
+        "scene": { "$ref": "common.schema.json#/$defs/id" },
+        "x": { "$ref": "common.schema.json#/$defs/int16" },
+        "y": { "$ref": "common.schema.json#/$defs/int16" },
+        "direction": { "$ref": "common.schema.json#/$defs/direction" }
+      },
+      "required": ["scene"],
+      "additionalProperties": false
+    },
     "variable": {
       "type": "object",
       "properties": {

@@ -210,11 +210,11 @@
       "additionalProperties": false
     },
     "exprEngine": {
-      "description": "Read-only values the engine keeps: scene (the scene playing), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice, the cancel too).",
+      "description": "Read-only values the engine keeps: scene (the scene playing), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
       "type": "object",
       "properties": {
         "engine": {
-          "enum": ["scene", "tick", "touch_col", "touch_row", "choice", "saved"]
+          "enum": ["scene", "tick", "touch_col", "touch_row", "choice", "saved", "level"]
         }
       },
       "required": ["engine"],
@@ -276,7 +276,7 @@
             "actor.set_palette", "actor.set_speed", "actor.wait_signal",
             "actor.launch", "actor.remove",
             "text.show", "text.choice", "text.number", "text.print", "text.clear", "menu",
-            "scene.change", "scene.shake",
+            "scene.change", "scene.shake", "level.next", "level.go",
             "input.wait", "input.attach", "input.detach",
             "sound.music", "sound.stop_music", "sound.effect",
             "save.save", "save.load", "save.if_saved", "save.erase",
@@ -324,6 +324,8 @@
         { "if": { "properties": { "type": { "const": "text.choice" } } }, "then": { "$ref": "#/$defs/ev_text_choice" } },
         { "if": { "properties": { "type": { "const": "text.number" } } }, "then": { "$ref": "#/$defs/ev_text_number" } },
         { "if": { "properties": { "type": { "const": "scene.change" } } }, "then": { "$ref": "#/$defs/ev_scene_change" } },
+        { "if": { "properties": { "type": { "const": "level.next" } } }, "then": { "$ref": "#/$defs/ev_level_next" } },
+        { "if": { "properties": { "type": { "const": "level.go" } } }, "then": { "$ref": "#/$defs/ev_level_go" } },
         { "if": { "properties": { "type": { "const": "scene.shake" } } }, "then": { "$ref": "#/$defs/ev_scene_shake" } },
         { "if": { "properties": { "type": { "const": "input.wait" } } }, "then": { "$ref": "#/$defs/ev_input_wait" } },
         { "if": { "properties": { "type": { "const": "input.attach" } } }, "then": { "$ref": "#/$defs/ev_input_attach" } },
@@ -587,6 +589,20 @@
         "transition": { "enum": ["none", "fade", "flash"], "default": "none" }
       },
       "required": ["scene"]
+    },
+    "ev_level_next": {
+      "description": "Go to the next level of the project's levels.list (the first if none is playing) or, after the last, to levels.after (the start when left out), where engine.level is 0 again.",
+      "properties": {
+        "transition": { "enum": ["none", "fade", "flash"], "default": "none" }
+      }
+    },
+    "ev_level_go": {
+      "description": "Go to level number level (1 for the first). 0, or past the last, goes to levels.after (the start when left out).",
+      "properties": {
+        "level": { "$ref": "#/$defs/expr" },
+        "transition": { "enum": ["none", "fade", "flash"], "default": "none" }
+      },
+      "required": ["level"]
     },
     "ev_scene_shake": {
       "properties": {
