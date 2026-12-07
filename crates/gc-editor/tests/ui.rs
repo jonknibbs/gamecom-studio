@@ -194,7 +194,23 @@ fn a_platformer_scene_gets_one_way_and_ladder_cells() {
     h.get_by_label("Game settings").click();
     h.run();
     assert!(h.query_by_label("Jump height (pixels, A held)").is_some());
+    // No running until a button is picked; then its speed.
+    let platform = |h: &Harness<App>| gc_editor::model::project_json(h.state().project())["player"]["platform"].clone();
+    assert!(h.query_by_label("Run speed (pixels a tick)").is_none());
+    h.get_by_label("Run while holding").click();
+    h.run();
+    h.get_by_label("C").click();
+    h.run();
+    assert_eq!(platform(&h)["runButton"], "c");
+    assert!(h.query_by_label("Run speed (pixels a tick)").is_some());
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.source.lines().any(|l| l == "RUN_MASK = 2"), "the build runs with C");
     shot(&mut h, "platformer-settings");
+    h.get_by_label("Run while holding").click();
+    h.run();
+    h.get_by_label("nothing (no running)").click();
+    h.run();
+    assert!(platform(&h).get("runButton").is_none(), "{}", platform(&h));
 
     // Back to walking around: the one-way and ladder cells go (undo brings them back).
     h.get_all_by_label("Room").next().unwrap().click();

@@ -124,7 +124,7 @@ fn harness() -> Harness<'static, App> {
 /// Tutorial 1, "Your first game": a new game, a second room called Garden, a door to it, and
 /// someone there who talks. Returns the garden's scene id.
 fn first_game(h: &mut Harness<App>, shots: bool) -> String {
-    let mut shot = |h: &mut Harness<App>, name: &str| {
+    let shot = |h: &mut Harness<App>, name: &str| {
         if shots {
             shot(h, name);
         }

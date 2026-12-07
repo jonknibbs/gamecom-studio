@@ -141,6 +141,38 @@ fn settings(ui: &mut Ui, h: &mut History) {
                 }
                 ui.end_row();
             }
+            // Running: a button held (player.platform.runButton) and its speed.
+            let lr = ui.label("Run while holding").id;
+            let run = pf["runButton"].as_str().unwrap_or("none").to_owned();
+            let shown = |b: &str| if b == "none" { "nothing (no running)".to_owned() } else { b.to_uppercase() };
+            let _ = ComboBox::from_id_salt("run-button").selected_text(shown(&run)).show_ui(ui, |ui| {
+                for b in ["none", "b", "c", "d"] {
+                    if ui.selectable_label(run == b, shown(b)).clicked() {
+                        h.apply(
+                            update_project_json(&p, |j| {
+                                if b == "none" {
+                                    if let Some(o) = j["player"]["platform"].as_object_mut() {
+                                        o.remove("runButton");
+                                    }
+                                } else {
+                                    j["player"]["platform"]["runButton"] = b.into();
+                                }
+                            }),
+                            None,
+                        );
+                    }
+                }
+            }).response.labelled_by(lr).on_hover_text("Held, the player runs at the run speed, with its \"run\" animation (or its walk one). B also talks to the character the player faces.");
+            ui.end_row();
+            if run != "none" {
+                let l = ui.label("Run speed (pixels a tick)").id;
+                let mut v = pf["runSpeed"].as_f64().unwrap_or(2.0);
+                if ui.add(DragValue::new(&mut v).range(0.25..=8.0).speed(0.05).max_decimals(2)).labelled_by(l).changed() {
+                    let v = serde_json::json!((v * 100.0).round() / 100.0);
+                    h.apply(update_project_json(&p, |j| j["player"]["platform"]["runSpeed"] = v), Some("settings:runSpeed"));
+                }
+                ui.end_row();
+            }
         }
 
         // A shmup's shot (player.shot; defaults as gc_studio::project's).

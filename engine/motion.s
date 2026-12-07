@@ -16,15 +16,22 @@
 ; screen's edges, and, falling, by one-way cells and ladder tops it comes down onto (from
 ; below it passes through them). Up in front of a ladder or Down above or on one climbs it at
 ; PLAYER_SPEED with no gravity, until the player leaves it, reaches solid ground going down, or
-; jumps off with A. While locked the buttons count as up, and gravity still pulls.
+; jumps off with A. Down and A on a one-way cell drops through it. Holding the run button
+; (RUN_MASK, pad2's bits; 0: none) walks at RUN_SPEED with the run animation (ANIM_RUN, the
+; walk one if the sprite has none). While locked the buttons count as up, and gravity still
+; pulls.
 mo_move_platform:
         clr r2                  ; the buttons that count
         clr r3
+        mov plat_run, r2
         mov r4, lock
         or r4, text_open
         or r4, menu_open
         cmp r4, #0
         br nz, .in
+        mov r2, pad2
+        and r2, #RUN_MASK
+        mov plat_run, r2
         mov r2, pad
         mov r3, pad_new
 .in:    mov plat_pad, r2
@@ -58,6 +65,19 @@ mo_move_platform:
         mov r4, A_GROUND(rr10)
         cmp r4, #0
         br z, .walk
+        mov r4, plat_pad        ; Down and A on a one-way cell: a pixel down into it, so it
+        bbc r4, #PAD_DOWN, .jump ; no longer lands on it, and it falls
+        call land_hit
+        cmp r4, #0
+        br z, .jump
+        clr r0
+        mov r1, #1
+        call m_try_move
+        cmp r4, #0
+        br nz, .walk            ; something solid below too: it stays
+        clr r0
+        mov A_GROUND(rr10), r0
+        br .walk
 .jump:  movw rr0, #JUMP_VY
         movw A_VY(rr10), rr0
         clr r0
@@ -73,8 +93,21 @@ mo_move_platform:
 .dirs:  mov plat_dirs, r4
         cmp r4, #0
         jmp z, .fall
-        call m_player_steps
-        cmp r4, #0
+        mov r0, plat_run        ; running (not on a ladder): RUN_SPEED, else the player's
+        cmp r0, #0
+        br z, .pace
+        mov r0, A_CLIMB(rr10)
+        cmp r0, #0
+        br nz, .pace
+        movw rr8, #RUN_SPEED    ; as player_steps, at RUN_SPEED
+        clr r4
+        mov r0, speed_acc
+        add r0, r9
+        adc r4, r8
+        mov speed_acc, r0
+        br .paced
+.pace:  call m_player_steps
+.paced: cmp r4, #0
         jmp z, .fall
         mov move_steps, r4
 .step:  mov r4, plat_dirs
@@ -149,6 +182,10 @@ mo_move_platform:
         and r4, #1 << PAD_LEFT | 1 << PAD_RIGHT
         br z, .set
         mov r0, #ANIM_WALK
+        mov r4, plat_run
+        cmp r4, #0
+        br z, .set
+        mov r0, #ANIM_RUN
 .set:   jmp m_auto_anim
 
 ; Gravity for the actor at rr10 (F_GRAVITY), unless it climbs: its speed down gains GRAVITY

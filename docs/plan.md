@@ -31,7 +31,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 9 | The engine's "not yet" list | Done (2026-12-05; milestones in §4): what the schemas describe and the build refused. Milestones 1-6 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls, the engine values `scene` and `choice`. Every schema event and option builds and plays |
 | 10 | The music composer, the sprite editor and backgrounds | All 14 milestones are done (`docs/ux-plan.md`, milestones in §4): the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview, pictures from other programs, the piano with mute and solo, the piano roll, the score (read and written), MIDI files and sound effect presets, and a MIDI keyboard. Left: its done-when, a check by a person |
 | 11 | Title cards, intermission cards and menus | Done (2026-12-07; §4): room in the engine (saves, passwords, songs and movement moved out), text printed on the screen, menus, the level list, the editor's cards and Levels, `examples/quest`, the tutorial "A title screen and levels", and a pause menu over a running level |
-| 12 | Room in the engine; a fuller platformer | Started (2026-12-07; §4): the sound driver moved into the motion bank (engine 9,402 to 8,779 bytes) |
+| 12 | Room in the engine; a fuller platformer | Started (2026-12-07; §4): the sound driver moved into the motion bank (engine 9,402 to 8,779 bytes); dropping through one-way cells and a run button |
 
 ## 1. What exists today
 
@@ -356,7 +356,7 @@ health, which most action games need and every game would otherwise build by han
 | # | What | State |
 |---|---|---|
 | 1 | Room: the sound driver (`sound.s`: the players, the channels, MUSIC, SFX and samples' start) into the motion bank, entered through `sound_tick`, `op_music` and `sfx_play`, which read the far pointer first; the layout test covers it as it does `motion.s` | Done (2026-12-07): engine 9,402 to 8,779 bytes, the motion bank 2,197 to 2,858 of 4,096 (`docs/engine.md`, Banks); every example's engine and tables 9.0-9.1 KB |
-| 2 | The platformer: Down and A drops through a one-way cell (or a ladder's top), and a run button (B, or none) at a run speed, in the scene's physics settings and the editor | |
+| 2 | The platformer: Down and A drops through a one-way cell, and a run button (B, C, D or none) at a run speed with a run animation, in Game settings and the walking preview | Done (2026-12-07): `player.platform.runButton` and `runSpeed`, `RUN_MASK`, `RUN_SPEED` and `ANIM_RUN` (the walk one without a `run`), in the motion bank (`docs/engine.md`, Platformers); Game settings' Run while holding and Run speed; the preview drops with Down and Space and runs with Shift. `tests/platformer.rs`; the preview matches the engine tick by tick through both. A ladder's top is climbed down, not dropped through |
 | 3 | Lives and health: a template in the editor that makes the variables, prints them on the screen, loses one on a hit and goes to a game over card (or the title) at none; a tutorial section | |
 
 ## 5. Testing

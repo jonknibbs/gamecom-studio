@@ -330,8 +330,15 @@ fn sprite_variant(
     let walk_anim = find("walk").unwrap_or(idle_anim);
     let mut slots = vec![anim_records(t, sheets, s, idle_anim, names)?, anim_records(t, sheets, s, walk_anim, names)?];
     for name in names.anims.keys() {
-        // A platformer's player without a fall animation falls with its jump one.
-        let anim = find(name).or_else(|| if name == "fall" { find("jump") } else { None }).unwrap_or(idle_anim);
+        // A platformer's player without a fall animation falls with its jump one, and one
+        // without a run animation runs with its walk one.
+        let anim = find(name)
+            .or_else(|| match name.as_str() {
+                "fall" => find("jump"),
+                "run" => find("walk"),
+                _ => None,
+            })
+            .unwrap_or(idle_anim);
         slots.push(anim_records(t, sheets, s, anim, names)?);
     }
     t.sprites.push((hw, hh, hx, hy, slots));
@@ -468,6 +475,10 @@ fn names(p: &Project, r: &mut Report) -> Names {
     // A platformer's player jumps, falls and climbs with these.
     if p.scenes.iter().any(|s| s.kind == SceneKind::Platformer) {
         anims.extend(PLATFORM_ANIMS.map(str::to_owned));
+        // And runs with this, when the game has a run button.
+        if p.platform.run_button != 0 {
+            anims.insert("run".to_owned());
+        }
     }
     // What a once animation goes on to, for every animation that can play.
     let mut standing: BTreeSet<String> = ["idle", "walk"].map(str::to_owned).into();
@@ -1202,6 +1213,13 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     line(&format!("MAX_FALL = ${:04X}", pf.max_fall));
     for name in PLATFORM_ANIMS {
         line(&format!("ANIM_{} = {}", name.to_uppercase(), names.anims.get(name).copied().unwrap_or(0)));
+    }
+    // Running (motion.s, move_platform): its button in pad2 (0: none), speed and animation.
+    line(&format!("RUN_MASK = {}", pf.run_button));
+    line(&format!("RUN_SPEED = ${:04X}", pf.run_speed));
+    match names.anims.get("run") {
+        Some(n) => line(&format!("ANIM_RUN = {n}")),
+        None => line("ANIM_RUN = ANIM_WALK"),
     }
     // A shmup player's shot (engine.s, fire); SHOT_SPRITE $FF: none.
     match &p.shot {

@@ -5,8 +5,9 @@ walk-around village with a platformer cave.
 
 ## Platformers
 
-In a platformer, the player runs with left and right and jumps with **A**: hold A to jump
-higher, tap it for a little hop. **B** talks.
+In a platformer, the player walks with left and right and jumps with **A**: hold A to jump
+higher, tap it for a little hop. **Down and A** on a one-way platform drops through it. **B**
+talks.
 
 **Walls** offers three brushes in a platformer:
 
@@ -26,10 +27,16 @@ In [Game settings](editor.md#game-settings), once the game has a platformer scen
 | Jump height | how many pixels a full jump (A held) rises |
 | Gravity | how much faster the player falls each tick, in pixels a tick |
 | Fastest fall | the most pixels a tick the player falls |
+| Run while holding | a button (B, C or D) the player holds to run, or nothing: no running |
+| Run speed | how fast the player runs, in pixels a tick (shown once a run button is picked) |
 
-The player's sprite can have `jump`, `fall` and `climb` animations, played by name: while
-rising, while falling, and on a ladder. A sprite without `fall` uses `jump`; one without
-either uses `idle`.
+The player's sprite can have `jump`, `fall`, `climb` and `run` animations, played by name:
+while rising, while falling, on a ladder, and running. A sprite without `fall` uses `jump`;
+one without `run` uses `walk`; one without the others uses `idle`. A player runs on the
+ground and in the air, but climbs ladders at its usual speed.
+
+If B is the run button, it still talks: pressing it next to a character starts their
+conversation. Pick C or D to keep the two apart.
 
 Actors that wander, follow or patrol fall too, and walk only left and right. A patrol turns
 back at the edge of a ledge, so it walks a platform end to end.

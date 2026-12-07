@@ -78,8 +78,9 @@ game's speed, and the timeline, where each frame is as wide as it lasts. In the 
 **Walking in a scene**, under the preview, shows the sprite in one of your scenes (or over
 just a background). Click it and walk it with the arrow keys: it picks the animation and the
 facing just as the game will, and the scene's walls stop it. In a platformer scene, Space is
-the A button: it jumps, falls, lands on platforms and climbs ladders (Up and Down) as the
-game's player does, playing its jump, fall and climb animations. In a shoot-'em-up scene it
+the A button: it jumps, falls, lands on platforms, drops through them (Down and Space) and
+climbs ladders (Up and Down) as the game's player does, playing its jump, fall and climb
+animations. If the game has a run button, Shift stands for it. In a shoot-'em-up scene it
 flies, keeping its facing (its shots don't show here). **Walk it on the console** plays it in
 the emulator, for the exact look.
 

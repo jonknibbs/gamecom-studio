@@ -201,6 +201,7 @@ plat_pad:   .ds 1               ; move_platform: the buttons held (none while lo
 plat_new:   .ds 1               ; and newly pressed
 plat_dirs:  .ds 1               ; the directions it walks or climbs this tick
 plat_y:     .ds 1               ; its y before a pixel's move
+plat_run:   .ds 1               ; non-zero while the run button (RUN_MASK in pad2) is held
 player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
 hit_now:    .ds 2               ; check_hits: the actors touching this one now
 hit_new:    .ds 2               ; and those that weren't last tick

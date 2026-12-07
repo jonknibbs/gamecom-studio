@@ -425,8 +425,15 @@ open, a script that detaches its own button, and a scene change taking every one
 A platformer scene's player has the gravity flag, and `move_platform` moves it in place of
 the top-down walk. Everything counts in ticks, as the rest of the engine does.
 
-- **Running.** Left and Right walk at `PLAYER_SPEED`; Up and Down do nothing off a ladder.
+- **Walking.** Left and Right walk at `PLAYER_SPEED`; Up and Down do nothing off a ladder.
   The player faces right or left (it turns to the right if it came in facing up or down).
+- **Running** (phase 12). With the run button held (`RUN_MASK`, its bit in `pad2`: B, C or D;
+  0, the default, none), Left and Right move it at `RUN_SPEED` instead, carrying the fraction
+  in the same `speed_acc`, and it plays `ANIM_RUN`. Not on a ladder: it climbs at
+  `PLAYER_SPEED`. `plat_run` keeps the button for the tick (0 while locked). The compiler
+  numbers `run` with the other animations only when the game has a run button (else
+  `ANIM_RUN` is `ANIM_WALK`), and a sprite without `run` runs with its `walk`. B still talks
+  when it is the run button.
 - **Jumping.** A on the ground sets the speed down to `JUMP_VY` (8.8, negative). Each tick the
   speed gains `GRAVITY`, up to `MAX_FALL`, then the y (8.8, the fraction in the y field's low
   byte) gains the speed, and the player moves a pixel at a time towards the new row, stopped
@@ -437,6 +444,11 @@ the top-down walk. Everything counts in ticks, as the rest of the engine does.
   ladder above it) stops the player there; from below and from the sides it passes through
   them. While it stands on something (any of these, or the bottom of the screen) its speed
   and fraction stay 0.
+- **Dropping through** (phase 12). Down and A, standing on a one-way cell, move the player a
+  pixel down into it instead of jumping: its feet are no longer on a cell's top, so it doesn't
+  land there, and gravity takes it. If something solid is under it too (a wall cell or an
+  actor beside the platform's end), it stays. A ladder's top isn't dropped through: Down
+  climbs down it first, as before. On solid ground Down and A jumps.
 - **Ladders.** Up with a ladder cell in the player's centre column, anywhere over its hitbox,
   or Down with one there or right below its feet, starts climbing: no gravity, Up and Down
   move it at `PLAYER_SPEED`, and Left and Right still walk. It stops climbing when no ladder
@@ -451,8 +463,12 @@ the top-down walk. Everything counts in ticks, as the rest of the engine does.
   it doesn't walk or jump, and a jump in progress is cut short, but gravity goes on. B talks,
   as A does in top-down scenes.
 
-Actors that move themselves fall the same way (`fall`), below. Not yet: dropping through a
-one-way cell (Down and A), running faster with a button, and scrolling.
+Actors that move themselves fall the same way (`fall`), below.
+
+`crates/gc-studio/tests/platformer.rs` drops through a platform (and not through a ladder's
+top, or with Down alone), runs with and without a run animation, and checks a run button
+does nothing when the game has none; the editor's walking preview runs the same moves and
+`it_jumps_falls_and_climbs_as_the_engine_does` compares it with the engine tick by tick.
 
 `crates/gc-studio/tests/platformer.rs` plays a level under the BIOS: standing still on the
 floor, walking, a held jump rising exactly its height and a tap jumping lower, the jump and

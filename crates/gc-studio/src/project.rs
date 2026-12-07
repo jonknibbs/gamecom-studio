@@ -337,13 +337,20 @@ pub struct Platform {
     pub gravity: u16,
     /// The fastest fall, 8.8.
     pub max_fall: u16,
+    /// The run button, as its bit in the engine's pad2 (`RUN_BUTTONS`; 0: none).
+    pub run_button: u8,
+    /// The player's speed while it runs, 8.8.
+    pub run_speed: u16,
 }
 
 impl Default for Platform {
     fn default() -> Self {
-        Platform { jump_height: 32, gravity: 0x40, max_fall: 0x400 }
+        Platform { jump_height: 32, gravity: 0x40, max_fall: 0x400, run_button: 0, run_speed: 0x200 }
     }
 }
+
+/// `player.platform.runButton`'s names and their bits in the engine's pad2 (`PAD2_*`).
+pub const RUN_BUTTONS: [(&str, u8); 3] = [("b", 1), ("c", 2), ("d", 8)];
 
 impl Platform {
     /// The pixels the engine rises with a jump that starts at speed `v` (8.8, up), A held:
@@ -821,6 +828,14 @@ fn load_project(n: &N) -> Result<Project, String> {
                 jump_height: pl.opt_int_in("jumpHeight", 1, 150)?.map_or(d.jump_height, |h| h as i32),
                 gravity: fixed("gravity", 0.01, 2.0, d.gravity)?,
                 max_fall: fixed("maxFall", 0.25, 8.0, d.max_fall)?,
+                run_button: match pl.get("runButton") {
+                    None => 0,
+                    Some(b) => match b.str()? {
+                        "none" => 0,
+                        name => RUN_BUTTONS.iter().find(|(n, _)| *n == name).map(|(_, bit)| *bit).ok_or_else(|| b.err(format!("\"{name}\" isn't a run button: none, b, c or d")))?,
+                    },
+                },
+                run_speed: fixed("runSpeed", 0.25, 8.0, d.run_speed)?,
             }
         }
     };

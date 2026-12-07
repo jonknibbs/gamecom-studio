@@ -110,7 +110,8 @@ Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (hig
 is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:
 stood on from above, passed through otherwise) and `H` (ladder), which other scene types
 refuse; `player.platform` in project.json (`jumpHeight` in pixels, `gravity` and `maxFall` in
-pixels a tick); and the player's `jump`, `fall` and `climb` animations, picked by name
+pixels a tick; since phase 12 `runButton`, `none`, `b`, `c` or `d`, and `runSpeed` in pixels a
+tick); and the player's `jump`, `fall`, `climb` and (with a run button) `run` animations, picked by name
 (`docs/engine.md`, Platformers). `examples/platformer` is a two-screen example.
 
 Actors that move themselves and hit things (phase 7): `movement` (`wander`, `follow`,

@@ -182,7 +182,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   rubs it out, and a stroke that starts that way rubs out only that kind. Changing the kind
   to another one turns one-way and ladder cells back into open ones, and says so (Undo
   brings them back). Game settings show the jump height, gravity and fastest fall once the
-  game has a platformer scene.
+  game has a platformer scene, and **Run while holding** (nothing, B, C or D) with the run
+  speed once a button is picked.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
   or a flash), how it moves (stays put, wanders, follows the player, patrols, flies or zigzags
@@ -265,8 +266,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   of its own, at the game's speed, kept inside the scene and out of solid cells, the screen
   following it. A shmup's player moves so but keeps its facing (its shots aren't shown). A
   platformer's walks left and right, jumps with Space (A; letting go early jumps lower), falls
-  with the game's physics (`player.platform`), lands on one-way cells and ladder tops, and
-  climbs ladders with Up and Down, playing jump, fall (else jump) and climb. It starts in the
+  with the game's physics (`player.platform`), lands on one-way cells and ladder tops, drops
+  through one-way cells with Down and Space, runs with Shift when the game has a run button
+  (whichever button it is), and climbs ladders with Up and Down, playing jump, fall (else
+  jump), run (else walk) and climb. It starts in the
   middle of the first screen, or the nearest place clear of walls. A line says what it shows
   ("Walking right: walk, frame 2", "Jumping, facing right"). **Back to the middle** starts it
   again; **Walk it on the console** builds a small cart (a new project's, its one scene

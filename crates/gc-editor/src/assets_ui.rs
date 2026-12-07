@@ -1328,7 +1328,8 @@ fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Pictu
     if !focused {
         ui.weak(match world.moves {
             walk::Moves::TopDown => "Click it, then walk with the arrow keys.",
-            walk::Moves::Platformer { .. } => "Click it, then walk with the arrow keys and jump with Space (A); Up and Down climb ladders.",
+            walk::Moves::Platformer { run: 0, .. } => "Click it, then walk with the arrow keys and jump with Space (A); Up and Down climb ladders, and Down and Space drop through a one-way cell.",
+            walk::Moves::Platformer { .. } => "Click it, then walk with the arrow keys and jump with Space (A); Up and Down climb ladders, Down and Space drop through a one-way cell, and Shift runs.",
             walk::Moves::Shmup => "Click it, then fly with the arrow keys (its shots aren't shown here).",
         });
     }

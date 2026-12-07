@@ -1,5 +1,6 @@
 //! Platformer scenes (phase 7, milestone 1): gravity, jumping, one-way cells, ladders, the
-//! jump, fall and climb animations, and talking with B. Runs under the console's BIOS when its dumps are found,
+//! jump, fall and climb animations, and talking with B; dropping through one-way cells and
+//! running (phase 12, milestone 2). Runs under the console's BIOS when its dumps are found,
 //! otherwise the open BIOS (common::launch).
 
 mod common;
@@ -174,7 +175,7 @@ impl Console {
 #[test]
 fn the_jump_speed_rises_the_jump_height() {
     for (h, g, max) in [(32, 0x40, 0x400), (8, 0x40, 0x400), (48, 0x30, 0x300), (100, 0x80, 0x800), (1, 0x100, 0x100)] {
-        let p = Platform { jump_height: h, gravity: g, max_fall: max };
+        let p = Platform { jump_height: h, gravity: g, max_fall: max, ..Default::default() };
         let v = p.jump_speed();
         assert!(p.rise(v) >= h && p.rise(v - 1) < h, "height {h}: speed {v:#x} rises {}", p.rise(v));
     }
@@ -340,6 +341,143 @@ fn b_talks_and_a_jumps() {
     c.hold(button::B, 3);
     c.frames(5);
     assert_eq!(c.var("v_talks"), 1, "B talks");
+}
+
+/// The project with a run button (`runButton`, at 2 pixels a tick), and with `anim` a run
+/// animation for the box.
+fn project_running(start_x: i32, button: &str, anim: bool) -> MemFiles {
+    let mut f = project(start_x, "");
+    let p = String::from_utf8(f.0["project.json"].clone())
+        .unwrap()
+        .replace(r#""maxFall": 4 }"#, &format!(r#""maxFall": 4, "runButton": "{button}", "runSpeed": 2 }}"#));
+    f.0.insert("project.json".into(), p.into_bytes());
+    if anim {
+        let s = String::from_utf8(f.0["sprites/box.json"].clone()).unwrap().replace(
+            r#""climb": {"#,
+            r#""run": { "facings": { "all": [{ "rect": { "x": 8, "y": 0, "w": 8, "h": 8 }, "origin": { "x": 0, "y": 0 }, "duration": 10 }] } }, "climb": {"#,
+        );
+        f.0.insert("sprites/box.json".into(), s.into_bytes());
+    }
+    f
+}
+
+#[test]
+fn down_and_a_drop_through_a_one_way_platform() {
+    let b = compiled(&project(40, ""));
+    let mut c = Console::launch(&b);
+    // Up onto the platform (y 120), as above.
+    c.sys.input_mut().buttons = button::A;
+    let _ = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    c.frames(10);
+    assert_eq!((c.y(), c.peek(GROUND)), (120, 1), "standing on the platform");
+
+    // Down alone stays; Down and A drops through, to the floor.
+    c.hold(button::DOWN, 20);
+    assert_eq!((c.y(), c.peek(GROUND)), (120, 1), "Down alone doesn't drop");
+    c.sys.input_mut().buttons = button::DOWN;
+    c.frames(2);
+    c.sys.input_mut().buttons = button::DOWN | button::A;
+    c.frames(3);
+    assert_eq!(c.peek(GROUND), 0, "falling");
+    assert!(c.y() > 120, "through the platform: y {}", c.y());
+    let top = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert!(top >= 120 && c.y() == 144, "straight down to the floor, no jump: top {top}, y {}", c.y());
+
+    // On the floor, Down and A jumps as A does.
+    c.frames(10);
+    c.sys.input_mut().buttons = button::DOWN;
+    c.frames(2);
+    c.sys.input_mut().buttons = button::DOWN | button::A;
+    c.frames(3);
+    assert!(c.y() < 144, "jumped from the solid floor: y {}", c.y());
+    c.sys.input_mut().buttons = 0;
+    let _ = c.until_landed();
+    // Down and A on the ladder's top climbs down, as Down does.
+    let b = compiled(&project(120, ""));
+    let mut c = Console::launch(&b);
+    c.hold(button::UP, 120);
+    c.frames(10);
+    assert_eq!((c.y(), c.peek(GROUND)), (72, 1), "on the ladder's top");
+    c.hold(button::DOWN | button::A, 10);
+    assert_eq!(c.peek(CLIMB), 1, "climbing down, not dropping");
+}
+
+#[test]
+fn the_run_button_runs_with_its_animation() {
+    // Between the platform and the ladder, running right with C held.
+    let b = compiled(&project_running(80, "c", true));
+    let mut c = Console::launch(&b);
+    let run = constant(&b, "ANIM_RUN") as u8;
+    assert!(run >= 2, "a run animation of its own: {run}");
+    assert_eq!(constant(&b, "RUN_MASK"), 2, "C in pad2");
+    assert_eq!(constant(&b, "RUN_SPEED"), 0x200);
+
+    c.sys.input_mut().buttons = button::RIGHT | button::C;
+    c.frames(20);
+    assert_eq!(c.peek(ANIM), run, "running");
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    assert!((116..=124).contains(&c.x()), "two pixels a tick: {}", c.x());
+
+    // Let go of C: walking again, a pixel a tick.
+    let x = c.x();
+    c.sys.input_mut().buttons = button::LEFT;
+    c.frames(20);
+    assert_eq!(c.peek(ANIM), 1, "walking");
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    assert!((x - 22..=x - 18).contains(&c.x()), "a pixel a tick: {x} to {}", c.x());
+
+    // C alone, standing: idle. A jump while running goes on at the run speed.
+    c.hold(button::C, 10);
+    assert_eq!(c.peek(ANIM), 0, "C alone stands");
+    let x = c.x();
+    c.sys.input_mut().buttons = button::LEFT | button::C | button::A;
+    c.frames(10);
+    c.sys.input_mut().buttons = button::LEFT | button::C;
+    let _ = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert!(x - c.x() > 30, "a running jump: {x} to {}", c.x());
+
+    // On a ladder it climbs at its speed, not the run speed.
+    let b = compiled(&project_running(120, "c", true));
+    let mut c = Console::launch(&b);
+    c.sys.input_mut().buttons = button::UP | button::C;
+    c.frames(20);
+    c.sys.input_mut().buttons = 0;
+    assert_eq!(c.peek(CLIMB), 1);
+    assert!((122..=126).contains(&c.y()), "a pixel a tick on the ladder: {}", c.y());
+}
+
+#[test]
+fn a_run_button_without_a_run_animation_runs_with_the_walk_one() {
+    // The run animation's slot holds the walk one (as a fall plays the jump one).
+    let b = compiled(&project_running(80, "d", false));
+    assert_eq!(constant(&b, "RUN_MASK"), 8, "D in pad2");
+    let run = constant(&b, "ANIM_RUN") as u8;
+    let mut c = Console::launch(&b);
+    c.sys.input_mut().buttons = button::RIGHT | button::D;
+    c.frames(20);
+    assert_eq!(c.peek(ANIM), run, "the run slot");
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    assert!((116..=124).contains(&c.x()), "two pixels a tick: {}", c.x());
+
+    // No run button: C and D change nothing.
+    let b = compiled(&project(80, ""));
+    assert_eq!(constant(&b, "RUN_MASK"), 0);
+    assert!(b.source.lines().any(|l| l == "ANIM_RUN = ANIM_WALK"), "no run slot without a run button");
+    let mut c = Console::launch(&b);
+    c.sys.input_mut().buttons = button::RIGHT | button::C | button::D | button::B;
+    c.frames(20);
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    assert!((98..=102).contains(&c.x()), "a pixel a tick: {}", c.x());
+
+    let e = errors(&project_running(80, "a", false));
+    assert!(e.contains("isn't a run button"), "{e}");
 }
 
 #[test]

@@ -21,6 +21,8 @@ pub const DIR_LEFT: u8 = 3;
 
 /// A (jump, or fire in a shmup).
 pub const A: u8 = 1 << 7;
+/// The run button held (the preview's own bit: the engine reads it from pad2).
+pub const RUN: u8 = 1 << 4;
 
 /// The animations the engine gives a player as it moves (`ANIM_IDLE`, `ANIM_WALK`), and a
 /// platformer's besides (the engine numbers those by the project's named animations; these
@@ -30,6 +32,7 @@ pub const WALK: u8 = 1;
 pub const JUMP: u8 = 2;
 pub const FALL: u8 = 3;
 pub const CLIMB: u8 = 4;
+pub const RUN_ANIM: u8 = 5;
 
 /// Collision cells (`CELL_*`).
 pub const SOLID: u8 = 1;
@@ -38,7 +41,7 @@ pub const LADDER: u8 = 3;
 
 /// The sprite's animation for `anim`, as the compiler picks it: idle is `idle` (a sprite
 /// without one stands with its first), walk is `walk`, jump `jump`, climb `climb`, fall
-/// `fall` or else `jump`, each else idle.
+/// `fall` or else `jump`, run `run` or else `walk`, each else idle.
 pub fn anim_name(s: &Value, anim: u8) -> Option<String> {
     let names: Vec<&String> = s["animations"].as_object()?.keys().collect();
     let idle = names.iter().find(|n| **n == "idle").or(names.first())?.to_string();
@@ -48,6 +51,7 @@ pub fn anim_name(s: &Value, anim: u8) -> Option<String> {
         JUMP => &["jump"],
         FALL => &["fall", "jump"],
         CLIMB => &["climb"],
+        RUN_ANIM => &["run", "walk"],
         _ => &[],
     };
     Some(wants.iter().find(|n| has(n)).map_or(idle, |n| n.to_string()))
@@ -58,8 +62,8 @@ pub fn anim_name(s: &Value, anim: u8) -> Option<String> {
 pub enum Moves {
     TopDown,
     /// Gravity and jumps: the speed down gained each tick, the jump's starting speed (up,
-    /// negative) and the fastest fall, all 8.8.
-    Platformer { gravity: i32, jump_vy: i32, max_fall: i32 },
+    /// negative), the fastest fall and the run speed (0: no run button), all 8.8.
+    Platformer { gravity: i32, jump_vy: i32, max_fall: i32, run: u16 },
     /// As top-down, but it keeps facing the same way (its shots aren't shown).
     Shmup,
 }
@@ -105,8 +109,13 @@ impl World {
                     jump_height: pl["jumpHeight"].as_i64().map_or(d.jump_height, |x| x as i32),
                     gravity: fixed("gravity", d.gravity),
                     max_fall: fixed("maxFall", d.max_fall),
+                    ..d
                 };
-                Moves::Platformer { gravity: p.gravity as i32, jump_vy: -(p.jump_speed() as i32), max_fall: p.max_fall as i32 }
+                let run = match pl["runButton"].as_str() {
+                    Some("b" | "c" | "d") => fixed("runSpeed", d.run_speed),
+                    _ => 0,
+                };
+                Moves::Platformer { gravity: p.gravity as i32, jump_vy: -(p.jump_speed() as i32), max_fall: p.max_fall as i32, run }
             }
             Some("shmup") => Moves::Shmup,
             _ => Moves::TopDown,
@@ -248,7 +257,11 @@ impl Walker {
         let new = pad & !self.last;
         self.last = pad;
         match world.moves {
-            Moves::Platformer { gravity, jump_vy, max_fall } => self.platform(s, pad, new, speed, world, hitbox, (gravity, jump_vy, max_fall)),
+            Moves::Platformer { gravity, jump_vy, max_fall, run } => {
+                // Running: the run speed while its button is held.
+                let run = if pad & RUN != 0 { run } else { 0 };
+                self.platform(s, pad, new, (speed, run), world, hitbox, (gravity, jump_vy, max_fall))
+            }
             moves => self.top_down(s, pad, speed, world, hitbox, moves == Moves::Shmup),
         }
         self.animate(s);
@@ -297,7 +310,8 @@ impl Walker {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn platform(&mut self, s: &Value, pad: u8, new: u8, speed: u16, world: &World, hitbox: (i32, i32), (gravity, jump_vy, max_fall): (i32, i32, i32)) {
+    /// `speed`: the player's speed and, while it runs, the run speed (else 0).
+    fn platform(&mut self, s: &Value, pad: u8, new: u8, (speed, run): (u16, u16), world: &World, hitbox: (i32, i32), (gravity, jump_vy, max_fall): (i32, i32, i32)) {
         let mut jump = false;
         if self.climb {
             if new & A != 0 {
@@ -315,6 +329,13 @@ impl Walker {
                 onto = true;
             }
             jump = !onto && new & A != 0 && self.ground;
+            // Down and A on a one-way cell: a pixel down into it, and it falls.
+            if jump && pad & DOWN != 0 && self.land_hit(world, hitbox) {
+                jump = false;
+                if self.try_move(0, 1, world, hitbox) {
+                    self.ground = false;
+                }
+            }
         }
         if jump {
             self.vy = jump_vy as i16;
@@ -324,7 +345,8 @@ impl Walker {
         // Left and Right walk, and on a ladder Up and Down climb.
         let dirs = pad & if self.climb { 0x0F } else { LEFT | RIGHT };
         if dirs != 0 {
-            let n = self.steps(speed);
+            // A ladder is climbed at the player's speed, never run.
+            let n = self.steps(if run != 0 && !self.climb { run } else { speed });
             if n > 0 {
                 for _ in 0..n {
                     if dirs & RIGHT != 0 {
@@ -367,7 +389,7 @@ impl Walker {
         let anim = if !self.ground {
             if self.vy < 0 { JUMP } else { FALL }
         } else if pad & (LEFT | RIGHT) != 0 {
-            WALK
+            if run != 0 { RUN_ANIM } else { WALK }
         } else {
             IDLE
         };
@@ -632,13 +654,14 @@ pub fn cart(p: &Project, id: &str, over: &Over) -> Result<Project, String> {
     }))
 }
 
-/// The pad bits for the arrow keys held now, and Space for A.
+/// The pad bits for the arrow keys held now, Space for A and Shift for the run button.
 pub fn pad_of(i: &egui::InputState) -> u8 {
     use egui::Key;
+    let run = if i.modifiers.shift { RUN } else { 0 };
     [(Key::ArrowUp, UP), (Key::ArrowDown, DOWN), (Key::ArrowLeft, LEFT), (Key::ArrowRight, RIGHT), (Key::Space, A)]
         .into_iter()
         .filter(|(k, _)| i.key_down(*k))
-        .fold(0, |m, (_, b)| m | b)
+        .fold(run, |m, (_, b)| m | b)
 }
 
 #[cfg(test)]
@@ -801,8 +824,9 @@ mod tests {
     /// The engine and the walker in a platformer, tick by tick: falling onto the floor,
     /// walking into a wall, a tapped jump and a held one, a jump under a low ceiling (the head
     /// hits it), onto a ladder, up it and onto its top, down it to the floor, jumping off it,
-    /// and up through a one-way platform to land on it. The same state every tick, and every
-    /// animation seen (the sprite has no fall animation: it falls with its jump one).
+    /// up through a one-way platform to land on it, Down and A through it again, and running
+    /// with B. The same state every tick, and every animation seen (the sprite has no fall
+    /// animation: it falls with its jump one; nor a run one: it runs with its walk one).
     #[test]
     fn it_jumps_falls_and_climbs_as_the_engine_does() {
         use crate::play::{BiosChoice, Console};
@@ -822,7 +846,7 @@ mod tests {
         });
         let p = crate::model::update_project_json(&p, |j| {
             j["player"]["speed"] = 1.25.into();
-            j["player"]["platform"] = json!({ "jumpHeight": 70, "gravity": 0.25, "maxFall": 4 });
+            j["player"]["platform"] = json!({ "jumpHeight": 70, "gravity": 0.25, "maxFall": 4, "runButton": "b", "runSpeed": 2.5 });
         });
         let rows = [
             ".........................",
@@ -856,13 +880,15 @@ mod tests {
         let world = Over::Scene("sc_start".into()).world(&q, 200, 160);
         assert!(matches!(world.moves, Moves::Platformer { .. }));
         let sym = |n: &str| crate::play::symbol(&b.sym, n).unwrap();
-        let (pad, acc, ticks) = (sym("pad"), sym("speed_acc"), sym("tick_count"));
+        let (pad, pad2, acc, ticks) = (sym("pad"), sym("pad2"), sym("speed_acc"), sym("tick_count"));
+        // The engine's pad as the walker reads it: B (pad2's bit 0) is the run button.
+        let pad_of = |c: &Console| c.sys.peek(pad) | if c.sys.peek(pad2) & 1 != 0 { RUN } else { 0 };
         let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
         while !c.launched() {
             c.launch_step();
         }
         const AC: u16 = 0xE100;
-        // The engine numbers climb, fall and jump 2, 3 and 4 (the project's named
+        // The engine numbers climb, fall, jump and run 2, 3, 4 and 5 (the project's named
         // animations, in order).
         let ram = |c: &Console| {
             let k = |o: u16| c.sys.peek(AC + o);
@@ -874,6 +900,7 @@ mod tests {
                     2 => CLIMB,
                     3 => FALL,
                     4 => JUMP,
+                    5 => RUN_ANIM,
                     a => a,
                 },
                 dir: k(15),
@@ -884,7 +911,7 @@ mod tests {
                 yfrac: k(5),
                 ground: k(0x800 + 10) != 0,
                 climb: k(0x800 + 11) != 0,
-                last: c.sys.peek(pad),
+                last: pad_of(c),
             }
         };
         let tick = |c: &Console| u16::from_be_bytes([c.sys.peek(ticks), c.sys.peek(ticks + 1)]);
@@ -915,7 +942,7 @@ mod tests {
                 last = now;
                 for _ in 0..n {
                     let rising = w.vy < 0;
-                    w.tick(&s, c.sys.peek(pad), speed, &world, hb);
+                    w.tick(&s, pad_of(c), speed, &world, hb);
                     head_hit.set(head_hit.get() || (rising && w.vy == 0 && !w.ground));
                     seen.borrow_mut().insert(w.anim);
                 }
@@ -955,7 +982,20 @@ mod tests {
         run(&mut c, &mut w, b_::A, 60, &never);
         run(&mut c, &mut w, 0, 90, &|w| w.ground);
         assert_eq!((w.y + hb.1, w.ground), (80, true), "standing on the one-way platform");
-        assert_eq!(*seen.borrow(), [IDLE, WALK, JUMP, FALL, CLIMB].into(), "every animation");
+        // Down and A: through it to the floor.
+        run(&mut c, &mut w, b_::DOWN, 3, &never);
+        run(&mut c, &mut w, b_::DOWN | b_::A, 2, &never);
+        assert!(!w.ground && w.y + hb.1 > 80, "dropping through");
+        assert!(run(&mut c, &mut w, 0, 90, &|w| w.ground));
+        assert_eq!(w.y + hb.1, 144, "on the floor");
+        // Running with B, then a running jump.
+        let x = w.x;
+        run(&mut c, &mut w, b_::LEFT | b_::B, 10, &never);
+        assert!(x - w.x >= 20, "running: {x} to {}", w.x);
+        run(&mut c, &mut w, b_::LEFT | b_::B | b_::A, 10, &never);
+        run(&mut c, &mut w, b_::LEFT | b_::B, 90, &|w| w.ground);
+        assert_eq!(*seen.borrow(), [IDLE, WALK, JUMP, FALL, CLIMB, RUN_ANIM].into(), "every animation");
+        assert_eq!(anim_name(&s, RUN_ANIM).as_deref(), Some("walk"));
         // It fell with the jump animation, having no fall one.
         assert_eq!(anim_name(&s, FALL).as_deref(), Some("jump"));
     }
@@ -985,7 +1025,7 @@ mod tests {
         w.tick(&s, LEFT, 0x100, &shmup, (8, 6));
         assert_eq!((w.anim, w.dir, w.x), (WALK, DIR_UP, 49), "a shmup's player keeps facing up");
         let pl = World::of_scene(&json!({ "type": "platformer" }), &json!({ "player": { "platform": { "jumpHeight": 40, "gravity": 0.5 } } }), 200, 160);
-        let want = gc_studio::project::Platform { jump_height: 40, gravity: 128, max_fall: 0x400 };
-        assert_eq!(pl.moves, Moves::Platformer { gravity: 128, jump_vy: -(want.jump_speed() as i32), max_fall: 0x400 });
+        let want = gc_studio::project::Platform { jump_height: 40, gravity: 128, max_fall: 0x400, ..Default::default() };
+        assert_eq!(pl.moves, Moves::Platformer { gravity: 128, jump_vy: -(want.jump_speed() as i32), max_fall: 0x400, run: 0 });
     }
 }

@@ -58,12 +58,14 @@
         "sprite": { "$ref": "common.schema.json#/$defs/id" },
         "speed": { "$ref": "common.schema.json#/$defs/speed" },
         "platform": {
-          "description": "Platformer scenes: how the player jumps and falls. A tick is 1/60 s.",
+          "description": "Platformer scenes: how the player jumps, falls and runs. Down and A on a one-way cell drops through it. A tick is 1/60 s.",
           "type": "object",
           "properties": {
             "jumpHeight": { "description": "Pixels a jump rises with A held.", "type": "integer", "minimum": 1, "maximum": 150, "default": 32 },
             "gravity": { "description": "Pixels a tick added to the speed down each tick.", "type": "number", "minimum": 0.01, "maximum": 2, "default": 0.25 },
-            "maxFall": { "description": "The fastest fall, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 4 }
+            "maxFall": { "description": "The fastest fall, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 4 },
+            "runButton": { "description": "Held, the player runs at runSpeed with its run animation (else its walk one). In a platformer B also talks to the actor the player faces.", "enum": ["none", "b", "c", "d"], "default": "none" },
+            "runSpeed": { "description": "The player's speed while it runs, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 2 }
           },
           "additionalProperties": false
         },
