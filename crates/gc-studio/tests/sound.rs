@@ -238,3 +238,55 @@ fn a_sample_plays_through_the_dac_and_the_music_comes_back() {
     assert!(sgc[after..].iter().any(|&s| s & 0x81 == 0x81), "the music comes back");
     assert_eq!(sys.peek(0x50) & 0x80, 0, "Timer0 stopped");
 }
+
+/// Songs are in data banks, behind far pointers, so a game's music no longer counts against
+/// the engine's 16 KiB: three songs of about 5 KB each (more than the whole of the engine's
+/// spare room) need three banks of their own, and one script plays each in turn, with an
+/// effect between, going on after each MUSIC from its own bank.
+#[test]
+fn songs_play_from_data_banks_of_their_own() {
+    let song = |id: &str, note: &str| {
+        let rows: Vec<String> = (0..2500).map(|i| if i % 2 == 0 { format!("\"{note}\"") } else { "\"-\"".into() }).collect();
+        format!(
+            r#"{{ "format": "gcs-music", "version": 1, "id": "{id}", "name": "{id}", "ticksPerRow": 1,
+  "instruments": {{ "lead": {{ "wave": {SQUARE}, "volume": [31] }} }},
+  "channels": [["{note} lead", {}], [], []] }}"#,
+            rows.join(", ")
+        )
+    };
+    let init = r#"[
+      { "id": "e1", "type": "sound.music", "music": "mu_a" },
+      { "id": "e2", "type": "control.wait", "ticks": 30 },
+      { "id": "e3", "type": "sound.effect", "sound": "sf_blip" },
+      { "id": "e4", "type": "control.wait", "ticks": 30 },
+      { "id": "e5", "type": "sound.music", "music": "mu_b" },
+      { "id": "e6", "type": "control.wait", "ticks": 30 },
+      { "id": "e7", "type": "sound.music", "music": "mu_c" }
+    ]"#;
+    let mut files = project(&song("mu_a", "A4"), init);
+    files.0.insert("music/b.json".into(), song("mu_b", "C5").into_bytes());
+    files.0.insert("music/c.json".into(), song("mu_c", "E5").into_bytes());
+    let b = compiled(&files);
+    let bank_of = |label: &str| {
+        let line = b.sym.lines().find(|l| l.ends_with(&format!(" {label}"))).unwrap_or_else(|| panic!("no {label}"));
+        line[..2].to_owned()
+    };
+    let banks: Vec<String> = ["mu_a", "mu_b", "mu_c"].iter().map(|m| bank_of(&format!("g_mu_{m}__d"))).collect();
+    assert!(banks[0] != banks[1] && banks[1] != banks[2] && banks[0] != banks[2], "a bank each: {banks:?}");
+    assert!(["g_mu_mu_a", "g_mu_mu_b", "g_mu_mu_c"].iter().all(|l| ["20", "21"].contains(&bank_of(l).as_str())), "the far pointers stay in the engine's banks");
+
+    let mut sys = launch(&b);
+    let frames: Vec<Chip> = (0..400)
+        .map(|_| {
+            sys.run_frame();
+            chip(&sys)
+        })
+        .collect();
+    let at = |p: u16, from: usize| frames[from..].iter().position(|c| c.p0 == p && c.l0 > 0).map(|i| i + from);
+    let a = at(period("A4").unwrap(), 0).expect("the first song");
+    let fx = at(period("C6").unwrap(), a).expect("the effect, after the first song started");
+    let back = at(period("A4").unwrap(), fx).expect("the first song again, after the effect");
+    let c5 = at(period("C5").unwrap(), back).expect("the second song: the script went on after MUSIC");
+    let e5 = at(period("E5").unwrap(), c5).expect("the third song");
+    assert!(frames[e5..].iter().all(|c| c.p0 != period("C5").unwrap()), "the third replaced the second");
+}

@@ -172,7 +172,7 @@ data is hand-written in `engine/demo.s`, with images and grids made by
 `crates/gcs/src/demo.rs`. All words are big-endian.
 
 **Banks.** The engine and the game's tables (sprites, animations, frames, frame events,
-sounds, variables' initial values, save tables) are in banks `$20`-`$21`, mapped at MMU2 and
+variables' initial values, and a far pointer per song and effect) are in banks `$20`-`$21`, mapped at MMU2 and
 MMU3. The text box's code and font (`text.s`) are in the **text bank**, a memory bank of their
 own assembled at `$6000`, with the save and password code (`save.s`, Saves below) after it: the
 `tx_` routines in `engine.s` map it at MMU3 in place of bank
@@ -186,7 +186,7 @@ them up. The text bank reads no tables in bank `$21` (`bit_masks`, which `save.s
 call out of `text.s` and `save.s`, and every engine label they name, against the build, and that both interrupt handlers (`tick_irq`, and
 `smp_irq`, which lives in `engine.s` for this) sit below `$6000`. The compiler gives the text bank a new image bank's first memory
 bank after the pictures and recordings (data takes the other half); `demo.s` and
-`vmtest.s` put it in `$2A`. Scripts, their strings, scene data and collision grids are in **data banks**:
+`vmtest.s` put it in `$2A`. Scripts, their strings, scene data, collision grids, and songs and effects are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
 referred to by its **far pointer**, three bytes in the engine's banks (the memory bank, then
 the address; `farptr` in `ram.s`), so every script reference in the formats below is the
@@ -602,6 +602,15 @@ with the channel switched off meanwhile (whether writes while playing are safe o
 is unknown, and between the TH and TL writes the value is half old, half new). On the noise
 channel a note's time constant sets the noise's rate: the name picks a timbre, not a pitch.
 `engine/vmtest.s` doesn't run MUSIC and SFX (they need song data); `tests/sound.rs` does.
+
+Songs and effects, each with its instruments, are in data banks (Banks, above) since phase
+11's milestone 0 (2026-12-07): a short tune took 535-600 bytes of the engine's 16 KB, so a
+game's music would have filled it. MUSIC, SFX and frame events take the address of a far
+pointer; each player keeps its stream's bank (`PL_BANK`), and the driver maps it at MMU4 to
+read a row or an instrument, putting MMU4 back after (`sound_tick`, MUSIC and `sfx_play` push
+and pop it, so the script's bank is mapped again when MUSIC or SFX goes on). The driver steps
+from `update`, not an interrupt, so it reads MMU4 as scripts do. `songs_play_from_data_banks_of_their_own`
+(`tests/sound.rs`) plays three 5 KB songs from three banks from one script.
 
 Data (the compiler's, from `music/*.json` and `sounds/*.json`): music is ticks per row and a
 stream word per channel; an effect is ticks per row, its channel and its stream. A stream is

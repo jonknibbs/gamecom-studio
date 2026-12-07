@@ -1498,7 +1498,7 @@ fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
     // The engine is most of Code in every game: the colour warns by the game's own share.
     let game_share = u.code.saturating_sub(u.engine) as f32 / u.code_limit.saturating_sub(u.engine).max(1) as f32;
     let code_hint = format!(
-        "The engine and the game's tables (sprites, animations, sounds) share 16 KiB. The engine takes {} KiB of it in every game, so a new game starts most of the way along: your game has {} KiB left. Scripts and scenes have banks of their own.",
+        "The engine and the game's tables (sprites, animations, frames) share 16 KiB. The engine takes {} KiB of it in every game, so a new game starts most of the way along: your game has {} KiB left. Scripts, scenes, music and sounds have banks of their own.",
         kib(u.engine),
         kib(u.code_limit.saturating_sub(u.code)),
     );

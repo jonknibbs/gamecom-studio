@@ -17,6 +17,9 @@
 ; length, then that many levels (0-31), one a tick; the last one holds.
 ; Music: byte ticksPerRow, then a stream word per channel (0: unused).
 ; Effect: byte ticksPerRow, byte channel, then its stream.
+; Songs and effects, with their instruments, are in data banks, read through MMU4: MUSIC, SFX
+; and frame events take the address of a far pointer to one (ram.s, farptr), and each player
+; keeps its stream's bank, mapped while the driver reads it. The driver puts MMU4 back after.
 
 S_HOLD = 0
 S_OFF = 1
@@ -34,6 +37,7 @@ PL_ENV = 8                      ; envelope step
 PL_PERIOD = 9                   ; time constant (word)
 PL_ON = 11                      ; a note is sounding
 PL_LEVEL = 12                   ; this tick's level
+PL_BANK = 13                    ; the memory bank of its stream and instruments
 PL_SIZE = 16
 PLAYERS = 6
 WAVE_ENV = 16                   ; instrument offsets
@@ -41,7 +45,11 @@ WAVE_LEVELS = 17
 
 ; Each tick: step every player, then drive the three channels.
 sound_tick:
-        movw rr10, #players
+        push MMU4
+        call .tick
+        pop MMU4
+        ret
+.tick:  movw rr10, #players
         mov r7, #PLAYERS
 .p:     push r7
         call player_step
@@ -70,11 +78,14 @@ sound_tick:
 .off:   mov SGC, r5
         ret
 
-; The player at rr10: a row when its timer runs out, then its level. Uses rr0, rr2.
+; The player at rr10: a row when its timer runs out, then its level. Maps its bank at MMU4.
+; Uses rr0, rr2.
 player_step:
         movw rr2, PL_PTR(rr10)
         cmpw rr2, #0
         br z, .out
+        mov r0, PL_BANK(rr10)
+        mov MMU4, r0
         mov r0, PL_TIMER(rr10)
         dec r0
         mov PL_TIMER(rr10), r0
@@ -135,6 +146,8 @@ drive_channel:
         mov r0, 2(rr8)          ; the channel's wave RAM (0: none)
         cmp r0, #0
         br z, .period
+        mov r0, PL_BANK(rr10)   ; the instrument is in the player's bank
+        mov MMU4, r0
         movw rr0, PL_INST(rr10)
         push r4
         call load_wave
@@ -236,10 +249,13 @@ channels:
         .db SG1L, SG1TH, SG1W0, 2
         .db SG2L, SG2TH, 0, 4
 
-; Start the stream rr0 on the player at rr10, rows r4 ticks apart (rr0 = 0: stop it).
+; Start the stream rr0, in the bank mapped at MMU4, on the player at rr10, rows r4 ticks
+; apart (rr0 = 0: stop it).
 player_start:
         movw PL_PTR(rr10), rr0
         movw PL_START(rr10), rr0
+        mov r0, MMU4
+        mov PL_BANK(rr10), r0
         mov r0, #1              ; the first row on the next tick
         mov PL_TIMER(rr10), r0
         mov PL_ROW(rr10), r4
@@ -249,11 +265,19 @@ player_start:
         ret
 
 ; ---------------------------------------------------------------- opcodes
-; MUSIC song: play it from the start on channels 0-2 (0: stop the music).
+; MUSIC song: play it from the start on channels 0-2 (0: stop the music). The operand is the
+; address of the song's far pointer.
 op_music:
         call vm_word
+        push MMU4               ; the script's bank
         movw rr8, rr0
-        clr r7
+        cmpw rr8, #0
+        br z, .stop
+        mov r0, @rr8            ; map the song
+        mov MMU4, r0
+        movw rr2, 1(rr8)
+        movw rr8, rr2
+.stop:  clr r7
 .ch:    movw rr10, #players
         call player_at
         movw rr0, #0
@@ -272,6 +296,7 @@ op_music:
         inc r7
         cmp r7, #3
         br nz, .ch
+        pop MMU4
         jmp vm_next
 
 ; SFX effect: play it on its channel, over the music (a sample: through the DAC).
@@ -280,18 +305,28 @@ op_sfx:
         call sfx_play
         jmp vm_next
 
-; Play effect rr0 (frame events call this too). Uses rr0, rr8, rr10, r4, r7.
+; Play effect rr0, the address of its far pointer (frame events call this too). MMU4 is
+; kept. Uses rr0, rr2, rr8, rr10, r4, r7.
 sfx_play:
+        push MMU4
+        movw rr8, rr0
+        mov r4, @rr8            ; map the effect
+        mov MMU4, r4
+        movw rr0, 1(rr8)
         movw rr8, rr0
         mov r4, @rr8            ; ticks per row (0: a sample)
         cmp r4, #0
-        jmp z, smp_start
-        mov r7, 1(rr8)          ; the channel
+        br nz, .tone
+        call smp_start
+        br .out
+.tone:  mov r7, 1(rr8)          ; the channel
         movw rr10, #players + 3 * PL_SIZE
         call player_at
         movw rr0, rr8
         addw rr0, #2
-        jmp player_start
+        call player_start
+.out:   pop MMU4
+        ret
 
 ; ---------------------------------------------------------------- samples
 ; A sample plays through the DAC (SGDA), which works only with SGC = $88: every channel off.

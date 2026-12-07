@@ -109,7 +109,7 @@ impl Build {
 /// How much of each limited resource the game uses, against the limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// The engine and the game's tables (sprites, animations, frames, sounds), in bytes (banks $20-$21).
+    /// The engine and the game's tables (sprites, animations, frames), in bytes (banks $20-$21).
     pub code: usize,
     pub code_limit: usize,
     /// The engine's own part of `code`, the same in every game: the rest is the game's.
@@ -1327,10 +1327,13 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
             line(x);
         }
     }
+    // Songs and effects: their data in a data bank, behind a far pointer (engine/sound.s).
     for s in &p.sounds {
-        for l in s.asm(sample_at.get(&s.id).copied()) {
-            line(&l);
-        }
+        let label = s.label();
+        line(&format!("{label}: farptr {label}__d"));
+        let lines = s.asm(sample_at.get(&s.id).copied());
+        let size = lines.iter().map(|l| data_bytes(l)).sum();
+        chunks.push(Chunk { lines, size, what: format!("{} \"{}\"", if s.effect.is_some() { "sound effect" } else { "music" }, s.id) });
     }
     line("frames:");
     for &(img, dx, dy) in &t.frames {
@@ -1444,7 +1447,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let used = (end.bank.unwrap_or(0x22) as usize - 0x20) * 0x2000 + (end.value as usize & 0x1FFF) - 0x20;
     let engine_used = lookup(&out, "engine_end").map_or(0, |e| (e.bank.unwrap_or(0x20) as usize - 0x20) * 0x2000 + (e.value as usize & 0x1FFF) - 0x20);
     if end.bank.is_none_or(|b| b > 0x21) || (end.bank == Some(0x21) && end.value > 0x8000) {
-        r.error("", format!("the engine and the game's tables (sprites, animations, frames, sounds, variables) take more than {CODE_LIMIT} bytes"));
+        r.error("", format!("the engine and the game's tables (sprites, animations, frames, variables) take more than {CODE_LIMIT} bytes"));
         return None;
     }
     let icon = icon_image.and_then(|i| placed[i].as_ref()).map_or(gc_pack::Icon::None, |pl| gc_pack::Icon::Image {
@@ -1491,6 +1494,21 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
 }
 
 /// Turn prologue items "OP_X, w:label" into separate .db and .dw lines.
+/// The bytes an assembly line of numbers and labels takes: `.db` items a byte each, `.dw`
+/// items two; a label line none. (Sound data, which has no strings.)
+fn data_bytes(l: &str) -> usize {
+    let l = l.trim();
+    let items = |rest: &str| rest.split(',').filter(|x| !x.trim().is_empty()).count();
+    if let Some(rest) = l.strip_prefix(".db ") {
+        debug_assert!(!rest.contains('"'), "a string in {l}");
+        items(rest)
+    } else if let Some(rest) = l.strip_prefix(".dw ") {
+        2 * items(rest)
+    } else {
+        0
+    }
+}
+
 fn fix_prologue(l: &str) -> String {
     let Some(rest) = l.trim_start().strip_prefix(".db ") else { return l.to_owned() };
     if !rest.contains("w:") {

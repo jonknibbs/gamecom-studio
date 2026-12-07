@@ -203,7 +203,8 @@ pub fn load_effect(file: &str, n: &N) -> Result<Sound, String> {
 }
 
 impl Sound {
-    /// Its label: the operand of OP_MUSIC or OP_SFX.
+    /// Its label: the operand of OP_MUSIC or OP_SFX, a far pointer (engine/ram.s, farptr) to
+    /// its data at `{label}__d`.
     pub fn label(&self) -> String {
         match self.effect {
             None => format!("g_mu_{}", self.id),
@@ -215,11 +216,12 @@ impl Sound {
         format!("{}_i_{id}", self.label())
     }
 
-    /// Its data, as assembly lines. A sample's header says where its data went (the first
-    /// memory bank, read from $8000 through MMU4) and its length in bytes.
+    /// Its data, as assembly lines, from the label `{label}__d`, for a data bank (the engine
+    /// reads it through MMU4). A sample's header says where its data went (the first memory
+    /// bank, read from $8000 through MMU4) and its length in bytes.
     pub fn asm(&self, sample_at: Option<(u8, usize)>) -> Vec<String> {
         let me = self.label();
-        let mut out = vec![format!("{me}:")];
+        let mut out = vec![format!("{me}__d:")];
         if let Some((bank, len)) = sample_at {
             out.push(format!("        .db 0, ${bank:02X}"));
             out.push(format!("        .dw $8000, {len}"));

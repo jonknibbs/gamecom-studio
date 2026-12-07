@@ -3,13 +3,13 @@
 The Game.com is a small machine, and a game has to fit in it. The **budget bar** along the
 bottom of the editor shows how full each space is. A meter turns amber at 75% and red at 90%;
 hover over it to see what it holds. **Code** starts most of the way along, because the engine
-takes about 12 KiB of it in every game: its colour counts only your game's part, so it stays
+takes about 11 KiB of it in every game: its colour counts only your game's part, so it stays
 green until your game fills most of what's left.
 
 | Meter | What fills it |
 |---|---|
-| Code | the engine and your game's tables (sprites, animations, sounds) share 16 KiB |
-| Banks | the cartridge's 16 KiB banks: pictures, recordings, and your scripts and scenes |
+| Code | the engine and your game's tables (sprites, animations, frames) share 16 KiB |
+| Banks | the cartridge's 16 KiB banks: pictures, recordings, music and sounds, and your scripts and scenes |
 | Numbers | number variables: the game's, plus the most any one scene has |
 | Flags | flags |
 | Save data | the bits the saved variables take |
