@@ -1428,16 +1428,19 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     // each) from the same pool as the pictures.
     let mut data_banks: Vec<(u8, usize, Vec<String>)> = vec![];
     let mut data_image_banks = 0;
-    // The text bank (engine/text.s, with save.s) and the motion bank (engine/motion.s): the
-    // engine's code that runs at $6000 through MMU3, the two halves of an image bank.
-    let Some(b) = new_bank() else {
-        r.error("", "the engine's text bank doesn't fit in a 2 MiB cart".into());
+    // The text bank (engine/text.s, with menu.s), the motion bank (engine/motion.s) and the
+    // save bank (engine/save.s, with the save and password tables): the engine's code that
+    // runs at $6000 through MMU3. The first two are the halves of an image bank; the save
+    // bank is half of another, whose other half is the first data bank's.
+    let (Some(b), Some(b2)) = (new_bank(), new_bank()) else {
+        r.error("", "the engine's banks don't fit in a 2 MiB cart".into());
         return None;
     };
-    data_image_banks += 1;
-    let mut spare: Option<u8> = None;
+    data_image_banks += 2;
+    let mut spare: Option<u8> = Some(2 * b2 + 1);
     let text_bank = 2 * b;
     let motion_bank = 2 * b + 1;
+    let save_bank = 2 * b2;
     for c in chunks {
         if c.size > DATA_BANK_SIZE {
             r.error("", format!("{} takes {} bytes; a data bank holds {DATA_BANK_SIZE}", c.what, c.size));
@@ -1481,7 +1484,10 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     line(&format!("        .bank ${text_bank:02X}"));
     line("        .org $6000");
     line("        .include \"text.s\"");
-    // The save table, read by save.s in the text bank, so it is there too.
+    line(&format!("        .bank ${save_bank:02X}"));
+    line("        .org $6000");
+    line("        .include \"save.s\"");
+    // The save table, read by save.s in the save bank, so it is there too.
     line("g_save:");
     line(&format!("        .dw ${:04X}", p.program_id));
     line(&format!("        .db {}, {}", p.save_version, save.len()));

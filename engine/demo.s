@@ -158,3 +158,8 @@ PT_FONT_Y = 0
         .bank $2B               ; run at 6000 through MMU3 (engine.s, move_actor)
         .org $6000
         .include "motion.s"
+
+; ---------------------------------------------------------------- the save bank
+        .bank $2C               ; run at 6000 through MMU3 (engine.s, op_save)
+        .org $6000
+        .include "save.s"

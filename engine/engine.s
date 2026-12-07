@@ -385,8 +385,9 @@ tx_show_number:
 tx_number_tick:
         farcall number_tick
         ret
-; Saves and passwords (save.s) are in the text bank too: these opcodes call them there and go
-; on with the script here, where vm_next, push_next and text_wait are mapped.
+; Saves and passwords (save.s) are in the save bank, run at 6000-7FFF like the text bank:
+; these opcodes call them there and go on with the script here, where vm_next, push_next and
+; text_wait are mapped. save.s reaches the text box through the tx_ routines above.
 op_save:
         farcall sv_save
         jmp vm_next

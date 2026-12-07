@@ -178,9 +178,12 @@ data is hand-written in `engine/demo.s`, with images and grids made by
 **Banks.** The engine and the game's tables (sprites, animations, frames, frame events,
 variables' initial values, and a far pointer per song and effect) are in banks `$20`-`$21`, mapped at MMU2 and
 MMU3. The text box's code and font (`text.s`) are in the **text bank**, a memory bank of their
-own assembled at `$6000`, with the save and password code (`save.s`, Saves below) after it: the
+own assembled at `$6000`, with the menus (`menu.s`) after it: the
 `tx_` routines in `engine.s` map it at MMU3 in place of bank
-`$21`, call into it and map `$21` back. MMU3 because MMU4 is unsafe for code (the BIOS's
+`$21`, call into it and map `$21` back. The save and password code (`save.s`, Saves below) has
+the **save bank**, a third such bank, with the game's save and password tables after it; it
+reaches the text box through the same `tx_` routines, whose `farcall` maps the text bank and
+then the save bank back. MMU3 because MMU4 is unsafe for code (the BIOS's
 interrupt code maps its own banks there, Sound below) and the interrupt stubs leave MMU3
 alone. So the `tx_` routines, and every engine routine the text code calls (`vm_pop`,
 `vm_push`, `udiv`, `bg_blit`, and what they call), must sit below `$6000`: they are grouped
@@ -189,8 +192,13 @@ them up. The text bank reads no tables in bank `$21` (`bit_masks`, which `save.s
 `text_deps_end` too); `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
 call out of `text.s` and `save.s`, and every engine label they name, against the build, and that both interrupt handlers (`tick_irq`, and
 `smp_irq`, which lives in `engine.s` for this) sit below `$6000`. The compiler gives the text bank a new image bank's first memory
-bank after the pictures and recordings, and the **motion bank** the other half; `demo.s` and
-`vmtest.s` put them in `$2A` and `$2B`.
+bank after the pictures and recordings, the **motion bank** the other half, and the save bank
+the first half of the next image bank, whose other half goes to the data banks; `demo.s` and
+`vmtest.s` put them in `$2A`, `$2B` and `$2C`. `the_text_and_save_banks_reach_only_what_stays_mapped`
+(`tests/text.rs`) checks every call and label out of `text.s`, `menu.s` and `save.s` against
+the build. Since phase 13's milestone 5 (2026-12-07) the text bank has its whole 8 KiB (3,383
+bytes used); the save bank's code is held to 5,376 bytes (1,411 used) so the largest tables fit
+after it.
 
 The motion bank (`motion.s`, since phase 11's milestone 0, 2026-12-07) holds platformer
 players and actors that move themselves (Platformers and Actors that move themselves, below):
@@ -593,11 +601,12 @@ fast it draws while scrolling. `examples/scroller` is an 800x160 platformer trai
 
 ## Saves (`engine/save.s`)
 
-In the text bank (Banks, above) since phase 11's milestone 0 (2026-12-07), with the save and
-password tables the compiler writes after it: about 1.4 KB the engine's 16 KB no longer
-holds. The opcodes (`op_save` to `op_pwenter`) and `pw_tick` are stubs beside the `tx_`
+In the save bank (Banks, above) since phase 13's milestone 5 (2026-12-07; the text bank before
+that, since phase 11's milestone 0), with the save and password tables the compiler writes
+after it: about 1.4 KB the engine's 16 KB no longer holds. The text box it opens is reached
+through `tx_show_text`, `tx_put_char` and `tx_close_text`. The opcodes (`op_save` to `op_pwenter`) and `pw_tick` are stubs beside the `tx_`
 routines that call `sv_save` to `sv_pw_tick` there and go on with the script themselves
-(`vm_next`, `push_next`, `text_wait`). The BIOS's service `4C` is called from the text bank at
+(`vm_next`, `push_next`, `text_wait`). The BIOS's service `4C` is called from the save bank at
 MMU3, as it was from bank `$21` before: the save tests pass under both BIOSes.
 
 The BIOS keeps one 64-byte record per program id in battery RAM (`FC60-FEDF`, 10 records:
@@ -813,7 +822,7 @@ printing over text, the text box and a new scene. The editor's preview
 
 ## Menus (phase 11, `engine/menu.s`)
 
-MENU's code is in the text bank, after `save.s`. Its stub (`op_menu`) reads the cursor actor
+MENU's code is in the text bank, after the font. Its stub (`op_menu`) reads the cursor actor
 operand, which needs `vm_actor` for `$self`, then calls `mn_show` there. The thread then
 waits in `TS_MENU`, and the scheduler calls `menu_tick` each tick (`ui_tick`). There is one
 menu at a time; its state is in RAM at `F0DF`.

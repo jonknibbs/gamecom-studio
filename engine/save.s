@@ -1,5 +1,10 @@
 ; Saves (phase 6). docs/engine.md, "Saves".
 ;
+; This is the save bank: run at 6000-7FFF through MMU3 in place of bank $21, entered through
+; op_save to pw_tick in engine.s, with the game's save and password tables after save_end.
+; The text box is in another bank, so it is reached through the tx_ routines, which map it
+; and then this bank back; engine routines called here must sit below $6000 too.
+;
 ; The BIOS keeps one 64-byte record per program id in battery RAM (FC60-FEDF, 10 records):
 ; the id (big-endian), a byte the BIOS writes from the caller's r2, then 61 data bytes.
 ; Service $4C finds the record for the id in rr0, or makes one (carry set; its data is left
@@ -479,7 +484,7 @@ pw_key:
         add r3, r1
         adc r2, #0
         mov r4, @rr2
-        call put_char
+        call tx_put_char
         clr r0
         mov text_inv, r0
         ret
@@ -496,7 +501,7 @@ sv_pwshow:
         clr r4
         mov @rr8, r4
         movw rr0, #pw_text
-        jmp show_text
+        jmp tx_show_text
 
 ; PWENTER table, bytes, chars: the entry screen in the text box, the characters typed so far
 ; on the first line and the keyboard on the next two. The thread waits in TS_PASSWORD
@@ -519,7 +524,7 @@ sv_pwenter:
         clr r4
         mov @rr8, r4
         movw rr0, #pw_text
-        call show_text
+        call tx_show_text
         clr r0
         mov pw_len, r0
         mov pw_cur, r0
@@ -585,7 +590,7 @@ sv_pw_tick:
         add r3, r1
         adc r2, #0
         mov r4, @rr2
-        call put_char
+        call tx_put_char
         clr r4
         ret
 .b:     mov r1, pw_len
@@ -595,7 +600,7 @@ sv_pw_tick:
         mov pw_len, r1
         call pw_slot
         mov r4, #'_'
-        call put_char
+        call tx_put_char
         clr r4
         ret
 .cancel:
@@ -603,7 +608,7 @@ sv_pw_tick:
         br .end
 .check: call pw_decode
 .end:   pushw rr0
-        call close_text
+        call tx_close_text
         popw rr0
         call vm_push
         mov r4, #1
@@ -648,3 +653,4 @@ pw_decode:
 pw_alphabet: .db "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 pw_title:    .db "YOUR PASSWORD:\n", 0
 pw_keys:     .db "\nA B C D E F G H J K L M N P Q R\nS T U V W X Y Z 2 3 4 5 6 7 8 9", 0
+save_end:                       ; the game's save and password tables follow (gc-studio)

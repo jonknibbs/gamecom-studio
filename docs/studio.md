@@ -62,8 +62,8 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
    with PICK and PUT, and it checks that no thread can need more than the 16 stack entries,
    following calls. Recursion is an error.
 7. **Assembly.** One file, `game.s`, includes the engine and holds every table, script,
-   string and collision grid, then the image banks, the text bank (`text.s` at `$6000`) and the
-   data banks. gc-asm assembles it and gc-pack packs it.
+   string and collision grid, then the image banks, the text, motion and save banks (`text.s`, `motion.s` and `save.s`
+   at `$6000`) and the data banks. gc-asm assembles it and gc-pack packs it.
    The engine, scripts and data must fit in banks `$20`-`$21` (16,352 bytes); the summary line
    shows how much they take.
 
