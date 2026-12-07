@@ -20,6 +20,11 @@
 ; Songs and effects, with their instruments, are in data banks, read through MMU4: MUSIC, SFX
 ; and frame events take the address of a far pointer to one (ram.s, farptr), and each player
 ; keeps its stream's bank, mapped while the driver reads it. The driver puts MMU4 back after.
+;
+; In the motion bank since phase 12's milestone 1 (it follows motion.s there), run at 6000
+; through MMU3 in place of bank $21: the engine enters it only through sound_tick, op_music
+; and sfx_play in engine.s, which read the song's or effect's far pointer (in the engine's
+; banks) first. It calls nothing in the engine and names only RAM.
 
 S_HOLD = 0
 S_OFF = 1
@@ -44,7 +49,7 @@ WAVE_ENV = 16                   ; instrument offsets
 WAVE_LEVELS = 17
 
 ; Each tick: step every player, then drive the three channels.
-sound_tick:
+sd_tick:
         push MMU4
         call .tick
         pop MMU4
@@ -264,19 +269,15 @@ player_start:
         mov PL_LEVEL(rr10), r0
         ret
 
-; ---------------------------------------------------------------- opcodes
-; MUSIC song: play it from the start on channels 0-2 (0: stop the music). The operand is the
-; address of the song's far pointer.
-op_music:
-        call vm_word
+; ---------------------------------------------------------------- MUSIC and SFX
+; MUSIC: play song rr0, in memory bank r4, from the start on channels 0-2 (rr0 = 0: stop the
+; music). MMU4 is kept.
+sd_music:
         push MMU4               ; the script's bank
         movw rr8, rr0
         cmpw rr8, #0
         br z, .stop
-        mov r0, @rr8            ; map the song
-        mov MMU4, r0
-        movw rr2, 1(rr8)
-        movw rr8, rr2
+        mov MMU4, r4            ; map the song
 .stop:  clr r7
 .ch:    movw rr10, #players
         call player_at
@@ -297,22 +298,13 @@ op_music:
         cmp r7, #3
         br nz, .ch
         pop MMU4
-        jmp vm_next
+        ret
 
-; SFX effect: play it on its channel, over the music (a sample: through the DAC).
-op_sfx:
-        call vm_word
-        call sfx_play
-        jmp vm_next
-
-; Play effect rr0, the address of its far pointer (frame events call this too). MMU4 is
-; kept. Uses rr0, rr2, rr8, rr10, r4, r7.
-sfx_play:
+; Play effect rr0, in memory bank r4, on its channel over the music (a sample: through the
+; DAC). MMU4 is kept. Uses rr0, rr2, rr8, rr10, r4, r7.
+sd_sfx:
         push MMU4
-        movw rr8, rr0
-        mov r4, @rr8            ; map the effect
-        mov MMU4, r4
-        movw rr0, 1(rr8)
+        mov MMU4, r4            ; map the effect
         movw rr8, rr0
         mov r4, @rr8            ; ticks per row (0: a sample)
         cmp r4, #0

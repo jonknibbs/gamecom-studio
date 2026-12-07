@@ -206,6 +206,13 @@ of the engine's banks, and holds it to a budget of 4,096 bytes; `scrolling_keeps
 still runs a tick per tick. The engine is 8,898 bytes after milestone 0 (12,134 before), held
 to 10,240 by `tests/layout.rs`, so a game has at least 6 KB of the 16 KB for its tables.
 
+The sound driver (`sound.s`, Sound below) followed it into the motion bank in phase 12's
+milestone 1 (2026-12-07): about 680 bytes that touch only RAM, the sound chip and the data
+banks, entered through `sound_tick`, `op_music` and `sfx_play`. Those read the song's or
+effect's far pointer in the engine's banks (`far_at`) before they map the motion bank, so the
+driver calls nothing in the engine and names no engine table (the same layout test checks
+it). The engine went from 9,402 bytes to 8,779, and the motion bank from 2,197 to 2,858.
+
 Scripts, their strings, scene data, collision grids, and songs and effects are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
 referred to by its **far pointer**, three bytes in the engine's banks (the memory bank, then
@@ -631,8 +638,9 @@ Songs and effects, each with its instruments, are in data banks (Banks, above) s
 11's milestone 0 (2026-12-07): a short tune took 535-600 bytes of the engine's 16 KB, so a
 game's music would have filled it. MUSIC, SFX and frame events take the address of a far
 pointer; each player keeps its stream's bank (`PL_BANK`), and the driver maps it at MMU4 to
-read a row or an instrument, putting MMU4 back after (`sound_tick`, MUSIC and `sfx_play` push
-and pop it, so the script's bank is mapped again when MUSIC or SFX goes on). The driver steps
+read a row or an instrument, putting MMU4 back after (`sd_tick`, `sd_music` and `sd_sfx` push
+and pop it, so the script's bank is mapped again when MUSIC or SFX goes on). The driver's code
+is in the motion bank (Banks, above). The driver steps
 from `update`, not an interrupt, so it reads MMU4 as scripts do. `songs_play_from_data_banks_of_their_own`
 (`tests/sound.rs`) plays three 5 KB songs from three banks from one script.
 

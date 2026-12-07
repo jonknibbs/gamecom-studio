@@ -876,4 +876,5 @@ ground_ahead:
 .edge:  pop r1
         mov r4, #1
         ret
+        .include "sound.s"      ; the sound driver (engine.s, sound_tick, op_music, sfx_play)
 motion_end:

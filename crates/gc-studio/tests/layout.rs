@@ -172,7 +172,7 @@ fn the_text_bank_stays_inside_its_budget() {
 /// Bytes of the motion bank (engine/motion.s, run at $6000 through MMU3) its code may take.
 const MOTION_BANK_BUDGET: i64 = 4_096;
 
-/// The motion bank runs in place of bank $21, so it reaches the engine only through the m_
+/// The motion bank (motion.s and the sound driver, sound.s) runs in place of bank $21, so it reaches the engine only through the m_
 /// wrappers, which map $21 back around the call, and is entered only through move_actor,
 /// move_platform and launch: all of them before tx_end, below $6000. Every call or jump out of
 /// motion.s must go to one of them, and it may name no label of the engine's banks (a table
@@ -192,11 +192,14 @@ fn the_motion_bank_reaches_the_engine_only_through_its_wrappers() {
     assert!(size <= MOTION_BANK_BUDGET, "the motion bank takes {size} bytes, over its budget of {MOTION_BANK_BUDGET}");
     let entries_end = at("tx_end").1;
     assert!(entries_end < 0x6000);
-    for stub in ["move_actor", "move_platform", "launch", "m_try_move", "m_cell_at"] {
+    for stub in ["move_actor", "move_platform", "launch", "sound_tick", "op_music", "sfx_play", "m_try_move", "m_cell_at"] {
         let (bank, addr) = at(stub);
         assert!(bank == "20" && addr < entries_end, "{stub} at {bank}:{addr:04X} is with the entries, below $6000");
     }
-    let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == "motion.s").unwrap().1;
+    // motion.s, with the sound driver (sound.s) it includes.
+    let file = |name: &str| gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == name).unwrap().1;
+    let src = &format!("{}
+{}", file("motion.s"), file("sound.s"));
     let own: Vec<&str> = src
         .lines()
         .filter_map(|l| l.split_once(':').or_else(|| l.split_once(" = ")).map(|(n, _)| n.trim()))

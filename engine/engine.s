@@ -446,6 +446,33 @@ move_platform:
 launch:
         farcall mo_launch
         ret
+; The sound driver (sound.s) is in the motion bank too. MUSIC and SFX operands, and frame
+; events' sounds, are the address of a far pointer in the engine's banks, read here first.
+sound_tick:
+        farcall sd_tick
+        ret
+op_music:
+        call vm_word
+        call far_at
+        farcall sd_music
+        jmp vm_next
+op_sfx:
+        call vm_word
+        call sfx_play
+        jmp vm_next
+; Play effect rr0, the address of its far pointer (frame events call this too). Uses rr0,
+; rr2, rr8, rr10, r4, r7.
+sfx_play:
+        call far_at
+        farcall sd_sfx
+        ret
+; rr0 = the address of a far pointer (0: none): r4 = its memory bank, rr0 = its address.
+far_at: movw rr2, rr0
+        cmpw rr2, #0
+        br z, .out
+        mov r4, @rr2
+        movw rr0, 1(rr2)
+.out:   ret
 ; And it calls the engine through these: each maps bank $21 back at MMU3 for the call (the
 ; routine, or the game's tables it reads, may be there), then the motion bank again. Pushing
 ; and mapping MMU3 changes no register or flag.
@@ -2520,4 +2547,3 @@ dest_page:
         ret
 
         .include "vm.s"
-        .include "sound.s"

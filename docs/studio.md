@@ -177,7 +177,7 @@ an error; so is `then` on an animation that isn't `once`.
 
 | Limit | Value |
 |---|---|
-| the engine and the game's tables | 16,352 bytes (banks `$20`-`$21`); about 4.8 KB are free with the demo |
+| the engine and the game's tables | 16,352 bytes (banks `$20`-`$21`); about 7.3 KB are free with the demo |
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
 | saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
