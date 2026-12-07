@@ -9,6 +9,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("sound.s", include_str!("../../../engine/sound.s")),
     ("ram.s", include_str!("../../../engine/ram.s")),
     ("text.s", include_str!("../../../engine/text.s")),
+    ("motion.s", include_str!("../../../engine/motion.s")),
 ];
 
 /// Binary files the engine sources include: the font and the text box patterns.

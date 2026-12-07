@@ -1347,14 +1347,16 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     // each) from the same pool as the pictures.
     let mut data_banks: Vec<(u8, usize, Vec<String>)> = vec![];
     let mut data_image_banks = 0;
-    // The text bank: the engine's text box code (engine/text.s), run at $6000 through MMU3.
+    // The text bank (engine/text.s, with save.s) and the motion bank (engine/motion.s): the
+    // engine's code that runs at $6000 through MMU3, the two halves of an image bank.
     let Some(b) = new_bank() else {
         r.error("", "the engine's text bank doesn't fit in a 2 MiB cart".into());
         return None;
     };
     data_image_banks += 1;
-    let mut spare: Option<u8> = Some(2 * b + 1);
+    let mut spare: Option<u8> = None;
     let text_bank = 2 * b;
+    let motion_bank = 2 * b + 1;
     for c in chunks {
         if c.size > DATA_BANK_SIZE {
             r.error("", format!("{} takes {} bytes; a data bank holds {DATA_BANK_SIZE}", c.what, c.size));
@@ -1392,6 +1394,9 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         line("        .org $6000");
         line(&format!("g_smp_{b:02X}: .incbin \"smp_{b:02X}.bin\""));
     }
+    line(&format!("        .bank ${motion_bank:02X}"));
+    line("        .org $6000");
+    line("        .include \"motion.s\"");
     line(&format!("        .bank ${text_bank:02X}"));
     line("        .org $6000");
     line("        .include \"text.s\"");

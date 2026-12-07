@@ -142,3 +142,8 @@ msg_no:    .db "AS YOU WISH.", 0
         .bank $2A               ; run at 6000 through MMU3 (engine.s, tx_show_text)
         .org $6000
         .include "text.s"
+
+; ---------------------------------------------------------------- the motion bank
+        .bank $2B               ; run at 6000 through MMU3 (engine.s, move_actor)
+        .org $6000
+        .include "motion.s"

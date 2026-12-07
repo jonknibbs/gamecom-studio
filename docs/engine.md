@@ -185,8 +185,25 @@ them up. The text bank reads no tables in bank `$21` (`bit_masks`, which `save.s
 `text_deps_end` too); `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
 call out of `text.s` and `save.s`, and every engine label they name, against the build, and that both interrupt handlers (`tick_irq`, and
 `smp_irq`, which lives in `engine.s` for this) sit below `$6000`. The compiler gives the text bank a new image bank's first memory
-bank after the pictures and recordings (data takes the other half); `demo.s` and
-`vmtest.s` put it in `$2A`. Scripts, their strings, scene data, collision grids, and songs and effects are in **data banks**:
+bank after the pictures and recordings, and the **motion bank** the other half; `demo.s` and
+`vmtest.s` put them in `$2A` and `$2B`.
+
+The motion bank (`motion.s`, since phase 11's milestone 0, 2026-12-07) holds platformer
+players and actors that move themselves (Platformers and Actors that move themselves, below):
+about 2.2 KB that runs every tick. It runs at MMU3 like the text bank, entered through
+`move_actor`, `move_platform` and `launch` beside the `tx_` routines. Unlike the text code
+it needs the engine's collision tests, animations and the sprite tables in bank `$21`, so it
+calls the engine only through `m_` wrappers there (`engine_call`), each of which maps `$21`
+back at MMU3 around the call and the motion bank after: `push`, `mov` and `pop` of MMU3 change
+no register or flag, so a wrapper is transparent, at a few instructions a call. The wrappers
+make it safe wherever the engine routine or the table it reads sits.
+`the_motion_bank_reaches_the_engine_only_through_its_wrappers` (`tests/layout.rs`) checks
+that every call out of `motion.s` goes to a wrapper below `$6000` and that it names no label
+of the engine's banks, and holds it to a budget of 4,096 bytes; `scrolling_keeps_up_in_the_emulator`
+still runs a tick per tick. The engine is 8,898 bytes after milestone 0 (12,134 before), held
+to 10,240 by `tests/layout.rs`, so a game has at least 6 KB of the 16 KB for its tables.
+
+Scripts, their strings, scene data, collision grids, and songs and effects are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
 referred to by its **far pointer**, three bytes in the engine's banks (the memory bank, then
 the address; `farptr` in `ram.s`), so every script reference in the formats below is the
@@ -389,7 +406,7 @@ starts. A still talks and jumps as usual. `crates/gc-studio/tests/buttons.rs` pl
 the open BIOS: A each press, B not again while its script waits, nothing while a text box is
 open, a script that detaches its own button, and a scene change taking every one away.
 
-## Platformers (phase 7, `engine/engine.s`)
+## Platformers (phase 7, `engine/motion.s`)
 
 A platformer scene's player has the gravity flag, and `move_platform` moves it in place of
 the top-down walk. Everything counts in ticks, as the rest of the engine does.
@@ -432,7 +449,7 @@ and B talking while A jumps. `the_example_plays` runs `examples/platformer` thro
 up the ladder, talking to the old man on the ledge (A closes the box without jumping), and
 into the cave.
 
-## Actors that move themselves (phase 7, `engine/engine.s`)
+## Actors that move themselves (phase 7, `engine/motion.s`)
 
 The scene's init script gives an actor a movement type and a speed (AMOVET); `move_actor`
 moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried

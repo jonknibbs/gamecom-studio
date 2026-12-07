@@ -118,9 +118,10 @@ fn the_compilers_copies_match_the_engine() {
 }
 
 /// Bytes of banks $20-$21 the engine's code may take. The game's tables share the rest of
-/// the 16 KiB (gc_studio::CODE_LIMIT), so raise this only on purpose, and update the engine's
-/// size in docs/plan.md and docs/studio.md with it.
-const ENGINE_BUDGET: i64 = 12_800;
+/// the 16 KiB (gc_studio::CODE_LIMIT): at least 6 KB, with this at 10 KiB. Raise it only on
+/// purpose, and update the engine's size in docs/plan.md and docs/studio.md with it. (It was
+/// 12,800 until phase 11's milestone 0 moved saves, passwords, sound data and movement out.)
+const ENGINE_BUDGET: i64 = 10_240;
 
 #[test]
 fn the_engine_stays_inside_its_budget() {
@@ -154,4 +155,67 @@ fn the_text_bank_stays_inside_its_budget() {
     let tables = (4 + 5 * gc_studio::SAVE_BITS + 4 + 5 * gc_studio::password::MAX_BITS) as i64;
     assert!(TEXT_BANK_BUDGET + tables <= 0x2000, "the budget leaves {} bytes for tables of up to {tables}", 0x2000 - TEXT_BANK_BUDGET);
     println!("text bank: {size} of {TEXT_BANK_BUDGET} bytes budgeted; tables up to {tables}");
+}
+
+/// Bytes of the motion bank (engine/motion.s, run at $6000 through MMU3) its code may take.
+const MOTION_BANK_BUDGET: i64 = 4_096;
+
+/// The motion bank runs in place of bank $21, so it reaches the engine only through the m_
+/// wrappers, which map $21 back around the call, and is entered only through move_actor,
+/// move_platform and launch: all of them before tx_end, below $6000. Every call or jump out of
+/// motion.s must go to one of them, and it may name no label of the engine's banks (a table
+/// there isn't mapped while it runs).
+#[test]
+fn the_motion_bank_reaches_the_engine_only_through_its_wrappers() {
+    let b = engine();
+    let at = |name: &str| -> Option<(String, u16)> {
+        let line = b.sym.lines().find(|l| l.split_once(' ').is_some_and(|(_, n)| n == name))?;
+        let (bank, addr) = line.split_once(' ').unwrap().0.split_once(':').unwrap();
+        Some((bank.to_owned(), u16::from_str_radix(addr, 16).ok()?))
+    };
+    let at = |name: &str| at(name).unwrap_or_else(|| panic!("no {name}"));
+    let motion_bank = at("mo_move_actor").0;
+    assert!(at("mo_move_actor").1 >= 0x6000 && motion_bank != at("show_text").0, "a bank of its own, at 6000");
+    let size = label(&b, "motion_end") - 0x6000;
+    assert!(size <= MOTION_BANK_BUDGET, "the motion bank takes {size} bytes, over its budget of {MOTION_BANK_BUDGET}");
+    let entries_end = at("tx_end").1;
+    assert!(entries_end < 0x6000);
+    for stub in ["move_actor", "move_platform", "launch", "m_try_move", "m_cell_at"] {
+        let (bank, addr) = at(stub);
+        assert!(bank == "20" && addr < entries_end, "{stub} at {bank}:{addr:04X} is with the entries, below $6000");
+    }
+    let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == "motion.s").unwrap().1;
+    let own: Vec<&str> = src
+        .lines()
+        .filter_map(|l| l.split_once(':').or_else(|| l.split_once(" = ")).map(|(n, _)| n.trim()))
+        .filter(|n| !n.is_empty() && !n.starts_with(';') && !n.starts_with('.') && !n.contains(' '))
+        .collect();
+    let (mut calls, mut words) = (0, 0);
+    for l in src.lines() {
+        let l = l.split(';').next().unwrap();
+        let l = l.split_once(':').filter(|(n, _)| !n.contains(' ')).map_or(l, |(_, rest)| rest).trim();
+        if l.starts_with('.') || l.is_empty() {
+            continue;
+        }
+        let (op, operands) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
+        for word in operands.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')) {
+            if word.is_empty() || word.starts_with('.') || own.contains(&word) || word.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let Some(line) = b.sym.lines().find(|s| s.split_once(' ').is_some_and(|(_, n)| n == word)) else { continue };
+            if line.starts_with("--") {
+                continue; // RAM
+            }
+            let (bank, addr) = at(word);
+            if ["call", "jmp", "br"].contains(&op) {
+                assert!(bank == "20" && addr < entries_end, "motion.s calls {word} at {bank}:{addr:04X}: call the engine through an m_ wrapper");
+                calls += 1;
+            } else {
+                panic!("motion.s names {word} at {bank}:{addr:04X}, in the engine's banks, which aren't all mapped while it runs");
+            }
+            words += 1;
+        }
+    }
+    assert!(calls >= 18 && words == calls, "the check sees motion.s's calls out ({calls})");
+    println!("motion bank: {size} of {MOTION_BANK_BUDGET} bytes budgeted");
 }

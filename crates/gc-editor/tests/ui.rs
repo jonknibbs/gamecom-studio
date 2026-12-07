@@ -528,9 +528,9 @@ fn the_budget_bar_follows_the_edits() {
     h.run();
     wait_for_build(&mut h, 3); // answer, talks, visits
     let u = *h.state().usage().unwrap();
-    assert_eq!((u.flags, u.image_banks), (1, 3), "two image banks and one for scripts and scenes");
+    assert_eq!((u.flags, u.image_banks), (1, 4), "two image banks, one for the text and motion banks, one for scripts and scenes");
     assert!(u.code > 4096 && u.code < u.code_limit, "{u:?}");
-    assert!(u.engine > 10_000 && u.engine < u.code, "the engine's own part of Code: {u:?}");
+    assert!(u.engine > 8_000 && u.engine < u.code, "the engine's own part of Code: {u:?}");
     for meter in ["Code", "Banks", "Numbers", "Flags"] {
         assert!(h.query_by_label(meter).is_some(), "the {meter} meter");
     }
