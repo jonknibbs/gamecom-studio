@@ -30,6 +30,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Left: installers (put off) |
 | 9 | The engine's "not yet" list | Done (2026-12-05; milestones in §4): what the schemas describe and the build refused. Milestones 1-6 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls, the engine values `scene` and `choice`. Every schema event and option builds and plays |
 | 10 | The music composer, the sprite editor and backgrounds | All 14 milestones are done (`docs/ux-plan.md`, milestones in §4): the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview, pictures from other programs, the piano with mute and solo, the piano roll, the score (read and written), MIDI files and sound effect presets, and a MIDI keyboard. Left: its done-when, a check by a person |
+| 11 | Title cards, intermission cards and menus | Planned (2026-12-06; milestones in §4): first, room in the engine (overlay banks and shrinking, investigated before choosing); then text drawn on the screen, menus placed anywhere with a glyph or sprite cursor, a level list with "next level", scene templates in the editor. A pause menu over a running level comes after |
 
 ## 1. What exists today
 
@@ -288,6 +289,61 @@ by its scenes) and in a scene. Order (decided 2026-12-05): backgrounds, then spr
 | 12 | Music: entering notes on the score (palette, keys, step input from the piano, chords across channels) | Done (2026-12-05): the score is the first view of music; Write notes (N), the palette and keys 1-5 and `.`, A-G at a cursor in the nearest octave, 0 a rest, Up and Down (Ctrl an octave) on the selection, Shift and a letter for a note over the last on the other tone channel (refused when both are busy), Alt+Up and Alt+Down between staves (taking the stave's instrument), clicks that write or select (Shift-click a range, Ctrl+A all), Delete, and the piano writing at the cursor; Mute and Solo moved beside the view tabs (`docs/editor.md`). `tests/music.rs` writes a melody and a bass line by keyboard and Preview plays both. Cut, copy and paste followed (2026-12-05: `roll::Clip`, through the system's clipboard; `tests/music.rs`). Duplicating a bar followed (Ctrl+D, `roll::duplicate`), then changing the selection's instrument (Plays, `roll::set_instrument`), then dragging notes on the score (`roll::move_notes`). Nothing is left of it |
 | 13 | Music: MIDI file import and export; sound effect presets | Done (2026-12-05): `src/midi.rs` reads Standard MIDI Files (no new dependency) and imports the tracks picked for Tone 1, Tone 2 and Noise (General MIDI drums by name), quantised to rows at the nearest whole ticks a row, listing what changes (tempo, tempo changes, meter, chords cut, drum hits left out, notes moved into range, notes made a row long); Export MIDI... writes the rows back; + Sound starts from presets (Blip, Jump, Coin, Hit, Explosion, Menu) and effects open in the piano roll (`docs/editor.md`). A clean-room test file, written byte by byte, imports with the changes listed, in a unit test and in the window. A drum map to edit, Quantise to (sixteenths, eighths, beats) and Into music that's there (replacing channels or after the end) followed (2026-12-06). Nothing is left of it |
 | 14 | Music: a MIDI keyboard | Done (2026-12-05): `src/midi_in.rs`, through `midir` (a new dependency): the first keyboard found (looked for again while none is plugged in), one chosen, or none, beside the piano; its keys play the piano (the last held sounds) and, writing on the score, write at the cursor (`docs/editor.md`). `tests/music.rs` sends a keyboard's messages to the window; a unit test plays a virtual port where the OS has them (not Windows, so not run here). Recording in time (2026-12-06): Record writes the keys played at the rows Preview is playing, snapped, with the keys mixed into Preview |
+
+### Phase 11 milestones (planned 2026-12-06): title cards, intermission cards and menus
+
+A title card, a "World 2, get ready" card between levels, and menus (a title menu with New
+game, Continue and Options) are basic to most games. Today a `pointclick` scene (no player)
+with a background, `text.show`, `input.wait` and `scene.change` can make a rough title card,
+but text appears only in the text box, a choice has at most 4 options in that box, and
+`scene.change` goes only to a fixed scene, so one intermission card can't serve every level.
+Decided on 2026-12-06: a **level list** in the project, not scenes held in variables. **Menu
+screens** come first, and the pause menu over a running level follows. The cursor is a
+**glyph or a sprite**.
+
+The engine is at 12,134 of its 12,800-byte budget, so the new drawing and menu code goes in
+the text bank (MMU3) beside the text box, and the engine gains only the opcodes' entry stubs.
+Clean-room as always: the cards and menus use the studio font and the project's own pictures.
+
+**Engine room first (milestone 0).** The real limit is 16,352 bytes (`CODE_LIMIT`) for the
+engine and the game's tables together in banks `$20`-`$21`; the 12,800 budget is our own split,
+keeping about 3.5 KB for tables. The demo's tables take 220 bytes, but a game with many
+sprites, animations and sounds would fill the rest. Measured from the demo's symbols
+(2026-12-06): the VM's op handlers take 1,708 bytes, platformer physics about 1,000,
+passwords about 770, the movement AI (follow, patrol, wander, projectiles) about 600,
+drawing (`draw_page`, `bg_blit`, `render`) about 870, save about 360 and `smp_irq` 218 (an
+interrupt handler, so it stays). The text bank is about 1.9 KB full, about 6 KB free. Ideas,
+best first, each to be investigated before it is chosen:
+
+1. **More overlay banks, like the text bank.** Code that runs rarely and only from a VM op
+   (passwords, save and load) moves to a bank mapped at MMU3, and the engine keeps an 11-byte
+   entry stub per routine (as the `tx_` stubs). Passwords and save would free about 1.1 KB,
+   and banks are cheap (the demo uses 3 of 110), so a second overlay can follow the first.
+2. **Shrinking.** 126 `jmp`s, some of which fit `br` (a byte each; better, gc-asm picks the
+   short form itself), and helpers for the operand fetching the op handlers repeat: perhaps
+   300-600 bytes.
+3. **Leaving out what a game doesn't use.** The compiler knows whether a game has platformer
+   scenes, passwords, samples, ladders, projectiles or touch; a typical game might lose 2-3 KB.
+   But gc-asm has no `.if`, every combination would need testing, and a game that uses
+   everything must still fit, so it helps typical games without raising the ceiling.
+4. **The game's tables out of `$20`-`$21`.** The engine could then have nearly all 16 KB, but
+   the renderer reads the frames table for every actor every frame and MMU4 is busy with
+   scripts and grids, so it costs speed. Kept in reserve.
+
+| # | What | State |
+|---|---|---|
+| 0 | Engine room. Investigate first, then decide: (a) for passwords and save, every engine routine and RAM block they reach, which tables in bank `$21` they read (the password and save tables would move into the overlay bank), and whether the BIOS's save calls work from code at MMU3 (an emulator test, under both BIOSes); (b) a general overlay call (bank and routine) in place of one stub per routine, its cost in bytes and cycles, and how `text_deps_end` and `the_text_bank_reaches_only_what_stays_mapped` extend to every overlay; (c) how many `jmp`s are in reach of `br`, and whether gc-asm should relax them itself (checked against gc-core's decoder as now); (d) the op handlers' repeated operand fetches, and what shared helpers would save; (e) the tables a large project needs (the biggest example, and a made-up worst case), to set the engine's budget from real numbers. Then the chosen changes, with the budget test covering each overlay's size as well. Done when phase 11's new code has room planned for it, with the measurements written in `docs/engine.md` | |
+| 1 | Text on the screen: `text.print` (a string with `{$var}` values at a cell column and row, or centred on a row; it stays until cleared or the scene changes) and `text.clear` (a row range, or all). In the engine, PRINT and CLEARTXT in the text bank. In the editor, Print text and Clear text, with the text drawn on the scene canvas where it will appear. Blinking ("PRESS START") is a loop of print, wait, clear; the event's help shows it | |
+| 2 | Menus: a `menu` event with 2-8 options placed anywhere (a column and row; one column, or two side by side), each with an optional condition that hides it (Continue only `save.if_saved`), the starting option, wrap-around, B's cancel, and tapping an option. The cursor is a `>` glyph, or a sprite (an actor of the scene, moved beside the option, playing its animation). The pick goes into `engine.choice` and branches like `text.choice`. MENU in the text bank. In the editor, Menu, with the options and cursor previewed on the canvas | |
+| 3 | The level list: `levels` in project.json (an ordered list of a scene and where the player arrives, facing which way), the engine value `level` (1-based, 0 before any), and the events `level.next` (to the next level, or to the scene given for after the last) and `level.go` (to level N, an expression), each with the scene change's transition. In the engine, LEVEL and the `cur_level` byte, kept across scenes and saved with the saved variables when asked. So one intermission card prints "LEVEL {level}", waits and runs `level.next` | |
+| 4 | The editor: New scene offers Title card, Intermission card and Menu screen, which are no-player scenes with a script ready to edit (title: a picture, a blinking PRESS START, A to the first level; intermission: LEVEL n, a wait, next level; menu: New game, Continue, Options). A Levels list in Game settings, reordered by dragging, with each level's arrival placed on its scene. The world view numbers the levels and draws their order | |
+| 5 | An example and the book: `examples/demo` (or a new example) gains title, menu and intermission cards around its levels. A tutorial, "A title screen and levels", is played by `tests/tutorials.rs`, and the events page covers the new events | |
+| 6 | A pause menu over a running level: Pause (through `input.attach`) opens a `menu` over the scene. Actors, threads that move them, and the player hold still as they do for the text box, what the menu covered is redrawn when it closes, and the level carries on. Resume, Restart level and Quit to title are the template | |
+
+Each milestone ships with emulator-backed tests in `crates/gc-studio/tests/` (a new `cards.rs`:
+the text drawn at its cells, every menu path with buttons and taps, conditions hiding options,
+the sprite cursor's position, `level.next` through a list and past its end, `level` across
+scenes and saves) and editor tests in the real window.
 
 ## 5. Testing
 
