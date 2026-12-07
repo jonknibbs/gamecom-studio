@@ -643,6 +643,10 @@ fn area_timeline(ui: &mut Ui, h: &mut History, images: &mut Images, sprite: &Val
 
 // ---------------------------------------------------------------- sprites
 
+/// A hitbox drag: where it started (pixels from the origin), the hitbox then (w, h, x, y),
+/// and whether it resizes.
+type HitDrag = ((i64, i64), (i64, i64, i64, i64), bool);
+
 pub struct SpriteUi {
     pub sprite: String,
     pub anim: String,
@@ -681,7 +685,7 @@ pub struct SpriteUi {
     pub open_outside: bool,
     /// A drag of the hitbox in Animate: where it started (pixels from the origin), the hitbox
     /// then, and whether it resizes; and how many there have been (undo tags).
-    hit_drag: Option<((i64, i64), (i64, i64, i64, i64), bool)>,
+    hit_drag: Option<HitDrag>,
     hit_drags: u32,
 }
 
@@ -1734,7 +1738,10 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
 
 /// What happens when this frame shows: play a sound effect, send a signal scripts can wait
 /// for, or change the actor's shades.
-fn frame_events(ui: &mut Ui, h: &mut History, p: &Project, f: &Value, edit: &dyn Fn(&mut History, Option<String>, &dyn Fn(&mut Value)), tag: &str) {
+/// An edit to the asset, under an undo tag: what [`frame_events`] is given.
+type AssetEdit<'a> = dyn Fn(&mut History, Option<String>, &dyn Fn(&mut Value)) + 'a;
+
+fn frame_events(ui: &mut Ui, h: &mut History, p: &Project, f: &Value, edit: &AssetEdit, tag: &str) {
     ui.add_space(4.0);
     ui.label("When this frame shows");
     let evs = f["events"].as_array().cloned().unwrap_or_default();

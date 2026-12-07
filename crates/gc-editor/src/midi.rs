@@ -368,7 +368,7 @@ pub fn meter_of(n: u8, d: u8) -> Option<crate::score::Meter> {
     use crate::score::Meter;
     let m = match d {
         2 => Meter { rows_per_beat: 4, beats_per_bar: n as usize },
-        3 if n % 3 == 0 => Meter { rows_per_beat: 6, beats_per_bar: n as usize / 3 },
+        3 if n.is_multiple_of(3) => Meter { rows_per_beat: 6, beats_per_bar: n as usize / 3 },
         _ => return None,
     };
     Meter::CHOICES.contains(&m).then_some(m)
@@ -878,7 +878,7 @@ mod tests {
         let (w, _) = merge(&v, &i, Place::After);
         let c = music::channels(&w);
         let len = before[0].len();
-        assert_eq!(roll::notes(&c[0][..len].to_vec()), roll::notes(&before[0]), "what was there stays");
+        assert_eq!(roll::notes(&c[0][..len]), roll::notes(&before[0]), "what was there stays");
         assert_eq!(c[0][len], "C5 lead");
         assert!(c.iter().all(|ch| ch.len() == len + 16), "every channel as long");
         assert!(w["instruments"].get("bass").is_some(), "the bass added");

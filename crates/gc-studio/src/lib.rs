@@ -188,13 +188,15 @@ struct Tables {
     fevent_ids: HashMap<Vec<String>, usize>,
     /// hitbox w, h, its offset x, y; per animation (standing, walking, then the named ones
     /// in `Names::anims` order) its records facing down, up, right and left
-    sprites: Vec<(i32, i32, i32, i32, Vec<[usize; 4]>)>,
+    sprites: Vec<SpriteRec>,
     sprite_ids: HashMap<(String, String), usize>,
 }
 
 /// An animation record (engine.s): flags (AF_*), the next animation ($FF: none), and steps:
 /// frame, ticks, frame events (0: none, n: list n - 1).
 type AnimRec = (u8, u8, Vec<(usize, u8, usize)>);
+/// A sprite's hitbox (w, h, x, y) and its animations' records, as in `Names::sprites`.
+type SpriteRec = (i32, i32, i32, i32, Vec<[usize; 4]>);
 
 /// Animation record flags (engine.s), checked against the engine by tests/layout.rs.
 pub const AF_MIRROR: u8 = 1;

@@ -295,10 +295,8 @@ impl App {
                 }
                 continue;
             }
-            if matches!(e, music_ui::PianoEvent::On { .. }) {
-                if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
-                    self.audio = Some(Output::new());
-                }
+            if matches!(e, music_ui::PianoEvent::On { .. }) && self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+                self.audio = Some(Output::new());
             }
             self.audition.event(e, self.audio.as_ref().and_then(|a| a.as_ref().ok()));
         }

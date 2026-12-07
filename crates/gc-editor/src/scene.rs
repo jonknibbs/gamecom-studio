@@ -1311,7 +1311,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             if kind != "pointclick" {
                 ui.label("Add to the scene (each in its scripts, to change as you like):");
                 ui.horizontal_wrapped(|ui| {
-                    let has = crate::template::has_pause_menu(&scene);
+                    let has = crate::template::has_pause_menu(scene);
                     if ui
                         .add_enabled(!has, egui::Button::new("+ Pause menu"))
                         .on_hover_text("Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene.")
@@ -1320,7 +1320,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     {
                         h.apply(crate::template::add_pause_menu(p, &sid), None);
                     }
-                    let has = crate::template::has_lives(p, &scene);
+                    let has = crate::template::has_lives(p, scene);
                     if ui
                         .add_enabled(!has, egui::Button::new("+ Lives"))
                         .on_hover_text("LIVES and the number at the top left; a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none.")
@@ -1346,7 +1346,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         h.apply(crate::template::add_checkpoint(p, &sid, x - 8, y - 24), None);
                     }
                     if kind == "platformer" {
-                        let has = crate::template::has_pit(&scene);
+                        let has = crate::template::has_pit(scene);
                         if ui
                             .add_enabled(!has, egui::Button::new("+ Pit"))
                             .on_hover_text("A trigger along the bottom of the scene: falling into it puts the player back where it came in (or at the last checkpoint), and takes a life in a game with lives. Leave gaps in the floor above it.")

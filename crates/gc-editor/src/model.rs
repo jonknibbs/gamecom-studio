@@ -646,7 +646,8 @@ fn inside((x, y, w, h): Rect, e: Edge, along: i64) -> (i64, i64) {
 /// The open cells of `scene`'s edge `e`, as pixel rectangles a run each.
 fn openings(scene: &Value, (sw, sh): (i64, i64), e: Edge) -> Vec<Rect> {
     let (cols, rows) = (sw / 8, sh / 8);
-    let (n, cell_at): (i64, Box<dyn Fn(i64) -> (i64, i64)>) = match e {
+    type CellAt = Box<dyn Fn(i64) -> (i64, i64)>;
+    let (n, cell_at): (i64, CellAt) = match e {
         Edge::Left => (rows, Box::new(|i| (0, i))),
         Edge::Right => (rows, Box::new(move |i| (cols - 1, i))),
         Edge::Top => (cols, Box::new(|i| (i, 0))),
