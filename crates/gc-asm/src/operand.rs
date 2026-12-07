@@ -9,7 +9,7 @@
 //! | `#$xx`, `#12`, `#-1` | immediate, hex or decimal |
 //! | `@r1`, `@rr2`, `@$xx`, `@$xxxx`, `@$xxxx(r1)` | indirect |
 //! | `(r1)+`, `-(r1)`, `(rr2)+`, `-(rr2)` | post-increment, pre-decrement |
-//! | `$xx(r1)`, `$xxxx(rr2)` | indexed |
+//! | `$xx(r1)`, `$xxxx(rr2)`, `-1(rr2)` | indexed (a word register's index may be negative) |
 //! | `BF` | the bit flag (bit-move instructions) |
 //! | `z`, `nz`, `c`, `ult`, ... | branch condition |
 //!
@@ -53,6 +53,10 @@ pub enum Op {
 pub const COND: [&str; 16] = [
     "f", "lt", "le", "ule", "ov", "mi", "z", "c", "", "ge", "gt", "ugt", "nov", "pl", "nz", "nc",
 ];
+
+/// Other names for conditions, after a compare: equal, not equal, and unsigned lower and
+/// not lower (the carry's borrow). Tiger's ASM8521 sources use them.
+pub const COND_ALIASES: [(&str, u8); 4] = [("eq", 6), ("ne", 14), ("ult", 7), ("uge", 15)];
 
 /// A number an operand evaluated to. `hex_digits` is set when it was written as one hex
 /// literal; it decides between zero page (1-2 digits) and 16-bit (3-4 digits).
@@ -124,6 +128,9 @@ pub fn parse_with(s: &str, eval: &mut Eval) -> Result<Op, String> {
     if let Some(c) = COND.iter().position(|&c| !c.is_empty() && c.eq_ignore_ascii_case(s)) {
         return Ok(Op::Cond(c as u8));
     }
+    if let Some(&(_, c)) = COND_ALIASES.iter().find(|(a, _)| a.eq_ignore_ascii_case(s)) {
+        return Ok(Op::Cond(c));
+    }
     if let Some(r) = register(s) {
         return Ok(r);
     }
@@ -162,7 +169,12 @@ pub fn parse_with(s: &str, eval: &mut Eval) -> Result<Op, String> {
         });
     }
     if let Some((disp, r)) = indexed(s).filter(|(d, _)| !d.trim().is_empty()) {
-        let d = word(eval(disp)?, "displacement")?;
+        let n = eval(disp)?;
+        // A word register's displacement is added mod 64K, so a negative one wraps.
+        let d = match r {
+            Op::RR(_) if (-0x8000..0).contains(&n.value) => n.value as u16,
+            _ => word(n, "displacement")?,
+        };
         return Ok(match r {
             Op::R(n) => Op::Idx(d, n),
             Op::RR(n) => Op::IdxW(d, n),
@@ -197,8 +209,13 @@ mod tests {
             ("-(rr4)", Op::PreDecW(4)),
             ("$2C(r6)", Op::Idx(0x2C, 6)),
             ("$3DA4(rr6)", Op::IdxW(0x3DA4, 6)),
+            ("-1(rr4)", Op::IdxW(0xFFFF, 4)),
             ("BF", Op::BF),
             ("nz", Op::Cond(14)),
+            ("eq", Op::Cond(6)),
+            ("NE", Op::Cond(14)),
+            ("ult", Op::Cond(7)),
+            ("uge", Op::Cond(15)),
         ] {
             assert_eq!(parse(s), Ok(op), "{s}");
         }

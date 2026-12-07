@@ -6,8 +6,10 @@ use std::process::ExitCode;
 const USAGE: &str = "usage:
   gcs cartinfo [ROM...]     header fields and both security checks
                             (default: every .tgc in the emulator's Roms/)
-  gcs asm SRC [-o OUT]      assemble SRC into a cart (default: out/<name>.tgc), plus a
-                            .sym file of labels beside it
+  gcs asm [--tiger] SRC [-o OUT]
+                            assemble SRC into a cart (default: out/<name>.tgc), plus a
+                            .sym file of labels beside it; --tiger reads Tiger's ASM8521
+                            dialect, whose source writes its own header
   gcs hello [OUT]           write the phase 0 hello ROM (default: out/hello.tgc)
   gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)
   gcs demo [OUT]            write the engine demo (default: out/demo.tgc)
@@ -118,6 +120,10 @@ fn studio_build(args: &[String]) -> ExitCode {
 }
 
 fn asm(args: &[String]) -> ExitCode {
+    let (tiger, args) = match args {
+        [t, rest @ ..] if t == "--tiger" => (true, rest),
+        _ => (false, args),
+    };
     let (src, out) = match args {
         [src] => (src, None),
         [src, o, out] if o == "-o" => (src, Some(out)),
@@ -138,10 +144,15 @@ fn asm(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // Included files are found relative to the source file.
+    // Included files are found relative to the source file; Tiger sources name them
+    // relative to the folder they're built from, often the source folder's parent.
     let dir = src.parent().unwrap_or(Path::new(""));
-    let loader = |name: &str| std::fs::read(dir.join(name)).map_err(|e| e.to_string());
-    let output = match gc_asm::assemble(&src.display().to_string(), &text, &loader) {
+    let loader = |name: &str| {
+        let up = dir.parent().filter(|_| tiger).map(|d| d.join(name));
+        std::fs::read(dir.join(name)).or_else(|e| up.filter(|p| p.exists()).map_or(Err(e), std::fs::read)).map_err(|e| e.to_string())
+    };
+    let assemble = if tiger { gc_asm::assemble_tiger } else { gc_asm::assemble };
+    let output = match assemble(&src.display().to_string(), &text, &loader) {
         Ok(o) => o,
         Err(errors) => {
             for e in &errors {

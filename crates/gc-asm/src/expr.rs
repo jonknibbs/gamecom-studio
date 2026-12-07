@@ -7,6 +7,7 @@
 //! | `$` | address of the current statement |
 //! | `- ~` | negate, complement |
 //! | `* / %`, `+ -`, `<< >>`, `&`, `^`, <code>&#124;</code> | binary operators, tightest first |
+//! | `== != < <= > >=` | comparisons, loosest of all: 1 if true, else 0 (for `.if`) |
 //! | `lo(x)`, `hi(x)`, `bank(label)` | low byte, high byte, cart bank of a label |
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +71,12 @@ impl Expr {
                     '^' => a ^ b,
                     '<' => a.wrapping_shl(b as u32),
                     '>' => a.wrapping_shr(b as u32),
+                    '=' => (a == b) as i64,
+                    '!' => (a != b) as i64,
+                    'l' => (a < b) as i64,
+                    'L' => (a <= b) as i64,
+                    'g' => (a > b) as i64,
+                    'G' => (a >= b) as i64,
                     _ => unreachable!(),
                 }
             }
@@ -127,8 +134,11 @@ impl Parser<'_> {
         &self.s[start..self.pos]
     }
 
-    /// Binary operators by precedence level, loosest first. `<`/`>` stand for `<<`/`>>`.
-    const LEVELS: [&'static [(&'static str, char)]; 6] = [
+    /// Binary operators by precedence level, loosest first. `<`/`>` stand for `<<`/`>>`;
+    /// the comparisons are `= ! l L g G` (`==`, `!=`, `<`, `<=`, `>`, `>=`), the longer
+    /// tokens tried first.
+    const LEVELS: [&'static [(&'static str, char)]; 7] = [
+        &[("==", '='), ("!=", '!'), ("<=", 'L'), (">=", 'G'), ("<", 'l'), (">", 'g')],
         &[("|", '|')],
         &[("^", '^')],
         &[("&", '&')],
@@ -144,6 +154,11 @@ impl Parser<'_> {
         let mut lhs = self.binary(level + 1)?;
         'outer: loop {
             for &(tok, op) in Self::LEVELS[level] {
+                // `<` and `>` alone are comparisons, not the start of `<<` and `>>`.
+                self.skip_ws();
+                if (tok == "<" || tok == ">") && (self.rest().starts_with("<<") || self.rest().starts_with(">>")) {
+                    continue;
+                }
                 if self.eat(tok) {
                     let rhs = self.binary(level + 1)?;
                     lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
@@ -260,6 +275,14 @@ mod tests {
     fn evaluates() {
         assert_eq!(ev("$1F + 1"), Ok(0x20));
         assert_eq!(ev("2 + 3 * 4"), Ok(14));
+        assert_eq!(ev("1 + 1 == 2"), Ok(1));
+        assert_eq!(ev("3 != 3"), Ok(0));
+        assert_eq!(ev("$FF < $100"), Ok(1));
+        assert_eq!(ev("2 <= 1"), Ok(0));
+        assert_eq!(ev("-1 > -2"), Ok(1));
+        assert_eq!(ev("4 >= 4"), Ok(1));
+        assert_eq!(ev("1 << 4 > 8"), Ok(1)); // shifts aren't taken for comparisons
+        assert_eq!(ev("$100 >> 4 < $20"), Ok(1));
         assert_eq!(ev("(2 + 3) * 4"), Ok(20));
         assert_eq!(ev("1 << 4 | 1"), Ok(0x11));
         assert_eq!(ev("%1010 ^ $F"), Ok(5));

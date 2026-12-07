@@ -20,6 +20,13 @@
 //!         .endm
 //!         wait 3, r0              ; used like an instruction
 //!
+//!         .if SIZE > $40          ; assemble what follows only if true (not 0); with
+//!         .error "too big"        ;   .else and .endif, nested; .error stops the build
+//!         .endif
+//!         .data                   ; another location counter (RAM labels, say); .program
+//!         .program                ;   goes back to the code's, where it left off
+//!         .end                    ; the rest of this file is ignored
+//!
 //!         .kernel                 ; a BIOS, not a cart: before any code or data
 //!
 //!         farcall label           ; call code in another bank, mapped at 6000-7FFF:
@@ -33,6 +40,9 @@
 //! `farcall` must be called from code outside 6000-7FFF (switching MMU3 would unmap the
 //! caller), and its target must be in 6000-7FFF: MMU4 is out, because the BIOS's interrupt
 //! code maps its own banks there.
+//!
+//! [`assemble_tiger`] reads Tiger's ASM8521 dialect instead (`crate::tiger`), turning each
+//! line into this syntax as it's read; there the source writes the cart header itself.
 //!
 //! `.kernel` assembles a BIOS instead of a cart (the open BIOS, `bios/bios.s`): banks are
 //! kernel banks `$00`-`$1F`, the image starts at kernel bank 0 with no header, and
@@ -275,6 +285,8 @@ fn substitute(text: &str, params: &[String], args: &[String], id: usize) -> Stri
 /// Reads the source, its includes and macro expansions into parsed lines.
 struct Reader<'a> {
     loader: &'a Loader<'a>,
+    /// Sources are in Tiger's dialect: each line is translated as it's read.
+    tiger: bool,
     macros: HashMap<String, Macro>,
     /// The macro being defined, and where its `.macro` is. A macro whose `.macro` line
     /// had an error is read to its `.endm` too, then dropped (its name is empty).
@@ -291,7 +303,18 @@ impl Reader<'_> {
 
     fn source(&mut self, file: &str, text: &str, depth: usize) {
         for (i, raw) in text.lines().enumerate() {
+            let translated;
+            let raw = if self.tiger {
+                translated = crate::tiger::line(raw);
+                translated.as_str()
+            } else {
+                raw
+            };
+            let end = self.defining.is_none() && matches!(parse_line(raw).last(), Some(Stmt::Dir(d, _)) if d == "end");
             self.line(format!("{file}:{}", i + 1), raw, depth);
+            if end {
+                break; // .end: the rest of this file is ignored
+            }
         }
         if let Some((m, at)) = self.defining.take() {
             let name = if m.name.is_empty() { String::new() } else { format!(" {}", m.name) };
@@ -436,6 +459,20 @@ struct Pass<'a> {
     errors: RefCell<Vec<AsmError>>,
     location: String,
     unresolved: Cell<bool>,
+    /// The source writes the cart header (bank `$20`, `4000-401F`) itself.
+    raw_header: bool,
+    /// The other location counter (`.data` / `.program`), and whether `.data`'s is in use.
+    other: (u8, u32),
+    in_data: bool,
+    /// Open `.if`s: whether the lines around it are assembled, and its condition.
+    conds: Vec<Cond>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Cond {
+    outer: bool,
+    test: bool,
+    in_else: bool,
 }
 
 impl Context for Pass<'_> {
@@ -470,7 +507,16 @@ impl<'a> Pass<'a> {
             errors: RefCell::new(Vec::new()),
             location: String::new(),
             unresolved: Cell::new(false),
+            raw_header: false,
+            other: (FIRST_CART_BANK, 0),
+            in_data: false,
+            conds: Vec::new(),
         }
+    }
+
+    /// Whether statements here are assembled (not in a false `.if` or its `.else`).
+    fn active(&self) -> bool {
+        self.conds.last().is_none_or(|c| c.outer && (c.test != c.in_else))
     }
 
     fn full_name(&self, name: &str) -> String {
@@ -520,7 +566,7 @@ impl<'a> Pass<'a> {
             } else {
                 format!("${:04X} is outside the cart windows (2000-9FFF)", self.pc)
             });
-        } else if !self.kernel && self.offset() < HEADER_LEN {
+        } else if !self.kernel && !self.raw_header && self.offset() < HEADER_LEN {
             return Err("overlaps the cart header (bank $20, 4000-401F)".to_owned());
         } else {
             (false, self.offset())
@@ -620,6 +666,14 @@ impl<'a> Pass<'a> {
 
     fn stmt(&mut self, st: &Stmt) {
         self.stmt_pc = self.pc;
+        if let Stmt::Dir(d, args) = st
+            && matches!(d.as_str(), "if" | "else" | "endif")
+        {
+            return self.conditional(d, args);
+        }
+        if !self.active() {
+            return;
+        }
         match st {
             Stmt::Label(n) => self.define(n, self.pc as i64, true),
             Stmt::Equ(n, e) => {
@@ -630,6 +684,34 @@ impl<'a> Pass<'a> {
             Stmt::Incbin(data) => self.emit(data),
             Stmt::Instr(m, args) => self.instr(m, args),
             Stmt::Dir(d, args) => self.directive(d, args),
+        }
+    }
+
+    /// `.if EXPR`, `.else`, `.endif`.
+    fn conditional(&mut self, d: &str, args: &[String]) {
+        match d {
+            "if" => {
+                let outer = self.active();
+                let test = match args {
+                    [e] if outer => self.value(e, Some(0)).is_some_and(|v| v.value != 0),
+                    [_] => false,
+                    _ => {
+                        self.error("usage: .if EXPRESSION");
+                        false
+                    }
+                };
+                self.conds.push(Cond { outer, test, in_else: false });
+            }
+            "else" => match self.conds.last_mut() {
+                Some(c) if !c.in_else => c.in_else = true,
+                Some(_) => self.error("a second .else for one .if"),
+                None => self.error(".else without .if"),
+            },
+            _ => {
+                if self.conds.pop().is_none() {
+                    self.error(".endif without .if");
+                }
+            }
         }
     }
 
@@ -827,8 +909,22 @@ impl<'a> Pass<'a> {
                     None => {}
                 }
             }
+            "error" => {
+                let text = args.join(", ");
+                let text = string(&text).and_then(Result::ok).map_or(text, |t| String::from_utf8_lossy(&t).into_owned());
+                self.error(if text.is_empty() { ".error".to_owned() } else { text });
+            }
+            "end" => {} // the reader stopped reading the file here
+            "data" | "program" if arity(n == 0, "") => {
+                if (d == "data") != self.in_data {
+                    let here = (self.bank, self.pc);
+                    (self.bank, self.pc) = self.other;
+                    self.other = here;
+                    self.in_data = d == "data";
+                }
+            }
             "org" | "bank" | "kernel" | "db" | "dw" | "ds" | "align" | "title" | "program_id"
-            | "chip" | "entry" => {} // wrong arity, already reported
+            | "chip" | "entry" | "data" | "program" => {} // wrong arity, already reported
             _ => self.error(format!("unknown directive `.{d}`")),
         }
     }
@@ -844,21 +940,36 @@ impl<'a> Pass<'a> {
     }
 }
 
-fn run<'a>(lines: &[Line], strict: bool, prev: &'a HashMap<String, Symbol>) -> Pass<'a> {
+fn run<'a>(lines: &[Line], strict: bool, prev: &'a HashMap<String, Symbol>, raw_header: bool) -> Pass<'a> {
     let mut p = Pass::new(strict, prev);
+    p.raw_header = raw_header;
     for line in lines {
         p.location.clone_from(&line.location);
         for st in &line.stmts {
             p.stmt(st);
         }
     }
+    if !p.conds.is_empty() {
+        p.error(format!("{} .if without .endif", p.conds.len()));
+    }
     p
 }
 
 /// Assemble `source` (named `file` in messages). `loader` reads `.include` / `.incbin` files.
 pub fn assemble(file: &str, source: &str, loader: &Loader) -> Result<Output, Vec<AsmError>> {
+    assemble_as(file, source, loader, false)
+}
+
+/// Assemble `source` written in Tiger's ASM8521 dialect (`crate::tiger`), and its includes.
+/// The source writes the cart header at `4000` itself.
+pub fn assemble_tiger(file: &str, source: &str, loader: &Loader) -> Result<Output, Vec<AsmError>> {
+    assemble_as(file, source, loader, true)
+}
+
+fn assemble_as(file: &str, source: &str, loader: &Loader, tiger: bool) -> Result<Output, Vec<AsmError>> {
     let mut reader = Reader {
         loader,
+        tiger,
         macros: HashMap::new(),
         defining: None,
         expansions: 0,
@@ -873,14 +984,14 @@ pub fn assemble(file: &str, source: &str, loader: &Loader) -> Result<Output, Vec
 
     let mut prev = HashMap::new();
     for _ in 0..MAX_PASSES {
-        let p = run(&lines, false, &prev);
+        let p = run(&lines, false, &prev, tiger);
         let settled = p.syms == prev;
         prev = p.syms;
         if settled {
             break;
         }
     }
-    let p = run(&lines, true, &prev);
+    let p = run(&lines, true, &prev, tiger);
     let mut errors = p.errors.into_inner();
     if errors.is_empty() && p.syms != prev {
         errors.push(AsmError(format!("{file}: symbol values did not settle after {MAX_PASSES} passes")));
@@ -1176,5 +1287,51 @@ done:   ret
         assert_eq!(e(".kernel\n.org $1000\nnop\n.org $1000\nnop\n"), ["t.s:5: overlaps earlier output at $1000"]);
         assert_eq!(e(".kernel\n.bank $1F\n.org $3FFF\nnop\nnop\n"), ["t.s:4: ran past kernel bank $1F"]);
         assert!(asm("nop\n").unwrap().internal.is_empty(), "carts have no internal ROM");
+    }
+
+    #[test]
+    fn conditionals() {
+        let src = "N = 3\n\
+                   .if N > 2\n nop\n .if N == 4\n ret\n .else\n di\n .endif\n.else\n ei\n.endif\n\
+                   .if 0\n undefined_macro_or_not\n .bogus\n.endif\n";
+        let out = asm(src).unwrap();
+        assert_eq!(code(&out, 0x4020), [0xFF, 0xFE]); // nop, di
+        let e = asm(".if 1\n.error \"too big\"\n.endif\n.if 0\n.error \"never\"\n.endif\n").unwrap_err();
+        assert_eq!(e.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), ["t.s:2: too big"]);
+        let e = asm(".if 1\nnop\n").unwrap_err();
+        assert_eq!(e[0].0, "t.s:2: 1 .if without .endif");
+        let e = asm(".else\n.endif\n").unwrap_err();
+        assert_eq!(e[0].0, "t.s:1: .else without .if");
+    }
+
+    #[test]
+    fn sections_and_end() {
+        let out = asm(".data\n.org $BE\nvar1: .ds 1\nvar2: .ds 2\n.program\nmov var2, #1\n.data\nvar3: .ds 1\n.program\nret\n.end\nthis is not assembled\n").unwrap();
+        assert_eq!(sym(&out, "var2").value, 0xBF);
+        assert_eq!(sym(&out, "var3").value, 0xC1);
+        assert_eq!(code(&out, 0x4020), [0x58, 0x01, 0xBF, 0xF8]); // mov $BF, #1; ret
+    }
+
+    #[test]
+    fn tiger_sources_match_their_native_twins() {
+        let tiger = "\t\ttitle   Test\n\t\ttype\t8521\n\t\torg\t4000h\n\t\tNLIST\n\t\tinclude EQU.INC\n\t\tLIST\n\t\tprogram\n\
+                     \t\tdb      08h\n\t\tdb      20h\n\t\tdw      Entry\n\t\tdb      00000011b\n\t\tdm      'TigerDMGC'\n\
+                     \t\tdb      0,0,0\n\t\tdm      'TEST     '\n\t\tdw      0\n\t\tdb      0,0\n\t\tdw      0\n\
+                     Entry:\n\t\tcmp     r2,#0\n\t\tbr      ne,Skip\n\t\tmov     Counter,#255\n\
+                     Skip\tmov\tr0,0(rr2)\n\t\tmov\t(rr4)+,r0\n\t\tmov\tr1,-1(rr4)\n\t\tmov\tr0,[rr2]\n\
+                     \t\tbr\tuge,Entry\n\t\tret\n\t\tend\n\t\tthis line is ignored\n";
+        let include = "\t\tdata\n\t\torg\t0BEh\nCounter\tdefs\t1\n\
+                       chk\n            if      chk .gt. 0FFh\n            error Too much\n            endif\nLimit\tequ\t010h\n";
+        let native = "cmp r2, #0\nbr nz, Skip\nmov Counter, #255\nSkip: mov r0, 0(rr2)\nmov (rr4)+, r0\nmov r1, -1(rr4)\nmov r0, @rr2\nbr nc, Entry\nret\n\
+                      Entry = $4020\nCounter = $BE\n";
+        let loader = |name: &str| if name == "EQU.INC" { Ok(include.as_bytes().to_vec()) } else { Err(format!("no file {name}")) };
+        let t = assemble_tiger("t.asm", tiger, &loader).unwrap();
+        let n = asm(native).unwrap();
+        assert_eq!(code(&t, 0x4020), code(&n, 0x4020));
+        assert_eq!(&t.image[..14], b"\x08\x20\x40\x20\x03TigerDMGC");
+        assert!(t.used[..0x20].iter().all(|&u| u));
+        assert_eq!(sym(&t, "Limit").value, 0x10);
+        // Native sources still may not write the header.
+        assert!(asm(".org $4000\n.db 8\n").is_err());
     }
 }

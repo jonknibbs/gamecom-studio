@@ -11,13 +11,31 @@ pub fn cart(out: &Output) -> Result<Vec<u8>, String> {
     cart_with_icon(out, Icon::None)
 }
 
-/// As [`cart`], with a menu icon.
+/// As [`cart`], with a menu icon. A source that wrote the header itself (Tiger's dialect,
+/// [`gc_asm::assemble_tiger`]) keeps its header, icon included, but for the checksum and
+/// the security bytes, which are recomputed.
 pub fn cart_with_icon(out: &Output, icon: Icon) -> Result<Vec<u8>, String> {
     let c = &out.cart;
-    let title = c.title.as_deref().ok_or("missing .title")?;
-    let mut name = *b"         ";
-    name[..title.len()].copy_from_slice(title.as_bytes());
-    let (entry_bank, entry_addr) = c.entry.unwrap_or((0x20, 0x4020));
+    let written = out.used.len() >= HEADER_LEN && out.used[..HEADER_LEN].iter().all(|&u| u);
+    let header = if written {
+        Header::parse(&out.image).ok_or("the header at 4000 has no TigerDMGC")?
+    } else {
+        let title = c.title.as_deref().ok_or("missing .title")?;
+        let mut name = *b"         ";
+        name[..title.len()].copy_from_slice(title.as_bytes());
+        let (entry_bank, entry_addr) = c.entry.unwrap_or((0x20, 0x4020));
+        Header {
+            unknown0: 0,
+            entry_bank,
+            entry_addr,
+            flags: flags::SLOT1 | flags::SLOT2,
+            icon,
+            name,
+            program_id: c.program_id.unwrap_or(0),
+            checksum: 0, // computed by pack
+        }
+    };
+    let entry_addr = header.entry_addr;
     if !(0x4000..0x6000).contains(&entry_addr) {
         // The BIOS maps the entry bank at MMU2 and calls the entry address there.
         return Err(format!("entry ${entry_addr:04X} is not in the MMU2 window (4000-5FFF)"));
@@ -29,16 +47,6 @@ pub fn cart_with_icon(out: &Output, icon: Icon) -> Result<Vec<u8>, String> {
             .iter()
             .find(|s| s.capacity() >= body_len)
             .ok_or_else(|| format!("{body_len} bytes is more than a 2 MiB cart holds"))?,
-    };
-    let header = Header {
-        unknown0: 0,
-        entry_bank,
-        entry_addr,
-        flags: flags::SLOT1 | flags::SLOT2,
-        icon,
-        name,
-        program_id: c.program_id.unwrap_or(0),
-        checksum: 0, // computed by pack
     };
     let body: Vec<u8> = (HEADER_LEN..out.image.len())
         .map(|o| if out.used[o] { out.image[o] } else { gc_pack::FILL })

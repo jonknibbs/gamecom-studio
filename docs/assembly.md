@@ -105,11 +105,18 @@ start:  movw rr0, #SCREEN_W     ; a global label
         wait 3, r0              ; used like an instruction
         farcall label           ; call code in another bank (see Banks and the MMU)
         farmap label            ; map a data label's bank
+        .if SIZE > $40          ; assemble what follows only if true (not 0), with .else
+        .error "too big"        ;   and .endif, nested; .error stops the build
+        .endif
+        .data                   ; a second location counter, for RAM labels say;
+        .program                ;   .program goes back to the code's where it left off
+        .end                    ; the rest of this file is ignored
         .kernel                 ; a BIOS instead of a cart (first, before any code)
 ```
 
 - **Expressions:** `$1F` (hex), `%0101` (binary), `'A'`, `$` (this address), `+ - * / %`,
-  `<< >> & ^ |`, unary `- ~`, `lo(x)`, `hi(x)` and `bank(label)`, the cart bank a label is in.
+  `<< >> & ^ |`, the comparisons `== != < > <= >=` (1 or 0, loosest of all), unary `- ~`,
+  `lo(x)`, `hi(x)` and `bank(label)`, the cart bank a label is in.
 - **Banks:** code runs on from one 8 KiB window into the next, and on into the next bank.
   `.bank $20` at `$4000` continues as bank `$21` at `$6000`. Bytes can only be emitted at
   `2000-9FFF`. Under `.org $E000`, labels just name RAM addresses, as Starfall's RAM block
@@ -123,6 +130,39 @@ start:  movw rr0, #SCREEN_W     ; a global label
 - **Zero page:** a value written with 2 hex digits (`$A6`) or a register name is a register
   file address, and gets the short encodings. `$00A6` and plain numbers are 16-bit
   addresses.
+- **Conditions** have the disassembler's names (`z nz c nc lt ge ult ule ugt uge ...`) and
+  four more for after a compare: `eq` (`z`), `ne` (`nz`), `ult` (`c`) and `uge` (`nc`).
+- **Indexed** operands with a word register may have a negative index: `-1(rr4)` is
+  `$FFFF(rr4)`, the byte before.
+- **Cart sizes:** bank `$20` (the header's) is at file offset `0x40000` modulo the size, so
+  the header is at 0 in a 256K cart and at `0x40000` in the others, and banks past the end
+  of the file wrap round to its start: a 1M cart's last bank is `$9F`, and 2M's is `$FF`.
+
+### Tiger's ASM8521 syntax
+
+`gcs asm --tiger SRC` (`gc_asm::assemble_tiger`) reads sources written for Tiger's own
+assembler, as homebrew written for the SDK's tools is. The rules come from public
+descriptions of the dialect and open-source homebrew in it, never from the SDK itself. Each
+line is turned into the syntax above as it's read (`crates/gc-asm/src/tiger.rs` has the
+table):
+
+- Labels at column 0, with or without a colon; `name equ 5` and `name set 5`.
+- Directives without dots: `org db defb dw defw ds defs dm defm align end include incbin
+  program data if else endif error`; `dm 'text'` is a string. `title type list nlist page
+  global public extern` are ignored.
+- Numbers `0FFh`, `1010b` and `0x12`; operators `.gt. .lt. .ge. .le. .eq. .ne. .and. .or.
+  .xor. .not. .shl. .shr. .mod.`; `(rr2)` and `[rr2]` as indirect operands.
+- `include` paths are relative to the source's folder, or failing that its parent's (these
+  sources are usually built from the folder above).
+- Labels are case-sensitive; mnemonics, registers and directives are not.
+- The source writes the cart header at `4000` itself (with `db`, `dw` and `dm`); the packer
+  keeps it, and recomputes only the checksum and the security bytes.
+
+One difference: Tiger's assembler is said to evaluate expressions strictly left to right,
+while here `*` binds tighter than `+` as usual. Bracket expressions that mix them.
+`crates/gcs/tests/tiger.rs` runs a small program written this way under the BIOS, and,
+given `GCS_TIGER_TETRIS`, assembles Tpot's MIT-licensed homebrew Tetris, packs it with its
+graphics banks, and checks that it draws.
 
 ### Instruction set notes
 

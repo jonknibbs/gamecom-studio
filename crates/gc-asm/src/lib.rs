@@ -12,8 +12,9 @@ pub mod encode;
 pub mod expr;
 pub mod names;
 pub mod operand;
+pub mod tiger;
 
-pub use asm::{CartInfo, Loader, Output, Symbol, assemble};
+pub use asm::{CartInfo, Loader, Output, Symbol, assemble, assemble_tiger};
 
 use std::fmt;
 

@@ -221,12 +221,18 @@ pub fn verify(image: &[u8]) -> Result<Located, Problem> {
 pub const FILL: u8 = 0xFF;
 
 /// Image sizes a packed cart can have. These are real chip sizes and all load in the emulator.
+///
+/// The cart is addressed in 8 KiB banks, bank `b` at `b * 0x2000` modulo the image size (a
+/// smaller chip repeats through the 2 MiB space). The header and entry are in bank `$20`,
+/// so the header is at file offset `0x40000` in every size but 256K, where that wraps to 0
+/// (real 512K and 1M carts do this too, or keep the header at 0 and enter in bank `$40` or
+/// `$80`). Banks past the end of the image wrap to its start, so the whole image is usable
+/// from bank `$20` up, except in 2M, whose first 256 KiB only kernel banks would reach.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChipSize {
     K256,
     K512,
     M1,
-    /// 2 MiB, with the header after the leading 256 KiB gap.
     M2,
 }
 
@@ -240,13 +246,20 @@ impl ChipSize {
         }
     }
 
+    /// File offset of the header: bank `$20`'s.
     pub fn header_offset(self) -> usize {
-        if self == ChipSize::M2 { 0x4_0000 } else { 0 }
+        0x4_0000 % self.bytes()
     }
 
-    /// Bytes available for the body after the header.
+    /// Bytes available for the body after the header: banks `$20`-`$FF` (1.75 MiB) or the
+    /// whole image, whichever is smaller.
     pub fn capacity(self) -> usize {
-        self.bytes() - self.header_offset() - HEADER_LEN
+        self.bytes().min(0x1C_0000) - HEADER_LEN
+    }
+
+    /// File offset of header-relative offset `o` (bank `$20` + `o`).
+    pub fn file_offset(self, o: usize) -> usize {
+        (self.header_offset() + o) % self.bytes()
     }
 }
 
@@ -300,7 +313,9 @@ pub fn pack_with(
     let base = size.header_offset();
     let mut image = vec![FILL; size.bytes()];
     image[base..base + HEADER_LEN].copy_from_slice(&header.to_bytes());
-    image[base + HEADER_LEN..base + HEADER_LEN + body.len()].copy_from_slice(body);
+    for (i, &b) in body.iter().enumerate() {
+        image[size.file_offset(HEADER_LEN + i)] = b;
+    }
 
     let offsets = ROM_CHECK_TABLE[(header.checksum & 0xF) as usize];
     let fix = *offsets
@@ -349,6 +364,22 @@ mod tests {
                 assert_eq!(loc.header.checksum & 0xF, row as u8);
                 let b = size.header_offset() + HEADER_LEN;
                 assert_eq!(&image[b..b + body.len()], &body);
+            }
+        }
+    }
+
+    #[test]
+    fn the_body_is_where_the_cpu_banks_find_it() {
+        // Bank b is b * 0x2000 in the 2 MiB cart space, which a smaller image repeats through.
+        let cpu = |image: &[u8], bank: usize, i: usize| image[(bank * 0x2000 + i) % image.len()];
+        for size in [ChipSize::K256, ChipSize::K512, ChipSize::M1, ChipSize::M2] {
+            let body: Vec<u8> = (0..size.capacity()).map(|i| (i / 0x2000) as u8 ^ i as u8).collect();
+            let image = pack_with(&hello_header(0x77), &body, size, |_| true).unwrap();
+            assert_eq!(&image[size.header_offset() + 5..][..9], MAGIC);
+            for k in [0, 1, size.capacity() / 0x2000 - 1] {
+                // Skip the security-check byte, which may be in the body.
+                let ok = (0..0x2000).filter(|&i| k > 0 || i >= HEADER_LEN).filter(|&i| cpu(&image, 0x20 + k, i) == body[k * 0x2000 + i - HEADER_LEN]).count();
+                assert!(ok >= 0x2000 - HEADER_LEN - 1, "{size:?} bank {k}: {ok}");
             }
         }
     }
