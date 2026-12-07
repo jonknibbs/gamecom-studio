@@ -69,6 +69,7 @@ impl App {
             self.dialog = Some(Dialog::Unsaved(Pending::Close));
         } else {
             self.closing = true;
+            self.config.save(); // the window's place and size, for next time
         }
     }
 
@@ -84,8 +85,10 @@ impl App {
             Pending::Close => {
                 self.closing = true;
                 recovery::set_latest(None);
+                self.config.save(); // the window's place and size, for next time
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
+            Pending::Home => self.go_home(),
         }
     }
 

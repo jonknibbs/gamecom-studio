@@ -24,6 +24,8 @@ use crate::{assets, assets_ui, model, music, music_ui, scene, settings, template
 mod dialogs;
 mod look;
 mod panels;
+mod shell;
+pub use shell::ICON_PNG;
 mod work;
 use panels::{budget_bar, live_watch};
 
@@ -77,6 +79,8 @@ enum Dialog {
     Unsaved(Pending),
     /// A recovery copy of unsaved work, found as a project opened: Restore or Discard.
     Recover(Box<crate::recovery::Found>),
+    /// About Game.com Studio: the version, the licences.
+    About,
 }
 
 /// What waits on the Unsaved changes dialog.
@@ -85,6 +89,8 @@ pub enum Pending {
     Replace(Project, Option<PathBuf>),
     /// Close the window.
     Close,
+    /// Close the game: the start screen.
+    Home,
 }
 
 /// A message at the bottom right that goes by itself, with Undo for what can be undone.
@@ -127,6 +133,12 @@ pub struct App {
     /// The person chose to close the window (Don't save, or nothing unsaved).
     closing: bool,
     toast: Option<Toast>,
+    /// The start screen shows: no game is open (an untouched blank one waits behind it).
+    home: bool,
+    /// The window's title as last sent.
+    title: String,
+    /// The icon, once loaded as a texture.
+    logo: Option<egui::TextureHandle>,
     /// This frame's time (egui seconds).
     now: f64,
     dir: Option<PathBuf>,
@@ -204,7 +216,9 @@ impl App {
     }
 
     pub fn new(open: Option<PathBuf>) -> Self {
-        let config = Config::load();
+        // The defaults: the binary's own config comes with `enable_preferences`, so tests
+        // never see (or show in their pictures) the person's Recent list or folders.
+        let config = Config::default();
         let blank = template::blank_project("My game");
         let mut app = App {
             history: History::new(blank.clone()),
@@ -213,6 +227,9 @@ impl App {
             recovery: None,
             closing: false,
             toast: None,
+            home: false,
+            title: String::new(),
+            logo: None,
             now: 0.0,
             dir: None,
             view: View::World,
@@ -244,17 +261,21 @@ impl App {
             watch: Default::default(),
             watching: None,
             launcher: Box::new(crate::outside::launch),
-            note: "A new game: one room and the player. Press Play to try it.".into(),
+            note: String::new(),
             note_at: None,
             exported: None,
             dialog: None,
             import: None,
         };
-        if let Some(dir) = open.or_else(|| app.config.last_project.clone()) {
-            match read_folder(&dir) {
+        match open {
+            Some(dir) => match read_folder(&dir) {
                 Ok(p) => app.load(p, Some(dir)),
-                Err(e) => app.note = e,
-            }
+                Err(e) => {
+                    app.note = e;
+                    app.home = true;
+                }
+            },
+            None => app.home = true,
         }
         app
     }
@@ -566,10 +587,10 @@ impl App {
         self.watching = None;
         self.history = History::new(p);
         if let Some(d) = &dir {
-            self.config.last_project = Some(d.clone());
-            self.config.save();
+            self.config.remember(d, crate::recovery::now());
         }
         self.dir = dir;
+        self.home = false;
         self.toast = None;
         if let Some(r) = &mut self.recovery {
             r.reset(self.dir.as_deref());
@@ -637,8 +658,7 @@ impl App {
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
                 self.watching = None;
-                self.config.last_project = Some(dir.clone());
-                self.config.save();
+                self.config.remember(&dir, crate::recovery::now());
                 if let Some(r) = &mut self.recovery {
                     // The work is saved: its recovery copy goes, under the old key and the new.
                     crate::recovery::remove(&r.root, &r.key);
@@ -901,74 +921,43 @@ impl App {
 
     fn shortcuts(&mut self, ui: &mut Ui) {
         let sc = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
-        if ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z))) {
+        let pressed = |ui: &mut Ui, s: KeyboardShortcut| ui.input_mut(|i| i.consume_shortcut(&s));
+        if pressed(ui, sc(Key::N)) {
+            self.dialog = Some(Dialog::NewProject("My game".into()));
+        }
+        if pressed(ui, sc(Key::O)) {
+            self.open();
+        }
+        if self.home {
+            return;
+        }
+        // With Shift first: the plain shortcut would match it too.
+        if pressed(ui, KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
             self.step(ui, true);
         }
-        if ui.input_mut(|i| i.consume_shortcut(&sc(Key::Z))) {
+        if pressed(ui, sc(Key::Z)) {
             self.step(ui, false);
         }
-        if ui.input_mut(|i| i.consume_shortcut(&sc(Key::Y))) {
+        if pressed(ui, sc(Key::Y)) {
             self.step(ui, true);
         }
-        // Shift+S first: Ctrl+S would match it too.
-        if ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S))) {
+        if pressed(ui, KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
             self.save_as();
         }
-        if ui.input_mut(|i| i.consume_shortcut(&sc(Key::S))) {
+        if pressed(ui, sc(Key::S)) {
             self.save();
         }
-    }
-
-    fn top_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.strong("Game.com Studio");
-            let title = format!("{}{}", self.project().name, if self.dirty() { " (unsaved)" } else { "" });
-            ui.weak(title).on_hover_text(format!("The cart's name is {} (in Game settings).", self.project().cart_name()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.look_menu(ui);
-                let (label, tip) = match self.bios() {
-                    BiosChoice::Dumps(_) => ("BIOS: yours", "Play uses your console's BIOS dumps. Click to choose another folder."),
-                    BiosChoice::Open => (
-                        "BIOS: open",
-                        "Play uses the studio's open BIOS, which starts games at once. Click to choose your console's BIOS dumps, to play as on the console, menu and all.",
-                    ),
-                };
-                if ui.button(label).on_hover_text(tip).clicked() {
-                    self.choose_bios();
-                }
-                let tip = if self.dir.is_some() { "Make the cart: build/ in the project folder" } else { "Make the cart (asks where to put it)" };
-                if ui.button("Export").on_hover_text(tip).clicked() {
-                    self.export();
-                }
-                if self.console.is_some() {
-                    if crate::theme::icon_text(ui, crate::icons::STOP, "Stop").clicked() {
-                        self.console = None;
-                    }
-                } else if crate::theme::primary_icon(ui, crate::icons::PLAY, "Play").on_hover_text("Play the game from its start").clicked() {
-                    self.play();
-                }
-                ui.separator();
-                if ui.add_enabled(!self.history.future.is_empty(), egui::Button::new("Redo")).on_hover_text("Ctrl+Y").clicked() {
-                    self.step(ui, true);
-                }
-                if ui.add_enabled(!self.history.past.is_empty(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
-                    self.step(ui, false);
-                }
-                ui.separator();
-                if ui.button("Save").on_hover_text("Ctrl+S").clicked() {
-                    self.save();
-                }
-                if ui.button("Save as...").on_hover_text("Save a copy in another folder, and go on working there (Ctrl+Shift+S)").clicked() {
-                    self.save_as();
-                }
-                if ui.button("Open...").clicked() {
-                    self.open();
-                }
-                if ui.button("New").clicked() {
-                    self.dialog = Some(Dialog::NewProject("My game".into()));
-                }
-            });
-        });
+        if pressed(ui, sc(Key::E)) {
+            self.export();
+        }
+        if pressed(ui, sc(Key::W)) {
+            self.close_game();
+        }
+        if pressed(ui, KeyboardShortcut::new(Modifiers::SHIFT, Key::F5)) {
+            self.console = None;
+        } else if pressed(ui, KeyboardShortcut::new(Modifiers::NONE, Key::F5)) && self.console.is_none() {
+            self.play();
+        }
     }
 
     fn nav(&mut self, ui: &mut Ui) {
@@ -1257,14 +1246,26 @@ impl eframe::App for App {
         self.check_close(ui);
         if self.dialog.is_none() && self.import.is_none() {
             self.shortcuts(ui);
-            self.paste_picture(ui);
+            if !self.home {
+                self.paste_picture(ui);
+            }
         }
         self.age_note();
-        self.build_when_idle(ui);
+        if !self.home {
+            self.build_when_idle(ui);
+        }
         self.run_preview(ui);
         self.run_audition(ui);
         self.reload_pictures(ui);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        self.track_window(ui);
+        if self.home {
+            egui::CentralPanel::default().show(ui, |ui| self.home_screen(ui));
+            self.dialogs(ui);
+            self.toast(ui);
+            self.keep_title(ui);
+            return;
+        }
         egui::Panel::bottom("problems").resizable(true).max_size(200.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.problems(ui));
         });
@@ -1348,6 +1349,7 @@ impl eframe::App for App {
         self.import_window(ui);
         self.toast(ui);
         self.keep_recovery(ui);
+        self.keep_title(ui);
         // A deleted scene or script (or one gone after undo) sends the view back to the world.
         let gone = match &self.view {
             View::Scene(id) => model::scene_by_id(self.project(), id).is_none(),

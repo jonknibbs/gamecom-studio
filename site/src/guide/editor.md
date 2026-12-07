@@ -1,11 +1,24 @@
 # The editor
 
-The editor's window has four parts:
+When the editor starts, it shows the **start screen**: **New game...**, **Open...**, the
+games you opened lately (click one to open it; the **×** takes it off the list, and a game
+whose folder has gone says so), and links to this book. **File › Close game** (Ctrl+W) brings
+you back to it.
 
-- **The top bar**: **New**, **Open...**, **Save as...**, **Save**, **Undo** and **Redo**, then
-  **Play**, **Export**, the **BIOS** button and the gear, where you choose a dark or light
-  look (or your system's) and how big everything is. "(unsaved)" after the game's name means
-  there are changes to save. Hover over the name to see the name on the cart.
+With a game open, the window has four parts:
+
+- **The menus and the toolbar** along the top:
+  - **File**: New game, Open, **Open recent**, Save, Save as, **Show in Explorer**, Export
+    cart, Close game and Exit.
+  - **Edit**: Undo and Redo.
+  - **View**: the World, Variables and Game settings, then **Theme** (a dark or light look,
+    or your system's) and **Size** (how big everything is).
+  - **Game**: Play (or Stop), Export cart and **BIOS...**.
+  - **Help**: this book, the first tutorial, and **About**.
+
+  The toolbar on the right has Save, Undo, Redo, **Play** and **Export**. "(unsaved)" after
+  the game's name means there are changes to save, and the window's title shows a dot. Hover
+  over the name to see the name on the cart. The editor remembers the window's size and place.
 - **The list on the left**: **Game settings**, the **World** view and **Variables**, then
   everything in your game, by kind: scenes, scripts, sprites, backgrounds, music and sounds.
   Each kind has a **+** button to add one.
@@ -25,7 +38,7 @@ was until it's saved again.
 
 ## Not losing work
 
-Closing the window, **New** or **Open...** with changes you haven't saved asks first:
+Closing the window or the game, **New game** or **Open...** with changes you haven't saved asks first:
 **Save**, **Don't save** or **Cancel**. **Save as...** keeps a copy of the game in another
 folder and goes on working there. If the folder you pick already has things in it, the game
 gets a folder of its own inside it, named after the game.
@@ -42,10 +55,16 @@ with **Undo** to bring it back.
 
 | Key | What |
 |---|---|
+| Ctrl+N | A new game |
+| Ctrl+O | Open a game |
+| Ctrl+W | Close the game, back to the start screen |
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save as |
 | Ctrl+Z | Undo |
 | Ctrl+Y or Ctrl+Shift+Z | Redo |
+| F5 | Play |
+| Shift+F5 | Stop playing |
+| Ctrl+E | Export the cartridge |
 | Ctrl+plus, Ctrl+minus, Ctrl+0 | Make everything bigger, smaller, or back to normal |
 | Delete | Delete the selected actor, trigger or touch region |
 

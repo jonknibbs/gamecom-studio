@@ -12,10 +12,6 @@ use gc_editor::model::{project_json, scene_by_id, scenes};
 use gc_editor::play::{BiosChoice, Console};
 use serde_json::Value;
 
-fn example() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo")
-}
-
 fn shot_path(name: &str) -> std::path::PathBuf {
     if std::env::var_os("GCS_SITE_SHOTS").is_some() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/src/images");
@@ -116,7 +112,7 @@ fn add_event(h: &mut Harness<App>, from_end: usize, group: &str, event: &str) {
 }
 
 fn harness() -> Harness<'static, App> {
-    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(example())));
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(None));
     h.run();
     h
 }
@@ -129,7 +125,9 @@ fn first_game(h: &mut Harness<App>, shots: bool) -> String {
             shot(h, name);
         }
     };
-    h.get_by_label("New").click();
+    // The editor starts at the start screen.
+    assert!(h.state().is_home());
+    h.get_by_label("New game...").click();
     h.run();
     retype(h, "What's your game called?", "Key Quest");
     shot(h, "first-01-new");

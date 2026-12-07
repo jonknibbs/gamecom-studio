@@ -1,17 +1,23 @@
-//! Game.com Studio: the editor. `gcstudio [PROJECT_DIR]`.
+//! Game.com Studio: the editor. `gcstudio [PROJECT_DIR]`: the game in that folder, or the
+//! start screen.
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 use gc_editor::app::App;
-use gc_editor::recovery;
+use gc_editor::{config, recovery};
 
 fn main() -> eframe::Result {
     recovery::install_panic_hook();
     let open = std::env::args_os().nth(1).map(std::path::PathBuf::from);
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1200.0, 800.0]).with_title("Game.com Studio"),
-        ..Default::default()
-    };
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([800.0, 560.0]).with_title("Game.com Studio");
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(gc_editor::app::ICON_PNG) {
+        viewport = viewport.with_icon(icon);
+    }
+    // Where the window was last closed, and its size.
+    if let Some(w) = config::default_file().map(|f| config::Config::read(&f)).and_then(|c| c.window) {
+        viewport = viewport.with_inner_size([w.w, w.h]).with_position([w.x, w.y]).with_maximized(w.maximized);
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
         "Game.com Studio",
         options,

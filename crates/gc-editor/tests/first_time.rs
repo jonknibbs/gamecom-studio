@@ -82,7 +82,9 @@ fn a_new_user_makes_a_two_room_game() {
     h.run();
 
     // New game.
-    h.get_by_label("New").click();
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("New game...").click();
     h.run();
     shot(&mut h, "01-new-dialog");
     h.get_by_label("Create").click();

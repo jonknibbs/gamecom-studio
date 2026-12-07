@@ -1,6 +1,6 @@
 //! The design system (docs/polish-plan.md §5, phase 14 milestone 2): the main views and the
 //! shared widgets in the dark and light themes, kept as snapshots in tests/snapshots so a
-//! change that moves pixels is seen (`UPDATE_SNAPSHOTS=1` accepts it); and the gear menu
+//! change that moves pixels is seen (`UPDATE_SNAPSHOTS=1` accepts it); and the View menu
 //! changing the theme and the size.
 
 use std::path::Path;
@@ -33,6 +33,11 @@ fn views(choice: Choice, name: &str) {
         let mut h = app(choice);
         assert_eq!(h.ctx.theme() == egui::Theme::Dark, choice == Choice::Dark);
         h.snapshot(format!("world-{name}"));
+        h.get_by_label("File").click();
+        h.run();
+        h.snapshot(format!("file-menu-{name}"));
+        h.key_press(egui::Key::Escape);
+        h.run();
         h.get_all_by_label("Room").next().unwrap().click();
         h.run();
         h.snapshot(format!("scene-{name}"));
@@ -42,7 +47,9 @@ fn views(choice: Choice, name: &str) {
         h.get_by_label("Game settings").click();
         h.run();
         h.snapshot(format!("settings-{name}"));
-        h.get_by_label("New").click();
+        h.get_by_label("File").click();
+        h.run();
+        h.get_by_label("New game...").click();
         h.run();
         h.snapshot(format!("dialog-{name}"));
     }
@@ -56,6 +63,51 @@ fn the_main_views_dark() {
 #[test]
 fn the_main_views_light() {
     views(Choice::Light, "light");
+}
+
+/// The start screen, its Recent list from a config of the test's own: the example (a path
+/// relative to the crate, so no one's own folders are in the picture) and a folder that's gone.
+fn start_screen(choice: Choice, name: &str) {
+    let file = std::env::temp_dir().join(format!("gcstudio-look-start-{name}-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let mut c = gc_editor::config::Config::read(&file);
+    let now = gc_editor::recovery::now();
+    c.recent = vec![
+        gc_editor::config::Recent { dir: "../../examples/demo".into(), opened: now - 3 * 3600 },
+        gc_editor::config::Recent { dir: "C:/games/Lost quest".into(), opened: now - 2 * 86400 },
+        gc_editor::config::Recent {
+            dir: "D:/Somewhere/Projects/Game.com/Old things kept for later/Experiments from last year/The very long game".into(),
+            opened: now - 40 * 86400,
+        },
+    ];
+    c.save();
+    {
+        let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(move |_| {
+            let mut a = App::new(None);
+            a.without_speakers();
+            a.use_config(file);
+            a.set_look(choice, 1.0);
+            a
+        });
+        h.run();
+        assert!(h.state().is_home());
+        h.snapshot(format!("start-{name}"));
+        h.get_by_label("Help").click();
+        h.run();
+        h.get_by_label("About Game.com Studio").click();
+        h.run();
+        h.snapshot(format!("about-{name}"));
+    }
+}
+
+#[test]
+fn the_start_screen_dark() {
+    start_screen(Choice::Dark, "dark");
+}
+
+#[test]
+fn the_start_screen_light() {
+    start_screen(Choice::Light, "light");
 }
 
 /// Every shared widget of `theme.rs`, in one picture.
@@ -112,21 +164,19 @@ fn the_shared_widgets_light() {
 }
 
 #[test]
-fn the_gear_menu_changes_the_theme_and_the_size() {
+fn the_view_menu_changes_the_theme_and_the_size() {
     let mut h = app(Choice::Dark);
     assert_eq!(h.ctx.theme(), egui::Theme::Dark);
-    h.get_by_label("Preferences").click();
-    h.run();
-    h.get_by_label("Light").click();
-    h.run();
-    assert_eq!(h.state().look().0, Choice::Light);
-    assert_eq!(h.ctx.theme(), egui::Theme::Light, "the light theme is in use");
-
-    h.get_by_label("Preferences").click();
-    h.run();
-    h.get_by_label("125%").click();
-    h.run();
+    for (submenu, item) in [("Theme", "Light"), ("Size", "125%")] {
+        h.get_by_label("View").click();
+        h.run();
+        h.get_by_label(submenu).hover();
+        h.run();
+        h.get_by_label(item).click();
+        h.run();
+    }
     assert_eq!(h.state().look(), (Choice::Light, 1.25));
+    assert_eq!(h.ctx.theme(), egui::Theme::Light, "the light theme is in use");
     assert_eq!(h.ctx.zoom_factor(), 1.25);
     // The editor still works at that size: a scene opens.
     h.get_all_by_label("Room").next().unwrap().click();

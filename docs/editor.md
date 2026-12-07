@@ -41,14 +41,16 @@ crates/gc-editor
   template.rs  New: a walled room with a doorway, and the example's hero and old man
   images.rs    pictures converted by gc_studio::source_pens (the build's own conversion)
   play.rs      the emulator: boot the BIOS, tap the Cartridge icon, run at 59.73 Hz
-  app.rs       the window: menu, navigation, Play, Export, build problems; app/dialogs.rs
-               (the New ... dialogs, MIDI import, unsaved changes, recovered work),
+  app.rs       the window: navigation, Play, Export, build problems; app/shell.rs (the menu
+               bar, the toolbar, the start screen and Recent, the title, the window kept,
+               the book), app/dialogs.rs (the New ... dialogs, MIDI import, unsaved changes,
+               recovered work, About),
                app/panels.rs (the budget bar, the live watch, the script trace) and
                app/work.rs (asking on close, recovery copies, the Undo toast)
   recovery.rs  recovery copies of unsaved work on disk, and the panic hook
   theme.rs     the design system: the dark and light palettes, fonts, type sizes, spacing,
                button kinds (primary, danger, quiet, icon) and shared widgets; app/look.rs
-               (the gear menu: theme and UI size, kept in the config)
+               (the theme and UI size, kept in the config)
   icons.rs     the Phosphor icons the editor uses (fonts/README.md lists the fonts)
   script_ui.rs the event list and a form per event
   variables.rs the Variables view, scene and actor variables, custom scripts
@@ -80,7 +82,9 @@ crates/gc-editor
   music_ui.rs  the Music and Sounds views
   preview.rs   Preview: a small cart that plays the sound as it starts, in the emulator
   audio.rs     the speakers (cpal): the emulator's 48 kHz samples at the device's rate
-  config.rs    the BIOS folder and the last project, kept between runs
+  config.rs    kept between runs in %APPDATA%\gcstudio\config.json: the BIOS folder, the
+               Recent list, the theme and size, the window; written only once the binary
+               calls `enable_preferences` (tests give theirs with `use_config`)
   settings.rs, world.rs, scene.rs   the views
 ```
 
@@ -103,7 +107,7 @@ crates/gc-editor
   studio's open BIOS (`docs/bios.md`) otherwise, so they work with nothing to set up
   (`play::BiosChoice`). Under the dumps the console boots to its menu and the Cartridge icon is
   tapped; the open BIOS starts the game at once (counted as running after 30 frames, or when
-  Preview sees the engine's tick move). The top bar's button says "BIOS: open" or "BIOS:
+  Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
   yours". The editor looks for dumps in the emulator's ROM folder, or a folder you choose
   with that button, and remembers it in `%APPDATA%\gcstudio\config.json`
   (`~/.config/gcstudio` elsewhere), with the last project. Dumps are told apart by size,
@@ -149,12 +153,24 @@ crates/gc-editor
 | 33 | Never losing work (phase 14, milestone 1; `polish-plan.md` §4): Save, Don't save or Cancel on close, New and Open, a never-saved game included (New used to do nothing with unsaved changes: its dialog closed the question it opened); recovery copies written while working and offered back, Restore or Discard; the panic hook; the Undo toast for deletions; Save as, into a folder of its own when the one picked isn't empty. `tests/work.rs` | Done (2026-12-07) |
 
 | 34 | The design system (phase 14, milestone 2; `polish-plan.md` §5): `theme.rs` with a dark and a light palette (their text pairs AA-contrast, tested), Inter for text, Phosphor for icons in a family of its own, type sizes and spacing; button kinds (primary for Play and each dialog's action, danger for every Delete, quiet and icon buttons with accessible names); shared widgets (folding section, labelled property row, segmented control, empty state, message with its tone); drop-down lists tall enough not to scroll; the gear menu (Like the system, Dark, Light; 80-150%, which Ctrl+plus and minus follow), kept in the config. Chrome colours from the palette (the note, the budget bar, the timeline, the world's arrows). `tests/look.rs`: snapshots in `tests/snapshots` of the world, a scene, a sprite, Game settings and a dialog, and the widgets, in both themes | Done (2026-12-07) |
+| 35 | The shell (phase 14, milestone 3; `polish-plan.md` §3): a menu bar (File, Edit, View, Game, Help, each item with its key) and a slim toolbar (Save, Undo, Redo, Play or Stop, Export, BIOS); the gear's Theme and Size moved to View. A start screen instead of opening the last game: New game, Open, Recent (10, newest first, a lost folder marked "Not found" and removable, Clear the list) and links into the book. Close game (Ctrl+W) asks about unsaved work and goes back to it. The window's size, place and maximised state kept; the title "name • — Game.com Studio" (• with unsaved work); the program's icon (`assets/make_icon.py` draws it; `build.rs` puts it and the version into the exe with windres or rc, and gives About the commit in release builds); About with the version, the licences and the trademark sentence. `tests/shell.rs`; `tests/look.rs` snapshots of the start screen, the File menu and About | Done (2026-12-07) |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
 
 ## Using it
 
+- **The start screen** (phase 14, milestone 3; `app/shell.rs`) shows when no folder is given:
+  **New game...**, **Open...**, the **Recent** list (`config.recent`: up to 10, newest
+  first; a folder that's gone says "Not found" and its X takes it off) and links into the
+  book. **File › Close game** (Ctrl+W) comes back to it, asking about unsaved work first.
+- **The menus**: File (New game... Ctrl+N, Open... Ctrl+O, Open recent, Save Ctrl+S, Save
+  as... Ctrl+Shift+S, Show in Explorer, Export cart Ctrl+E, Close game, Exit), Edit (Undo,
+  Redo), View (World, Variables, Game settings, Theme, Size), Game (Play F5 or Stop
+  Shift+F5, Export cart, BIOS...), Help (the book, the first tutorial, About). The toolbar
+  on the right keeps Save, Undo, Redo, Play and Export at hand. The window's title is
+  "name • — Game.com Studio", the dot while there is unsaved work; its size, place and
+  maximised state are kept in the config.
 - **New**, **Open...** (a project folder), **Save** (Ctrl+S; a new project asks for a
   folder), **Save as...** (Ctrl+Shift+S), **Undo** and **Redo** (Ctrl+Z, Ctrl+Y or
   Ctrl+Shift+Z). "(unsaved)" after the name means there are changes to save. A folder picked
@@ -657,7 +673,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 ## Tests
 
 - `tests/look.rs`: snapshots (egui_kittest's, in `tests/snapshots`) of the main views and
-  of `theme.rs`'s widgets in the dark and light themes. A change that moves pixels fails
+  of `theme.rs`'s widgets, the start screen, the File menu and About in the dark and light
+  themes (the start screen's Recent list from a config of the test's own, with no one's
+  folders in it). A change that moves pixels fails
   until accepted with `UPDATE_SNAPSHOTS=1`; look at the new pictures before committing them.
   They are rendered by WARP on Windows, so another renderer may need its own.
 - `src/*`: project values and saving only what changed, history, the model's edits, cart

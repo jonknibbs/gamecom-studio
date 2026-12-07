@@ -6,6 +6,10 @@ use super::*;
 
 impl App {
     pub(super) fn dialogs(&mut self, ui: &mut Ui) {
+        if self.dialog.is_none() {
+            return;
+        }
+        let logo = self.logo(ui);
         let Some(d) = &mut self.dialog else { return };
         // The music a MIDI file can go into.
         let musics: Vec<(String, String)> = match d {
@@ -402,11 +406,40 @@ impl App {
                         }
                     });
                 }
+                Dialog::About => {
+                    ui.set_width(440.0);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Image::new((logo.id(), egui::vec2(56.0, 56.0))));
+                        ui.vertical(|ui| {
+                            ui.heading("Game.com Studio");
+                            ui.weak(match env!("GC_COMMIT") {
+                                "" => format!("Version {}", env!("CARGO_PKG_VERSION")),
+                                commit => format!("Version {} ({commit})", env!("CARGO_PKG_VERSION")),
+                            });
+                        });
+                    });
+                    ui.add_space(8.0);
+                    ui.label("An open toolkit for making Game.com games: an assembler, a cart packer, an engine, and this editor.");
+                    ui.add_space(8.0);
+                    crate::theme::group_label(ui, "Licences");
+                    ui.label("Game.com Studio: the MIT licence.");
+                    ui.label("Inter, the text font: SIL Open Font License 1.1, The Inter Project Authors.");
+                    ui.label("Phosphor, the icons: the MIT licence, Phosphor Icons.");
+                    ui.label("Bravura, the music font: SIL Open Font License 1.1, Steinberg Media Technologies.");
+                    ui.add_space(8.0);
+                    ui.weak("Game.com is a trademark of Tiger Electronics, now owned by Hasbro. This project is not affiliated with, endorsed by or sponsored by either; the name only describes the hardware it targets.");
+                    ui.add_space(8.0);
+                    buttons_row(ui, |ui| {
+                        if crate::theme::primary(ui, "Close").clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
+                            close = true;
+                        }
+                    });
+                }
                 Dialog::Unsaved(pending) => {
                     ui.heading("Unsaved changes");
                     let what = match pending {
                         Pending::Close => "before closing",
-                        Pending::Replace(..) => "first",
+                        Pending::Replace(..) | Pending::Home => "first",
                     };
                     let name = &present.name;
                     ui.label(format!("Save the changes to {name} {what}? If you don't, they will be lost."));

@@ -303,6 +303,13 @@ fn named(r: Response, text: &str) -> Response {
     r
 }
 
+/// A menu item: its text, its shortcut on the right (empty: none), greyed when not
+/// `enabled`. Its accessible name is the text alone.
+pub fn menu_item(ui: &mut Ui, text: &str, shortcut: &str, enabled: bool) -> Response {
+    let b = egui::Button::new(text).shortcut_text(RichText::new(shortcut).color(palette(ui).weak));
+    named(ui.add_enabled(enabled, b), text)
+}
+
 /// A destructive action: its text in the danger colour.
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> Response {
     let p = palette(ui);

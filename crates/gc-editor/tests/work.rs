@@ -156,7 +156,9 @@ fn save_in_the_dialog_saves_then_closes() {
 fn new_asks_about_a_new_game_that_was_changed() {
     let place = Place::new("new");
     let mut h = place.open();
-    h.get_by_label("New").click();
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("New game...").click();
     h.run();
     h.get_by_label("Create").click();
     h.run();
@@ -165,7 +167,9 @@ fn new_asks_about_a_new_game_that_was_changed() {
     assert!(h.state().unsaved_work(), "a new game changed: work, though never saved");
 
     // New again asks (it used to replace a never-saved game without a word).
-    h.get_by_label("New").click();
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("New game...").click();
     h.run();
     h.get_by_label("Create").click();
     h.run();
@@ -174,7 +178,11 @@ fn new_asks_about_a_new_game_that_was_changed() {
     h.run();
     assert!(has_scene(&h, &id), "Cancel keeps the game");
 
-    h.get_by_label("New").click();
+    h.get_by_label("File").click();
+
+    h.run();
+
+    h.get_by_label("New game...").click();
     h.run();
     h.get_by_label("Create").click();
     h.run();

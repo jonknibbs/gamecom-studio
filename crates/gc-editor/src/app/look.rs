@@ -1,5 +1,5 @@
-//! The look the person chose: the theme and the UI's size (`theme.rs`), from the gear menu
-//! in the top bar or egui's own Ctrl+plus and Ctrl+minus, kept in the config.
+//! The look the person chose: the theme and the UI's size (`theme.rs`), from the View menu
+//! or egui's own Ctrl+plus and Ctrl+minus, kept in the config.
 
 use super::*;
 use crate::theme::{self, Choice};
@@ -9,19 +9,25 @@ impl App {
     /// gcstudio binary). Without it the editor is dark at 100%, as tests expect.
     pub fn enable_preferences(&mut self) {
         self.preferences = true;
+        // The person's config, written back from now on (the Recent list, the window, the look).
+        if let Some(file) = crate::config::default_file() {
+            self.config = crate::config::Config::read(&file);
+        }
+        if let Some(dir) = self.dir.clone() {
+            self.config.remember(&dir, crate::recovery::now()); // the game opened before this
+        }
+        self.config.save();
         self.look = (self.config.theme, self.config.ui_scale);
         self.restyle = true;
     }
 
-    /// Change the look (the gear menu; tests).
+    /// Change the look (the View menu; tests).
     pub fn set_look(&mut self, choice: Choice, scale: f32) {
         self.look = (choice, scale);
         self.restyle = true;
-        if self.preferences {
-            self.config.theme = choice;
-            self.config.ui_scale = scale;
-            self.config.save();
-        }
+        self.config.theme = choice;
+        self.config.ui_scale = scale;
+        self.config.save(); // when it has a file: the binary's, or a test's own
     }
 
     /// The look in use: the theme chosen and the UI's size.
@@ -39,35 +45,6 @@ impl App {
         if (zoom - self.look.1).abs() > 0.001 {
             self.set_look(self.look.0, zoom);
             self.restyle = false; // already applied, by egui
-        }
-    }
-
-    /// The gear menu in the top bar: the theme and the UI's size.
-    pub(super) fn look_menu(&mut self, ui: &mut Ui) {
-        let (mut choice, scale) = self.look;
-        let mut new_scale = scale;
-        let r = ui.menu_button(theme::icon(crate::icons::GEAR).size(theme::size::ICON), |ui| {
-            theme::group_label(ui, "Theme");
-            for (c, name) in Choice::ALL {
-                ui.radio_value(&mut choice, c, name);
-            }
-            ui.separator();
-            theme::group_label(ui, "Size");
-            ui.horizontal(|ui| {
-                for s in theme::SCALES {
-                    let on = (s - scale).abs() < 0.001;
-                    if ui.selectable_label(on, format!("{:.0}%", s * 100.0)).clicked() {
-                        new_scale = s;
-                    }
-                }
-            });
-            ui.weak("Ctrl+plus and Ctrl+minus also change the size; Ctrl+0 puts it back.");
-        });
-        let enabled = r.response.enabled();
-        r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, "Preferences"));
-        r.response.on_hover_text("Preferences: the theme and the size of everything");
-        if choice != self.look.0 || new_scale != scale {
-            self.set_look(choice, new_scale);
         }
     }
 }
