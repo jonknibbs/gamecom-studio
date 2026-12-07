@@ -28,6 +28,8 @@ pub struct ScriptUi {
     focus_name: bool,
     /// A variable or script whose Delete was pressed while it is in use.
     pub confirm: Option<String>,
+    /// An event to scroll into view once it is drawn (a build problem's).
+    pub reveal: Option<String>,
 }
 
 const BUTTONS: [&str; 9] = ["a", "b", "c", "d", "pause", "up", "down", "left", "right"];
@@ -199,6 +201,13 @@ pub fn name_field(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str, cur
 
 /// The script slots of an owner (an actor, a trigger, the scene): a tab per slot, then its
 /// events. `owner` is the pointer to the owner ("" for the scene itself).
+impl ScriptUi {
+    /// Shows `slot` of the scripts owned by `key` (file + owner pointer), as if it was picked.
+    pub fn show_slot(&mut self, key: &str, slot: &str) {
+        self.slot.insert(key.to_owned(), slot.to_owned());
+    }
+}
+
 pub fn slots(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, file: &str, owner: &str, slots: &[(&str, &str)], at: &Place) {
     let root = h.present.read_json(file).unwrap_or(Value::Null);
     let key = format!("{file}{owner}");
@@ -301,7 +310,12 @@ impl Cx<'_> {
         }
         let file = self.file.to_owned();
         ui.horizontal(|ui| {
-            if ui.selectable_label(open, text).on_hover_text("Click to change it").clicked() {
+            let r = ui.selectable_label(open, text).on_hover_text("Click to change it");
+            if self.su.reveal.as_ref() == Some(&id) {
+                r.scroll_to_me(Some(egui::Align::Center));
+                self.su.reveal = None;
+            }
+            if r.clicked() {
                 if open {
                     self.su.open.remove(&id);
                 } else {
@@ -497,6 +511,19 @@ impl Cx<'_> {
     fn text(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, multiline: bool, f: impl FnOnce(&str) -> Value) {
         let key = format!("{id}:{field}");
         let shown = e[field].as_str().unwrap_or("").to_owned();
+        self.text_as(ui, key, shown, field, id, label, multiline, f);
+    }
+
+    /// Text that can show variables: `{$talks}` as typed and shown, `{$v_1}` as stored.
+    fn text_vars(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, multiline: bool) {
+        let key = format!("{id}:{field}");
+        let shown = expr::text_names(e[field].as_str().unwrap_or(""), self.scope);
+        let scope = self.scope;
+        self.text_as(ui, key, shown, field, id, label, multiline, |t| expr::text_ids(t, scope).into());
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text_as(&mut self, ui: &mut Ui, key: String, shown: String, field: &str, id: &str, label: &str, multiline: bool, f: impl FnOnce(&str) -> Value) {
         let l = ui.label(label).id;
         let (r, changed) = buffered(ui, self.su, &key, &shown, |t| {
             if multiline { TextEdit::multiline(t).desired_rows(2) } else { TextEdit::singleline(t) }.desired_width(f32::INFINITY)
@@ -970,12 +997,12 @@ impl Cx<'_> {
             }
             "text.show" => {
                 let key = format!("{id}:pages");
-                let shown = e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect::<Vec<_>>().join("\n\n");
+                let shown = expr::text_names(&e["pages"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect::<Vec<_>>().join("\n\n"), self.scope);
                 let l = ui.label("Text (a blank line starts a new box)").id;
                 let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::multiline(t).desired_rows(3).desired_width(f32::INFINITY));
                 r.labelled_by(l);
                 if let Some(t) = changed {
-                    let pages = model::pages(&t);
+                    let pages = model::pages(&expr::text_ids(&t, self.scope));
                     if !pages.is_empty() {
                         self.set(id, "pages", |e| e["pages"] = json!(pages));
                     }
@@ -984,7 +1011,7 @@ impl Cx<'_> {
                 for (i, page) in model::pages(&text).iter().enumerate() {
                     Self::check_text(ui, page, gc_studio::engine::TEXT_LINES, &format!("Box {}", i + 1));
                 }
-                ui.weak("{$id} shows a variable's value (Variables lists the ids), and {$engine.level} an engine value.");
+                ui.weak("{$name} shows a variable's value, as in \"You have {$coins} coins\", and {$engine.level} an engine value.");
                 let l = ui.label("Where").id;
                 let top = e["position"] == "top";
                 ComboBox::from_id_salt("position")
@@ -1004,7 +1031,7 @@ impl Cx<'_> {
             }
             "text.print" => {
                 use gc_studio::engine::{PT_COLS, PT_ROWS};
-                self.text(ui, e, id, "text", "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", false, |t| t.into());
+                self.text_vars(ui, e, id, "text", "Text (one line; {$name} shows a variable's value, {$engine.level} the level)", false);
                 let column = e["column"].as_u64().map(|c| c as usize);
                 if let Err(m) = gc_studio::script::check_print(e["text"].as_str().unwrap_or(""), column) {
                     ui.colored_label(ui.visuals().error_fg_color, m);
@@ -1058,7 +1085,7 @@ impl Cx<'_> {
             }
             "menu" => self.menu_form(ui, e, id),
             "text.choice" => {
-                self.text(ui, e, id, "prompt", "Question", true, |t| t.into());
+                self.text_vars(ui, e, id, "prompt", "Question", true);
                 let n = e["options"].as_array().map_or(2, Vec::len).clamp(2, 4);
                 // Two answers have a line each; three or four share two lines, two to a line.
                 let lines = if n > 2 { 2 } else { n };
@@ -1118,7 +1145,7 @@ impl Cx<'_> {
                     .labelled_by(l);
             }
             "text.number" => {
-                self.text(ui, e, id, "prompt", "Question", true, |t| t.into());
+                self.text_vars(ui, e, id, "prompt", "Question", true);
                 Self::check_text(ui, e["prompt"].as_str().unwrap_or(""), gc_studio::engine::TEXT_LINES - 1, "Question");
                 ui.horizontal(|ui| {
                     let (lo, hi) = (e["min"].as_i64().unwrap_or(0), e["max"].as_i64().unwrap_or(0));

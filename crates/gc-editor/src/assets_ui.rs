@@ -205,7 +205,10 @@ fn import_settings(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Image
                 ui.end_row();
             }
         });
-        if v["import"]["colourOrder"].is_array() && ui.button("Shades by brightness").on_hover_text("Lightest colour to the lightest shade").clicked() {
+        // Always there (greyed out while the shades go by brightness), so the first stroke,
+        // which saves an order, doesn't move the picture under the pen.
+        let custom = v["import"]["colourOrder"].is_array();
+        if ui.add_enabled(custom, egui::Button::new("Shades by brightness")).on_hover_text("Lightest colour to the lightest shade").on_disabled_hover_text("The shades already go by brightness").clicked() {
             set(h, None, &|m| {
                 m.remove("colourOrder");
             });

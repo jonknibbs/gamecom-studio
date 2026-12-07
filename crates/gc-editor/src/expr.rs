@@ -144,6 +144,49 @@ impl Scope {
     }
 }
 
+// ------------------------------------------------------------------ text
+
+/// Rewrites each `{$x}` in text with `f(x)`, leaving the rest as it is.
+fn each_ref(text: &str, f: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("{$") {
+        out.push_str(&rest[..i + 2]);
+        rest = &rest[i + 2..];
+        if let Some(j) = rest.find('}')
+            && let Some(x) = f(&rest[..j])
+        {
+            out.push_str(&x);
+            rest = &rest[j..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Text as the editor shows it: `{$v_1}` reads `{$talks}`, when that name finds that
+/// variable again (a closer variable with the same name keeps the id).
+pub fn text_names(text: &str, scope: &Scope) -> String {
+    each_ref(text, |id| {
+        let v = scope.var(id)?;
+        let back = scope.vars.iter().find(|w| w.name == v.name)?;
+        (back.id == id && !v.name.starts_with("engine.")).then(|| v.name.clone())
+    })
+}
+
+/// Text as it is stored: `{$talks}` becomes `{$v_1}`, looked up as expressions look names
+/// up, then without regard to case. Ids and engine values stay as they are.
+pub fn text_ids(text: &str, scope: &Scope) -> String {
+    each_ref(text, |n| {
+        let n = n.trim();
+        if n.starts_with("engine.") || scope.var(n).is_some() {
+            return None;
+        }
+        let v = scope.vars.iter().find(|v| v.name == n).or_else(|| scope.vars.iter().find(|v| v.name.eq_ignore_ascii_case(n)))?;
+        Some(v.id.clone())
+    })
+}
+
 // ------------------------------------------------------------------ parsing
 
 #[derive(Clone, Debug, PartialEq)]
@@ -530,6 +573,18 @@ mod tests {
 
     fn room_scope() -> Scope {
         Scope::new(&example(), &Place { scene: Some("sc_room".into()), actor: Some("a_old_man".into()), custom: None })
+    }
+
+    #[test]
+    fn text_names_its_variables_and_stores_their_ids() {
+        let s = room_scope();
+        assert_eq!(text_ids("You've talked {$talks} times. {$TALKS}, {$v_talks}", &s), "You've talked {$v_talks} times. {$v_talks}, {$v_talks}");
+        assert_eq!(text_ids("{$engine.level} {$nobody} {$ unclosed", &s), "{$engine.level} {$nobody} {$ unclosed");
+        assert_eq!(text_names("You've talked {$v_talks} times, level {$engine.level}.", &s), "You've talked {$talks} times, level {$engine.level}.");
+        assert_eq!(text_names("{$v_gone}", &s), "{$v_gone}");
+        for t in ["{$talks} and {$visits}", "no refs", "{$", "{$}", "{$talks"] {
+            assert_eq!(text_names(&text_ids(t, &s), &s), t, "{t}");
+        }
     }
 
     #[test]

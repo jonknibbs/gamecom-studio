@@ -622,6 +622,125 @@ pub fn uses(p: &Project, id: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Where a build problem is, for people, and how to get there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Located {
+    /// "Room › Old man › when talked to › event 2 (Set talks to talks + 1)".
+    pub place: String,
+    /// What is wrong, without the JSON path.
+    pub message: String,
+    /// The scene to open, or the custom script.
+    pub scene: Option<String>,
+    pub custom: Option<String>,
+    /// What to select in the scene: ("actors" | "triggers" | "touchRegions", id).
+    pub owner: Option<(String, String)>,
+    /// The script list's owner pointer ("/actors/a_1", "" for the scene) and slot.
+    pub slot: Option<(String, String)>,
+    /// The events to open, outermost first.
+    pub events: Vec<String>,
+}
+
+/// A build problem's place in a project file (`actors.a_1.scripts.interact[1].var: ...`),
+/// named for people. None when the message has no path the editor knows.
+pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
+    let (path, rest) = message.split_once(": ")?;
+    if path.is_empty() || !path.chars().all(|c| c.is_ascii_alphanumeric() || "_.[]$-".contains(c)) {
+        return None;
+    }
+    // `a.b[1].c` as keys and indexes.
+    let mut toks: Vec<Result<String, usize>> = vec![];
+    for part in path.split('.') {
+        let mut it = part.split('[');
+        let key = it.next().unwrap_or("");
+        if !key.is_empty() {
+            toks.push(Ok(key.to_owned()));
+        }
+        for i in it {
+            toks.push(Err(i.strip_suffix(']')?.parse().ok()?));
+        }
+    }
+    let message = if rest == "\"\" doesn't exist" { "nothing is chosen".to_owned() } else { rest.to_owned() };
+    let root = p.read_json(file)?;
+    let mut loc = Located { place: String::new(), message, scene: None, custom: None, owner: None, slot: None, events: vec![] };
+    let mut names: Vec<String> = vec![];
+    let mut at = expr::Place::default();
+    let mut toks = toks.into_iter().peekable();
+    let key = |t: Option<&Result<String, usize>>| t.and_then(|t| t.as_ref().ok().cloned());
+    let mut node = &root;
+    let mut owner_ptr = String::new();
+    let mut slots: &[(&str, &str)] = &SCENE_SLOTS;
+    if file.starts_with("scenes/") {
+        names.push(root["name"].as_str().unwrap_or(file).to_owned());
+        loc.scene = root["id"].as_str().map(str::to_owned);
+        at.scene = loc.scene.clone();
+        if let Some(kind) = key(toks.peek()).filter(|k| ["actors", "triggers", "touchRegions"].contains(&k.as_str())) {
+            toks.next();
+            let id = key(toks.peek())?;
+            toks.next();
+            node = root.get(&kind)?.get(&id)?;
+            names.push(node["name"].as_str().unwrap_or(&id).to_owned());
+            owner_ptr = format!("/{kind}/{id}");
+            slots = match kind.as_str() {
+                "actors" => &ACTOR_SLOTS,
+                "triggers" => &TRIGGER_SLOTS,
+                _ => &TOUCH_SLOTS,
+            };
+            if kind == "actors" {
+                at.actor = Some(id.clone());
+            }
+            loc.owner = Some((kind, id));
+        }
+    } else if file.starts_with("scripts/") {
+        names.push(format!("script {}", root["name"].as_str().unwrap_or(file)));
+        loc.custom = root["id"].as_str().map(str::to_owned);
+        at.custom = loc.custom.clone();
+    } else {
+        return None;
+    }
+    // The script list: `scripts.<slot>` in a scene, `script` in a custom script.
+    let list = match key(toks.peek()).as_deref() {
+        Some("scripts") if loc.custom.is_none() => {
+            toks.next();
+            let slot = key(toks.peek())?;
+            toks.next();
+            let when = slots.iter().chain([&STOMPED_SLOT]).find(|s| s.0 == slot).map_or(slot.as_str(), |s| s.1);
+            names.push(when.to_owned());
+            loc.slot = Some((owner_ptr, slot.clone()));
+            node.get("scripts")?.get(&slot)
+        }
+        Some("script") if loc.custom.is_some() => {
+            toks.next();
+            root.get("script")
+        }
+        _ => None,
+    };
+    if let Some(mut list) = list {
+        let scope = Scope::new(p, &at);
+        while let Some(Err(i)) = toks.peek().cloned() {
+            toks.next();
+            let Some(e) = list.get(i) else { break };
+            loc.events.push(e["id"].as_str().unwrap_or("").to_owned());
+            let s = summary(e, &scope, p);
+            let s = if s.chars().count() > 40 { format!("{}...", s.chars().take(40).collect::<String>()) } else { s };
+            names.push(format!("event {} ({s})", i + 1));
+            // Into the events nested in it: `then[0]`, `body[2]`.
+            match key(toks.peek()) {
+                Some(b) if bodies(e["type"].as_str().unwrap_or("")).contains(&b.as_str()) => {
+                    toks.next();
+                    if !matches!(toks.peek(), Some(Err(_))) {
+                        break;
+                    }
+                    names.push(b);
+                    list = &e[names.last().unwrap().as_str()];
+                }
+                _ => break,
+            }
+        }
+    }
+    loc.place = names.join(" › ");
+    Some(loc)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -633,6 +752,25 @@ mod tests {
 
     fn list(p: &Project, file: &str, ptr: &str) -> Vec<String> {
         p.read_json(file).and_then(|r| r.pointer(ptr).cloned()).and_then(|l| l.as_array().cloned()).unwrap_or_default().iter().map(|e| e["id"].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn build_problems_are_placed_for_people() {
+        let p = example();
+        let l = locate(&p, ROOM, "actors.a_old_man.scripts.interact[3].then[2].var: \"\" doesn't exist").unwrap();
+        assert_eq!(l.message, "nothing is chosen");
+        assert_eq!(l.events, ["e_m4", "e_m7"]);
+        assert_eq!(l.owner, Some(("actors".into(), "a_old_man".into())));
+        assert_eq!(l.slot, Some(("/actors/a_old_man".into(), "interact".into())));
+        assert!(l.place.starts_with("Room › Old man › when talked to › event 4 ("), "{}", l.place);
+        assert!(l.place.contains(") › then › event 3 ("), "{}", l.place);
+        let l = locate(&p, ROOM, "scripts.init[0]: too deep").unwrap();
+        assert_eq!((l.owner, l.slot, l.message.as_str()), (None, Some((String::new(), "init".into())), "too deep"));
+        assert!(l.place.starts_with("Room › on entering the scene › event 1"), "{}", l.place);
+        let l = locate(&p, ROOM, "actors.a_old_man.sprite: \"s_x\" doesn't exist").unwrap();
+        assert_eq!((l.place.as_str(), l.slot), ("Room › Old man", None));
+        assert_eq!(locate(&p, ROOM, "the scene is too big: 3 banks"), None);
+        assert_eq!(locate(&p, "project.json", "variables.v_1: bad"), None);
     }
 
     #[test]

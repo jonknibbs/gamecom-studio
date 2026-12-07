@@ -378,7 +378,7 @@ fn tutorial_3_a_title_screen_and_levels() {
     let init = scene_by_id(h.state().project(), &title).unwrap().scene["scripts"]["init"].clone();
     assert_eq!(init[0]["text"], "KEY QUEST");
     click_label(&mut h, "Print \"KEY QUEST\" at the middle of row 3", 0);
-    retype(&mut h, "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", "THE KEY QUEST");
+    retype(&mut h, "Text (one line; {$name} shows a variable's value, {$engine.level} the level)", "THE KEY QUEST");
     let init = scene_by_id(h.state().project(), &title).unwrap().scene["scripts"]["init"].clone();
     assert_eq!(init[0]["text"], "THE KEY QUEST", "{init}");
     shot(&mut h, "levels-02-title");

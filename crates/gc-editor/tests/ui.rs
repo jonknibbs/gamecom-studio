@@ -691,7 +691,11 @@ fn frame_events_and_what_a_once_animation_goes_on_to() {
     let events = |h: &Harness<App>| hero(h)["animations"]["idle"]["facings"]["down"][0]["events"].clone();
 
     // Each kind of frame event, from the frame inspector's buttons.
+    h.get_by_label("+ Signal").scroll_to_me();
+    h.run();
     h.get_by_label("+ Signal").click();
+    h.run();
+    h.get_by_label("+ Shades").scroll_to_me();
     h.run();
     h.get_by_label("+ Shades").click();
     h.run();
@@ -1048,10 +1052,15 @@ fn text_is_printed_and_cleared_and_the_scene_shows_it() {
         h.get_by_label(label).type_text(text);
         h.run_steps(10);
     };
-    retype(&mut h, "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", &wide);
+    retype(&mut h, "Text (one line; {$name} shows a variable's value, {$engine.level} the level)", &wide);
     assert!(h.query_by_label("the text takes 34 columns (a value counts as 6); 33 fit from column 0").is_some());
-    retype(&mut h, "Text (one line; {$id} shows a variable's value, {$engine.level} the level)", "TALKS {$v_talks}");
+    retype(&mut h, "Text (one line; {$name} shows a variable's value, {$engine.level} the level)", "TALKS {$talks}");
+    // Typed by name, stored by id, and shown by name again.
     assert_eq!(talk_script(&h)[n]["text"], "TALKS {$v_talks}");
+    h.key_press(Key::Tab);
+    h.run_steps(5);
+    assert_eq!(talk_script(&h)[n]["text"], "TALKS {$v_talks}");
+    assert!(h.query_all_by_value("TALKS {$talks}").next().is_some());
 
     add(&mut h, "Clear text");
     assert_eq!(talk_script(&h)[n + 1]["type"], "text.clear");
@@ -1429,4 +1438,34 @@ fn the_script_trace_lists_events_as_they_start() {
     assert!(!h.state().console().unwrap().trace.as_ref().unwrap().on);
     h.step();
     assert!(h.state().console().unwrap().sys.breakpoints().is_empty(), "the breakpoint goes");
+}
+
+#[test]
+fn a_build_problem_says_where_it_is_and_goes_there() {
+    // The old man's fourth event, an If, moves an actor that isn't there in its second.
+    let dir = std::env::temp_dir().join(format!("gcstudio-ui-problem-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut p = gc_editor::project::read_folder(&example()).unwrap();
+    let mut room: Value = p.read_json("scenes/room.json").unwrap();
+    room["actors"]["a_old_man"]["scripts"]["interact"][3]["then"][1]["actor"] = "a_nobody".into();
+    p = p.with_json("scenes/room.json", &room);
+    gc_editor::project::save_to_folder(&dir, &p, None).unwrap();
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).wgpu().build_eframe(|_| App::new(Some(dir.clone())));
+    for _ in 0..20 {
+        h.run_steps(5);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if h.query_by_label_contains("Room › Old man › when talked to › event 4").is_some() {
+            break;
+        }
+    }
+    assert!(h.query_by_label(": \"a_nobody\" doesn't exist").is_some());
+    shot(&mut h, "problem-link");
+    h.get_by_label_contains("Room › Old man › when talked to › event 4 (If answer == 0) › then › event 2 (").click();
+    h.run_steps(5);
+    assert_eq!(h.state().view(), "scene:sc_room");
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(Sel::Actor("a_old_man".into())));
+    // The If is open, showing its events, the broken one among them.
+    assert!(h.query_by_label_contains("\"Very well.\"").is_some());
+    shot(&mut h, "problem-there");
+    let _ = std::fs::remove_dir_all(&dir);
 }

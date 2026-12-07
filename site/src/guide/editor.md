@@ -13,7 +13,7 @@ The editor's window has four parts:
 
 Along the bottom, the **budget bar** shows how full the cartridge is (see [Limits](limits.md)).
 Problems with the game, such as a script that uses a variable you deleted, are listed there
-too. The editor builds the game again a moment after each change, so the list is always up to
+too, each with where it is: click that to go straight to the event. The editor builds the game again a moment after each change, so the list is always up to
 date. Below them, a line says what just happened (saved, exported, reloaded); it goes with
 your next change. After **Export** it shows where the cartridge went, with **Show in folder**.
 

@@ -140,7 +140,7 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
     let p = h.present.clone();
     let pj = project_json(&p);
     ui.heading("Variables");
-    ui.weak("Scripts use these by name in expressions (gold - price * 2) and in text as {$id}. Each scene and actor can have variables of its own: select it in its scene.");
+    ui.weak("Scripts use these by name in expressions (gold - price * 2) and in text as {$gold}. Each scene and actor can have variables of its own: select it in its scene.");
     let bits = save_bits(&pj);
     if bits > 0 {
         let text = format!("Saved: {bits} of {} bits. A save keeps the ticked ones; a number with a range takes fewer bits.", gc_studio::SAVE_BITS);
@@ -185,7 +185,7 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
                         let name = v["name"].as_str().unwrap_or("").to_owned();
                         ui.vertical(|ui| {
                             name_field(ui, h, su, id, &name, "Name", 140.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
-                            ui.label(RichText::new(format!("{{${id}}}")).small().weak());
+                            ui.label(RichText::new(format!("{{${name}}}")).small().weak()).on_hover_text(format!("In text, {{${name}}} shows its value (stored as {{${id}}})"));
                         });
                         if flag {
                             let mut on = v["initial"] == true;

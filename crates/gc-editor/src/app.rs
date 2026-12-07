@@ -103,6 +103,8 @@ pub struct App {
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
+    /// The look set up (once, on the first frame).
+    styled: bool,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
     /// The project `build` was made from.
     built: Option<Project>,
@@ -174,6 +176,7 @@ impl App {
             music_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
+            styled: false,
             build: None,
             built: None,
             usage: None,
@@ -1020,13 +1023,36 @@ impl App {
         self.view = v;
     }
 
-    fn problems(&self, ui: &mut Ui) {
+    /// Opens where a build problem is: its scene or script, what owns the script, the
+    /// script's slot and the events it is in.
+    fn go_to_problem(&mut self, l: crate::events::Located) {
+        if let Some(c) = &l.custom {
+            self.go(View::Script(c.clone()));
+        } else if let Some(sc) = &l.scene {
+            self.go(View::Scene(sc.clone()));
+            if let Some(st) = &mut self.scene_ui {
+                st.sel = l.owner.as_ref().map(|(kind, id)| match kind.as_str() {
+                    "actors" => scene::Sel::Actor(id.clone()),
+                    "triggers" => scene::Sel::Trigger(id.clone()),
+                    _ => scene::Sel::Touch(id.clone()),
+                });
+            }
+            if let (Some((owner, slot)), Some(path)) = (&l.slot, model::scene_by_id(self.project(), sc).map(|s| s.path)) {
+                self.scripts.show_slot(&format!("{path}{owner}"), slot);
+            }
+        }
+        self.scripts.open.extend(l.events.iter().filter(|e| !e.is_empty()).cloned());
+        self.scripts.reveal = l.events.last().cloned();
+    }
+
+    fn problems(&mut self, ui: &mut Ui) {
         if let Some(u) = &self.usage {
             budget_bar(ui, u, matches!(self.build, Some(Err(_))));
             ui.separator();
         }
         let err = ui.visuals().error_fg_color;
         let warn = ui.visuals().warn_fg_color;
+        let mut go = None;
         match &self.build {
             Some(Ok(b)) => {
                 ui.weak(&b.summary);
@@ -1037,13 +1063,30 @@ impl App {
             Some(Err(f)) => {
                 ui.colored_label(err, format!("{} the build:", model::count(f.errors.len(), "problem stops", "problems stop")));
                 for e in &f.errors {
-                    ui.colored_label(err, e.to_string());
+                    // Where it is, for people, with a link there; else the file and message.
+                    match crate::events::locate(self.project(), &e.file, &e.message) {
+                        Some(l) => {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                if ui.link(&l.place).on_hover_text("Go there").clicked() {
+                                    go = Some(l.clone());
+                                }
+                                ui.colored_label(err, format!(": {}", l.message));
+                            });
+                        }
+                        None => {
+                            ui.colored_label(err, e.to_string());
+                        }
+                    }
                 }
                 for w in &f.warnings {
                     ui.colored_label(warn, w.to_string());
                 }
             }
             None => {}
+        }
+        if let Some(l) = go {
+            self.go_to_problem(l);
         }
         if let Some(path) = &self.exported {
             ui.horizontal(|ui| {
@@ -1110,6 +1153,16 @@ const IDLE_BUILD: f64 = 0.4;
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         crate::score_ui::add_font(ui.ctx()); // the music font, before any text is laid out
+        if !self.styled {
+            // Scroll bars that show whenever there is more to see, not only under the mouse:
+            // a long inspector's scripts are found by scrolling. Still floating, so one
+            // appearing doesn't move what is under the pointer.
+            ui.ctx().all_styles_mut(|s| {
+                s.spacing.scroll.dormant_handle_opacity = 0.6;
+                s.spacing.scroll.dormant_background_opacity = 0.4;
+            });
+            self.styled = true;
+        }
         if self.dialog.is_none() && self.import.is_none() {
             self.shortcuts(ui);
             self.paste_picture(ui);

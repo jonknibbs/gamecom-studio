@@ -28,8 +28,8 @@ Fields that take a number accept an expression, such as `coins + 1` or `player.x
 | Clear text | Removes the printed text on rows **From** to **to** (0 to 12: all of it) |
 | Menu | 2 to 8 options printed on the screen, with a cursor: Up and Down move it, A picks, and so does a tap on an option. Placed at a **Row** and **Centred** or from a **Column**; **Two columns** puts two options a row, with Left and Right moving across; **Two rows apart** leaves a blank row between them, so a tap can reach every one. **only if** hides an option unless its condition holds as the menu opens (`engine.saved` for a Continue); the others close up, and each keeps its number. **The cursor starts on** an option, **Wraps round** from the last to the first, and **B button** can pick an option, like Back. The **Cursor** is a `>`, or an actor of the scene, moved beside the option. The pick goes in a variable and in `engine.choice`, and the menu's text goes once one is picked. **Pauses the game** holds everything else still while the menu is open, and Pause picks the **B button** option too: see [A pause menu](scenes.md#a-pause-menu) |
 
-Text is shown in capitals. To show a variable's value in text, write its code in braces,
-such as `{$v_coins}`; the Variables view shows each variable's code.
+Text is shown in capitals. To show a variable's value in text, write its name after `{$`,
+in braces: `You have {$coins} coins`.
 
 To make printed text blink, like a title's PRESS START, put it in a Repeat with no count:
 Print text, Wait 30 ticks, Clear text, Wait 30 ticks. The Repeat never ends, so put a

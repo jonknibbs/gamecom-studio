@@ -932,8 +932,10 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 }
                 speech => {
                     let ls = ui.label("When the player talks to it (A), it says:").id;
+                    // Variables by name, as typed: {$talks}, stored as {$v_1}.
+                    let scope = crate::expr::Scope::new(p, &crate::expr::Place { scene: Some(sid.clone()), actor: Some(id.clone()), custom: None });
                     let text = match speech {
-                        Speech::Says(t) => t,
+                        Speech::Says(t) => crate::expr::text_names(&t, &scope),
                         _ => String::new(),
                     };
                     // Kept as typed while focused: a blank line is how a new box starts.
@@ -943,7 +945,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     });
                     r.labelled_by(ls);
                     if let Some(t) = changed {
-                        h.apply(model::set_speech(p, &sid, &id, &t), Some(&format!("actor:{id}:speech")));
+                        h.apply(model::set_speech(p, &sid, &id, &crate::expr::text_ids(&t, &scope)), Some(&format!("actor:{id}:speech")));
                     }
                     let text = su.edits.get(&key).cloned().unwrap_or(text);
                     // Each box as the console draws it: in capitals, wrapped, in its font.
