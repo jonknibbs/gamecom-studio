@@ -7,9 +7,26 @@ walks in.
 ## The World view
 
 **World**, in the list on the left, shows every scene at once, with an arrow from each door
-to where it leads. Drag scenes around to arrange them; it's only for you, and doesn't change
-the game. Click a scene to open it. **+ Scene** makes a new one: give it a name and pick its
-picture (you can change it later in the scene's settings).
+to where it leads. Scenes holding [levels](#levels) are labelled with their numbers, and gold
+arrows go from each level to the next, then (fainter) from the last to where the game goes
+after it. Drag scenes around to arrange them; it's only for you, and doesn't change the game.
+Click a scene to open it. **+ Scene** makes a new one: give it a name and pick its picture
+(you can change it later in the scene's settings).
+
+## Title cards, intermission cards and menu screens
+
+**+ Scene** can start a scene as one of these cards instead of a room. Each is a
+**Point and click** scene (no player) with its script ready, in **At the start**, to change
+as you like:
+
+| Card | Its script |
+|---|---|
+| Title card | **Print text** blinks PRESS A on the bottom rows, and A goes to the next level: the first. Tick **The game starts here** to make it the start |
+| Intermission card | Prints LEVEL and the number of the level coming, waits two seconds, and goes to it. Have each level end by going to this card, so one card serves every level |
+| Menu screen | A **Menu** of New game (level 1), Continue and Options (a message, for you to replace). Continue is there only when the game saves something, and shows only once there's a save; it loads it and goes to the saved level, so tick **The save keeps the level** in Game settings |
+
+The cards use the scene's picture, so draw your title on it. A new card's name follows its
+kind (Title, Intermission, Menu) until you type one.
 
 ## Kinds of scene
 
@@ -64,6 +81,16 @@ as in [A locked door](../tutorials/locked-door.md).
 
 The game starts in the scene named under **Start in** in [Game settings](editor.md#game-settings),
 at the **Start** marker. Drag the marker to move it. The start scene is listed first.
+
+## Levels
+
+The **Levels** list in [Game settings](editor.md#levels) gives the game's levels in order.
+Each is a scene, and in a scene with a player, where they arrive and which way they face. The
+same scene can be more than one level. **Go to the next level** and **Go to a level** (see
+[Events](events.md#scene)) go through them, and `engine.level` is the level playing.
+
+In a level's scene, a player marked *level 1* (or its number) shows where the level begins.
+Drag it to move it; click it to set where it is exactly and which way the player faces.
 
 ## Touch regions
 

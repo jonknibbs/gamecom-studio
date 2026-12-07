@@ -1,16 +1,24 @@
-//! The files the editor writes for a new project validate against the schemas in schemas/
-//! (gc-studio's tests/schemas.rs checks the examples and the schemas themselves).
+//! The files the editor writes for a new project, its cards and its level list validate
+//! against the schemas in schemas/ (gc-studio's tests/schemas.rs checks the examples and the
+//! schemas themselves).
 
 #[path = "../../gc-studio/tests/schema_check/mod.rs"]
 mod schema_check;
 
-use gc_editor::template::blank_project;
+use gc_editor::template::{CARDS, add_card, blank_project};
 use schema_check::Schemas;
 
 #[test]
 fn a_new_project_validates() {
     let schemas = Schemas::load();
-    let files = blank_project("Test game").mem_files();
+    // Every card (a menu with Continue too: the level is saved), and two levels.
+    let mut p = gc_editor::model::set_level_kept(&blank_project("Test game"), "saved", true);
+    for (card, name, _) in CARDS {
+        p = add_card(&p, card, name, None, true).0;
+    }
+    let p = gc_editor::model::add_level(&gc_editor::model::add_level(&p, "sc_start"), "sc_start");
+    let p = gc_editor::model::set_levels_after(&p, Some("sc_start"));
+    let files = p.mem_files();
     let mut checked = 0;
     let mut failures = vec![];
     for (path, bytes) in files.0.iter().filter(|(p, _)| p.ends_with(".json")) {

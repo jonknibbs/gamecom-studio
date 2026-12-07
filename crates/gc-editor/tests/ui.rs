@@ -1099,9 +1099,84 @@ fn level_events_are_made_in_the_window() {
     assert_eq!(talk_script(&h)[n + 1]["transition"], "fade");
     assert!(h.query_by_label("Go to level 1, fading").is_some());
     shot(&mut h, "21-level-go");
-    // The demo lists no levels, so the build says where to list them.
+    // The demo lists no levels: it builds, and the warning says where to list them.
     let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
-    let errors = gc_studio::build(&files).err().map(|f| f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("
-")).unwrap_or_default();
-    assert!(errors.contains("level.next: the game has no levels"), "{errors}");
+    let b = gc_studio::build(&files).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.iter().any(|w| w.message.contains("level.next: the game has no levels yet (Game settings, Levels)")), "{:?}", b.warnings);
+}
+
+#[test]
+fn a_title_card_and_levels_are_made_placed_and_drawn() {
+    let mut h = harness();
+    h.run_steps(10);
+    // A title card, where the game starts.
+    h.get_by_label("+ Scene").click();
+    h.run_steps(10);
+    h.get_by_label("Title card").click();
+    h.run_steps(10);
+    shot(&mut h, "22-new-title-card");
+    h.get_by_label("Create").click();
+    h.run_steps(10);
+    let p = h.state().project().clone();
+    let title = scene_by_id(&p, "sc_1").expect("made").scene;
+    assert_eq!((title["type"].as_str(), title["name"].as_str()), (Some("pointclick"), Some("Title")), "named for its kind");
+    assert_ne!(title["background"], gc_editor::model::ROOM_LEFT, "a card isn't given the turned room");
+    assert_eq!(title["scripts"]["init"][0]["type"], "input.attach");
+    assert_eq!(gc_editor::model::project_json(&p)["start"]["scene"], "sc_1", "the game starts there");
+
+    // Two levels in Game settings, then the second moved up.
+    h.get_by_label("Game settings").click();
+    h.run_steps(10);
+    for _ in 0..2 {
+        h.get_by_label("+ Level").scroll_to_me();
+        h.run_steps(10);
+        h.get_by_label("+ Level").click();
+        h.run_steps(10);
+    }
+    let levels = |h: &Harness<App>| gc_editor::model::levels(h.state().project()).iter().map(|l| l["scene"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let first = levels(&h);
+    assert_eq!(first.len(), 2);
+    assert!(!first.contains(&"sc_1".to_owned()), "not the title: {first:?}");
+    h.get_all_by_label("Up").nth(1).unwrap().click();
+    h.run_steps(10);
+    assert_eq!(levels(&h), [first[1].clone(), first[0].clone()], "Up moves the second first");
+    // Dragging the first level's handle onto the second row puts it back.
+    let from = h.get_all_by_label("::").next().unwrap().rect().center();
+    let to = h.get_by_label("Level 2").rect().center();
+    h.event(Event::PointerMoved(from));
+    h.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run_steps(4);
+    for k in 1..=8 {
+        h.event(Event::PointerMoved(from + (to - from) * (k as f32 / 8.0)));
+        h.run_steps(2);
+    }
+    h.event(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(10);
+    assert_eq!(levels(&h), first, "dragged back");
+    h.get_all_by_label("Up").nth(1).unwrap().click();
+    h.run_steps(10);
+    shot(&mut h, "23-levels");
+
+    // The level in the Room is marked there; clicking it shows where it begins.
+    let k = levels(&h).iter().position(|s| s == "sc_room").expect("a level in the Room");
+    let l = gc_editor::model::levels(h.state().project())[k].clone();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run_steps(10);
+    let (x, y) = (l["x"].as_i64().unwrap() as f32, l["y"].as_i64().unwrap() as f32);
+    click(&mut h, x, y - 3.0);
+    assert!(h.query_by_label(&format!("Level {}", k + 1)).is_some(), "the level's panel");
+    press(&mut h, x, y - 3.0, true);
+    let pos = on_canvas(&h, x + 16.0, y - 3.0);
+    h.event(Event::PointerMoved(pos));
+    h.run_steps(10);
+    press(&mut h, x + 16.0, y - 3.0, false);
+    assert_eq!(gc_editor::model::levels(h.state().project())[k]["x"].as_i64().unwrap(), x as i64 + 16, "dragged");
+    shot(&mut h, "24-level-on-its-scene");
+
+    h.get_by_label("World").click();
+    h.run_steps(10);
+    shot(&mut h, "25-world-levels");
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    let b = gc_studio::build(&files).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
 }

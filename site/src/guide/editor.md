@@ -75,3 +75,18 @@ Platformers and shoot-'em-ups add their own settings: see
 [Platformers and shoot-'em-ups](action.md).
 
 A **tick** is one step of the game: about 60 a second.
+
+### Levels
+
+Below the settings, **Levels** lists the game's levels, level 1 first. Each row has the
+level's scene and, in a scene with a player, which way they face as it begins (where they
+arrive is marked on the scene: drag it there). Drag a level by its **::** handle to move it,
+or use **Up** and **Down**. **+ Level** adds one at the end; **Remove** takes one out.
+
+| Setting | What |
+|---|---|
+| After the last level | Where **Go to the next level** goes after the last level: the start, or a scene you pick (an ending). The level is 0 again there, so going to the next level begins at level 1 |
+| The save keeps the level | **Save the game** keeps the level playing, and **Load the save** brings it back, for a Continue |
+| The password holds the level | **Show the password** includes the level, first, and a password typed in brings it back |
+
+A scene holding a level can't be deleted until the level is taken out of the list.

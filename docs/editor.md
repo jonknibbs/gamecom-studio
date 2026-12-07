@@ -129,6 +129,7 @@ crates/gc-editor
 | 24 | Writing on the score (phase 10, milestone 12; `ux-plan.md` §2.4): the first view of music; the palette, notes by letter at a cursor, step input from the piano, chords across the tone channels, selecting, transposing, deleting; Mute and Solo in every view | done |
 | 25 | MIDI files and sound effect presets (phase 10, milestone 13; `ux-plan.md` §2.6, §2.7): From a MIDI file... (tracks picked for each channel, what changes listed), Export MIDI..., + Sound's presets (Blip, Jump, Coin, Hit, Explosion, Menu); effects open in the piano roll | done |
 | 26 | A MIDI keyboard (phase 10, milestone 14; `ux-plan.md` §2.4): its keys play the piano and, writing on the score, write at the cursor; the first keyboard found, or one chosen, or none | done |
+| 27 | Cards and levels (phase 11, milestone 4): New scene starts a scene as a Title card, Intermission card or Menu screen (`src/template.rs`, `add_card`: point-and-click scenes with their init script, played in the emulator by its tests); Levels in Game settings (scene, facing, `::` handles dragged or Up and Down, Remove, After the last level, the save and the password keeping the level); each level's start marked on its scene (`Sel::Level`), dragged there; the world view's level badges and gold arrows in level order | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.

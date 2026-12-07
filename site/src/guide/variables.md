@@ -60,7 +60,7 @@ gold - price * 2
 | `engine.scene` | the scene playing: `engine.scene == garden` is true in the scene called Garden |
 | `engine.choice` | the answer last picked in a question or a menu, counting from 0 (the cancel answer if B was pressed) |
 | `engine.saved` | 1 if there's a save, else 0: a menu's Continue shows only if engine.saved. Only in a game where some variable is saved |
-| `engine.level` | the level playing: 1 for the first level, 0 before any and after the last. In text, `{$engine.level}` shows it, so one card can print `LEVEL {$engine.level}` between every level. The game's levels are listed in project.json |
+| `engine.level` | the level playing: 1 for the first level, 0 before any and after the last. In text, `{$engine.level}` shows it, so one card can print `LEVEL {$engine.level}` between every level. The levels are listed in [Game settings](editor.md#levels) |
 
 For conditions, 0 is false and anything else is true. A flag is 1 when on.
 

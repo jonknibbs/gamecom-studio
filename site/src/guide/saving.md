@@ -17,7 +17,9 @@ can use 59 of them.
    the save** (see [Events](events.md#save)).
 
 A typical title screen asks **If there's a save**: then offers to carry on, and **Load the
-save** if the player says yes.
+save** if the player says yes. A game with [levels](scenes.md#levels) can keep the level too: tick **The save keeps the
+level** (or **The password holds the level**) under Levels in Game settings. A new **Menu
+screen** card does all this for you.
 
 ### Fitting more in
 

@@ -329,8 +329,15 @@ pub fn add_scene_on(p: &Project, name: &str, bg: Option<&str>) -> (Project, Stri
 
 /// Remove a scene; refused (with the reason) for the start scene.
 pub fn delete_scene(p: &Project, id: &str) -> Result<Project, String> {
-    if project_json(p)["start"]["scene"] == id {
+    let j = project_json(p);
+    if j["start"]["scene"] == id {
         return Err("The game starts in this scene: pick another start scene first.".into());
+    }
+    if let Some(&n) = level_numbers(p, id).first() {
+        return Err(format!("Level {n} is in this scene: take it out of the levels (Game settings) first."));
+    }
+    if j["levels"]["after"]["scene"] == id {
+        return Err("The game goes here after the last level: pick another in Game settings first.".into());
     }
     Ok(match scene_by_id(p, id) {
         Some(s) => p.with_file(&s.path, None),
@@ -972,10 +979,131 @@ pub fn set_saved(p: &Project, id: &str, saved: bool) -> Project {
     });
     update_project_json(&q, |j| {
         bump_layout(j);
-        if saved && j["cart"]["programId"].as_str().is_none_or(|s| s == "0000") {
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-            let seed = format!("{}{nanos}", j["cart"]["name"]);
-            j["cart"]["programId"] = format!("{:04X}", fresh_program_id(&seed)).into();
+        if saved {
+            give_program_id(j);
+        }
+    })
+}
+
+/// A game that starts saving with program id 0000 gets an id of its own.
+fn give_program_id(j: &mut Value) {
+    if j["cart"]["programId"].as_str().is_none_or(|s| s == "0000") {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let seed = format!("{}{nanos}", j["cart"]["name"]);
+        j["cart"]["programId"] = format!("{:04X}", fresh_program_id(&seed)).into();
+    }
+}
+
+// ---------------------------------------------------------------- the level list
+// project.json's levels (gc_studio::project::Arrival): list, after, saved, password.
+
+/// The levels, in order (level 1 first): each a scene, x, y and maybe a direction.
+pub fn levels(p: &Project) -> Vec<Value> {
+    project_json(p)["levels"]["list"].as_array().cloned().unwrap_or_default()
+}
+
+/// The numbers (1 for the first) of the levels in scene `id`.
+pub fn level_numbers(p: &Project, id: &str) -> Vec<usize> {
+    levels(p).iter().enumerate().filter(|(_, l)| l["scene"] == id).map(|(i, _)| i + 1).collect()
+}
+
+/// Write the list, f applied. A saved level takes the bits 0 to the number of levels need,
+/// so when that changes the layout version goes up.
+fn update_levels(p: &Project, f: impl FnOnce(&mut Vec<Value>)) -> Project {
+    let mut list = levels(p);
+    let before = gc_studio::save_width(0, list.len() as i32);
+    f(&mut list);
+    let after = gc_studio::save_width(0, list.len() as i32);
+    update_project_json(p, |j| {
+        if !j["levels"].is_object() {
+            j["levels"] = json!({});
+        }
+        j["levels"]["list"] = json!(list);
+        if before != after && j["levels"]["saved"] == true {
+            bump_layout(j);
+        }
+    })
+}
+
+/// A new level at the end, in scene `id`: the player arrives at the scene's middle (or at
+/// the start, in the start scene), facing down.
+pub fn add_level(p: &Project, id: &str) -> Project {
+    let j = project_json(p);
+    let (x, y) = if j["start"]["scene"] == id {
+        (j["start"]["x"].as_i64().unwrap_or(0), j["start"]["y"].as_i64().unwrap_or(0))
+    } else {
+        let (w, h) = scene_by_id(p, id).map_or((200, 160), |s| scene_size(p, &s.scene));
+        (w as i64 / 2, h as i64 / 2)
+    };
+    update_levels(p, |l| l.push(json!({ "scene": id, "x": x, "y": y, "direction": "down" })))
+}
+
+/// Level `from` (0 for the first) moved to be level `to`, the others closing up.
+pub fn move_level(p: &Project, from: usize, to: usize) -> Project {
+    update_levels(p, |l| {
+        if from < l.len() && to < l.len() {
+            let v = l.remove(from);
+            l.insert(to, v);
+        }
+    })
+}
+
+pub fn remove_level(p: &Project, i: usize) -> Project {
+    update_levels(p, |l| {
+        if i < l.len() {
+            l.remove(i);
+        }
+    })
+}
+
+/// Change level `i` (0 for the first).
+pub fn update_level(p: &Project, i: usize, f: impl FnOnce(&mut Value)) -> Project {
+    update_levels(p, |l| {
+        if let Some(v) = l.get_mut(i) {
+            f(v);
+        }
+    })
+}
+
+/// Where the game goes after the last level: a scene (the player at its middle, as it
+/// faced), or None for the start.
+pub fn set_levels_after(p: &Project, scene: Option<&str>) -> Project {
+    let at = scene.map(|id| {
+        let (w, h) = scene_by_id(p, id).map_or((200, 160), |s| scene_size(p, &s.scene));
+        json!({ "scene": id, "x": w / 2, "y": h / 2 })
+    });
+    update_project_json(p, |j| {
+        if !j["levels"].is_object() {
+            j["levels"] = json!({ "list": [] });
+        }
+        match at {
+            Some(a) => j["levels"]["after"] = a,
+            None => {
+                j["levels"].as_object_mut().unwrap().remove("after");
+            }
+        }
+    })
+}
+
+/// Keep the level in the save (the layout version goes up; a game that starts saving gets a
+/// program id), or in the password (first).
+pub fn set_level_kept(p: &Project, key: &str, on: bool) -> Project {
+    update_project_json(p, |j| {
+        if !j["levels"].is_object() {
+            j["levels"] = json!({ "list": [] });
+        }
+        if on {
+            j["levels"][key] = true.into();
+        } else {
+            j["levels"].as_object_mut().unwrap().remove(key);
+        }
+        if key == "saved" {
+            bump_layout(j);
+            if on {
+                give_program_id(j);
+            }
+        } else if !j["save"]["layoutVersion"].is_u64() {
+            j["save"]["layoutVersion"] = 1.into();
         }
     })
 }
@@ -1096,6 +1224,47 @@ pub fn add_local(p: &Project, owner: &Owner) -> Result<(Project, String), String
 mod tests {
     use super::*;
     use crate::project::tests::example;
+
+    #[test]
+    fn levels_are_added_moved_removed_and_kept() {
+        let p = example();
+        let scenes_of = |p: &Project| levels(p).iter().map(|l| l["scene"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        let p = add_level(&p, "sc_garden");
+        let p = add_level(&p, "sc_room");
+        let p = add_level(&p, "sc_garden");
+        assert_eq!(scenes_of(&p), ["sc_garden", "sc_room", "sc_garden"]);
+        assert_eq!(level_numbers(&p, "sc_garden"), [1, 3]);
+        // In the start scene, the player arrives at the start; elsewhere at the middle.
+        let start = &project_json(&p)["start"];
+        assert_eq!((levels(&p)[1]["x"].clone(), levels(&p)[1]["y"].clone()), (start["x"].clone(), start["y"].clone()));
+        let (w, h) = scene_size(&p, &scene_by_id(&p, "sc_garden").unwrap().scene);
+        assert_eq!(levels(&p)[0], json!({ "scene": "sc_garden", "x": w / 2, "y": h / 2, "direction": "down" }));
+        let q = move_level(&p, 2, 0);
+        assert_eq!(scenes_of(&q), ["sc_garden", "sc_garden", "sc_room"]);
+        let q = move_level(&q, 0, 2);
+        assert_eq!(scenes_of(&q), ["sc_garden", "sc_room", "sc_garden"]);
+        let q = remove_level(&q, 1);
+        assert_eq!(scenes_of(&q), ["sc_garden", "sc_garden"]);
+        // A scene holding a level, or after them, can't be deleted.
+        assert!(delete_scene(&p, "sc_garden").unwrap_err().contains("Level 1"));
+        let r = set_levels_after(&remove_level(&remove_level(&q, 0), 0), Some("sc_garden"));
+        assert!(delete_scene(&r, "sc_garden").unwrap_err().contains("after the last level"));
+        assert!(delete_scene(&set_levels_after(&r, None), "sc_garden").is_ok());
+        // Keeping the level in the save changes the layout (and gives a program id); so does
+        // a list long enough to need another bit, but not one that doesn't.
+        let v = |p: &Project| project_json(p)["save"]["layoutVersion"].as_u64();
+        let k = set_level_kept(&p, "saved", true);
+        assert_ne!(project_json(&k)["cart"]["programId"], "0000");
+        assert_ne!(v(&k), v(&p));
+        let four = add_level(&k, "sc_room"); // 0-3 to 0-4: 2 bits to 3
+        assert_ne!(v(&four), v(&k));
+        let moved = move_level(&four, 0, 1);
+        assert_eq!(v(&moved), v(&four), "the same count");
+        let pw = set_level_kept(&p, "password", true);
+        assert_eq!(project_json(&pw)["levels"]["password"], true);
+        let b = gc_studio::build(&k.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    }
 
     #[test]
     fn password_variables() {

@@ -1180,9 +1180,9 @@ impl Cx<'_> {
                 }
                 self.choose(ui, &shown, id, "transition", "Transition", &[("none", "Cut"), ("fade", "Fade through black"), ("flash", "Flash white")]);
                 ui.weak(if ty == "level.next" {
-                    "To the level after the one playing (the first, if none is). After the last level, to the scene after the levels (the start, unless project.json's levels.after says), and engine.level is 0 again."
+                    "To the level after the one playing (the first, if none is). After the last level, to the scene after the levels (Game settings, Levels: the start unless you pick another), and engine.level is 0 again."
                 } else {
-                    "Level 0, or a number past the last level, goes to the scene after the levels (the start, unless project.json's levels.after says)."
+                    "Level 0, or a number past the last level, goes to the scene after the levels (Game settings, Levels: the start unless you pick another)."
                 });
             }
             "scene.shake" => {

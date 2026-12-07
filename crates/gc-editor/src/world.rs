@@ -1,11 +1,12 @@
-//! The world view: every scene at its place, with arrows from each door to where it leads.
+//! The world view: every scene at its place, with arrows from each door to where it leads,
+//! and the levels numbered on their scenes with arrows in their order.
 //! Drag a scene to move it (only the editor uses the layout), click it to open it.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use crate::history::History;
 use crate::images::{Images, color_image};
-use crate::model::{Door, backgrounds, door_of, project_json, scene_size, scenes, update_scene};
+use crate::model::{Door, backgrounds, door_of, level_numbers, levels, project_json, scene_size, scenes, update_scene};
 
 const SCALE: f32 = 0.5;
 
@@ -28,7 +29,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
         if ui.button("+ Scene").clicked() {
             action = Some(Action::NewScene);
         }
-        ui.weak("Drag scenes to arrange them; click one to edit it. Arrows show where doors lead.");
+        ui.weak("Drag scenes to arrange them; click one to edit it. Arrows show where doors lead, and the levels' order (Game settings).");
     });
     ui.add_space(6.0);
     let all = scenes(&p);
@@ -82,6 +83,41 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
                 let b: Pos2 = at(pos(&to.scene) + vec2(x as f32, y as f32));
                 painter.arrow(a, b - a, Stroke::new(2.0, accent));
             }
+        }
+        // The levels: their numbers on their scenes, and arrows from each to the next, then
+        // from the last to where the game goes after it.
+        let gold = Color32::from_rgb(0xe8, 0xb8, 0x48);
+        let tile = |id: &str| tiles.iter().find(|(t, _)| t == id).map(|(_, r)| *r);
+        let list = levels(&p);
+        for (id, r) in &tiles {
+            let nums = level_numbers(&p, id);
+            if nums.is_empty() {
+                continue;
+            }
+            let text = format!("{} {}", if nums.len() == 1 { "Level" } else { "Levels" }, nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "));
+            let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), Color32::BLACK);
+            let b = Rect::from_min_size(r.left_top() + vec2(3.0, 3.0), galley.size() + vec2(8.0, 2.0));
+            painter.rect_filled(b, 3.0, gold);
+            painter.galley(b.min + vec2(4.0, 1.0), galley, Color32::BLACK);
+        }
+        let after = project_json(&p)["levels"]["after"]["scene"].as_str().map_or(start.clone(), str::to_owned);
+        let order: Vec<&str> = list.iter().filter_map(|l| l["scene"].as_str()).chain((!list.is_empty()).then_some(after.as_str())).collect();
+        for (k, w) in order.windows(2).enumerate() {
+            let (Some(a), Some(b)) = (tile(w[0]), tile(w[1])) else { continue };
+            if a == b {
+                continue;
+            }
+            // From edge to edge along the line between the centres; the last one fainter.
+            let (ca, cb) = (a.center(), b.center());
+            let d = (cb - ca).normalized();
+            let edge = |r: Rect, d: Vec2| {
+                let t = (r.width() / 2.0 / d.x.abs().max(1e-3)).min(r.height() / 2.0 / d.y.abs().max(1e-3));
+                d * t
+            };
+            let (p0, p1) = (ca + edge(a, d), cb - edge(b, d));
+            let last = k + 2 == order.len();
+            let c = if last { gold.gamma_multiply(0.5) } else { gold };
+            painter.arrow(p0, p1 - p0, Stroke::new(2.5, c));
         }
         // Dragging and clicking the tiles.
         for (id, r) in &tiles {

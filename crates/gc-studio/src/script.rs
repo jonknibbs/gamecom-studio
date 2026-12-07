@@ -765,7 +765,9 @@ impl Sc<'_, '_, '_> {
             }
             "level.next" | "level.go" => {
                 if self.g.levels == 0 {
-                    return Err(e.err(format!("{t}: the game has no levels (list them in project.json, levels.list)")));
+                    // It builds (a new title card shouldn't stop Play), going to the start.
+                    let message = e.err(format!("{t}: the game has no levels yet (Game settings, Levels), so this goes to the start"));
+                    self.g.warnings.push(crate::Diag { file: self.file.clone(), message });
                 }
                 if t == "level.next" {
                     self.op("ENGINE", 1);

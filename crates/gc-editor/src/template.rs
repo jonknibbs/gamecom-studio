@@ -1,9 +1,10 @@
 //! New projects: one walled room with a doorway and the player in it, the smallest project
 //! that builds and plays. The sprites are the example's hero (the player) and old man, so a
-//! new actor doesn't look like the player.
+//! new actor doesn't look like the player. And new scenes made as cards: a title card, an
+//! intermission card and a menu screen, no-player scenes with their script ready to edit.
 
 use gc_studio::image::{Pens, encode_png};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::model::{GRID_H, GRID_W, room_collision, room_wall};
 use crate::project::Project;
@@ -81,6 +82,155 @@ pub fn blank_project(name: &str) -> Project {
         .with_file("sprites/old_man.json", Some(OLD_MAN_JSON.to_vec()))
 }
 
+/// What a new scene starts as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    /// A top-down room, nothing in it.
+    Room,
+    /// A picture, a blinking PRESS A, and A to the first level.
+    Title,
+    /// LEVEL n (the level coming), a wait, then the next level.
+    Intermission,
+    /// New game, Continue (when the game saves) and Options.
+    Menu,
+}
+
+pub const CARDS: [(Card, &str, &str); 4] = [
+    (Card::Room, "Walk-around scene", "The player walks around it, seen from above (change its kind any time)."),
+    (Card::Title, "Title card", "No player: the picture, a blinking PRESS A, and A goes to the first level."),
+    (Card::Intermission, "Intermission card", "No player: LEVEL and the number of the level coming, a wait, then on to it. Go to it at the end of each level."),
+    (Card::Menu, "Menu screen", "No player: a menu of New game, Continue (when the game saves) and Options."),
+];
+
+/// A card's name for a new scene.
+pub fn card_name(card: Card) -> &'static str {
+    match card {
+        Card::Room => "Room",
+        Card::Title => "Title",
+        Card::Intermission => "Intermission",
+        Card::Menu => "Menu",
+    }
+}
+
+/// `n` event ids no file of `p` uses.
+fn ids(p: &Project, prefix: &str, n: usize) -> Vec<String> {
+    let text: String = p.files.iter().filter(|(k, _)| k.ends_with(".json")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).collect();
+    (1..).map(|k| format!("{prefix}_{k}")).filter(|id| !text.contains(&format!("\"{id}\""))).take(n).collect()
+}
+
+/// Events with an "id" of "" given fresh ids, in order, through any nested scripts.
+fn number(p: &Project, events: &mut Value) {
+    fn blanks(v: &Value) -> usize {
+        match v {
+            Value::Object(o) => (o.get("id").is_some_and(|i| i == "") as usize) + o.iter().filter(|(k, _)| *k != "id").map(|(_, x)| blanks(x)).sum::<usize>(),
+            Value::Array(a) => a.iter().map(blanks).sum(),
+            _ => 0,
+        }
+    }
+    fn fill(v: &mut Value, ids: &mut std::vec::IntoIter<String>) {
+        match v {
+            Value::Object(o) => {
+                if o.get("id").is_some_and(|i| i == "") {
+                    o.insert("id".into(), ids.next().unwrap_or_default().into());
+                }
+                for (k, x) in o.iter_mut() {
+                    if k != "id" {
+                        fill(x, ids);
+                    }
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|x| fill(x, ids)),
+            _ => {}
+        }
+    }
+    let mut fresh = ids(p, "e", blanks(events)).into_iter();
+    fill(events, &mut fresh);
+}
+
+/// The card's script (the scene's init) and scene variables.
+fn card_script(p: &Project, card: Card) -> (Value, Value) {
+    let j = crate::model::project_json(p);
+    let saves = j["levels"]["saved"] == true || j["variables"].as_object().is_some_and(|o| o.values().any(|v| v["saved"] == true));
+    match card {
+        Card::Room => (json!([]), json!({})),
+        Card::Title => (
+            json!([
+                { "id": "", "type": "input.attach", "button": "a", "script": [
+                    { "id": "", "type": "level.next", "transition": "fade" } ] },
+                { "id": "", "type": "control.loop", "body": [
+                    { "id": "", "type": "text.print", "text": "PRESS A", "row": 10 },
+                    { "id": "", "type": "control.wait", "ticks": 40 },
+                    { "id": "", "type": "text.clear", "from": 10, "to": 10 },
+                    { "id": "", "type": "control.wait", "ticks": 20 } ] }
+            ]),
+            json!({}),
+        ),
+        Card::Intermission => {
+            let v = ids(p, "v", 1).remove(0);
+            (
+                json!([
+                    { "id": "", "type": "var.set", "var": v, "value": { "op": "+", "args": [{ "engine": "level" }, 1] } },
+                    { "id": "", "type": "text.print", "text": format!("LEVEL {{${v}}}"), "row": 5 },
+                    { "id": "", "type": "control.wait", "ticks": 120 },
+                    { "id": "", "type": "level.next", "transition": "fade" }
+                ]),
+                json!({ v: { "name": "coming" } }),
+            )
+        }
+        Card::Menu => {
+            let mut options = vec![json!({ "text": "New game" })];
+            if saves {
+                options.push(json!({ "text": "Continue", "if": { "engine": "saved" } }));
+            }
+            options.push(json!({ "text": "Options" }));
+            let choice = |n: usize| json!({ "op": "==", "args": [{ "engine": "choice" }, n] });
+            let new_game = json!([{ "id": "", "type": "level.go", "level": 1, "transition": "fade" }]);
+            let options_ = json!([{ "id": "", "type": "text.show", "pages": ["There are no options yet."] }]);
+            let pick = if saves {
+                json!({ "id": "", "type": "control.if", "condition": choice(0), "then": new_game, "else": [
+                    { "id": "", "type": "control.if", "condition": choice(1), "then": [
+                        { "id": "", "type": "save.load" },
+                        { "id": "", "type": "level.go", "level": { "engine": "level" }, "transition": "fade" }
+                    ], "else": options_ } ] })
+            } else {
+                json!({ "id": "", "type": "control.if", "condition": choice(0), "then": new_game, "else": options_ })
+            };
+            (
+                json!([{ "id": "", "type": "control.loop", "body": [
+                    { "id": "", "type": "menu", "options": options, "row": 6, "spacing": 2, "wrap": true },
+                    pick
+                ] }]),
+                json!({}),
+            )
+        }
+    }
+}
+
+/// A new scene made as `card` on background `bg`, right of the others in the world view.
+/// A card has no player (point and click) and its script ready; a title card can be where
+/// the game starts.
+pub fn add_card(p: &Project, card: Card, name: &str, bg: Option<&str>, start_here: bool) -> (Project, String) {
+    let (q, id) = crate::model::add_scene_on(p, name, bg);
+    if card == Card::Room {
+        return (q, id);
+    }
+    let (mut init, vars) = card_script(&q, card);
+    number(&q, &mut init);
+    let q = crate::model::update_scene(&q, &id, |s| {
+        s["type"] = "pointclick".into();
+        s["scripts"] = json!({ "init": init });
+        if vars.as_object().is_some_and(|o| !o.is_empty()) {
+            s["variables"] = vars;
+        }
+    });
+    let q = if start_here && card == Card::Title {
+        crate::model::update_project_json(&q, |j| j["start"]["scene"] = id.clone().into())
+    } else {
+        q
+    };
+    (q, id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +248,133 @@ mod tests {
     fn a_blank_project_builds() {
         let b = gc_studio::build(&blank_project("Test game").mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
         assert!(b.summary.starts_with("TEST GAME: 1 scene,"), "{}", b.summary);
+    }
+
+    /// The game running under the open BIOS, and its symbols.
+    struct Game {
+        sys: gc_core::System,
+        sym: String,
+    }
+
+    impl Game {
+        fn start(p: &Project) -> Game {
+            let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+            let img = gc_studio::bios::images();
+            let mut sys = gc_core::System::new(gc_core::Bios::from_bytes(&img.internal, &img.kernel).unwrap());
+            sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
+            let mut g = Game { sys, sym: b.sym };
+            g.frames(90);
+            g
+        }
+        fn frames(&mut self, n: u32) {
+            (0..n).for_each(|_| {
+                self.sys.run_frame();
+            });
+        }
+        fn press_a(&mut self) {
+            self.sys.input_mut().buttons = gc_core::button::A;
+            self.frames(3);
+            self.sys.input_mut().buttons = 0;
+            self.frames(60);
+        }
+        fn label(&self, name: &str) -> u16 {
+            let line = self.sym.lines().find(|l| l.ends_with(&format!(" {name}"))).unwrap_or_else(|| panic!("{name}"));
+            u16::from_str_radix(&line[3..7], 16).unwrap()
+        }
+        fn level(&self) -> u8 {
+            self.sys.peek(self.label("cur_level") + 1)
+        }
+        /// The printed text on a row, as written.
+        fn row(&self, row: u16) -> String {
+            let a = self.label("pt_cells") + row * 33;
+            (0..33).map(|i| self.sys.peek(a + i) & 0x7F).map(|c| if c == 0 { ' ' } else { c as char }).collect::<String>().trim().to_owned()
+        }
+    }
+
+    fn with_levels(p: &Project, scenes: &[&str]) -> Project {
+        scenes.iter().fold(p.clone(), |q, s| crate::model::add_level(&q, s))
+    }
+
+    #[test]
+    fn a_title_card_blinks_and_a_goes_to_the_first_level() {
+        let (p, title) = add_card(&blank_project("T"), Card::Title, "Title", None, true);
+        assert_eq!(crate::model::project_json(&p)["start"]["scene"], title.as_str(), "the game starts there");
+        let p = with_levels(&p, &["sc_start"]);
+        let mut g = Game::start(&p);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..60 {
+            g.frames(1);
+            seen.insert(g.row(10));
+        }
+        assert!(seen.contains("PRESS A") && seen.contains(""), "it blinks: {seen:?}");
+        assert_eq!(g.level(), 0);
+        g.press_a();
+        assert_eq!(g.level(), 1, "A: the first level");
+    }
+
+    #[test]
+    fn an_intermission_card_shows_the_level_coming_and_goes_on() {
+        // The card as every level, so it is seen between them: LEVEL 2 while level 1 plays.
+        let (p, card) = add_card(&blank_project("T"), Card::Intermission, "Card", None, false);
+        let (p, title) = add_card(&p, Card::Title, "Title", None, true);
+        let p = with_levels(&p, &[&card, &card]);
+        let mut g = Game::start(&p);
+        g.press_a();
+        assert_eq!((g.level(), g.row(5)), (1, "LEVEL 2".into()));
+        g.frames(140);
+        assert_eq!((g.level(), g.row(5)), (2, "LEVEL 3".into()));
+        g.frames(140);
+        assert_eq!(g.level(), 0, "after the last, the start: the title ({title})");
+    }
+
+    #[test]
+    fn a_menu_screen_starts_a_new_game_and_continues_a_saved_one() {
+        let (p, _) = add_card(&blank_project("T"), Card::Menu, "Menu", None, false);
+        let menu = crate::model::scenes(&p).iter().find(|s| s.name() == "Menu").unwrap().id().to_owned();
+        let p = crate::model::update_project_json(&p, |j| j["start"]["scene"] = menu.clone().into());
+        let p = with_levels(&p, &["sc_start", "sc_start"]);
+        // Without saves: New game and Options.
+        let mut g = Game::start(&p);
+        assert_eq!((g.row(6), g.row(8)), ("> New game".into(), "Options".into()));
+        g.press_a();
+        assert_eq!(g.level(), 1, "New game: level 1");
+        // A game that keeps the level in its save offers Continue, once there is a save.
+        let p = crate::model::set_level_kept(&p, "saved", true);
+        let (p, _) = add_card(&p, Card::Menu, "Menu 2", None, false);
+        let menu2 = crate::model::scenes(&p).iter().find(|s| s.name() == "Menu 2").unwrap().id().to_owned();
+        let p = crate::model::update_project_json(&p, |j| j["start"]["scene"] = menu2.clone().into());
+        let opts = &crate::model::scene_by_id(&p, &menu2).unwrap().scene["scripts"]["init"][0]["body"][0]["options"];
+        assert_eq!(opts[1], json!({ "text": "Continue", "if": { "engine": "saved" } }));
+        // Each level saves, and A goes on; after the last, back to the menu.
+        let p = crate::model::update_scene(&p, "sc_start", |s| {
+            s["scripts"] = json!({ "init": [
+                { "id": "x_1", "type": "save.save" },
+                { "id": "x_2", "type": "input.wait", "buttons": ["a"] },
+                { "id": "x_3", "type": "level.next" } ] });
+        });
+        let mut g = Game::start(&p);
+        assert_eq!((g.row(6), g.row(8)), ("> New game".into(), "Options".into()), "no save yet: no Continue");
+        g.press_a(); // New game: level 1, saved
+        g.press_a(); // level 2, saved
+        assert_eq!(g.level(), 2);
+        g.press_a(); // past the last: the menu
+        assert_eq!(g.level(), 0);
+        assert_eq!((g.row(6), g.row(8), g.row(10)), ("> New game".into(), "Continue".into(), "Options".into()));
+        g.sys.input_mut().buttons = gc_core::button::DOWN;
+        g.frames(3);
+        g.sys.input_mut().buttons = 0;
+        g.frames(6);
+        g.press_a();
+        assert_eq!(g.level(), 2, "Continue: the saved level");
+    }
+
+    #[test]
+    fn every_card_builds_without_levels() {
+        for (card, ..) in CARDS {
+            let (p, _) = add_card(&blank_project("T"), card, "New", None, true);
+            let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{card:?}: {:?}", f.errors));
+            let levelled = matches!(card, Card::Title | Card::Intermission | Card::Menu);
+            assert_eq!(b.warnings.iter().any(|w| w.message.contains("no levels yet")), levelled, "{card:?}: {:?}", b.warnings);
+        }
     }
 }

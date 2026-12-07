@@ -160,7 +160,10 @@ fn the_compiler_checks_levels() {
     let one = r#"{ "list": [ { "scene": "sc_title" } ] }"#;
     let next = r#"{ "id": "n1", "type": "level.next" }"#;
     assert!(e(one, next).is_empty(), "{}", e(one, next));
-    assert!(e(r#"{ "list": [] }"#, next).contains("no levels"));
+    // No levels: it builds, going to the start, with a warning.
+    let b = compiled(&game(&[("sc_title", next)], "", r#"{ "list": [] }"#, ""));
+    let w: Vec<String> = b.warnings.iter().map(|w| w.to_string()).collect();
+    assert!(w.iter().any(|w| w.contains("level.next: the game has no levels yet")), "{w:?}");
     assert!(e(r#"{ "list": [ { "scene": "sc_nope" } ] }"#, "").contains("level 1: there is no scene \"sc_nope\""));
     assert!(e(r#"{ "list": [ { "scene": "sc_title" }, { "scene": "sc_walk" } ] }"#, "").contains("level 2: give where the player arrives"));
     assert!(e(r#"{ "list": [ { "scene": "sc_walk", "x": 4 } ] }"#, "").contains("both x and y"));

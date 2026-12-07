@@ -56,7 +56,8 @@ impl NewSprite {
 enum Dialog {
     NewProject(String),
     /// The new scene's name and background.
-    NewScene(String, Option<String>),
+    /// Its name, picture, what it starts as, and (a title card) whether the game starts there.
+    NewScene(String, Option<String>, template::Card, bool),
     NewScript(String),
     /// New music (true) or a new sound effect (false), its name, and (an effect) the preset.
     NewSound(bool, String, usize),
@@ -1124,12 +1125,39 @@ impl App {
                         }
                     });
                 }
-                Dialog::NewScene(name, bg) => {
+                Dialog::NewScene(name, bg, card, start_here) => {
                     ui.heading("New scene");
+                    ui.label("It starts as:");
+                    for (c, label, what) in template::CARDS {
+                        let before = *card;
+                        if ui.radio_value(card, c, label).on_hover_text(what).changed() {
+                            // A name nobody typed follows the kind: "Title" for a title card.
+                            if name.starts_with("Scene ") || template::card_name(before) == name.as_str() {
+                                *name = match c {
+                                    template::Card::Room => name.clone(),
+                                    _ => template::card_name(c).to_owned(),
+                                };
+                            }
+                            // A card has no doorway: no turned room for it.
+                            if c != template::Card::Room && bg.as_deref() == Some(model::ROOM_LEFT) {
+                                *bg = None;
+                            }
+                        }
+                    }
+                    if let Some((_, _, what)) = template::CARDS.iter().find(|(c, ..)| c == card) {
+                        ui.weak(*what);
+                    }
+                    if *card == template::Card::Title {
+                        ui.checkbox(start_here, "The game starts here");
+                    }
+                    ui.add_space(6.0);
                     let l = ui.label("Its name:").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
-                    let choices = model::new_scene_backgrounds(&self.history.present);
+                    let mut choices = model::new_scene_backgrounds(&self.history.present);
+                    if *card != template::Card::Room && choices.len() > 1 {
+                        choices.retain(|(id, _)| id != model::ROOM_LEFT);
+                    }
                     if bg.is_none() {
                         *bg = choices.first().map(|(id, _)| id.clone());
                     }
@@ -1149,8 +1177,9 @@ impl App {
                         if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
                             let bg = bg.clone();
+                            let (card, start_here) = (*card, *start_here);
                             action = Some(Box::new(move |app: &mut App| {
-                                let (p, id) = model::add_scene_on(app.project(), &name, bg.as_deref());
+                                let (p, id) = template::add_card(app.project(), card, &name, bg.as_deref(), start_here);
                                 app.history.apply(p, None);
                                 app.go(View::Scene(id));
                             }));
@@ -1618,7 +1647,7 @@ impl eframe::App for App {
                     Some(world::Action::Open(id)) => self.go(View::Scene(id)),
                     Some(world::Action::NewScene) => {
                         let n = model::scenes(self.project()).len() + 1;
-                        self.dialog = Some(Dialog::NewScene(format!("Scene {n}"), None));
+                        self.dialog = Some(Dialog::NewScene(format!("Scene {n}"), None, template::Card::Room, true));
                     }
                     None => {}
                 },

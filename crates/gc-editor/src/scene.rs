@@ -33,6 +33,8 @@ pub enum Sel {
     Start,
     /// Where a door (a trigger in scene `from`) brings the player into this scene.
     Arrival { from: String, trigger: String },
+    /// Where level n (0 for the first) begins, in this scene.
+    Level(usize),
 }
 
 enum Drag {
@@ -419,6 +421,19 @@ fn canvas(
         draw(Sel::Start, b, tex);
         painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, "start", FontId::proportional(12.0), Color32::WHITE);
     }
+    // Where levels begin here: the player, labelled with the level.
+    let level_marks: Vec<(usize, i64, i64)> = if scene["type"] == "pointclick" {
+        vec![]
+    } else {
+        let all = model::levels(p);
+        model::level_numbers(p, &st.scene).into_iter().map(|n| (n - 1, all[n - 1]["x"].as_i64().unwrap_or(0), all[n - 1]["y"].as_i64().unwrap_or(0))).collect()
+    };
+    for &(i, x, y) in &level_marks {
+        let dir = model::levels(p)[i]["direction"].as_str().unwrap_or("down").to_owned();
+        let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), x, y, &dir, None);
+        draw(Sel::Level(i), b, tex);
+        painter.text(to_screen(b.0, b.1), Align2::LEFT_BOTTOM, format!("level {}", i + 1), FontId::proportional(12.0), Color32::WHITE);
+    }
     // Where doors bring the player in: a faint player, labelled with the scene it comes from.
     let arrivals = if scene["type"] == "pointclick" { vec![] } else { model::arrivals(p, &st.scene) };
     for a in &arrivals {
@@ -449,6 +464,8 @@ fn canvas(
         {
             let tip = format!("Where the player arrives through {}'s door. Drag to move it; click to see the door.", a.from_name);
             resp.clone().on_hover_text_at_pointer(tip);
+        } else if let Some((Sel::Level(i), _)) = hits.iter().rev().find(|(_, b)| inside(*b, x, y)) {
+            resp.clone().on_hover_text_at_pointer(format!("Where level {} begins. Drag to move it; the level list is in Game settings.", i + 1));
         }
     }
     if let Some(b) = st.preview {
@@ -575,6 +592,7 @@ fn canvas(
                             Sel::Arrival { from, trigger } => {
                                 arrivals.iter().find(|a| &a.from == from && &a.trigger == trigger).map_or((0, 0), |a| (a.x, a.y))
                             }
+                            Sel::Level(i) => level_marks.iter().find(|m| m.0 == *i).map_or((0, 0), |m| (m.1, m.2)),
                         };
                         Drag::Move { sel, dx: x - ox, dy: y - oy }
                     });
@@ -633,6 +651,10 @@ fn canvas(
                         s["triggers"][id]["rect"]["y"] = ny.max(0).into();
                     }),
                     Sel::Arrival { from, trigger } => model::set_door(p, from, trigger, Some((&sid, nx.clamp(0, sw as i64 - 1), ny.clamp(0, sh as i64 - 1)))),
+                    Sel::Level(i) => model::update_level(p, *i, |l| {
+                        l["x"] = nx.clamp(0, sw as i64 - 1).into();
+                        l["y"] = ny.clamp(0, sh as i64 - 1).into();
+                    }),
                     Sel::Touch(id) => {
                         // The cell nearest the dragged top-left corner.
                         let (c, r) = model::touch_cell(nx + 7, ny + 8);
@@ -1059,6 +1081,35 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     h.apply(model::set_door(p, &from, &trigger, Some((&sid, a.x, v))), Some(&format!("door:{trigger}:y")));
                 }
             });
+        }
+        Some(Sel::Level(i)) => {
+            let Some(l) = model::levels(p).get(i).cloned().filter(|l| l["scene"] == sid.as_str()) else {
+                st.sel = None;
+                return None;
+            };
+            ui.heading(format!("Level {}", i + 1));
+            ui.weak("The player begins this level here. Drag it to move it. The level list is in Game settings.");
+            ui.horizontal(|ui| {
+                for (k, r) in [("x", 0..=sw - 1), ("y", 0..=sh - 1)] {
+                    if let Some(v) = num(ui, k, l[k].as_i64().unwrap_or(0), r) {
+                        h.apply(model::update_level(p, i, |l| l[k] = v.into()), Some(&format!("level:{i}:{k}")));
+                    }
+                }
+            });
+            let lf = ui.label("Facing").id;
+            let dir = l["direction"].as_str().unwrap_or("").to_owned();
+            let _ = ComboBox::from_id_salt("level-facing").selected_text(if dir.is_empty() { "as before" } else { &dir }).show_ui(ui, |ui| {
+                if ui.selectable_label(dir.is_empty(), "as before").clicked() {
+                    h.apply(model::update_level(p, i, |l| {
+                        l.as_object_mut().unwrap().remove("direction");
+                    }), None);
+                }
+                for d in DIRS {
+                    if ui.selectable_label(d == dir, d).clicked() {
+                        h.apply(model::update_level(p, i, |l| l["direction"] = d.into()), None);
+                    }
+                }
+            }).response.labelled_by(lf);
         }
         Some(Sel::Start) => {
             ui.heading("Start");
