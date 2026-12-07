@@ -118,6 +118,7 @@ script (owned by the scene). Holding the stylus down is one tap.
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
+| `F0DF-F0FD` | the open menu: `menu_open`, MENU's operands, and each slot's option and text length (Menus, below) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -355,6 +356,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 65 | SHAKE | ticks, pixels | the screen shakes that long, by that much; doesn't wait (Drawing, above) |
 | 66 | PRINT | string (word), column (`$FF`: centred), row, ink | pop the string's values; write it in the printed text's cells (Printed text, below) |
 | 67 | CLEARTXT | first, last | empty the printed text's rows from first to last |
+| 68 | MENU | actor, count, column, column 2, row, flags, start, cancel, dx, dy, a string (word) per option | pop the options shown (bit n: option n); a menu in printed text; the thread waits; push the option picked (Menus, below) |
 
 Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
 banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
@@ -759,6 +761,47 @@ The screen is drawn from the cells, after the actors, so text is always on top:
 centring, a value, a full row, text over a moving actor, clearing a row and then all rows,
 printing over text, the text box and a new scene. The editor's preview
 (`gc_studio::engine::printed`) is checked against the console's pixels.
+
+## Menus (phase 11, `engine/menu.s`)
+
+MENU's code is in the text bank, after `save.s`. Its stub (`op_menu`) reads the cursor actor
+operand, which needs `vm_actor` for `$self`, then calls `mn_show` there. The thread then
+waits in `TS_MENU`, and the scheduler calls `menu_tick` each tick (`ui_tick`). There is one
+menu at a time; its state is in RAM at `F0DF`.
+
+- **The options shown.** The compiler pushes a mask: the options without a condition, plus,
+  for each condition that holds, its option's bit. MENU pops it. The options shown take the
+  *slots* in order: down one column, or along two side by side, row by row (`MN_TWO`), with
+  lines one or two rows apart (`MN_STEP2`). Hidden options close up, and each keeps its
+  number: `mn_opt` is each slot's option. The cursor starts at the slot of option `start`,
+  or the first.
+- **Drawing.** The options are printed text (Printed text, above), written with `pt_write`
+  like PRINT: the cursor's cell, a space, then the text from column `mn_col`, or `mn_col2` for
+  the second column. The compiler puts the second column four cells after the widest option.
+  The cursor is a `>` in the cursor's cell. With `MN_SPRITE` it is an actor instead: its
+  hitbox is put at 6 x column + dx and 12 x row + dy, from the camera, where the compiler
+  works out dx and dy to centre the hitbox on the cell (5 across, 4 down).
+- **Input.** Up and Down move a line, and Left and Right move across two columns. With
+  `MN_WRAP`, going past the last line goes round to the same column's first, and back. A
+  picks; B picks `mn_cancel` unless it is `$FF`. A tap picks the slot under the touched cell:
+  the printed row holding the cell's middle, else its top, else its bottom, where the cell
+  (about 15 pixels across, `touch_x`) reaches the slot's cursor or text. With two columns,
+  the cell's middle picks the column. Touch rows are 16 pixels and printed rows 12, so with
+  lines one row apart some options can't be tapped; two rows apart, every one can.
+- **The pick.** It empties the menu's cells, clears `menu_open`, and puts the option in
+  `last_choice` (engine.choice) and on the stack. With no option shown, the menu picks `$FF`
+  at once.
+- **While it waits.** `menu_open` stops the player walking, firing and jumping, talking, taps
+  on the scene and attached buttons, as the text box does. Actors that move themselves keep
+  moving, so a title screen stays alive. A new scene, or the end of the menu's thread
+  (`end_owned`), clears `menu_open`.
+
+`engine.saved` (for a Continue option) compiles to HASSAVE with the save table, so it needs
+a saved variable. `crates/gc-studio/tests/cards.rs` plays menus under the open BIOS: moving
+and picking, wrap, the start, B's cancel, hidden options (a Continue shown once there's a
+save), two columns, taps (and a tap beside the text), an actor as the cursor, and buttons
+waiting while a menu is open. It also checks the compiler's errors, and that the editor's
+layout (`gc_studio::script::menu_place`) matches the screen.
 
 ## Milestone 1 (2026-11-30)
 

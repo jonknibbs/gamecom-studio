@@ -950,6 +950,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     g.player_sprite = p.player_sprite.clone();
     for s in &p.sprites {
         g.sprite_anims.insert(s.id.clone(), s.anims.iter().map(|a| a.name.clone()).collect());
+        g.sprite_boxes.insert(s.id.clone(), (s.hitbox.2, s.hitbox.3));
     }
     for s in &p.scenes {
         for a in &s.actors {

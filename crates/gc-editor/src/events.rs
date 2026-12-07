@@ -27,6 +27,7 @@ pub const KINDS: &[Kind] = &[
     k("text.number", "Ask for a number", "Text"),
     k("text.print", "Print text", "Text"),
     k("text.clear", "Clear text", "Text"),
+    k("menu", "Menu", "Text"),
     k("control.if", "If", "Control"),
     k("control.loop", "Repeat", "Control"),
     k("control.while", "Repeat while", "Control"),
@@ -138,6 +139,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "text.number" => json!({ "var": number, "prompt": "How many?", "min": 0, "max": 99 }),
         "text.print" => json!({ "text": "PRESS START", "row": 9 }),
         "text.clear" => json!({}),
+        "menu" => json!({ "options": [{ "text": "Start" }, { "text": "Options" }], "row": 7, "var": number }),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
             json!({ "scene": s, "x": 100, "y": 80, "transition": "none" })
@@ -275,6 +277,19 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             };
             let light = if e["ink"] == "light" { " in light ink" } else { "" };
             format!("Print {} at {at}{light}", quote(&named(e["text"].as_str().unwrap_or(""), scope), 24))
+        }
+        "menu" => {
+            let opts: Vec<String> = e["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|o| {
+                    let t = o.as_str().or(o["text"].as_str()).unwrap_or("");
+                    if o["if"].is_null() { t.to_owned() } else { format!("{t}?") }
+                })
+                .collect();
+            let into = if e["var"].is_string() { format!(" into {}", var("var")) } else { String::new() };
+            format!("Menu [{}]{into}", opts.join(" / "))
         }
         "text.clear" => {
             let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(gc_studio::engine::PT_ROWS as i64 - 1));

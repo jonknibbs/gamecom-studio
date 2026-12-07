@@ -95,7 +95,10 @@ OP_SHAKE = 65                   ; ticks, pixels: shake the screen (doesn't wait)
 OP_PRINT = 66                   ; string, column ($FF: centred), row, ink (0 dark, 1 light):
                                 ; print it on the screen, over the picture (text.s)
 OP_CLEARTXT = 67                ; first row, last row: clear the printed text there
-VM_OP_COUNT = 68
+OP_MENU = 68                    ; actor, count, column, column 2, row, flags (MN_*), start,
+                                ; cancel ($FF: none), dx, dy, a string (word) per option: pop
+                                ; the options shown (bit n: option n); push the option picked
+VM_OP_COUNT = 69
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -228,6 +231,8 @@ ui_tick:
         jmp z, pw_tick
         cmp r0, #TS_NUMBER
         jmp z, tx_number_tick
+        cmp r0, #TS_MENU
+        jmp z, tx_menu_tick
         cmp r0, #TS_ANIM
         br z, .anim
         cmp r0, #TS_SIGNAL
@@ -309,7 +314,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
-        .dw op_print, op_cleartxt
+        .dw op_print, op_cleartxt, op_menu
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:

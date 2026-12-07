@@ -128,7 +128,7 @@ fn the_compiler_checks_choices_and_positions() {
     assert!(e.contains("top or bottom"), "{e}");
 }
 
-/// The text bank (engine/text.s, with save.s) runs at 6000 in place of bank $21, so the engine
+/// The text bank (engine/text.s, with save.s and menu.s) runs at 6000 in place of bank $21, so the engine
 /// reaches it only through the tx_ and op_ routines before tx_end, which must sit below
 /// $6000, and it may only call engine routines, or read engine tables, below $6000 too: those
 /// it uses, and all they call, are grouped before text_deps_end. Every call or jump out of
@@ -157,7 +157,7 @@ fn the_text_bank_reaches_only_what_stays_mapped() {
         let (bank, addr) = at(irq);
         assert!(bank != text_bank && addr < 0x6000, "{irq} at {bank}:{addr:04X}: the BIOS stubs map only MMU2, and MMU3 may hold the text bank");
     }
-    let files: Vec<&str> = ["text.s", "save.s"].iter().map(|f| gc_studio::engine::SOURCES.iter().find(|(n, _)| n == f).unwrap().1).collect();
+    let files: Vec<&str> = ["text.s", "save.s", "menu.s"].iter().map(|f| gc_studio::engine::SOURCES.iter().find(|(n, _)| n == f).unwrap().1).collect();
     let own: Vec<&str> = files
         .iter()
         .flat_map(|src| src.lines())

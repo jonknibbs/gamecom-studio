@@ -508,6 +508,215 @@ impl Cx<'_> {
         }
     }
 
+    /// The Menu event: its options (each with an optional condition), where it goes, how
+    /// the cursor moves and looks, and where the pick goes.
+    fn menu_form(&mut self, ui: &mut Ui, e: &Value, id: &str) {
+        use gc_studio::engine::{PT_COLS, PT_ROWS};
+        let max = gc_studio::script::MENU_MAX;
+        let opts: Vec<Value> = e["options"].as_array().cloned().unwrap_or_default();
+        let n = opts.len();
+        let text_of = |o: &Value| o.as_str().or(o["text"].as_str()).unwrap_or("").to_owned();
+        for (i, o) in opts.iter().enumerate() {
+            let key = format!("{id}:mopt{i}");
+            let shown = text_of(o);
+            let l = ui.label(format!("Option {}", i + 1)).id;
+            ui.horizontal(|ui| {
+                let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).char_limit(PT_COLS - 2).desired_width(200.0));
+                r.labelled_by(l);
+                if let Some(t) = changed.filter(|t| !t.trim().is_empty()) {
+                    self.set(id, &format!("mopt{i}"), |e| {
+                        let o = &mut e["options"][i];
+                        if o.is_string() {
+                            *o = json!({ "text": t });
+                        } else {
+                            o["text"] = t.into();
+                        }
+                    });
+                }
+                if n > 2 && ui.small_button("Remove").on_hover_text(format!("Remove option {}", i + 1)).clicked() {
+                    self.set(id, "options", |e| {
+                        e["options"].as_array_mut().unwrap().remove(i);
+                        for k in ["cancel", "start"] {
+                            if e[k].as_i64().is_some_and(|c| c as usize >= n - 1) {
+                                e.as_object_mut().unwrap().remove(k);
+                            }
+                        }
+                    });
+                }
+            });
+            // Its condition: shown only when it holds.
+            let key = format!("{id}:mif{i}");
+            let shown = if o["if"].is_null() { String::new() } else { expr::print(&o["if"], self.scope) };
+            ui.horizontal(|ui| {
+                let l = ui.label("    only if").id;
+                let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).hint_text("always").desired_width(180.0));
+                r.labelled_by(l);
+                if let Some(t) = changed {
+                    if t.trim().is_empty() {
+                        self.set(id, &format!("mif{i}"), |e| {
+                            if let Some(o) = e["options"][i].as_object_mut() {
+                                o.remove("if");
+                            }
+                        });
+                    } else if let Ok(v) = expr::parse(&t, self.scope) {
+                        self.set(id, &format!("mif{i}"), |e| {
+                            let o = &mut e["options"][i];
+                            if o.is_string() {
+                                *o = json!({ "text": o.as_str().unwrap_or("") });
+                            }
+                            o["if"] = v;
+                        });
+                    }
+                }
+            });
+            if let Some(t) = self.su.edits.get(&key).cloned()
+                && !t.trim().is_empty()
+                && let Err(m) = expr::parse(&t, self.scope)
+            {
+                ui.colored_label(ui.visuals().error_fg_color, m);
+            }
+        }
+        if n < max && ui.small_button("+ Option").on_hover_text(format!("Up to {max} options")).clicked() {
+            self.set(id, "options", |e| e["options"].as_array_mut().unwrap().push(json!({ "text": format!("Option {}", n + 1) })));
+        }
+        ui.weak("\"only if\" hides an option unless it holds as the menu opens, like engine.saved for Continue; the others close up. Each keeps its number.");
+
+        // Where.
+        let column = e["column"].as_u64().map(|c| c as usize);
+        let two = e["columns"].as_i64() == Some(2);
+        let step = e["spacing"].as_i64().unwrap_or(1) as usize;
+        ui.horizontal(|ui| {
+            let mut row = e["row"].as_i64().unwrap_or(0);
+            let l = ui.label("Row").id;
+            if ui.add(DragValue::new(&mut row).range(0..=PT_ROWS as i64 - 1)).labelled_by(l).on_hover_text("The first option's row: 0 is the top of the screen, 12 the bottom").changed() {
+                self.set(id, "row", |e| e["row"] = row.into());
+            }
+            let mut centred = column.is_none();
+            if ui.checkbox(&mut centred, "Centred").changed() {
+                self.set(id, "column", |e| {
+                    if centred {
+                        e.as_object_mut().unwrap().remove("column");
+                    } else {
+                        e["column"] = 0.into();
+                    }
+                });
+            }
+            if let Some(c) = column {
+                let mut c = c as i64;
+                let l = ui.label("Column").id;
+                if ui.add(DragValue::new(&mut c).range(0..=PT_COLS as i64 - 1)).labelled_by(l).on_hover_text("The cursor's column; the option's text starts two to its right").changed() {
+                    self.set(id, "column", |e| e["column"] = c.into());
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            let mut t = two;
+            if ui.checkbox(&mut t, "Two columns").on_hover_text("Two options a row, side by side: Left and Right move across").changed() {
+                self.set(id, "columns", |e| {
+                    if t {
+                        e["columns"] = 2.into();
+                    } else {
+                        e.as_object_mut().unwrap().remove("columns");
+                    }
+                });
+            }
+            let mut apart = step == 2;
+            if ui.checkbox(&mut apart, "Two rows apart").on_hover_text("A blank row between the options: then a tap can reach every one").changed() {
+                self.set(id, "spacing", |e| {
+                    if apart {
+                        e["spacing"] = 2.into();
+                    } else {
+                        e.as_object_mut().unwrap().remove("spacing");
+                    }
+                });
+            }
+            let mut wrap = e["wrap"].as_bool().unwrap_or(false);
+            if ui.checkbox(&mut wrap, "Wraps round").on_hover_text("Down from the last option goes to the first, and Up from the first to the last").changed() {
+                self.set(id, "wrap", |e| {
+                    if wrap {
+                        e["wrap"] = true.into();
+                    } else {
+                        e.as_object_mut().unwrap().remove("wrap");
+                    }
+                });
+            }
+        });
+        let texts: Vec<String> = opts.iter().map(text_of).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        if let Err(m) = gc_studio::script::menu_place(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, two, step) {
+            ui.colored_label(ui.visuals().error_fg_color, m);
+        }
+        if step == 1 && n > 2 {
+            ui.weak("With the options a row apart, a tap can't reach some of them (touch rows are 16 pixels, printed rows 12): tick Two rows apart for a game played by touch.");
+        }
+
+        // The cursor, the start, B and the ink.
+        let names: Vec<String> = (0..n).map(|i| format!("{} ({})", i, texts[i])).collect();
+        let pick = |me: &mut Self, ui: &mut Ui, key: &'static str, label: &str, none: Option<&str>| {
+            let cur = e[key].as_i64();
+            let shown = match cur {
+                None => none.unwrap_or(&names[0]).to_owned(),
+                Some(c) => names.get(c as usize).cloned().unwrap_or_default(),
+            };
+            let l = ui.label(label).id;
+            ComboBox::from_id_salt(key)
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if let Some(none) = none
+                        && ui.selectable_label(cur.is_none(), none).clicked()
+                    {
+                        me.set(id, key, |e| {
+                            e.as_object_mut().unwrap().remove(key);
+                        });
+                    }
+                    for (c, name) in names.iter().enumerate() {
+                        if ui.selectable_label(cur == Some(c as i64) || (none.is_none() && cur.is_none() && c == 0), name).clicked() {
+                            me.set(id, key, |e| e[key] = c.into());
+                        }
+                    }
+                })
+                .response
+                .labelled_by(l);
+        };
+        pick(self, ui, "start", "The cursor starts on", None);
+        pick(self, ui, "cancel", "B button", Some("does nothing"));
+        let mut shown = e.clone();
+        if shown["ink"].is_null() {
+            shown["ink"] = "dark".into();
+        }
+        self.choose(ui, &shown, id, "ink", "Ink", &[("dark", "Dark"), ("light", "Light (for a dark background)")]);
+        let l = ui.label("Cursor").id;
+        let cur = e["cursor"].as_str().map(str::to_owned);
+        let actors = self.scope.actors.clone();
+        let shown = match &cur {
+            None => "> (a glyph)".to_owned(),
+            Some(a) => actors.iter().find(|x| x.1 == *a).map_or_else(|| format!("?{a}"), |x| format!("actor {}", x.2)),
+        };
+        ComboBox::from_id_salt("cursor")
+            .width(180.0)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(cur.is_none(), "> (a glyph)").clicked() {
+                    self.set(id, "cursor", |e| {
+                        e.as_object_mut().unwrap().remove("cursor");
+                    });
+                }
+                for (_, aid, name) in &actors {
+                    if ui.selectable_label(cur.as_deref() == Some(aid.as_str()), format!("actor {name}")).clicked() {
+                        let a = aid.clone();
+                        self.set(id, "cursor", |e| e["cursor"] = a.into());
+                    }
+                }
+            })
+            .response
+            .labelled_by(l);
+        if cur.is_some() {
+            ui.weak("The actor moves beside the option the cursor is on, its hitbox centred on the cursor's cell, playing its animation.");
+        }
+        self.var(ui, e, id, "var", "The option picked goes in (0 for the first, 1 for the second, and so on)", false);
+        ui.weak("The script waits until A or a tap picks an option, or B cancels. The pick is in engine.choice too: follow the menu with If engine.choice == 0, and so on. The menu's text goes once it's picked.");
+    }
+
     /// A text box's text, checked against the box as the build checks it.
     fn check_text(ui: &mut Ui, text: &str, lines: usize, what: &str) {
         if let Err(m) = gc_studio::script::layout(text, lines) {
@@ -833,6 +1042,7 @@ impl Cx<'_> {
                 });
                 ui.weak("Removes the printed text on these rows (0 to 12 is all of it). A new scene clears it all by itself.");
             }
+            "menu" => self.menu_form(ui, e, id),
             "text.choice" => {
                 self.text(ui, e, id, "prompt", "Question", true, |t| t.into());
                 let n = e["options"].as_array().map_or(2, Vec::len).clamp(2, 4);

@@ -316,6 +316,7 @@ wait_vblank:
 check_keys:
         mov r0, lock
         or r0, text_open
+        or r0, menu_open
         cmp r0, #0
         br nz, .out
         push r6
@@ -410,14 +411,23 @@ pw_tick:
         farcall sv_pw_tick
         ret
 
-; Printed text (text.s): PRINT and CLEARTXT change the cells, then both pages are drawn
-; again in full, which draws the text (print_draw, after every frame's actors).
+; Printed text (text.s): PRINT and CLEARTXT change the cells and wipe the rows that changed;
+; the renderer draws the text (print_draw, after every frame's actors).
 op_print:
         farcall print_put
         jmp vm_next
 op_cleartxt:
         farcall print_clear
         jmp vm_next
+; MENU: its cursor actor here (rr10), then the rest in the text bank; the thread waits.
+op_menu:
+        call vm_actor
+        farcall mn_show
+        mov r0, #TS_MENU
+        jmp text_wait
+tx_menu_tick:
+        farcall menu_tick
+        ret
 tx_print_draw:
         mov r4, pt_used
         cmp r4, #0
@@ -721,6 +731,7 @@ scene_start:
         mov pt_live+1, r4
         mov lock, r4
         mov text_open, r4
+        mov menu_open, r4
         mov shake_t, r4
         call redraw_all         ; no page shows this scene yet
         mov r0, (rr2)+          ; the far pointer
@@ -1016,6 +1027,7 @@ check_talk:
         ret
 .on:    mov r1, lock
         or r1, text_open
+        or r1, menu_open
         cmp r1, #0
         jmp nz, .no
         bbs r0, #5, .b          ; F_GRAVITY
@@ -1073,6 +1085,7 @@ check_tap:
         bbc r0, #PAD2_TAP, .no
         mov r0, lock
         or r0, text_open
+        or r0, menu_open
         cmp r0, #0
         br nz, .no
         movw rr12, scene_touch
@@ -1121,6 +1134,7 @@ move_player:
         call fire
 .top:   mov r4, lock
         or r4, text_open
+        or r4, menu_open
         cmp r4, #0
         br nz, .idle
         mov r4, pad
@@ -1184,6 +1198,7 @@ fire:   mov r4, shot_wait
         br nz, .no
 .ready: mov r4, lock
         or r4, text_open
+        or r4, menu_open
         cmp r4, #0
         br nz, .no
         mov r4, pad
@@ -1617,7 +1632,12 @@ end_owned:
         popw rr8
         pop r7
         pop r2
-.end:   clr r4
+.end:   mov r4, T_STATE(rr8)    ; a menu: the player goes on
+        cmp r4, #TS_MENU
+        br nz, .free
+        clr r4
+        mov menu_open, r4
+.free:  clr r4
         mov T_STATE(rr8), r4
         mov r4, lock
         dec r4

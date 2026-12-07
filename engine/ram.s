@@ -137,6 +137,7 @@ TS_PASSWORD = 7                 ; the password entry screen is open (save.s, pw_
 TS_NUMBER = 8                   ; a number entry is open (text.s, number_tick)
 TS_ANIM = 9                     ; until actor T_ARG's animation T_WAIT ends (vm.s, anim_over)
 TS_SIGNAL = 10                  ; until actor T_ARG's animation sends signal T_WAIT
+TS_MENU = 11                    ; a menu is open: the D-pad, A, B or a tap (text.s, menu_tick)
 MAX_VARS = 256
 MAX_FLAGS = 1024
 PW_CHARS = 20                   ; the longest password (password.rs, MAX_CHARS)
@@ -309,3 +310,29 @@ pt_live:    .ds 2               ; the rows holding text (bit n: row n)
 pt_used:    .ds 1               ; not 0 once anything is printed (until all is cleared, or a new
                                 ; scene): without it, nothing marks or draws rows
 pt_end:
+
+; The open menu (text.s, MENU): its options are printed text. A slot is a place an option
+; shown is in, in order: down one column, or along two side by side, row by row.
+MENU_MAX = 8
+MN_TWO = 1                      ; mn_flags: two columns
+MN_WRAP = 2                     ; the cursor wraps round from the last to the first
+MN_LIGHT = 4                    ; light ink
+MN_SPRITE = 8                   ; the cursor is an actor (mn_aptr), not '>'
+MN_STEP2 = 16                   ; the options are two rows apart
+menu_open:  .ds 1               ; not 0 while a menu waits: the player and the buttons stop
+mn_cnt:     .ds 1               ; MENU's operands: the options
+mn_col:     .ds 1               ; the cursor's column (the text is two to its right)
+mn_col2:    .ds 1               ; the second column's
+mn_row:     .ds 1               ; the first slot's row
+mn_flags:   .ds 1
+mn_cancel:  .ds 1               ; the option B picks ($FF: none)
+mn_dx:      .ds 1               ; the cursor actor's hitbox from the cursor's cell (signed)
+mn_dy:      .ds 1
+mn_aptr:    .ds 2               ; the cursor actor
+mn_mask:    .ds 1               ; the options shown (bit n: option n), shifted as they're read
+mn_i:       .ds 1               ; the option being read
+mn_n:       .ds 1               ; the slots
+mn_sel:     .ds 1               ; the slot the cursor is at
+mn_opt:     .ds MENU_MAX        ; each slot's option
+mn_w:       .ds MENU_MAX        ; each slot's text length
+mn_end:

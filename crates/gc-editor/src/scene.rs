@@ -454,20 +454,53 @@ fn canvas(
     if let Some(b) = st.preview {
         painter.rect_stroke(rect(b), 0.0, white, StrokeKind::Inside);
     }
-    // Printed text, over everything, where the console prints it (screen cells, so from the
-    // scene's top left corner in a scene that scrolls).
+    // Printed text and menus, over everything, where the console prints them (screen cells,
+    // so from the scene's top left corner in a scene that scrolls). A menu shows every option
+    // (one hidden by its condition closes up in the game) and the cursor at its start.
+    let mut lines: Vec<(String, Option<usize>, i64, bool)> = vec![];
+    let mut cursors: Vec<(String, i64, i64)> = vec![];
     for e in printed(scene) {
-        let column = e["column"].as_u64().map(|c| c as usize);
-        let Ok((col, pens)) = gc_studio::engine::printed(e["text"].as_str().unwrap_or(""), column) else { continue };
         let light = e["ink"] == "light";
+        if e["type"] == "text.print" {
+            lines.push((e["text"].as_str().unwrap_or("").to_owned(), e["column"].as_u64().map(|c| c as usize), e["row"].as_i64().unwrap_or(0), light));
+            continue;
+        }
+        let Some((m, texts)) = menu_layout(e) else { continue };
+        let start = e["start"].as_u64().unwrap_or(0) as usize;
+        let actor = e["cursor"].as_str().filter(|a| scene["actors"].get(*a).is_some());
+        for (k, t) in texts.iter().enumerate() {
+            let (c, r) = m.slot(k);
+            let mark = if k == start && actor.is_none() { ">" } else { " " };
+            lines.push((format!("{mark} {t}"), Some(c), r as i64, light));
+        }
+        if let Some(a) = actor {
+            let (c, r) = m.slot(start.min(texts.len() - 1));
+            cursors.push((a.to_owned(), (c * gc_studio::engine::PT_COL_W) as i64, (r * gc_studio::engine::PT_ROW_H) as i64));
+        }
+    }
+    for (text, column, row, light) in lines {
+        let Ok((col, pens)) = gc_studio::engine::printed(&text, column) else { continue };
         let ink = if light { crate::images::shade(0) } else { crate::images::shade(3) };
-        let key = format!("printed:{}:{light}", e["text"]);
+        let key = format!("printed:{text:?}:{light}");
         let tex = images.texture(ui.ctx(), &key, crate::images::hash_pens(&pens), || {
             let px = pens.px.iter().map(|&v| if v == 0 { Color32::TRANSPARENT } else { ink }).collect();
             egui::ColorImage::new([pens.w, pens.h], px)
         });
-        let (x, y) = ((col * gc_studio::engine::PT_COL_W) as i64, e["row"].as_i64().unwrap_or(0) * gc_studio::engine::PT_ROW_H as i64);
+        let (x, y) = ((col * gc_studio::engine::PT_COL_W) as i64, row * gc_studio::engine::PT_ROW_H as i64);
         painter.image(tex.id(), rect((x, y, pens.w as i64, pens.h as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    // A cursor actor: its hitbox's middle on the cursor's cell (5 across, 4 down), as the
+    // compiler places it; drawn faint, as where it goes while the menu waits.
+    for (a, x, y) in cursors {
+        let sprite = scene["actors"][&a]["sprite"].as_str().unwrap_or("");
+        let Some(s) = sprites.iter().find(|s| s["id"] == sprite) else { continue };
+        let hb = &s["hitbox"];
+        let (hx, hy, hw, hh) = (hb["x"].as_i64().unwrap_or(0), hb["y"].as_i64().unwrap_or(0), hb["w"].as_i64().unwrap_or(0), hb["h"].as_i64().unwrap_or(0));
+        let (ox, oy) = (x + 5 - hw / 2 - hx, y + 4 - hh / 2 - hy);
+        let (b, tex) = place(ui, p, images, sprites, sprite, ox, oy, "down", scene["actors"][&a]["animation"].as_str());
+        if let Some(t) = tex {
+            painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(170));
+        }
     }
 
     // The pointer, in scene pixels.
@@ -1145,12 +1178,12 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
     None
 }
 
-/// The scene's Print text events, in its scripts and its actors' scripts, the events inside
-/// others included, in order: what the canvas shows over the scene.
+/// The scene's Print text and Menu events, in its scripts and its actors' scripts, the events
+/// inside others included, in order: what the canvas shows over the scene.
 pub fn printed(scene: &Value) -> Vec<&Value> {
     fn walk<'a>(list: &'a Value, out: &mut Vec<&'a Value>) {
         for e in list.as_array().into_iter().flatten() {
-            if e["type"] == "text.print" {
+            if e["type"] == "text.print" || e["type"] == "menu" {
                 out.push(e);
             }
             for b in crate::events::bodies(e["type"].as_str().unwrap_or("")) {
@@ -1168,4 +1201,17 @@ pub fn printed(scene: &Value) -> Vec<&Value> {
         }
     }
     out
+}
+
+/// A menu event's layout and its options' texts, as the compiler places them; None if it
+/// doesn't fit (the event's form says why).
+pub fn menu_layout(e: &Value) -> Option<(gc_studio::script::MenuLayout, Vec<String>)> {
+    let texts: Vec<String> = e["options"].as_array()?.iter().map(|o| o.as_str().or(o["text"].as_str()).unwrap_or("").to_owned()).collect();
+    if texts.len() < 2 {
+        return None;
+    }
+    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let column = e["column"].as_u64().map(|c| c as usize);
+    let m = gc_studio::script::menu_place(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, e["columns"].as_i64() == Some(2), e["spacing"].as_i64().unwrap_or(1) as usize).ok()?;
+    Some((m, texts))
 }

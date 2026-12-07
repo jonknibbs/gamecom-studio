@@ -1010,3 +1010,60 @@ fn text_is_printed_and_cleared_and_the_scene_shows_it() {
         panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
     }
 }
+
+#[test]
+fn a_menu_is_made_and_shown_on_the_scene() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h, 146.0, 60.0);
+    // "> Start" centred on row 7: the widest is "Options", 7, so the menu is 9 wide from
+    // column 12: pixels 72-125, rows 84-91.
+    let strip = (72.0, 84.0, 42.0, 8.0);
+    let before = dark_on_canvas(&mut h, strip);
+    let n = talk_script(&h).len();
+    h.get_all_by_label("+ Event").last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label("+ Event").last().unwrap().click();
+    h.run();
+    h.get_all_by_label("Text").last().unwrap().click();
+    h.run();
+    h.get_by_label("Menu").click();
+    h.run();
+    let id = talk_script(&h)[n]["id"].clone();
+    assert_eq!(
+        talk_script(&h)[n],
+        json!({ "id": id, "type": "menu", "options": [{ "text": "Start" }, { "text": "Options" }], "row": 7, "var": "v_answer" })
+    );
+    assert!(h.query_by_label("Menu [Start / Options] into answer").is_some(), "the summary");
+    let after = dark_on_canvas(&mut h, strip);
+    assert!(after > before + 40, "the canvas shows the menu where it goes: {before} dark pixels, then {after}");
+    shot(&mut h, "19-menu");
+
+    // A third option, only once the old man is met; two columns, two rows apart, wrapping,
+    // B picking Options.
+    press_label(&mut h, "+ Option");
+    assert_eq!(talk_script(&h)[n]["options"][2], json!({ "text": "Option 3" }));
+    assert!(h.query_by_label("Menu [Start / Options / Option 3] into answer").is_some());
+    h.get_all_by_label("    only if").nth(2).unwrap().scroll_to_me();
+    h.run_steps(10);
+    h.get_all_by_label("    only if").nth(2).unwrap().focus();
+    h.run_steps(10);
+    h.get_all_by_label("    only if").nth(2).unwrap().type_text("met_old_man");
+    h.run_steps(10);
+    assert_eq!(talk_script(&h)[n]["options"][2], json!({ "text": "Option 3", "if": { "var": "v_met" } }));
+    assert!(h.query_by_label_contains("Option 3?]").is_some(), "the summary marks it");
+    for label in ["Two columns", "Two rows apart", "Wraps round"] {
+        press_label(&mut h, label);
+    }
+    press_label(&mut h, "B button");
+    press_label(&mut h, "1 (Options)");
+    let m = &talk_script(&h)[n];
+    assert_eq!((m["columns"].clone(), m["spacing"].clone(), m["wrap"].clone(), m["cancel"].clone()), (json!(2), json!(2), json!(true), json!(1)));
+    shot(&mut h, "20-menu-two-columns");
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    if let Err(f) = gc_studio::build(&files) {
+        panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
+    }
+}

@@ -22,6 +22,7 @@ mo_move_platform:
         clr r3
         mov r4, lock
         or r4, text_open
+        or r4, menu_open
         cmp r4, #0
         br nz, .in
         mov r2, pad

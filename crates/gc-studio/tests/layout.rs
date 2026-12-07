@@ -89,6 +89,12 @@ fn the_compilers_copies_match_the_engine() {
         ("PT_COLS", engine::PT_COLS as i64),
         ("PT_ROWS", engine::PT_ROWS as i64),
         ("PT_ROW_H", engine::PT_ROW_H as i64),
+        ("MENU_MAX", gc_studio::script::MENU_MAX as i64),
+        ("MN_TWO", 1),
+        ("MN_WRAP", 2),
+        ("MN_LIGHT", 4),
+        ("MN_SPRITE", 8),
+        ("MN_STEP2", 16),
         ("AF_MIRROR", gc_studio::AF_MIRROR as i64),
         ("AF_ONCE", gc_studio::AF_ONCE as i64),
         ("AF_HOLD", gc_studio::AF_HOLD as i64),
@@ -143,7 +149,7 @@ fn the_engine_stays_inside_its_budget() {
     println!("engine: {size} of {ENGINE_BUDGET} bytes budgeted, {} of {} in all", size, gc_studio::CODE_LIMIT);
 }
 
-/// Bytes of the text bank (engine/text.s with save.s, run at $6000 through MMU3) the engine's
+/// Bytes of the text bank (engine/text.s with save.s and menu.s, run at $6000 through MMU3) the engine's
 /// code may take. The game's save and password tables follow it in the bank, so this budget
 /// plus the largest tables the compiler allows must fit the bank's 8 KiB.
 const TEXT_BANK_BUDGET: i64 = 5_376;

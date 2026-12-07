@@ -66,6 +66,8 @@ pub struct Gen<'a> {
     pub sprite_anims: HashMap<String, Vec<String>>,
     pub actor_sprites: HashMap<String, String>,
     pub player_sprite: String,
+    /// Each sprite's hitbox width and height (a menu's cursor actor is centred by it).
+    pub sprite_boxes: HashMap<String, (i32, i32)>,
     /// The engine's sprite numbers of the sprites `actor.launch` launches.
     pub launch_sprites: HashMap<String, usize>,
     /// Scripts compiled inside others (`input.attach`'s): each a thread entry of its own,
@@ -102,6 +104,7 @@ impl<'a> Gen<'a> {
             sprite_anims: HashMap::new(),
             actor_sprites: HashMap::new(),
             player_sprite: String::new(),
+            sprite_boxes: HashMap::new(),
             launch_sprites: HashMap::new(),
             inner: vec![],
         }
@@ -690,6 +693,7 @@ impl Sc<'_, '_, '_> {
                 }
                 self.store(&e.req("var")?)?;
             }
+            "menu" => self.menu(e)?,
             "text.number" => {
                 let min = e.req("min")?.int_in(-32768, 32767)?;
                 let max_n = e.req("max")?;
@@ -916,6 +920,97 @@ impl Sc<'_, '_, '_> {
         })
     }
 
+    /// `menu`: the options shown (a mask: the unconditional ones, plus each condition that
+    /// holds), then MENU, then the pick into `var` (or dropped: it's in engine.choice too).
+    fn menu(&mut self, e: &N) -> Result<(), String> {
+        let opts = e.req("options")?.arr()?;
+        if !(2..=MENU_MAX).contains(&opts.len()) {
+            return Err(e.err(format!("a menu has 2 to {MENU_MAX} options")));
+        }
+        let mut texts = vec![];
+        let mut conds = vec![];
+        for o in &opts {
+            let (t, c) = match o.str() {
+                Ok(_) => (o.clone(), None),
+                Err(_) => (o.req("text")?, o.get("if")),
+            };
+            let s = t.str()?;
+            if s.is_empty() || s.contains('{') || s.contains('\n') {
+                return Err(t.err("an option is one line of text, without values"));
+            }
+            layout_width(s, 1, usize::MAX).map_err(|m| t.err(m))?;
+            texts.push((t, s));
+            conds.push(c);
+        }
+        let layout = menu_layout(e, &texts.iter().map(|(_, s)| *s).collect::<Vec<_>>())?;
+        let n = opts.len() as i64;
+        let start = e.opt_int_in("start", 0, n - 1)?.unwrap_or(0);
+        let cancel = e.opt_int_in("cancel", 0, n - 1)?;
+        let mut flags = 0;
+        if layout.two {
+            flags |= 1;
+        }
+        if e.opt_bool("wrap", false)? {
+            flags |= 2;
+        }
+        match e.opt_str("ink")? {
+            None | Some("dark") => {}
+            Some("light") => flags |= 4,
+            Some(other) => return Err(e.err(format!("ink \"{other}\" is dark or light"))),
+        }
+        if layout.step == 2 {
+            flags |= 16;
+        }
+        let (actor, dx, dy) = match e.get("cursor") {
+            None => ("0", 0, 0),
+            Some(c) => {
+                flags |= 8;
+                let a = self.actor(&c)?;
+                // The hitbox's middle on the cursor's cell: 5 across (the '>' glyph's middle
+                // and the space after it), 4 down (the letters' middle).
+                let (w, h) = self.sprite_of(&c)?.and_then(|s| self.g.sprite_boxes.get(&s).copied()).unwrap_or((0, 0));
+                (a, 5 - w / 2, 4 - h / 2)
+            }
+        };
+        // The options shown: those without a condition, and each whose condition holds.
+        let fixed: i32 = conds.iter().enumerate().filter(|(_, c)| c.is_none()).map(|(i, _)| 1 << i).sum();
+        self.push_const(fixed);
+        for (i, c) in conds.iter().enumerate() {
+            if let Some(c) = c {
+                let skip = self.g.label();
+                self.cond(c)?;
+                self.op("JZ", -1);
+                self.w(&skip);
+                self.push_const(1 << i);
+                self.alu("ADD");
+                self.place(&skip);
+            }
+        }
+        let mut labels = vec![];
+        for (t, s) in &texts {
+            labels.push(self.text_in(t, s, &[], 1, usize::MAX)?.0);
+        }
+        self.op("MENU", 0);
+        self.b(actor);
+        self.b(n.to_string());
+        self.b(layout.column.to_string());
+        self.b(layout.column2.to_string());
+        self.b(layout.row.to_string());
+        self.b(flags.to_string());
+        self.b(start.to_string());
+        self.b(cancel.map_or("$FF".into(), |c| c.to_string()));
+        self.b(((dx.clamp(-128, 127)) as u8).to_string());
+        self.b(((dy.clamp(-128, 127)) as u8).to_string());
+        for l in labels {
+            self.w(l);
+        }
+        match e.get("var") {
+            Some(v) => self.store(&v)?,
+            None => self.op("DROP", -1),
+        }
+        Ok(())
+    }
+
     fn push_const(&mut self, v: i32) {
         let v = wrap16(v as i64);
         if (0..=255).contains(&v) {
@@ -1093,6 +1188,15 @@ impl Sc<'_, '_, '_> {
             return Err(c.err(format!("\"{id}\" is not a constant or a scene")));
         }
         if let Some(v) = e.get("engine") {
+            if v.str()? == "saved" {
+                // 1 if there's a save: HASSAVE, which needs the save table.
+                if !self.g.saves {
+                    return Err(v.err("engine.saved: no variable is saved, so there is never a save (tick \"saved\" on the ones a save keeps)"));
+                }
+                self.op("HASSAVE", 1);
+                self.w("g_save");
+                return Ok(());
+            }
             let n = match v.str()? {
                 "touch_col" => "ENGINE_TOUCH_COL",
                 "touch_row" => "ENGINE_TOUCH_ROW",
@@ -1215,6 +1319,65 @@ const VALUE_WIDTH: usize = 6;
 /// final 0) and the ids of the values in order.
 pub fn layout(s: &str, max_lines: usize) -> Result<(Vec<u8>, Vec<String>), String> {
     layout_width(s, max_lines, TEXT_COLS)
+}
+
+/// The most options a menu has (engine/ram.s, MENU_MAX).
+pub const MENU_MAX: usize = 8;
+
+/// Where a menu's options go, in printed text's cells: the cursor's column (the option's text
+/// is two to its right), the second column's when there are two, the first row, and the rows
+/// from one line of options to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuLayout {
+    pub column: usize,
+    pub column2: usize,
+    pub row: usize,
+    pub two: bool,
+    pub step: usize,
+}
+
+impl MenuLayout {
+    /// The cursor's column and the row of slot `k` (the k-th option shown).
+    pub fn slot(&self, k: usize) -> (usize, usize) {
+        if self.two {
+            (if k % 2 == 1 { self.column2 } else { self.column }, self.row + k / 2 * self.step)
+        } else {
+            (self.column, self.row + k * self.step)
+        }
+    }
+}
+
+/// Place a menu of these options: from `column` (None: centred), on `row`, in one column or
+/// `two`, lines `step` rows apart (1 or 2). The second column's cursor is two cells after the
+/// widest option. The error says what doesn't fit.
+pub fn menu_place(texts: &[&str], column: Option<usize>, row: usize, two: bool, step: usize) -> Result<MenuLayout, String> {
+    let widest = texts.iter().map(|t| t.len()).max().unwrap_or(0);
+    let width = if two { 2 * widest + 6 } else { widest + 2 };
+    if width > PT_COLS {
+        return Err(format!("the menu is {width} columns wide (a cursor, a space and the widest option{}); {PT_COLS} fit", if two { ", twice, and two spaces" } else { "" }));
+    }
+    let column = column.unwrap_or((PT_COLS - width) / 2);
+    if column + width > PT_COLS {
+        return Err(format!("the menu is {width} columns wide: from column {column} it goes past the right edge (column {})", PT_COLS - 1));
+    }
+    let lines = if two { texts.len().div_ceil(2) } else { texts.len() };
+    let last = row + (lines - 1) * step;
+    if last >= PT_ROWS {
+        return Err(format!("the menu's last option would be on row {last}: the bottom row is {}", PT_ROWS - 1));
+    }
+    Ok(MenuLayout { column, column2: column + widest + 4, row, two, step })
+}
+
+fn menu_layout(e: &N, texts: &[&str]) -> Result<MenuLayout, String> {
+    let row = e.req("row")?.int_in(0, PT_ROWS as i64 - 1)? as usize;
+    let column = match e.get("column") {
+        None => None,
+        Some(c) if c.str().is_ok_and(|s| s == "center") => None,
+        Some(c) => Some(c.int_in(0, PT_COLS as i64 - 1)? as usize),
+    };
+    let two = e.opt_int_in("columns", 1, 2)?.unwrap_or(1) == 2;
+    let step = e.opt_int_in("spacing", 1, 2)?.unwrap_or(1) as usize;
+    menu_place(texts, column, row, two, step).map_err(|m| e.err(m))
 }
 
 /// Whether `text.print` text fits: one line the font has, as wide as the cells from `column`

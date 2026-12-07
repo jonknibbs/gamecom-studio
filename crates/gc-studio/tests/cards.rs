@@ -257,3 +257,198 @@ fn the_editor_shows_printed_text_as_the_console_prints_it() {
         }
     }
 }
+
+// ---------------------------------------------------------------- menus
+
+use gc_core::button;
+
+/// A menu, then its pick and engine.choice into v_a and v_b, then v_done = 1.
+fn menu(fields: &str) -> String {
+    format!(
+        r#"{{ "id": "m1", "type": "menu", {fields}, "var": "v_a" }},
+           {{ "id": "c1", "type": "var.set", "var": "v_b", "value": {{ "engine": "choice" }} }},
+           {{ "id": "d1", "type": "var.set", "var": "v_done", "value": 1 }}"#
+    )
+}
+
+/// The menu's text, row by row: each (column, row, text) printed in dark ink on white.
+fn shows(r: &Run, cells: &[(usize, usize, &str)]) {
+    let (white, black) = shades(r);
+    for &(c, row, s) in cells {
+        printed(r, s, c, row, black, Some(white)).unwrap_or_else(|e| panic!("{s:?} at {c}, {row}: {e}"));
+    }
+}
+
+#[test]
+fn a_menu_is_printed_moved_through_and_picked() {
+    let b = compiled(&halves(&menu(r#""options": ["New game", "Continue", "Options"], "column": 10, "row": 3"#), false));
+    let mut r = Run::start(&b);
+    assert_eq!(r.var("v_done"), 0, "the script waits on the menu");
+    r.shot("menu");
+    shows(&r, &[(10, 3, ">"), (12, 3, "NEW GAME"), (12, 4, "CONTINUE"), (12, 5, "OPTIONS")]);
+    r.press(button::UP); // no wrap: stays
+    shows(&r, &[(10, 3, ">")]);
+    r.press(button::DOWN);
+    r.press(button::DOWN);
+    r.press(button::DOWN); // past the last: stays
+    shows(&r, &[(10, 3, " "), (10, 4, " "), (10, 5, ">")]);
+    r.press(button::A);
+    assert_eq!((r.var("v_a"), r.var("v_b"), r.var("v_done")), (2, 2, 1), "the pick, in the variable and engine.choice");
+    r.frames(2);
+    assert!(clean(&r, 30..80), "the menu's text is cleared once picked");
+}
+
+#[test]
+fn a_menu_wraps_cancels_and_starts_where_asked() {
+    let b = compiled(&halves(&menu(r#""options": ["One", "Two", "Three", "Four"], "row": 2, "start": 2, "wrap": true, "cancel": 3"#), false));
+    let mut r = Run::start(&b);
+    // Centred: "  THREE" is the widest, 7 wide, from (33 - 7) / 2 = 13.
+    shows(&r, &[(13, 4, ">"), (15, 2, "ONE"), (15, 5, "FOUR")]);
+    r.press(button::DOWN);
+    r.press(button::DOWN); // from the last, round to the first
+    shows(&r, &[(13, 2, ">")]);
+    r.press(button::UP); // and back
+    shows(&r, &[(13, 5, ">"), (13, 2, " ")]);
+    r.press(button::B);
+    assert_eq!((r.var("v_a"), r.var("v_done")), (3, 1), "B picks the cancel option");
+
+    // No cancel: B does nothing.
+    let b = compiled(&halves(&menu(r#""options": ["One", "Two"], "row": 2"#), false));
+    let mut r = Run::start(&b);
+    r.press(button::B);
+    assert_eq!(r.var("v_done"), 0);
+}
+
+#[test]
+fn hidden_options_close_up_and_keep_their_numbers() {
+    // Continue only with a save: none at first. Then a save, and the same menu shows it.
+    let mut f = halves(
+        &format!(
+            r#"{}, {{ "id": "s1", "type": "save.save" }}, {{ "id": "m2", "type": "menu", "options": [ "New game", {{ "text": "Continue", "if": {{ "engine": "saved" }} }}, "Options" ], "column": 2, "row": 6, "var": "v_c" }}"#,
+            menu(r#""options": [ "New game", { "text": "Continue", "if": { "engine": "saved" } }, { "text": "Secret", "if": { "op": "==", "args": [{ "var": "v_d" }, 5] } }, "Options" ], "column": 2, "row": 1"#)
+        ),
+        false,
+    );
+    let p = String::from_utf8(f.0["project.json"].clone()).unwrap().replace(r#""programId": "0000""#, r#""programId": "0042""#).replace(r#""kind": "number", "initial": -1 },
+    "v_e""#, r#""kind": "number", "initial": -1, "saved": true },
+    "v_e""#);
+    f.0.insert("project.json".into(), p.into_bytes());
+    let mut r = Run::start(&compiled(&f));
+    shows(&r, &[(2, 1, ">"), (4, 1, "NEW GAME"), (4, 2, "OPTIONS")]);
+    assert!(clean(&r, 36..40), "nothing on row 3");
+    r.press(button::DOWN);
+    r.press(button::A);
+    assert_eq!(r.var("v_a"), 3, "Options is still option 3");
+    r.frames(10);
+    shows(&r, &[(4, 6, "NEW GAME"), (4, 7, "CONTINUE"), (4, 8, "OPTIONS")]);
+    r.press(button::DOWN);
+    r.press(button::A);
+    assert_eq!(r.var("v_c"), 1, "Continue, once there's a save");
+    // engine.saved needs something saved.
+    let e = errors_of(&halves(&menu(r#""options": ["a", { "text": "b", "if": { "engine": "saved" } }], "row": 0"#), false));
+    assert!(e.contains("engine.saved: no variable is saved"), "{e}");
+}
+
+#[test]
+fn two_columns_move_across_and_down() {
+    // Two a row: A B / C D / E. The second column's cursor is 4 after the widest (5).
+    let b = compiled(&halves(&menu(r#""options": ["Alpha", "Bravo", "Cat", "Dog", "Eel"], "column": 1, "row": 2, "columns": 2"#), false));
+    let mut r = Run::start(&b);
+    shows(&r, &[(1, 2, ">"), (3, 2, "ALPHA"), (12, 2, "BRAVO"), (3, 3, "CAT"), (12, 3, "DOG"), (3, 4, "EEL")]);
+    r.press(button::RIGHT);
+    shows(&r, &[(1, 2, " "), (10, 2, ">")]);
+    r.press(button::RIGHT); // the edge
+    r.press(button::DOWN);
+    shows(&r, &[(10, 3, ">")]);
+    r.press(button::DOWN); // no option under Dog
+    shows(&r, &[(10, 3, ">")]);
+    r.press(button::LEFT);
+    r.press(button::DOWN);
+    shows(&r, &[(1, 4, ">")]);
+    r.press(button::A);
+    assert_eq!(r.var("v_a"), 4);
+}
+
+#[test]
+fn a_tap_picks_the_option_under_it() {
+    // Two rows apart, every option has a touch row of its own: rows 2, 4, 6 are screen rows
+    // 24-31, 48-55, 72-79, touch rows (16 pixels) 1, 3 and 4. The options reach from x 60
+    // (the cursor) to 96-102; touch columns are 200 / 13 pixels, column 5 from x 77.
+    for (touch, want) in [((5, 1), 0), ((6, 3), 1), ((5, 4), 2), ((7, 4), -1)] {
+        let b = compiled(&halves(&menu(r#""options": ["Red", "Green", "Blue"], "column": 10, "row": 2, "spacing": 2"#), false));
+        let mut r = Run::start(&b);
+        shows(&r, &[(12, 2, "RED"), (12, 4, "GREEN"), (12, 6, "BLUE")]);
+        r.tap(0, 9); // away from the options: nothing
+        assert_eq!(r.var("v_done"), 0);
+        r.tap(touch.0, touch.1);
+        let done = if want < 0 { 0 } else { 1 }; // right of the text: nothing
+        assert_eq!((r.var("v_a"), r.var("v_done")), (want, done), "a tap at {touch:?}");
+    }
+}
+
+#[test]
+fn an_actor_can_be_the_cursor() {
+    // The box actor (hitbox 8x4, its frame 8x8 from 4 above it) is centred on the cursor's
+    // cell: its hitbox at 6 x 3 + 1, 12 x row + 2, so its frame from x 19 and y 12 x row - 2.
+    let b = compiled(&halves(&menu(r#""options": ["Yes", "No"], "column": 3, "row": 4, "cursor": "a_box""#), true));
+    let mut r = Run::start(&b);
+    let (white, _) = shades(&r);
+    let boxed = |r: &Run, row: usize| {
+        let fb = r.sys.framebuffer();
+        (0..8).all(|y| (0..8).all(|x| fb[W * (12 * row - 2 + y) + 19 + x] != white))
+    };
+    r.frames(2);
+    assert!(boxed(&r, 4), "the actor at the first option");
+    r.press(button::DOWN);
+    r.frames(2);
+    assert!(boxed(&r, 5) && !boxed(&r, 4), "the actor moved to the second");
+    r.shot("menu-actor");
+    let (white, black) = shades(&r);
+    printed(&r, "YES", 5, 4, black, Some(white)).unwrap();
+    r.press(button::A);
+    assert_eq!(r.var("v_a"), 1);
+}
+
+#[test]
+fn the_compiler_checks_menus() {
+    let err = |fields: &str| errors_of(&halves(&menu(fields), false));
+    assert!(err(r#""options": ["One"], "row": 0"#).contains("a menu has 2 to 8 options"));
+    assert!(err(r#""options": ["Long option here", "Two"], "row": 0, "column": 20"#).contains("goes past the right edge"));
+    assert!(err(r#""options": ["A", "B", "C"], "row": 11, "spacing": 2"#).contains("the menu's last option would be on row 15"));
+    assert!(err(r#""options": ["A {$v_a}", "B"], "row": 0"#).contains("without values"));
+    assert!(err(r#""options": ["A", "B"], "row": 0, "cancel": 2"#).contains("cancel"));
+    assert!(err(r#""options": ["A", "B"], "row": 0, "ink": "grey""#).contains("ink \"grey\" is dark or light"));
+    assert_eq!(err(r#""options": ["A", "B", "C", "D", "E", "F", "G", "H"], "row": 5"#), "", "8 rows from 5 reach 12");
+}
+
+#[test]
+fn buttons_wait_while_a_menu_is_open() {
+    // B is attached to a script; the menu has no cancel. B does nothing until it's picked.
+    let b = compiled(&halves(
+        &format!(
+            r#"{{ "id": "k1", "type": "input.attach", "button": "b", "script": [ {{ "id": "k2", "type": "var.set", "var": "v_e", "value": 7 }} ] }}, {}"#,
+            menu(r#""options": ["One", "Two"], "row": 2"#)
+        ),
+        false,
+    ));
+    let mut r = Run::start(&b);
+    r.press(button::B);
+    assert_eq!((r.var("v_e"), r.var("v_done")), (-1, 0), "B runs nothing while the menu waits");
+    r.press(button::A);
+    assert_eq!(r.var("v_done"), 1);
+    r.press(button::B);
+    assert_eq!(r.var("v_e"), 7, "and its script once the menu is gone");
+}
+
+#[test]
+fn the_editor_places_menus_as_the_console_does() {
+    // menu_place is what the editor's canvas draws from: the positions the tests above
+    // found on the screen.
+    use gc_studio::script::menu_place;
+    let m = menu_place(&["Alpha", "Bravo", "Cat", "Dog", "Eel"], Some(1), 2, true, 1).unwrap();
+    assert_eq!([m.slot(0), m.slot(1), m.slot(3), m.slot(4)], [(1, 2), (10, 2), (10, 3), (1, 4)]);
+    let m = menu_place(&["One", "Two", "Three", "Four"], None, 2, false, 1).unwrap();
+    assert_eq!([m.slot(0), m.slot(3)], [(13, 2), (13, 5)]);
+    let m = menu_place(&["Red", "Green", "Blue"], Some(10), 2, false, 2).unwrap();
+    assert_eq!(m.slot(2), (10, 6));
+}

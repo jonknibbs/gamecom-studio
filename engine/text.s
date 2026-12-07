@@ -554,7 +554,6 @@ PALETTE_LIGHT = $24             ; pen 3 drawn as pen 0
 print_put:
         push r5
         push r6
-        clr r6                  ; a cell changed
         call .go
         pop r6
         pop r5
@@ -596,11 +595,15 @@ print_put:
 .full:  ret
 .done:  mov r0, pt_col          ; centred: (PT_COLS - length) / 2
         cmp r0, #$FF
-        br nz, .at
+        br nz, pt_write
         mov r0, #PT_COLS
         sub r0, r5
         srl r0
-.at:    mov r4, #1
+; Write pt_buf's r5 characters into the cells of row pt_row from column r0, in ink pt_ink
+; (a 0 empties its cell), and wipe the row if a cell changed. Uses r0-r9.
+pt_write:
+        clr r6                  ; a cell changed
+        mov r4, #1
         mov pt_used, r4
         mov r4, pt_row          ; the row holds text
         call row_bit
@@ -623,8 +626,10 @@ print_put:
         cmp r0, #PT_COLS
         br nc, .out             ; past the row's end
         mov r4, (rr2)+
+        cmp r4, #0
+        br z, .ink
         or r4, r1
-        mov r7, @rr8
+.ink:   mov r7, @rr8
         cmp r7, r4
         br z, .same
         mov r6, #1
@@ -792,4 +797,5 @@ font:    .incbin "font.bin"     ; ASCII 32-95, GLYPH_BYTES each (font.rs, engine
 textbox: .incbin "textbox.bin"  ; column patterns: blank, edge, inside (demo.rs, textbox)
 
         .include "save.s"       ; saves and passwords (engine.s, op_save to pw_tick)
+        .include "menu.s"       ; menus (engine.s, op_menu)
 text_end:                       ; the game's save and password tables follow (gc-studio)

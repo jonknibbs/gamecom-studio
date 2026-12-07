@@ -52,7 +52,7 @@ pub struct Scope {
 pub const KEYWORDS: [&str; 13] =
     ["and", "or", "not", "min", "max", "abs", "rnd", "true", "false", "self", "player", "engine", "this"];
 const PROPS: [&str; 4] = ["x", "y", "direction", "visible"];
-const ENGINE: [&str; 5] = ["scene", "tick", "touch_col", "touch_row", "choice"];
+const ENGINE: [&str; 6] = ["scene", "tick", "touch_col", "touch_row", "choice", "saved"];
 
 /// An actor's name as expressions write it: `Old man` is `old_man`.
 pub fn ident(name: &str) -> String {
