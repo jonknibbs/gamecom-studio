@@ -38,6 +38,12 @@ pub const TEXT_LINES: usize = 3;
 pub const TEXT_COLS: usize = 31;
 /// With 3 or 4 options a choice shows two a line, the second's cursor at this column.
 pub const GRID_COL: usize = 16;
+/// Printed text (text.print, engine/text.s PRINT): columns 6 pixels apart and rows 12 apart,
+/// over the whole screen.
+pub const PT_COLS: usize = 33;
+pub const PT_ROWS: usize = 13;
+pub const PT_COL_W: usize = 6;
+pub const PT_ROW_H: usize = 12;
 
 /// Pixel of the empty text box at screen column `x`, row `BOX_Y + r`: a 2-pixel frame
 /// inset 2 pixels from the sides and the top, and 2 from the bottom edge.
@@ -67,6 +73,30 @@ pub fn textbox_pixel(x: usize, r: usize) -> u8 {
 pub const TEXT_X: usize = 8;
 pub const TEXT_TOP: usize = 8;
 pub const LINE_H: usize = 12;
+
+/// Printed text (`text.print`) as the engine draws it: its first cell column and a strip of
+/// `PT_COL_W` pixels a character by 8 rows, ink pen 3 on pen 0. A value (`{$id}`) shows as 0,
+/// and centred text (`column` None) is placed as the engine places it, `(PT_COLS - len) / 2`.
+/// The error is the compiler's when the text isn't one line the font has.
+pub fn printed(text: &str, column: Option<usize>) -> Result<(usize, crate::image::Pens), String> {
+    let (bytes, _) = crate::script::layout_width(text, 1, usize::MAX)?;
+    let n = bytes.len().min(PT_COLS);
+    let col = column.unwrap_or((PT_COLS - n) / 2).min(PT_COLS);
+    let n = n.min(PT_COLS - col);
+    let w = (n * PT_COL_W).max(1);
+    let mut p = crate::image::Pens::new(w, 8);
+    for (i, &b) in bytes.iter().take(n).enumerate() {
+        let ch = if b == 1 { '0' } else { crate::font::engine_char(b as char) };
+        for (gy, row) in crate::font::glyph(ch).iter().enumerate() {
+            for (gx, px) in row.bytes().enumerate() {
+                if px == b'#' {
+                    p.px[gy * w + i * PT_COL_W + gx] = 3;
+                }
+            }
+        }
+    }
+    Ok((col, p))
+}
 
 /// A page of text as the engine draws it in the text box: 200 x `BOX_H` pens, laid out by
 /// `script::layout` (its error if the page doesn't fit), lowercase drawn as capitals. A value

@@ -410,6 +410,21 @@ pw_tick:
         farcall sv_pw_tick
         ret
 
+; Printed text (text.s): PRINT and CLEARTXT change the cells, then both pages are drawn
+; again in full, which draws the text (print_draw, after every frame's actors).
+op_print:
+        farcall print_put
+        jmp vm_next
+op_cleartxt:
+        farcall print_clear
+        jmp vm_next
+tx_print_draw:
+        mov r4, pt_used
+        cmp r4, #0
+        br z, .out
+        farcall print_draw
+.out:   ret
+
 ; The motion bank (motion.s): platformer players and actors that move themselves, run at
 ; 6000-7FFF in place of bank $21 like the text bank. These enter it.
 move_actor:
@@ -697,6 +712,13 @@ scene_start:
 .clrk:  mov (rr0)+, r4
         cmpw rr0, #keys_end
         br nz, .clrk
+        movw rr0, #pt_cells     ; and the printed text
+.clrt:  mov (rr0)+, r4
+        cmpw rr0, #pt_cells_end
+        br nz, .clrt
+        mov pt_used, r4
+        mov pt_live, r4
+        mov pt_live+1, r4
         mov lock, r4
         mov text_open, r4
         mov shake_t, r4
@@ -2089,6 +2111,12 @@ draw_page:
         mov 2(rr12), r4
         addw rr10, #ACTOR_SIZE
         dbnz r5, .fa
+        clr r1                  ; every row of printed text, none to wipe
+        mov r3, #SCREEN_H
+        call pt_mark
+        call wipe_ptr
+        movw rr2, #0
+        movw @rr8, rr2
         clr r0
         clr r1
         mov r2, #SCREEN_W
@@ -2121,9 +2149,11 @@ draw_page:
         br nz, .rnext
         clr r4
         mov 2(rr12), r4
+        call pt_mark            ; printed text there is drawn again
         call bg_blit
 .rnext: addw rr10, #ACTOR_SIZE
         dbnz r5, .r
+        call pt_restore
 
 .draw:  movw rr10, #actors
         mov r5, #MAX_ACTORS
@@ -2189,6 +2219,9 @@ draw_page:
         mov 2(rr12), r4
         mov r4, dr_h
         mov 3(rr12), r4
+        mov r1, dr_y            ; printed text there is drawn again, over the actor
+        mov r3, r4
+        call pt_mark
         mov r7, #DMC_TRANSPARENT
         mov r4, A_MIRROR(rr10)
         cmp r4, #0
@@ -2218,6 +2251,102 @@ draw_page:
 .dnext: addw rr10, #ACTOR_SIZE
         dec r5
         jmp nz, .d
+        jmp tx_print_draw       ; the printed text, last
+
+; rr8 = this page's (back_page's) rows to wipe, in pt_wipe. Uses r0.
+wipe_ptr:
+        movw rr8, #pt_wipe
+        mov r0, back_page
+        sll r0
+        add r9, r0
+        adc r8, #0
+        ret
+
+; Restore the background strip (the 8 pixel rows of the letters, the screen's width) of each
+; row of printed text wiped on this page (text.s, wipe_row), and mark it to be drawn again;
+; not under the open text box, which restores its own rows as it closes. The actors are
+; drawn after, as on every frame. Uses r0-r4, r7-r9, rr10 and r12.
+pt_restore:
+        call wipe_ptr
+        movw rr10, @rr8
+        cmpw rr10, #0
+        br z, .out
+        movw rr0, #0
+        movw @rr8, rr0
+        clr r12                 ; the row's first screen row, 12 n
+.row:   bbc r11, #0, .next
+        mov r1, r12
+        mov r4, #8
+        call under_box
+        cmp r4, #0
+        br nz, .next
+        clr r0
+        mov r1, r12
+        mov r2, #SCREEN_W
+        mov r3, #8
+        call pt_mark
+        call bg_blit
+.next:  srl r10
+        rrc r11
+        add r12, #PT_ROW_H
+        cmpw rr10, #0
+        br nz, .row
+.out:   ret
+
+; Mark the rows of printed text that screen rows r1 to r1 + r3 - 1 (r3 > 0) reach, to be
+; drawn again on the page being drawn (back_page). Keeps every register but r4. Nothing to do
+; while nothing is printed.
+pt_mark:
+        mov r4, pt_used
+        cmp r4, #0
+        br nz, .go
+        ret
+.go:    pushw rr0
+        pushw rr2
+        pushw rr8
+        push r5
+        add r3, r1
+        dec r3                  ; the last screen row
+        clr r8                  ; r1, r3 = the first and last rows of text: row * 171 >> 11 is
+        mov r9, r1              ; row / 12 for every byte
+        mult rr8, #171
+        mov r1, r8
+        srl r1
+        srl r1
+        srl r1
+        clr r8
+        mov r9, r3
+        mult rr8, #171
+        mov r3, r8
+        srl r3
+        srl r3
+        srl r3
+        movw rr8, #1            ; the first row's bit
+        mov r5, r1
+        cmp r5, #0
+        br z, .bits
+.sh:    sll r9
+        rlc r8
+        dbnz r5, .sh
+.bits:  movw rr0, #0
+        sub r3, r1
+        inc r3                  ; the rows
+.b:     orw rr0, rr8
+        sll r9
+        rlc r8
+        dbnz r3, .b
+.done:  movw rr8, #pt_rows
+        mov r5, back_page
+        sll r5
+        add r9, r5
+        adc r8, #0
+        movw rr2, @rr8
+        orw rr2, rr0
+        movw @rr8, rr2
+        pop r5
+        popw rr8
+        popw rr2
+        popw rr0
         ret
 
 ; rr0 += r4, signed. Uses r3.

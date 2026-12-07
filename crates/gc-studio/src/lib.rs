@@ -848,6 +848,8 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
 
     // ---------------------------------------------------------------- image banks
     let icon_image = icon.map(|px| t.image(px));
+    // The font for printed text (engine/text.s, print_draw), drawn by transparent blits.
+    let print_font = t.image(print_font_sheet());
     // Security check 2 rewrites one of three bytes; keep one of them out of the image banks.
     let row = gc_pack::ROM_CHECK_TABLE[(gc_pack::checksum_for(p.program_id) & 0xF) as usize];
     let reserved = row.iter().filter(|&&o| o >= 0x4000).map(|&o| (0x20 + (o as usize >> 13)) as u8 / 2).max();
@@ -1335,6 +1337,10 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         let size = lines.iter().map(|l| data_bytes(l)).sum();
         chunks.push(Chunk { lines, size, what: format!("{} \"{}\"", if s.effect.is_some() { "sound effect" } else { "music" }, s.id) });
     }
+    let pf = placed[print_font].as_ref().unwrap();
+    line(&format!("PT_FONT_BANK = ${:02X}", pf.bank));
+    line(&format!("PT_FONT_X = {}", pf.x));
+    line(&format!("PT_FONT_Y = {}", pf.y));
     line("frames:");
     for &(img, dx, dy) in &t.frames {
         let pl = placed[img].as_ref().unwrap();
@@ -1499,6 +1505,25 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
 }
 
 /// Turn prologue items "OP_X, w:label" into separate .db and .dw lines.
+/// The font as a sheet for the engine's printed text (engine/text.s, print_draw): characters 32-95 in
+/// two rows of 32, each in a cell 6 wide and 8 tall, the glyph in pen 3 (the ink, which the
+/// blit's pen map makes black or white) on pen 0 (transparent).
+pub fn print_font_sheet() -> Pens {
+    let (cols, cw, ch) = (32, 6, 8);
+    let mut p = Pens { w: cols * cw, h: 2 * ch, px: vec![0; cols * cw * 2 * ch] };
+    for i in 0..64 {
+        let rows = font::glyph((32 + i as u8) as char);
+        for (y, row) in rows.iter().enumerate() {
+            for (x, b) in row.bytes().enumerate() {
+                if b == b'#' {
+                    p.px[((i / cols) * ch + y) * p.w + (i % cols) * cw + x] = 3;
+                }
+            }
+        }
+    }
+    p
+}
+
 /// The bytes an assembly line of numbers and labels takes: `.db` items a byte each, `.dw`
 /// items two; a label line none. (Sound data, which has no strings.)
 fn data_bytes(l: &str) -> usize {

@@ -454,6 +454,21 @@ fn canvas(
     if let Some(b) = st.preview {
         painter.rect_stroke(rect(b), 0.0, white, StrokeKind::Inside);
     }
+    // Printed text, over everything, where the console prints it (screen cells, so from the
+    // scene's top left corner in a scene that scrolls).
+    for e in printed(scene) {
+        let column = e["column"].as_u64().map(|c| c as usize);
+        let Ok((col, pens)) = gc_studio::engine::printed(e["text"].as_str().unwrap_or(""), column) else { continue };
+        let light = e["ink"] == "light";
+        let ink = if light { crate::images::shade(0) } else { crate::images::shade(3) };
+        let key = format!("printed:{}:{light}", e["text"]);
+        let tex = images.texture(ui.ctx(), &key, crate::images::hash_pens(&pens), || {
+            let px = pens.px.iter().map(|&v| if v == 0 { Color32::TRANSPARENT } else { ink }).collect();
+            egui::ColorImage::new([pens.w, pens.h], px)
+        });
+        let (x, y) = ((col * gc_studio::engine::PT_COL_W) as i64, e["row"].as_i64().unwrap_or(0) * gc_studio::engine::PT_ROW_H as i64);
+        painter.image(tex.id(), rect((x, y, pens.w as i64, pens.h as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
 
     // The pointer, in scene pixels.
     let at = |pos: Pos2| {
@@ -1128,4 +1143,29 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
         }
     }
     None
+}
+
+/// The scene's Print text events, in its scripts and its actors' scripts, the events inside
+/// others included, in order: what the canvas shows over the scene.
+pub fn printed(scene: &Value) -> Vec<&Value> {
+    fn walk<'a>(list: &'a Value, out: &mut Vec<&'a Value>) {
+        for e in list.as_array().into_iter().flatten() {
+            if e["type"] == "text.print" {
+                out.push(e);
+            }
+            for b in crate::events::bodies(e["type"].as_str().unwrap_or("")) {
+                walk(&e[*b], out);
+            }
+        }
+    }
+    let mut out = vec![];
+    for (_, s) in scene["scripts"].as_object().into_iter().flatten() {
+        walk(s, &mut out);
+    }
+    for (_, a) in scene["actors"].as_object().into_iter().flatten() {
+        for (_, s) in a["scripts"].as_object().into_iter().flatten() {
+            walk(s, &mut out);
+        }
+    }
+    out
 }

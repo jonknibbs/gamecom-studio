@@ -275,7 +275,7 @@
             "actor.set_animation", "actor.release_animation", "actor.show", "actor.hide",
             "actor.set_palette", "actor.set_speed", "actor.wait_signal",
             "actor.launch", "actor.remove",
-            "text.show", "text.choice", "text.number",
+            "text.show", "text.choice", "text.number", "text.print", "text.clear",
             "scene.change", "scene.shake",
             "input.wait", "input.attach", "input.detach",
             "sound.music", "sound.stop_music", "sound.effect",
@@ -318,6 +318,8 @@
         { "if": { "properties": { "type": { "const": "actor.remove" } } }, "then": { "$ref": "#/$defs/ev_actor" } },
         { "if": { "properties": { "type": { "const": "actor.wait_signal" } } }, "then": { "$ref": "#/$defs/ev_actor_signal" } },
         { "if": { "properties": { "type": { "const": "text.show" } } }, "then": { "$ref": "#/$defs/ev_text_show" } },
+        { "if": { "properties": { "type": { "const": "text.print" } } }, "then": { "$ref": "#/$defs/ev_text_print" } },
+        { "if": { "properties": { "type": { "const": "text.clear" } } }, "then": { "$ref": "#/$defs/ev_text_clear" } },
         { "if": { "properties": { "type": { "const": "text.choice" } } }, "then": { "$ref": "#/$defs/ev_text_choice" } },
         { "if": { "properties": { "type": { "const": "text.number" } } }, "then": { "$ref": "#/$defs/ev_text_number" } },
         { "if": { "properties": { "type": { "const": "scene.change" } } }, "then": { "$ref": "#/$defs/ev_scene_change" } },
@@ -493,6 +495,23 @@
         "position": { "enum": ["bottom", "top"], "default": "bottom" }
       },
       "required": ["pages"]
+    },
+    "ev_text_print": {
+      "description": "Print one line of text on the screen, over the picture: in cells 6 pixels wide (33 across) and rows 12 pixels apart (13 down). It stays until text.clear clears its row or the scene changes. {$id} prints a value, counted as 6 characters.",
+      "properties": {
+        "text": { "$ref": "#/$defs/text" },
+        "row": { "type": "integer", "minimum": 0, "maximum": 12 },
+        "column": { "description": "The first cell, or center.", "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 32 }, { "const": "center" }], "default": "center" },
+        "ink": { "description": "dark draws the letters black, light white.", "enum": ["dark", "light"], "default": "dark" }
+      },
+      "required": ["text", "row"]
+    },
+    "ev_text_clear": {
+      "description": "Clear the printed text in rows from to to (all of them by default).",
+      "properties": {
+        "from": { "type": "integer", "minimum": 0, "maximum": 12, "default": 0 },
+        "to": { "type": "integer", "minimum": 0, "maximum": 12, "default": 12 }
+      }
     },
     "ev_text_choice": {
       "description": "Show a menu; the chosen index (0-based) goes into var. Touch picks an option too.",

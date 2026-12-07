@@ -143,6 +143,10 @@ msg_no:    .db "AS YOU WISH.", 0
         .org $6000
         .include "text.s"
 
+PT_FONT_BANK = 0                ; no printed text here (text.s, print_draw)
+PT_FONT_X = 0
+PT_FONT_Y = 0
+
 ; ---------------------------------------------------------------- the motion bank
         .bank $2B               ; run at 6000 through MMU3 (engine.s, move_actor)
         .org $6000

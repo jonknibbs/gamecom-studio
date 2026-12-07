@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Diag;
-use crate::engine::{GRID_COL, TEXT_COLS, TEXT_LINES};
+use crate::engine::{GRID_COL, PT_COLS, PT_ROWS, TEXT_COLS, TEXT_LINES};
 use crate::json::Value;
 use crate::project::{LATER, N, Script};
 
@@ -609,6 +609,39 @@ impl Sc<'_, '_, '_> {
                     self.w(label);
                 }
             }
+            "text.print" => {
+                let tn = e.req("text")?;
+                let s = tn.str()?;
+                let row = e.req("row")?.int_in(0, PT_ROWS as i64 - 1)?;
+                let column = match e.get("column") {
+                    None => None,
+                    Some(c) if c.str().is_ok_and(|s| s == "center") => None,
+                    Some(c) => Some(c.int_in(0, PT_COLS as i64 - 1)? as usize),
+                };
+                let ink = match e.opt_str("ink")? {
+                    None | Some("dark") => 0,
+                    Some("light") => 1,
+                    Some(other) => return Err(e.err(format!("ink \"{other}\" is dark or light"))),
+                };
+                check_print(s, column).map_err(|m| tn.err(m))?;
+                let (label, values) = self.text_in(&tn, s, &[], 1, usize::MAX)?;
+                self.op("PRINT", -values);
+                self.w(label);
+                self.b(column.map_or("$FF".into(), |c| c.to_string()));
+                self.b(row.to_string());
+                self.b(ink.to_string());
+            }
+            "text.clear" => {
+                let from = e.opt_int_in("from", 0, PT_ROWS as i64 - 1)?.unwrap_or(0);
+                let to_n = e.get("to");
+                let to = e.opt_int_in("to", 0, PT_ROWS as i64 - 1)?.unwrap_or(PT_ROWS as i64 - 1);
+                if to < from {
+                    return Err(to_n.unwrap_or(e.clone()).err(format!("the last row ({to}) is above the first ({from})")));
+                }
+                self.op("CLEARTXT", 0);
+                self.b(from.to_string());
+                self.b(to.to_string());
+            }
             "text.choice" => {
                 let opts = e.req("options")?.arr()?;
                 if !(2..=4).contains(&opts.len()) {
@@ -1148,7 +1181,12 @@ impl Sc<'_, '_, '_> {
 
     /// As text_of, the text in at most `max_lines` lines.
     fn text_max(&mut self, n: &N, s: &str, options: &[&str], max_lines: usize) -> Result<(String, i32), String> {
-        let (body, ids) = layout(s, max_lines).map_err(|m| n.err(m))?;
+        self.text_in(n, s, options, max_lines, TEXT_COLS)
+    }
+
+    /// As text_max, wrapped to `cols` characters.
+    fn text_in(&mut self, n: &N, s: &str, options: &[&str], max_lines: usize, cols: usize) -> Result<(String, i32), String> {
+        let (body, ids) = layout_width(s, max_lines, cols).map_err(|m| n.err(m))?;
         // The engine pops the first value first, so push them last to first.
         for id in ids.iter().rev() {
             self.load(n, id)?;
@@ -1176,6 +1214,25 @@ const VALUE_WIDTH: usize = 6;
 /// `{$id}` becomes byte 1 (a value, popped when drawn). Returns the bytes (without the
 /// final 0) and the ids of the values in order.
 pub fn layout(s: &str, max_lines: usize) -> Result<(Vec<u8>, Vec<String>), String> {
+    layout_width(s, max_lines, TEXT_COLS)
+}
+
+/// Whether `text.print` text fits: one line the font has, as wide as the cells from `column`
+/// (None: centred) to the right edge, a value counting as its widest, "-32768". The editor
+/// shows the same message.
+pub fn check_print(s: &str, column: Option<usize>) -> Result<(), String> {
+    let (body, ids) = layout_width(s, 1, usize::MAX).map_err(|m| m.replace("text takes 2 lines; 1 fit", "printed text is one line"))?;
+    let width = body.len() + ids.len() * (VALUE_WIDTH - 1);
+    let room = PT_COLS - column.unwrap_or(0);
+    if width > room {
+        let from = column.map_or(String::new(), |c| format!(" from column {c}"));
+        return Err(format!("the text takes {width} columns (a value counts as {VALUE_WIDTH}); {room} fit{from}"));
+    }
+    Ok(())
+}
+
+/// As layout, wrapped to `cols` characters.
+pub fn layout_width(s: &str, max_lines: usize, cols: usize) -> Result<(Vec<u8>, Vec<String>), String> {
     enum Tok {
         Ch(u8),
         Val,
@@ -1208,7 +1265,7 @@ pub fn layout(s: &str, max_lines: usize) -> Result<(Vec<u8>, Vec<String>), Strin
         let mut used = 0;
         for word in words {
             let ww = width(&word);
-            if used > 0 && used + 1 + ww > TEXT_COLS {
+            if used > 0 && used + 1 + ww > cols {
                 lines.push(std::mem::take(&mut line));
                 used = 0;
             }
@@ -1216,8 +1273,8 @@ pub fn layout(s: &str, max_lines: usize) -> Result<(Vec<u8>, Vec<String>), Strin
                 line.push(b' ');
                 used += 1;
             }
-            if ww > TEXT_COLS {
-                return Err(format!("a word is longer than a line ({TEXT_COLS} characters)"));
+            if ww > cols {
+                return Err(format!("a word is longer than a line ({cols} characters)"));
             }
             for t in word {
                 line.push(match t {

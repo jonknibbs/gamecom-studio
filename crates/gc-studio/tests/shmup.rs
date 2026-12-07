@@ -256,10 +256,52 @@ fn label(b: &Build, name: &str) -> u16 {
     u16::from_str_radix(&l[3..7], 16).unwrap()
 }
 
+/// The shmup example's files, in memory.
+fn example() -> gc_studio::MemFiles {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, f: &mut gc_studio::MemFiles) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(root, &p, f);
+            } else {
+                let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                f.0.insert(rel, std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shmup");
+    let mut f = gc_studio::MemFiles::default();
+    walk(&dir, &dir, &mut f);
+    f
+}
+
 #[test]
 fn the_example_plays() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shmup");
-    let b = build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    plays(&example());
+}
+
+/// The same with the score printed at the top every half second (text.print over the
+/// action): it still keeps up.
+#[test]
+fn the_example_plays_with_its_score_printed() {
+    let mut f = example();
+    let scene = String::from_utf8(f.0["scenes/space.json"].clone()).unwrap();
+    // After the intro text, which waits for A, a loop at the end of the scene's init.
+    let intro = r#""Arrows fly the ship. A fires. Saucers 10, darts 25!"
+        ]
+      }"#;
+    let hud = r#", { "id": "e_hud", "type": "control.loop", "body": [
+        { "id": "e_hud1", "type": "text.print", "text": "SCORE {$v_score}", "row": 0, "column": 0, "ink": "light" },
+        { "id": "e_hud2", "type": "control.wait", "ticks": 30 } ] }"#;
+    assert!(scene.contains(intro), "the intro as the example has it");
+    let scene = scene.replacen(intro, &format!("{intro}{hud}"), 1);
+    assert!(scene.contains("e_hud1"));
+    f.0.insert("scenes/space.json".into(), scene.into_bytes());
+    plays(&f);
+}
+
+fn plays(files: &gc_studio::MemFiles) {
+    let b = build(files).unwrap_or_else(|f| panic!("{:?}", f.errors));
     let mut c = Console::launch(&b);
     let text_open = label(&b, "text_open");
     let ticks = label(&b, "tick_count");

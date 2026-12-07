@@ -117,6 +117,7 @@ script (owned by the scene). Holding the stylus down is one tap.
 | `E700-E77F` | 1024 flags |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
+| `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -352,6 +353,8 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 63 | DETACH | slot | the button starts nothing |
 | 64 | TRANS | transition | the next scene change fades (`FX_FADE`) or flashes (`FX_FLASH`) (Drawing, above) |
 | 65 | SHAKE | ticks, pixels | the screen shakes that long, by that much; doesn't wait (Drawing, above) |
+| 66 | PRINT | string (word), column (`$FF`: centred), row, ink | pop the string's values; write it in the printed text's cells (Printed text, below) |
+| 67 | CLEARTXT | first, last | empty the printed text's rows from first to last |
 
 Scripts live in data banks (Banks, above); jumps stay in the script's bank, and CALL crosses
 banks. `engine/vmtest.s` runs every opcode, and `vm_ops_compute` checks the results.
@@ -718,6 +721,44 @@ box and an empty place do nothing. `crates/gc-studio/tests/text.rs` plays all of
 open BIOS: the top box (both pages, then the bottom one), the D-pad round four options and
 against the edges of three, B's cancel, taps on both layouts, and numbers (steps of 1 and
 10, both ends of a range, a negative range, the 16-bit limits and a held direction).
+
+## Printed text (phase 11, `engine/text.s`)
+
+PRINT and CLEARTXT run in the text bank, reached through stubs (`op_print`, `op_cleartxt`).
+Printed text is a grid of 13 rows 12 pixels apart (the text box's line spacing) and 33 cells 6
+pixels wide, in RAM at `EF00` (`pt_cells`): a cell holds its character, bit 7 set for light
+ink, 0 when empty. PRINT formats its string with its values into `pt_buf`, cut at the row's
+end, and copies it into the cells from its column, or from `(33 - length) / 2` when centred.
+Cells past its end keep what they had. The cells stay until CLEARTXT empties their rows or a
+new scene starts (`scene_start` clears them).
+
+The screen is drawn from the cells, after the actors, so text is always on top:
+
+- **Which rows.** `pt_mark` marks the rows of text that a restored or drawn rectangle reaches
+  in `pt_rows`, for the page being drawn; a full redraw marks every row. Only rows that hold
+  text (`pt_live`) are drawn. With nothing printed (`pt_used` 0), none of this runs.
+- **The letters.** `print_draw` draws each non-empty cell of a marked row as a transparent
+  DMA blit from a font sheet the compiler puts in an image bank (`PT_FONT_BANK`, `PT_FONT_X`,
+  `PT_FONT_Y`: characters 32-95 in two rows of 32, 6x8 cells, ink pen 3), so only the
+  glyph's own pixels change; VRAM can't be read back to mix them in. The pen map draws the
+  ink black or, for light ink, white (`PALETTE_LIGHT`), through the screen effect like
+  everything else, so text fades with the screen.
+- **Changing text.** When PRINT changes a cell, or CLEARTXT empties a row that held text,
+  the row is wiped on both pages (`wipe_row`, `pt_wipe`). Before the actors are drawn,
+  `pt_restore` copies the background back over the 8 pixel rows of each wiped row and marks
+  the row. The actors are drawn over it as on every frame, then the row's text. Printing the
+  same text again changes no cell and costs nothing, so a score printed every few ticks is
+  cheap: the shmup keeps up with its score printed every 30 ticks
+  (`crates/gc-studio/tests/shmup.rs`).
+- **The text box.** Rows under the open box aren't drawn. Closing the box marks every row
+  on both pages, so the text under it comes back. This is not a full redraw: the next box
+  may open at once, and a full redraw with the box open loses an actor that stands half
+  under it.
+
+`crates/gc-studio/tests/cards.rs` checks all of this on the screen, on both pages: both inks,
+centring, a value, a full row, text over a moving actor, clearing a row and then all rows,
+printing over text, the text box and a new scene. The editor's preview
+(`gc_studio::engine::printed`) is checked against the console's pixels.
 
 ## Milestone 1 (2026-11-30)
 

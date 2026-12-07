@@ -25,6 +25,8 @@ pub const KINDS: &[Kind] = &[
     k("text.show", "Show text", "Text"),
     k("text.choice", "Ask a question", "Text"),
     k("text.number", "Ask for a number", "Text"),
+    k("text.print", "Print text", "Text"),
+    k("text.clear", "Clear text", "Text"),
     k("control.if", "If", "Control"),
     k("control.loop", "Repeat", "Control"),
     k("control.while", "Repeat while", "Control"),
@@ -134,6 +136,8 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "text.show" => json!({ "pages": ["Hello!"] }),
         "text.choice" => json!({ "var": number, "prompt": "Are you sure?", "options": ["Yes", "No"] }),
         "text.number" => json!({ "var": number, "prompt": "How many?", "min": 0, "max": 99 }),
+        "text.print" => json!({ "text": "PRESS START", "row": 9 }),
+        "text.clear" => json!({}),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
             json!({ "scene": s, "x": 100, "y": 80, "transition": "none" })
@@ -264,6 +268,24 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             e["min"].as_i64().unwrap_or(0),
             e["max"].as_i64().unwrap_or(0)
         ),
+        "text.print" => {
+            let at = match e["column"].as_i64() {
+                Some(c) => format!("column {c}, row {}", e["row"].as_i64().unwrap_or(0)),
+                None => format!("the middle of row {}", e["row"].as_i64().unwrap_or(0)),
+            };
+            let light = if e["ink"] == "light" { " in light ink" } else { "" };
+            format!("Print {} at {at}{light}", quote(&named(e["text"].as_str().unwrap_or(""), scope), 24))
+        }
+        "text.clear" => {
+            let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(gc_studio::engine::PT_ROWS as i64 - 1));
+            if from == 0 && to == gc_studio::engine::PT_ROWS as i64 - 1 {
+                "Clear the printed text".into()
+            } else if from == to {
+                format!("Clear the printed text on row {from}")
+            } else {
+                format!("Clear the printed text on rows {from} to {to}")
+            }
+        }
         "scene.change" => {
             let id = e["scene"].as_str().unwrap_or("");
             let name = model::scene_by_id(p, id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());

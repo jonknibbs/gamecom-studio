@@ -288,3 +288,24 @@ SCENE_MAX = 1024                ; the most bytes a scene's data takes
         .org $EB00
 scene_ram:  .ds SCENE_MAX       ; the scene's data, copied at its start
 scene_ram_end:
+
+; Printed text (text.s, PRINT): a character a cell in rows 12 pixels apart and columns 6
+; apart, on top of the picture, kept until cleared or the scene changes.
+PT_COLS = 33
+PT_ROWS = 13
+PT_ROW_H = 12                   ; a row of text is 12 pixels below the last
+        .org $EF00
+pt_cells:   .ds PT_COLS * PT_ROWS ; a character a cell (bit 7: light ink); 0 empty
+pt_cells_end:
+pt_rows:    .ds 4               ; per page, the rows to draw again (bit n: row n)
+pt_wipe:    .ds 4               ; per page, the rows whose cells changed: their background
+                                ; strip is restored before the actors are drawn
+pt_buf:     .ds PT_COLS + 1     ; PRINT's string with its values written out
+pt_col:     .ds 1               ; PRINT's operands
+pt_row:     .ds 1
+pt_ink:     .ds 1
+pt_mask:    .ds 2               ; the rows print_draw draws
+pt_live:    .ds 2               ; the rows holding text (bit n: row n)
+pt_used:    .ds 1               ; not 0 once anything is printed (until all is cleared, or a new
+                                ; scene): without it, nothing marks or draws rows
+pt_end:

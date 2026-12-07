@@ -137,18 +137,7 @@ format_num:
 ; Draw character r4 at VRAM cell rr8 (page 0, and the same place on page 1); rr8 moves on
 ; one character. Uses rr2, r4, r7, rr10.
 put_char:
-        cmp r4, #'a'
-        br c, .upper
-        cmp r4, #'z' + 1
-        br nc, .upper
-        sub r4, #32             ; lowercase as uppercase
-.upper: cmp r4, #32
-        br c, .unknown
-        cmp r4, #96
-        br c, .known
-.unknown:
-        mov r4, #'?'
-.known: sub r4, #32
+        call glyph_index
         clr r2                  ; rr2 = font + 12 * index
         mov r3, r4
         mult rr2, #GLYPH_BYTES
@@ -209,7 +198,27 @@ draw_box:
         br nz, .col
         ret
 
-; Close the box: restore its rows from the background on both pages.
+; r4 = the font's index (0-63) for character r4: lowercase as uppercase, anything the font
+; doesn't have as '?'.
+glyph_index:
+        cmp r4, #'a'
+        br c, .upper
+        cmp r4, #'z' + 1
+        br nc, .upper
+        sub r4, #32             ; lowercase as uppercase
+.upper: cmp r4, #32
+        br c, .unknown
+        cmp r4, #96
+        br c, .known
+.unknown:
+        mov r4, #'?'
+.known: sub r4, #32
+        ret
+
+; Close the box: restore its rows from the background on both pages, and mark every row of
+; printed text on both pages, so what was under the box is drawn again (drawing a character
+; over itself changes nothing). Not a full redraw: the next box may open at once, and a full
+; redraw with the box open loses an actor that stands half under it.
 close_text:
         clr r0
         call restore_box
@@ -217,6 +226,11 @@ close_text:
         call restore_box
         clr r0
         mov text_open, r0
+        mov r0, #$FF
+        mov pt_rows, r0
+        mov pt_rows+1, r0
+        mov pt_rows+2, r0
+        mov pt_rows+3, r0
         ret
 
 restore_box:
@@ -521,6 +535,258 @@ number_tick:
         call num_draw
 .none:  clr r4
         ret
+
+; ---------------------------------------------------------------- printed text
+; PRINT puts a string in pt_cells (ram.s): 13 rows 12 pixels apart (the text box's line
+; spacing) of 33 cells 6 pixels wide, each a character with bit 7 for light ink. The engine
+; draws it after the actors on every frame, in the rows a restored or drawn rectangle reached
+; (pt_mark in engine.s), all of them after a full redraw, and the rows wiped: a transparent blit a character
+; from the font sheet the compiler places in an image bank (PT_FONT_BANK, PT_FONT_X,
+; PT_FONT_Y: two rows of 32 characters, 6x8 cells, the ink pen 3), so only the glyph's own
+; pixels change: the CPU can't read VRAM to mix them in. The pen map makes the ink black
+; (dark) or white (light), through the screen effect like everything else.
+PALETTE_LIGHT = $24             ; pen 3 drawn as pen 0
+
+; PRINT string, column ($FF: centred), row, ink. Values in the string are popped from the
+; thread's stack (rr14), the first first. What doesn't fit the row is cut off; cells past
+; its end keep what they had; the row is wiped if a cell changed (wipe_row), to clear the
+; letters that were there. Keeps r5 and r6 (the scheduler's).
+print_put:
+        push r5
+        push r6
+        clr r6                  ; a cell changed
+        call .go
+        pop r6
+        pop r5
+        ret
+.go:    call vm_word            ; the string, in the script's bank (MMU4)
+        mov r2, (rr12)+
+        mov pt_col, r2
+        mov r2, (rr12)+
+        mov pt_row, r2
+        mov r2, (rr12)+
+        mov pt_ink, r2
+        movw rr8, #pt_buf       ; write it out, with its values, in pt_buf
+        clr r5                  ; its length
+.ch:    mov r4, (rr0)+
+        cmp r4, #0
+        br z, .done
+        cmp r4, #1
+        br z, .value
+        call .put
+        br .ch
+.value: pushw rr0
+        pushw rr8
+        push r5
+        call format_value       ; at text_num
+        pop r5
+        popw rr8
+        movw rr0, #text_num
+.v:     mov r4, (rr0)+
+        cmp r4, #0
+        br z, .vend
+        call .put
+        br .v
+.vend:  popw rr0
+        br .ch
+.put:   cmp r5, #PT_COLS
+        br nc, .full            ; the rest is cut off
+        mov (rr8)+, r4
+        inc r5
+.full:  ret
+.done:  mov r0, pt_col          ; centred: (PT_COLS - length) / 2
+        cmp r0, #$FF
+        br nz, .at
+        mov r0, #PT_COLS
+        sub r0, r5
+        srl r0
+.at:    mov r4, #1
+        mov pt_used, r4
+        mov r4, pt_row          ; the row holds text
+        call row_bit
+        movw rr8, pt_live
+        orw rr8, rr2
+        movw pt_live, rr8
+        mov r4, pt_row          ; rr8 = its first cell
+        clr r8
+        mov r9, r4
+        mult rr8, #PT_COLS
+        addw rr8, #pt_cells
+        add r9, r0
+        adc r8, #0
+        mov r1, pt_ink          ; bit 7: light
+        rr r1
+        and r1, #$80
+        movw rr2, #pt_buf
+.copy:  cmp r5, #0
+        br z, .out
+        cmp r0, #PT_COLS
+        br nc, .out             ; past the row's end
+        mov r4, (rr2)+
+        or r4, r1
+        mov r7, @rr8
+        cmp r7, r4
+        br z, .same
+        mov r6, #1
+.same:  mov (rr8)+, r4
+        inc r0
+        dec r5
+        br .copy
+.out:   cmp r6, #0              ; a cell changed: wipe the row's old letters
+        br z, .kept
+        mov r4, pt_row
+        call wipe_row
+.kept:  ret
+
+; CLEARTXT first, last: empty the rows of printed text from first to last, and wipe the
+; ones that held some. Keeps r5.
+print_clear:
+        mov r0, (rr12)+         ; the first row
+        mov r1, (rr12)+         ; the last
+.row:   mov r4, r0              ; the row holds no text
+        call row_bit
+        com r2
+        com r3
+        movw rr8, pt_live
+        andw rr8, rr2
+        movw pt_live, rr8
+        clr r8                  ; rr8 = its first cell
+        mov r9, r0
+        mult rr8, #PT_COLS
+        addw rr8, #pt_cells
+        mov r7, #PT_COLS
+        clr r10                 ; what its cells held, or-ed
+        clr r4
+.c:     mov r2, @rr8
+        or r10, r2
+        mov (rr8)+, r4
+        dbnz r7, .c
+        cmp r10, #0
+        br z, .empty
+        mov r4, r0
+        call wipe_row
+.empty: inc r0
+        cmp r1, r0
+        br nc, .row
+        movw rr8, pt_live       ; no row holds text: nothing is printed
+        cmpw rr8, #0
+        br nz, .some
+        clr r4
+        mov pt_used, r4
+.some:  ret
+
+; Wipe row r4 on both pages: its strip of background is restored before the actors are
+; drawn (engine.s, pt_restore), and the text in it drawn again. Uses r2-r4.
+wipe_row:
+        call row_bit
+        pushw rr8
+        movw rr8, pt_wipe
+        orw rr8, rr2
+        movw pt_wipe, rr8
+        movw rr8, pt_wipe+2
+        orw rr8, rr2
+        movw pt_wipe+2, rr8
+        popw rr8
+        ret
+
+; rr2 = row r4's bit in pt_live and pt_rows: 1 << r4. Uses r4.
+row_bit:
+        movw rr2, #1
+        cmp r4, #0
+        br z, .out
+.s:     sll r3
+        rlc r2
+        dbnz r4, .s
+.out:   ret
+
+; Draw the printed text in the rows marked for the page being drawn (back_page, bl_page)
+; and clear the marks; not in rows under the open text box.
+print_draw:
+        movw rr8, #pt_rows
+        mov r0, back_page
+        sll r0
+        add r9, r0
+        adc r8, #0
+        movw rr0, @rr8          ; the marked rows that hold text
+        movw rr2, #0
+        movw @rr8, rr2
+        movw rr2, pt_live
+        andw rr0, rr2
+        cmpw rr0, #0
+        jmp z, .out
+        movw pt_mask, rr0
+        movw rr12, #pt_cells    ; the row's first cell
+        clr r6                  ; its first screen row, 12 n
+.row:   movw rr0, pt_mask
+        bbc r1, #0, .next
+        mov r0, text_open       ; under the open box?
+        cmp r0, #0
+        br z, .draw
+        mov r0, tb_top
+        add r0, #BOX_H
+        cmp r6, r0
+        br nc, .draw            ; it starts below the box
+        mov r0, r6
+        add r0, #8
+        cmp r0, tb_top
+        br z, .draw
+        br nc, .next            ; it ends after the box's top: under it
+.draw:  movw rr14, rr12
+        mov r5, #PT_COLS
+.col:   mov r4, (rr14)+
+        cmp r4, #0
+        br z, .skip
+        call pt_glyph
+.skip:  dbnz r5, .col
+.next:  movw rr0, pt_mask
+        srl r0
+        rrc r1
+        movw pt_mask, rr0
+        addw rr12, #PT_COLS
+        add r6, #12
+        cmp r6, #PT_ROWS * 12
+        br c, .row
+.out:   ret
+
+; Blit printed character r4 (bit 7: light ink) into cell PT_COLS - r5 of the row at screen
+; row r6. Uses r0-r4, r7.
+pt_glyph:
+        mov r0, r4
+        mov r4, #PALETTE
+        bbc r0, #7, .ink
+        mov r4, #PALETTE_LIGHT
+.ink:   call pal_fx             ; through the screen effect
+        mov DMPL, r4
+        mov r4, r0
+        and r4, #$7F
+        call glyph_index
+        mov r0, r4              ; the glyph's place on the sheet: 6 * (index % 32) across,
+        and r0, #31             ; 8 * (index / 32) down
+        mov r1, r0
+        sll r1
+        add r1, r0
+        sll r1
+        add r1, #PT_FONT_X
+        mov DMY1, r1
+        mov r1, #PT_FONT_Y
+        bbc r4, #5, .y
+        add r1, #8
+.y:     mov DMX1, r1
+        mov r0, #PT_COLS        ; the cell: 6 * its column across, r6 down
+        sub r0, r5
+        mov r1, r0
+        sll r1
+        add r1, r0
+        sll r1
+        mov DMY2, r1
+        mov DMX2, r6
+        mov DMDY, #5 - 1        ; 5 wide (the glyph), 8 tall
+        mov DMDX, #8 - 1
+        mov DMBR, #PT_FONT_BANK
+        mov r4, bl_page
+        mov DMVP, r4
+        mov r7, #DMC_TRANSPARENT
+        jmp dma_go
 
 font:    .incbin "font.bin"     ; ASCII 32-95, GLYPH_BYTES each (font.rs, engine_font)
 textbox: .incbin "textbox.bin"  ; column patterns: blank, edge, inside (demo.rs, textbox)

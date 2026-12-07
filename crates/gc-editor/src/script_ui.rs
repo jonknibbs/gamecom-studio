@@ -779,6 +779,60 @@ impl Cx<'_> {
                     .response
                     .labelled_by(l);
             }
+            "text.print" => {
+                use gc_studio::engine::{PT_COLS, PT_ROWS};
+                self.text(ui, e, id, "text", "Text (one line; {$id} shows a variable's value)", false, |t| t.into());
+                let column = e["column"].as_u64().map(|c| c as usize);
+                if let Err(m) = gc_studio::script::check_print(e["text"].as_str().unwrap_or(""), column) {
+                    ui.colored_label(ui.visuals().error_fg_color, m);
+                }
+                ui.horizontal(|ui| {
+                    let mut row = e["row"].as_i64().unwrap_or(0);
+                    let l = ui.label("Row").id;
+                    if ui.add(DragValue::new(&mut row).range(0..=PT_ROWS as i64 - 1)).labelled_by(l).on_hover_text("0 is the top of the screen, 12 the bottom; a row is 12 pixels").changed() {
+                        self.set(id, "row", |e| e["row"] = row.into());
+                    }
+                    let mut centred = column.is_none();
+                    if ui.checkbox(&mut centred, "Centred").changed() {
+                        self.set(id, "column", |e| {
+                            if centred {
+                                e.as_object_mut().unwrap().remove("column");
+                            } else {
+                                e["column"] = 0.into();
+                            }
+                        });
+                    }
+                    if let Some(c) = column {
+                        let mut c = c as i64;
+                        let l = ui.label("Column").id;
+                        if ui.add(DragValue::new(&mut c).range(0..=PT_COLS as i64 - 1)).labelled_by(l).on_hover_text("0 is the left edge, 32 the right; a column is 6 pixels").changed() {
+                            self.set(id, "column", |e| e["column"] = c.into());
+                        }
+                    }
+                });
+                let mut shown = e.clone();
+                if shown["ink"].is_null() {
+                    shown["ink"] = "dark".into();
+                }
+                self.choose(ui, &shown, id, "ink", "Ink", &[("dark", "Dark"), ("light", "Light (for a dark background)")]);
+                ui.weak("The text stays, over the background and the actors, until Clear text or the next scene. The scene shows it where it will be.");
+                ui.weak("To blink it, like PRESS START: Repeat (forever) Print text, Wait 30, Clear text, Wait 30.");
+            }
+            "text.clear" => {
+                use gc_studio::engine::PT_ROWS;
+                let last = PT_ROWS as i64 - 1;
+                ui.horizontal(|ui| {
+                    let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(last));
+                    for (k, label, v, lo, hi) in [("from", "From row", from, 0, to), ("to", "to row", to, from, last)] {
+                        let mut v = v;
+                        let l = ui.label(label).id;
+                        if ui.add(DragValue::new(&mut v).range(lo..=hi)).labelled_by(l).changed() {
+                            self.set(id, k, |e| e[k] = v.into());
+                        }
+                    }
+                });
+                ui.weak("Removes the printed text on these rows (0 to 12 is all of it). A new scene clears it all by itself.");
+            }
             "text.choice" => {
                 self.text(ui, e, id, "prompt", "Question", true, |t| t.into());
                 let n = e["options"].as_array().map_or(2, Vec::len).clamp(2, 4);

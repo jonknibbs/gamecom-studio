@@ -24,9 +24,16 @@ Fields that take a number accept an expression, such as `coins + 1` or `player.x
 | Show text | Opens the text box, at the bottom of the screen or, with **Where**, the top. A blank line starts a new box; A goes on to the next, and closes the last. The editor checks each box fits: 3 lines of 31 characters |
 | Ask for a number | A question on one or two lines and a number under it, between **From** and **To**, starting at the variable's value. Up and Down change it by 1, Left and Right by 10 (hold to go faster); A picks it, and it goes in the variable |
 | Ask a question | A question on one line, and 2 to 4 answers to pick with the D-pad and A, or by tapping one. **+ Answer** adds one: three or four show two to a line, up to 13 characters each. The answer goes in a variable: 0 for the first, 1 for the second, and so on. **B button** can pick an answer too, or do nothing |
+| Print text | Writes one line of text straight onto the screen, over the background and the actors, without a box: a score, a title, a label. **Row** 0 is the top and 12 the bottom; the line is **Centred**, or starts at a **Column** from 0 (left) to 32. **Ink** is dark, or light for a dark background. It stays until Clear text or the next scene; printing over it replaces only the letters it covers. The scene shows it where it will be. Up to 33 characters; a value counts as 6 |
+| Clear text | Removes the printed text on rows **From** to **to** (0 to 12: all of it) |
 
 Text is shown in capitals. To show a variable's value in text, write its code in braces,
 such as `{$v_coins}`; the Variables view shows each variable's code.
+
+To make printed text blink, like a title's PRESS START, put it in a Repeat with no count:
+Print text, Wait 30 ticks, Clear text, Wait 30 ticks. The Repeat never ends, so put a
+**When a button is pressed** before it to move the game on. While the text box is open, the
+printed text under it is hidden; it comes back when the box closes.
 
 ## Control
 

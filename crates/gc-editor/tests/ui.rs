@@ -930,3 +930,83 @@ fn a_scripted_move_stops_at_walls_when_ticked() {
         panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
     }
 }
+
+/// The dark pixels in a scene-pixel rectangle of the canvas, as rendered.
+fn dark_on_canvas(h: &mut Harness<App>, (x, y, w, hh): (f32, f32, f32, f32)) -> usize {
+    let (a, b) = (on_canvas(h, x, y), on_canvas(h, x + w - 1.0, y + hh - 1.0));
+    let _one = RENDER.lock().unwrap_or_else(|e| e.into_inner());
+    let img = h.render().expect("renders");
+    let s = img.width() as f32 / 1200.0;
+    let mut n = 0;
+    for py in (a.y * s) as u32..=(b.y * s) as u32 {
+        for px in (a.x * s) as u32..=(b.x * s) as u32 {
+            let p = img.get_pixel(px, py);
+            n += usize::from(p[0] < 80 && p[1] < 80 && p[2] < 80);
+        }
+    }
+    n
+}
+
+#[test]
+fn text_is_printed_and_cleared_and_the_scene_shows_it() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h, 146.0, 60.0);
+    let add = |h: &mut Harness<App>, event: &str| {
+        h.get_all_by_label("+ Event").last().unwrap().scroll_to_me();
+        h.run();
+        h.get_all_by_label("+ Event").last().unwrap().click();
+        h.run();
+        h.get_all_by_label("Text").last().unwrap().click(); // the menu's
+        h.run();
+        h.get_by_label(event).click();
+        h.run();
+    };
+    // "PRESS START", centred on row 9: cells 11 to 21, pixels 66 to 131, rows 108 to 115.
+    let strip = (66.0, 108.0, 66.0, 8.0);
+    let before = dark_on_canvas(&mut h, strip);
+    let n = talk_script(&h).len();
+    add(&mut h, "Print text");
+    let id = talk_script(&h)[n]["id"].clone();
+    assert_eq!(talk_script(&h)[n], json!({ "id": id, "type": "text.print", "text": "PRESS START", "row": 9 }));
+    assert!(h.query_by_label("Print \"PRESS START\" at the middle of row 9").is_some(), "the summary");
+    assert!(h.query_by_label_contains("Repeat (forever) Print text, Wait 30, Clear text").is_some(), "the help shows how to blink");
+    let after = dark_on_canvas(&mut h, strip);
+    assert!(after > before + 40, "the canvas shows the text where it goes: {before} dark pixels, then {after}");
+    shot(&mut h, "17-print-text");
+
+    // Not centred: column 0; light ink.
+    press_label(&mut h, "Centred");
+    assert_eq!(talk_script(&h)[n]["column"], 0);
+    assert!(h.query_by_label("Print \"PRESS START\" at column 0, row 9").is_some());
+    press_label(&mut h, "Ink");
+    press_label(&mut h, "Light (for a dark background)");
+    assert_eq!(talk_script(&h)[n]["ink"], "light");
+    // Too wide for where it starts: the build's message.
+    let wide = "W".repeat(34);
+    // The field scrolls as it's typed in: let it settle (retype's run wouldn't).
+    let retype = |h: &mut Harness<App>, label: &str, text: &str| {
+        h.get_by_label(label).scroll_to_me();
+        h.run_steps(10);
+        h.get_by_label(label).focus();
+        h.run_steps(10);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.get_by_label(label).type_text(text);
+        h.run_steps(10);
+    };
+    retype(&mut h, "Text (one line; {$id} shows a variable's value)", &wide);
+    assert!(h.query_by_label("the text takes 34 columns (a value counts as 6); 33 fit from column 0").is_some());
+    retype(&mut h, "Text (one line; {$id} shows a variable's value)", "TALKS {$v_talks}");
+    assert_eq!(talk_script(&h)[n]["text"], "TALKS {$v_talks}");
+
+    add(&mut h, "Clear text");
+    assert_eq!(talk_script(&h)[n + 1]["type"], "text.clear");
+    assert!(h.query_by_label("Clear the printed text").is_some());
+    shot(&mut h, "18-clear-text");
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    if let Err(f) = gc_studio::build(&files) {
+        panic!("{:?}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>());
+    }
+}
