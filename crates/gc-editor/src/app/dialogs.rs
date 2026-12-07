@@ -28,7 +28,7 @@ impl App {
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
                             action = Some(Box::new(move |app: &mut App| {
                                 app.replace(template::blank_project(&name), None);
@@ -89,7 +89,7 @@ impl App {
                         .labelled_by(lb);
                     ui.weak("Change it, and draw on it, any time: Backgrounds, on the left.");
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
                             let bg = bg.clone();
                             let (card, start_here) = (*card, *start_here);
@@ -110,7 +110,7 @@ impl App {
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let name = name.clone();
                             action = Some(Box::new(move |app: &mut App| {
                                 let (p, id) = model::add_custom_script(app.project(), &name);
@@ -137,7 +137,7 @@ impl App {
                         });
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let (name, is_music, preset) = (name.clone(), *is_music, music::SOUND_PRESETS[*preset]);
                             action = Some(Box::new(move |app: &mut App| {
                                 let (p, id) = if is_music { music::add_music(app.project(), &name) } else { music::add_sound_preset(app.project(), &name, preset) };
@@ -316,7 +316,7 @@ impl App {
                         *fill = f as u8;
                     });
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let (name, w, h, fill) = (name.clone(), *across * 200, *down * 160, *fill);
                             action = Some(Box::new(move |app: &mut App| match assets::new_background(app.project(), &name, w, h, fill) {
                                 Ok((p, id)) => {
@@ -375,7 +375,7 @@ impl App {
                         ui.checkbox(&mut f.template, "Start from a figure to draw over").on_hover_text("A plain figure in the light shade, walking, in each frame");
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             let f = f.clone();
                             action = Some(Box::new(move |app: &mut App| match crate::sprites::new_sprite(app.project(), &f.name, f.w, f.h, f.kind, f.template) {
                                 Ok((p, id)) => {
@@ -419,7 +419,7 @@ impl App {
                         if ui.button("Don't save").clicked() {
                             unsaved = Some(false);
                         }
-                        let save = ui.add(egui::Button::new(RichText::new("Save").strong()));
+                        let save = crate::theme::primary(ui, "Save");
                         if save.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             unsaved = Some(true);
                         }
@@ -438,7 +438,7 @@ impl App {
                         if ui.button("Discard").on_hover_text("Throw the copy away").clicked() {
                             recover = Some(false);
                         }
-                        let restore = ui.add(egui::Button::new(RichText::new("Restore").strong())).on_hover_text("Put the changes back (Undo takes them off again)");
+                        let restore = crate::theme::primary(ui, "Restore").on_hover_text("Put the changes back (Undo takes them off again)");
                         if restore.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             recover = Some(true);
                         }

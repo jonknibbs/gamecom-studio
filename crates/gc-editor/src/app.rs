@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, TextureOptions, Ui};
+use egui::{Key, KeyboardShortcut, Modifiers, RichText, TextureOptions, Ui};
 
 use crate::assets::Kind;
 use crate::assets_ui::{BackgroundUi, SpriteUi};
@@ -22,6 +22,7 @@ use crate::world::WorldUi;
 use crate::{assets, assets_ui, model, music, music_ui, scene, settings, template, variables, world};
 
 mod dialogs;
+mod look;
 mod panels;
 mod work;
 use panels::{budget_bar, live_watch};
@@ -137,8 +138,14 @@ pub struct App {
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
-    /// The look set up (once, on the first frame).
+    /// The fonts and styles set up (once, on the first frame).
     styled: bool,
+    /// The theme and UI size, applied on the next frame when `restyle` is set.
+    look: (crate::theme::Choice, f32),
+    restyle: bool,
+    /// Whether the look is the person's own, loaded from and saved to the config (the
+    /// gcstudio binary); tests have the dark theme at 100%, whatever the person chose.
+    preferences: bool,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
     /// The project `build` was made from.
     built: Option<Project>,
@@ -217,6 +224,9 @@ impl App {
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
             styled: false,
+            look: (crate::theme::Choice::Dark, 1.0),
+            restyle: true,
+            preferences: false,
             build: None,
             built: None,
             usage: None,
@@ -915,6 +925,7 @@ impl App {
             let title = format!("{}{}", self.project().name, if self.dirty() { " (unsaved)" } else { "" });
             ui.weak(title).on_hover_text(format!("The cart's name is {} (in Game settings).", self.project().cart_name()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.look_menu(ui);
                 let (label, tip) = match self.bios() {
                     BiosChoice::Dumps(_) => ("BIOS: yours", "Play uses your console's BIOS dumps. Click to choose another folder."),
                     BiosChoice::Open => (
@@ -930,10 +941,10 @@ impl App {
                     self.export();
                 }
                 if self.console.is_some() {
-                    if ui.button("Stop").clicked() {
+                    if crate::theme::icon_text(ui, crate::icons::STOP, "Stop").clicked() {
                         self.console = None;
                     }
-                } else if ui.add(egui::Button::new(RichText::new("Play").strong()).fill(Color32::from_rgb(0x3f, 0x7a, 0x4a))).clicked() {
+                } else if crate::theme::primary_icon(ui, crate::icons::PLAY, "Play").on_hover_text("Play the game from its start").clicked() {
                     self.play();
                 }
                 ui.separator();
@@ -1174,7 +1185,7 @@ impl App {
         }
         if let Some(path) = &self.exported {
             ui.horizontal(|ui| {
-                ui.colored_label(Color32::from_rgb(0x6f, 0xd0, 0x7a), &self.note);
+                ui.colored_label(crate::theme::palette(ui).success, &self.note);
                 if ui.button("Show in folder").clicked()
                     && let Some(dir) = path.parent()
                 {
@@ -1236,17 +1247,12 @@ const IDLE_BUILD: f64 = 0.4;
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        crate::score_ui::add_font(ui.ctx()); // the music font, before any text is laid out
         if !self.styled {
-            // Scroll bars that show whenever there is more to see, not only under the mouse:
-            // a long inspector's scripts are found by scrolling. Still floating, so one
-            // appearing doesn't move what is under the pointer.
-            ui.ctx().all_styles_mut(|s| {
-                s.spacing.scroll.dormant_handle_opacity = 0.6;
-                s.spacing.scroll.dormant_background_opacity = 0.4;
-            });
+            crate::theme::install(ui.ctx());
             self.styled = true;
         }
+        crate::score_ui::add_font(ui.ctx()); // the music font, before any text is laid out
+        self.keep_look(ui);
         self.now = ui.input(|i| i.time);
         self.check_close(ui);
         if self.dialog.is_none() && self.import.is_none() {
@@ -1262,7 +1268,7 @@ impl eframe::App for App {
         egui::Panel::bottom("problems").resizable(true).max_size(200.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.problems(ui));
         });
-        egui::Panel::left("nav").resizable(false).exact_size(180.0).show(ui, |ui| self.nav(ui));
+        egui::Panel::left("nav").resizable(false).exact_size(200.0).show(ui, |ui| self.nav(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             if self.console.is_some() {
                 self.play_view(ui);

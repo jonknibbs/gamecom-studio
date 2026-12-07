@@ -17,6 +17,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|_cc| {
             let mut app = App::new(open);
+            app.enable_preferences();
             if let Some(root) = recovery::default_root() {
                 app.enable_recovery(root, recovery::AFTER);
             }

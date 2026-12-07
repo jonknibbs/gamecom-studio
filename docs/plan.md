@@ -380,7 +380,7 @@ The plan, with what falls short today, is `docs/polish-plan.md`.
 | # | What | State |
 |---|---|---|
 | 1 | Never losing work: ask on close, New, Open and Close project; recovery autosave; the panic hook; undo toasts; Save as | Done (2026-12-07): `app/work.rs`, `recovery.rs`, `tests/work.rs` (`docs/editor.md`, milestone 33). Close project waits for milestone 3's File menu |
-| 2 | The design system: `theme.rs` (dark and light), the UI and icon fonts, button kinds, shared widgets, UI scale | Not started |
+| 2 | The design system: `theme.rs` (dark and light), the UI and icon fonts, button kinds, shared widgets, UI scale | Done (2026-12-07): `theme.rs` (palettes, type, spacing, button kinds, section, row, segmented, empty state, message), `icons.rs`, Inter and Phosphor in `fonts/`, the gear menu (theme, size), `tests/look.rs` (snapshots of five views and the widgets in both themes; the gear) and the contrast test (`docs/editor.md`, milestone 34). The per-view passes (milestones 6-8) put the widgets to use |
 | 3 | The shell: menu bar, start screen, recent projects, window state, title, icon, About | Not started |
 | 4 | Feedback: toasts, a problems panel, the status bar, progress, dialogs as modals | Not started |
 | 5 | The keyboard: one shortcut table, the command palette, the shortcuts sheet, focus, AccessKit | Not started |

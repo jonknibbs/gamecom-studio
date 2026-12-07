@@ -73,7 +73,8 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
             painter.text(r.left_bottom() + vec2(0.0, 2.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), ui.visuals().text_color());
         }
         // Arrows: from each door's middle to where it arrives.
-        let accent = Color32::from_rgb(0x7f, 0xbf, 0x87);
+        let pal = crate::theme::palette(ui);
+        let accent = pal.accent;
         for s in &all {
             for t in s.scene["triggers"].as_object().into_iter().flat_map(|o| o.values()) {
                 let Door::To { scene, x, y } = door_of(t) else { continue };
@@ -86,7 +87,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
         }
         // The levels: their numbers on their scenes, and arrows from each to the next, then
         // from the last to where the game goes after it.
-        let gold = Color32::from_rgb(0xe8, 0xb8, 0x48);
+        let gold = pal.warning;
         let tile = |id: &str| tiles.iter().find(|(t, _)| t == id).map(|(_, r)| *r);
         let list = levels(&p);
         for (id, r) in &tiles {
@@ -95,10 +96,13 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
                 continue;
             }
             let text = format!("{} {}", if nums.len() == 1 { "Level" } else { "Levels" }, nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "));
-            let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), Color32::BLACK);
+            // A badge on the scene's picture: the console's darkest shade on its lightest, in
+            // either theme.
+            let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), crate::images::LCD[3]);
             let b = Rect::from_min_size(r.left_top() + vec2(3.0, 3.0), galley.size() + vec2(8.0, 2.0));
-            painter.rect_filled(b, 3.0, gold);
-            painter.galley(b.min + vec2(4.0, 1.0), galley, Color32::BLACK);
+            painter.rect_filled(b, 3.0, crate::images::LCD[0]);
+            painter.rect_stroke(b, 3.0, Stroke::new(1.0, gold), StrokeKind::Inside);
+            painter.galley(b.min + vec2(4.0, 1.0), galley, crate::images::LCD[3]);
         }
         let after = project_json(&p)["levels"]["after"]["scene"].as_str().map_or(start.clone(), str::to_owned);
         let order: Vec<&str> = list.iter().filter_map(|l| l["scene"].as_str()).chain((!list.is_empty()).then_some(after.as_str())).collect();

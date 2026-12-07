@@ -472,7 +472,7 @@ impl ImportUi {
         let ready = self.ready();
         ui.horizontal(|ui| {
             let label = if self.target == Target::New { "Import" } else { "Done" };
-            let r = ui.add_enabled(ready.is_ok(), egui::Button::new(label));
+            let r = ui.add_enabled(ready.is_ok(), crate::theme::primary_button(ui, label));
             let r = match &ready {
                 Err(e) => r.on_disabled_hover_text(e),
                 Ok(()) => r,

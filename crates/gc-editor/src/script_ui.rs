@@ -361,7 +361,7 @@ impl Cx<'_> {
                     );
                     ui.close();
                 }
-                if ui.button("Delete").clicked() {
+                if crate::theme::danger(ui, "Delete").clicked() {
                     self.apply(|p| events::remove(p, &file, &id), None);
                     ui.close();
                 }

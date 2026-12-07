@@ -468,7 +468,7 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
                 h.apply(crate::sprites::separate(&assets::set_layout(p, &sid, &an, layout, l2), &sid, &an), None);
             }
         }
-        if ui.button("Delete animation").clicked() {
+        if crate::theme::danger(ui, "Delete animation").clicked() {
             match assets::delete_animation(p, &sid, &an) {
                 Ok(np) => h.apply(crate::sprites::tidy_if_owned(&np, &sid), None),
                 Err(e) => st.problem = Some(e),
@@ -910,7 +910,7 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
     let uses = assets::sprite_uses(p, &sid);
     ui.weak(if uses.is_empty() { "Not used yet: give it to an actor in a scene.".into() } else { format!("Used by: {}", uses.join(", ")) });
     let mut out = None;
-    if ui.button("Delete sprite").clicked() {
+    if crate::theme::danger(ui, "Delete sprite").clicked() {
         match assets::delete(p, Kind::Sprite, &sid) {
             Ok(np) => {
                 h.apply(np, None);

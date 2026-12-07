@@ -46,6 +46,10 @@ crates/gc-editor
                app/panels.rs (the budget bar, the live watch, the script trace) and
                app/work.rs (asking on close, recovery copies, the Undo toast)
   recovery.rs  recovery copies of unsaved work on disk, and the panic hook
+  theme.rs     the design system: the dark and light palettes, fonts, type sizes, spacing,
+               button kinds (primary, danger, quiet, icon) and shared widgets; app/look.rs
+               (the gear menu: theme and UI size, kept in the config)
+  icons.rs     the Phosphor icons the editor uses (fonts/README.md lists the fonts)
   script_ui.rs the event list and a form per event
   variables.rs the Variables view, scene and actor variables, custom scripts
   assets.rs    sprites and backgrounds: import (PNG, JPEG, Aseprite tags), import settings
@@ -143,6 +147,8 @@ crates/gc-editor
 | 32 | The newcomer's snags (phase 13, milestone 8): text takes variables by name (`{$talks}`, kept as `{$v_1}` in the files: `expr::text_ids`, `text_names`, in Show text, Print text, questions and an actor's "it says"); build problems name their place for people and link there (`events::locate`: the scene, the actor, trigger or touch region, the script, the events in it, opened and scrolled to; problems outside scripts keep the file and path); scroll bars visible at rest; Shades by brightness always shown, greyed out when it is already so | Done (2026-12-07) |
 
 | 33 | Never losing work (phase 14, milestone 1; `polish-plan.md` §4): Save, Don't save or Cancel on close, New and Open, a never-saved game included (New used to do nothing with unsaved changes: its dialog closed the question it opened); recovery copies written while working and offered back, Restore or Discard; the panic hook; the Undo toast for deletions; Save as, into a folder of its own when the one picked isn't empty. `tests/work.rs` | Done (2026-12-07) |
+
+| 34 | The design system (phase 14, milestone 2; `polish-plan.md` §5): `theme.rs` with a dark and a light palette (their text pairs AA-contrast, tested), Inter for text, Phosphor for icons in a family of its own, type sizes and spacing; button kinds (primary for Play and each dialog's action, danger for every Delete, quiet and icon buttons with accessible names); shared widgets (folding section, labelled property row, segmented control, empty state, message with its tone); drop-down lists tall enough not to scroll; the gear menu (Like the system, Dark, Light; 80-150%, which Ctrl+plus and minus follow), kept in the config. Chrome colours from the palette (the note, the budget bar, the timeline, the world's arrows). `tests/look.rs`: snapshots in `tests/snapshots` of the world, a scene, a sprite, Game settings and a dialog, and the widgets, in both themes | Done (2026-12-07) |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -650,6 +656,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 
 ## Tests
 
+- `tests/look.rs`: snapshots (egui_kittest's, in `tests/snapshots`) of the main views and
+  of `theme.rs`'s widgets in the dark and light themes. A change that moves pixels fails
+  until accepted with `UPDATE_SNAPSHOTS=1`; look at the new pictures before committing them.
+  They are rendered by WARP on Windows, so another renderer may need its own.
 - `src/*`: project values and saving only what changed, history, the model's edits, cart
   names, and the blank project building. Expressions: every operator printed back as typed
   and re-parsed to the same tree, and the messages for mistakes. Events: list edits, uses,

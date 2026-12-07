@@ -1,16 +1,25 @@
-//! What the editor remembers between runs: the BIOS folder and the last project. Kept in
+//! What the editor remembers between runs: the BIOS folder, the last project, the theme and
+//! the UI's size. Kept in
 //! the user's config folder (`%APPDATA%\gcstudio`, `~/.config/gcstudio`).
 
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-#[derive(Default)]
 pub struct Config {
     pub bios_dir: Option<PathBuf>,
     pub last_project: Option<PathBuf>,
     /// Aseprite, when it was chosen by hand.
     pub aseprite: Option<PathBuf>,
+    /// The theme, and the UI's size as a zoom factor (`theme.rs`).
+    pub theme: crate::theme::Choice,
+    pub ui_scale: f32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { bios_dir: None, last_project: None, aseprite: None, theme: Default::default(), ui_scale: 1.0 }
+    }
 }
 
 /// The editor's own folder in the user's config folder: the config, recovery copies and
@@ -33,12 +42,20 @@ impl Config {
             return Config::default();
         };
         let p = |k: &str| v[k].as_str().map(PathBuf::from);
-        Config { bios_dir: p("bios"), last_project: p("lastProject"), aseprite: p("aseprite") }
+        let scale = v["uiScale"].as_f64().map_or(1.0, |s| (s as f32).clamp(0.5, 3.0));
+        let theme = crate::theme::Choice::parse(v["theme"].as_str().unwrap_or(""));
+        Config { bios_dir: p("bios"), last_project: p("lastProject"), aseprite: p("aseprite"), theme, ui_scale: scale }
     }
 
     pub fn save(&self) {
         let Some(path) = path() else { return };
-        let v = json!({ "bios": self.bios_dir, "lastProject": self.last_project, "aseprite": self.aseprite });
+        let v = json!({
+            "bios": self.bios_dir,
+            "lastProject": self.last_project,
+            "aseprite": self.aseprite,
+            "theme": self.theme.as_str(),
+            "uiScale": self.ui_scale,
+        });
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }

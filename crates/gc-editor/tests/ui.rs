@@ -19,7 +19,7 @@ fn example() -> std::path::PathBuf {
 }
 
 fn harness() -> Harness<'static, App> {
-    Harness::builder().with_size((1200.0, 800.0)).wgpu().build_eframe(|_| App::new(Some(example())))
+    Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(example())))
 }
 
 /// One render at a time: on Windows without a GPU, wgpu runs on WARP (d3d10warp.dll), which
@@ -1400,6 +1400,8 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
     h.get_by_label("Moving platform: back and forth, carrying the player").click();
     h.run();
     assert_eq!(room(&h)["actors"]["a_old_man"]["movement"]["type"], "platform");
+    h.get_by_label("Duplicate").scroll_to_me(); // below the fold of the actor's inspector
+    h.run_steps(10);
     h.get_by_label("Duplicate").click();
     h.run();
     let Some(Sel::Actor(copy)) = h.state().scene_ui().unwrap().sel.clone() else { panic!("the copy is selected") };

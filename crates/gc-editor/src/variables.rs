@@ -35,7 +35,7 @@ pub fn delete_button(ui: &mut Ui, su: &mut ScriptUi, id: &str, uses: &[(String, 
                 ui.label(RichText::new(&u.0).small());
             }
             ui.horizontal(|ui| {
-                if ui.button("Delete anyway").clicked() {
+                if crate::theme::danger(ui, "Delete anyway").clicked() {
                     go = true;
                     su.confirm = None;
                 }

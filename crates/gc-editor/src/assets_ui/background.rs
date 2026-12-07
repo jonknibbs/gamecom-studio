@@ -115,7 +115,7 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
             }
             areas_section(ui, h, &p, &users, st);
             ui.add_space(8.0);
-            if ui.button("Delete background").clicked() {
+            if crate::theme::danger(ui, "Delete background").clicked() {
                 match assets::delete(&p, Kind::Background, &st.id) {
                     Ok(np) => {
                         h.apply(np, None);
@@ -246,7 +246,7 @@ fn areas_section(ui: &mut Ui, h: &mut History, p: &Project, users: &[crate::mode
         if ui.button("Back to the background").clicked() {
             st.area = None;
         }
-        if ui.button("Delete area").clicked() {
+        if crate::theme::danger(ui, "Delete area").clicked() {
             h.apply(areas::delete(p, &st.id, &a.id), None);
             st.area = None;
         }

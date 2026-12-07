@@ -893,7 +893,7 @@ fn instruments(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Val
         } else if let Err(e) = music::check_instrument_name(v, Some(&inst), &typed) {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
-        if ui.button("Delete instrument").on_hover_text("Only when no row names it").clicked() {
+        if crate::theme::danger(ui, "Delete instrument").on_hover_text("Only when no row names it").clicked() {
             let mut result = Ok(());
             edit(h, id, None, |v| result = music::delete_instrument(v, &inst));
             st.problem = result.err();

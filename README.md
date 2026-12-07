@@ -59,9 +59,11 @@ are used.
 
 ## Licence
 
-MIT. See [`LICENSE`](LICENSE). The editor bundles the Bravura music font (Steinberg Media
-Technologies GmbH), unmodified, under the SIL Open Font License: see
-[`crates/gc-editor/fonts/OFL.txt`](crates/gc-editor/fonts/OFL.txt).
+MIT. See [`LICENSE`](LICENSE). The editor bundles three fonts, unmodified: Inter (The Inter
+Project Authors) and the Bravura music font (Steinberg Media Technologies GmbH) under the SIL
+Open Font License, and Phosphor's icons (Phosphor Icons) under the MIT licence. See
+[`crates/gc-editor/fonts/README.md`](crates/gc-editor/fonts/README.md) and the licence files
+beside it.
 
 ## Trademarks
 

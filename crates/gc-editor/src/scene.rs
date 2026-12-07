@@ -789,7 +789,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.horizontal(|ui| {
                 ui.heading("Actor");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Delete actor").clicked() {
+                    if crate::theme::danger(ui, "Delete actor").clicked() {
                         remove_selected(h, st);
                     }
                     if ui.button("Duplicate").on_hover_text("A copy, 16 pixels to the right, scripts and all.").clicked()
@@ -987,7 +987,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.horizontal(|ui| {
                 ui.heading("Trigger");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Delete trigger").clicked() {
+                    if crate::theme::danger(ui, "Delete trigger").clicked() {
                         remove_selected(h, st);
                     }
                 });
@@ -1093,7 +1093,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.strong("Scripts");
             script_ui::slots(ui, h, su, path, &format!("/touchRegions/{id}"), &TOUCH_SLOTS, &at(None));
             ui.separator();
-            if ui.button("Delete touch region").clicked() {
+            if crate::theme::danger(ui, "Delete touch region").clicked() {
                 remove_selected(h, st);
             }
         }
@@ -1157,7 +1157,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             });
             ui.weak("It plays its animation over and over, facing down, in this scene only: drag it to move it. It isn't solid, and takes one of the scene's actor slots.");
             ui.separator();
-            if ui.button("Delete area").clicked() {
+            if crate::theme::danger(ui, "Delete area").clicked() {
                 remove_selected(h, st);
             }
         }
@@ -1385,7 +1385,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 });
             }
             ui.separator();
-            if ui.button("Delete scene").clicked() {
+            if crate::theme::danger(ui, "Delete scene").clicked() {
                 match model::delete_scene(p, &sid) {
                     Ok(np) => {
                         h.apply(np, None);

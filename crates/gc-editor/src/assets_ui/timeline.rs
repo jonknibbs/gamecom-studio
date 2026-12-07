@@ -40,7 +40,9 @@ pub(super) fn timeline(ui: &mut Ui, h: &mut History, p: &Project, images: &mut I
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
                 let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, 4.0, if picked { Color32::from_rgb(0x2c, 0x4a, 0x6e) } else { Color32::from_gray(45) });
+                let pal = crate::theme::palette(ui);
+                let (fill, ink) = if picked { (pal.selection, pal.on_selection) } else { (pal.raised, pal.text) };
+                painter.rect_filled(rect, 4.0, fill);
                 let (t, rc) = frame_texture(ui, images, p, s, pic, f, false);
                 let room = vec2(rect.width() - 8.0, 50.0);
                 let k = (room.x / rc.2.max(1) as f32).min(room.y / rc.3.max(1) as f32).clamp(0.25, 4.0);
@@ -48,16 +50,16 @@ pub(super) fn timeline(ui: &mut Ui, h: &mut History, p: &Project, images: &mut I
                 let at = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 6.0 + 25.0), size);
                 painter.rect_filled(at, 0.0, crate::images::shade(0));
                 painter.image(t.id(), at, uv(), Color32::WHITE);
-                painter.text(rect.left_bottom() + vec2(4.0, -3.0), Align2::LEFT_BOTTOM, format!("{}", i + 1), FontId::proportional(11.0), Color32::WHITE);
-                painter.text(rect.right_bottom() + vec2(-9.0, -3.0), Align2::RIGHT_BOTTOM, format!("{d}t"), FontId::proportional(11.0), Color32::LIGHT_GRAY);
+                painter.text(rect.left_bottom() + vec2(4.0, -3.0), Align2::LEFT_BOTTOM, format!("{}", i + 1), FontId::proportional(11.0), ink);
+                painter.text(rect.right_bottom() + vec2(-9.0, -3.0), Align2::RIGHT_BOTTOM, format!("{d}t"), FontId::proportional(11.0), if picked { ink } else { pal.weak });
                 if let Some(j) = links[i] {
-                    let gold = Color32::from_rgb(240, 180, 60);
+                    let gold = pal.warning;
                     painter.text(rect.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, format!("= {}", j + 1), FontId::proportional(11.0), gold);
                     painter.line_segment([rect.left_bottom() + vec2(3.0, -1.5), rect.right_bottom() + vec2(-3.0, -1.5)], Stroke::new(2.0, gold));
                 }
-                painter.rect_filled(edge.shrink2(vec2(2.5, 18.0)), 1.0, Color32::from_gray(if eresp.hovered() { 200 } else { 90 }));
+                painter.rect_filled(edge.shrink2(vec2(2.5, 18.0)), 1.0, if eresp.hovered() { pal.text } else { pal.border });
                 if picked {
-                    painter.rect_stroke(rect, 4.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                    painter.rect_stroke(rect, 4.0, Stroke::new(1.5, pal.accent), StrokeKind::Inside);
                 }
                 let hint = match links[i] {
                     Some(j) => format!("{d} ticks ({} ms); linked to frame {}: the same picture", assets::ms_from_ticks(d), j + 1),

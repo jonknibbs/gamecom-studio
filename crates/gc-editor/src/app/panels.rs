@@ -44,7 +44,7 @@ pub(super) fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
             } else if warn >= 0.75 {
                 ui.visuals().warn_fg_color
             } else {
-                Color32::from_rgb(0x3f, 0x7a, 0x4a)
+                crate::theme::palette(ui).selection
             };
             let l = ui.label(name).id;
             ui.add(egui::ProgressBar::new(full).text(text).fill(colour).desired_width(130.0)).labelled_by(l).on_hover_text(hint);

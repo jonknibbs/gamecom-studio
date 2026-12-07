@@ -3,8 +3,9 @@
 The editor's window has four parts:
 
 - **The top bar**: **New**, **Open...**, **Save as...**, **Save**, **Undo** and **Redo**, then
-  **Play**, **Export** and the **BIOS** button. "(unsaved)" after the game's name means there are
-  changes to save. Hover over the name to see the name on the cart.
+  **Play**, **Export**, the **BIOS** button and the gear, where you choose a dark or light
+  look (or your system's) and how big everything is. "(unsaved)" after the game's name means
+  there are changes to save. Hover over the name to see the name on the cart.
 - **The list on the left**: **Game settings**, the **World** view and **Variables**, then
   everything in your game, by kind: scenes, scripts, sprites, backgrounds, music and sounds.
   Each kind has a **+** button to add one.
@@ -45,6 +46,7 @@ with **Undo** to bring it back.
 | Ctrl+Shift+S | Save as |
 | Ctrl+Z | Undo |
 | Ctrl+Y or Ctrl+Shift+Z | Redo |
+| Ctrl+plus, Ctrl+minus, Ctrl+0 | Make everything bigger, smaller, or back to normal |
 | Delete | Delete the selected actor, trigger or touch region |
 
 Each drag, stroke or typed field is one undo step.

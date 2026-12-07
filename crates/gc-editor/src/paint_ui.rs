@@ -512,7 +512,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 }
             }
             if let Some(path) = ps.stamp.clone()
-                && ui.button("Delete stamp").clicked()
+                && crate::theme::danger(ui, "Delete stamp").clicked()
             {
                 h.apply(p.with_file(&path, None), None);
                 ps.stamp = None;
