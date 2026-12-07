@@ -602,7 +602,8 @@ impl App {
 
     /// Play from here: the game from `scene`, the player standing at x, y.
     pub fn play_from(&mut self, scene: &str, x: i64, y: i64) {
-        let p = model::play_from(self.project(), scene, x, y);
+        let values = self.scene_ui.as_ref().map(|s| s.start_with.clone()).unwrap_or_default();
+        let p = model::with_starting_values(&model::play_from(self.project(), scene, x, y), scene, &values);
         self.play_project(&p);
         if self.console.is_some() {
             let name = model::scene_by_id(self.project(), scene).map(|s| s.name().to_owned()).unwrap_or_default();
@@ -723,7 +724,9 @@ impl App {
         match Console::new(&self.bios(), &rom) {
             Ok(mut c) => {
                 if let Some(Ok(b)) = &self.build {
-                    c.watch = watch_list(&b.map);
+                    c.watch = watch_list(&b.map, p);
+                    c.playing = crate::play::playing(&b.map);
+                    c.trace = crate::play::trace(&b.map);
                 }
                 self.console = Some(c);
             }
@@ -997,7 +1000,10 @@ impl App {
         if let View::Scene(id) = &v
             && self.scene_ui.as_ref().is_none_or(|s| &s.scene != id)
         {
-            self.scene_ui = Some(SceneUi::new(id));
+            let keep = self.scene_ui.take().map(|s| s.start_with).unwrap_or_default();
+            let mut st = SceneUi::new(id);
+            st.start_with = keep;
+            self.scene_ui = Some(st);
         }
         if let View::Sprite(id) = &v
             && self.sprite_ui.as_ref().is_none_or(|s| &s.sprite != id)
@@ -1058,9 +1064,10 @@ impl App {
         } else {
             ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit))
         };
+        let p = self.project().clone();
         let Some(c) = &mut self.console else { return };
         c.advance(dt, buttons);
-        egui::Panel::right("live-watch").resizable(true).default_size(220.0).show(ui, |ui| live_watch(ui, c));
+        egui::Panel::right("live-watch").resizable(true).default_size(220.0).show(ui, |ui| live_watch(ui, c, &p));
         let image = c.image();
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
@@ -1575,37 +1582,109 @@ fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
     });
 }
 
-/// The game's variables as they are now in the running game; a change is written into RAM.
-fn live_watch(ui: &mut Ui, c: &mut Console) {
+/// The game's variables as they are now in the running game, then the scene playing's and its
+/// actors'; a change is written into RAM. Then the script trace.
+fn live_watch(ui: &mut Ui, c: &mut Console, p: &Project) {
     ui.heading("Variables");
-    if c.watch.is_empty() {
-        ui.weak("The game has no variables.");
-        return;
-    }
-    if !c.launched() {
-        ui.weak("Shown once the game runs.");
-        return;
-    }
-    ui.weak("Live: change one to try the game with it.");
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        egui::Grid::new("watch").num_columns(2).striped(true).show(ui, |ui| {
-            for w in c.watch.clone() {
-                let v = c.read(&w);
-                let l = ui.label(&w.name).id;
-                if w.bit.is_some() {
-                    let mut on = v != 0;
-                    if ui.checkbox(&mut on, "").labelled_by(l).changed() {
-                        c.write(&w, on as i32);
-                    }
-                } else {
-                    let mut n = v;
-                    if ui.add(egui::DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
-                        c.write(&w, n);
-                    }
+    if c.watch.is_empty() || !c.launched() {
+        ui.weak(if c.watch.is_empty() { "The game has no variables." } else { "Shown once the game runs." });
+    } else {
+        ui.weak("Live: change one to try the game with it.");
+        let here = c.scene_playing().map(str::to_owned);
+        let game: Vec<_> = c.watch.iter().filter(|w| w.scene.is_none()).cloned().collect();
+        let scene: Vec<_> = c.watch.iter().filter(|w| w.scene.is_some() && w.scene == here).cloned().collect();
+        egui::ScrollArea::vertical().id_salt("watch-vars").max_height(ui.available_height() * 0.5).show(ui, |ui| {
+            if game.is_empty() {
+                ui.weak("The game has no variables of its own.");
+            }
+            watch_grid(ui, c, "watch", &game);
+            if let Some(id) = &here {
+                let name = crate::model::scene_by_id(p, id).map_or(id.clone(), |s| s.name().to_owned());
+                ui.add_space(6.0);
+                ui.strong(format!("In {name}"));
+                if scene.is_empty() {
+                    ui.weak("Its scene and its actors have no variables.");
                 }
-                ui.end_row();
+                watch_grid(ui, c, "watch-scene", &scene);
             }
         });
+    }
+    // Always here (its open state is kept by where it is), and from the first frame, so a
+    // new Play catches the first scene's events.
+    ui.separator();
+    script_trace(ui, c, p);
+}
+
+/// The script trace: each event as it starts, newest first, with where it is; the same event
+/// again and again in a row (a loop, Every tick) is one line with a count. On while open.
+fn script_trace(ui: &mut Ui, c: &mut Console, p: &Project) {
+    let Some(t) = &mut c.trace else { return };
+    let open = egui::CollapsingHeader::new("Script trace").id_salt("trace").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.weak("Each event as it starts, newest first.");
+            if ui.small_button("Clear").clicked() {
+                t.log.clear();
+            }
+        });
+        if t.log.is_empty() {
+            ui.weak("Nothing yet.");
+        }
+        let mut lines: Vec<(&crate::play::Traced, usize)> = vec![];
+        for l in t.log.iter().rev() {
+            match lines.last_mut() {
+                Some((last, n)) if last.thread == l.thread && last.events == l.events => *n += 1,
+                _ => lines.push((l, 1)),
+            }
+        }
+        egui::ScrollArea::vertical().id_salt("trace-lines").show(ui, |ui| {
+            for (l, n) in lines.into_iter().take(100) {
+                let id = trace_pick(p, &l.events);
+                let (text, at) = t.text.entry(id.clone()).or_insert_with(|| match model::find_event(p, &id) {
+                    Some((e, place, at)) => (crate::events::summary(&e, &crate::expr::Scope::new(p, &place), p), at),
+                    None => (id.clone(), String::new()),
+                });
+                let count = if n > 1 { format!(" ×{n}") } else { String::new() };
+                ui.label(format!("{text}{count}")).on_hover_text(format!("{at}\nframe {}, thread {}", l.frame, l.thread + 1));
+                ui.weak(format!("   {at}"));
+            }
+        });
+    });
+    t.on = open.body_returned.is_some();
+}
+
+/// Of the events starting at one address, the one that runs: not a comment, and not a loop
+/// (which starts where its first event does).
+fn trace_pick(p: &Project, ids: &[String]) -> String {
+    if ids.len() == 1 {
+        return ids[0].clone();
+    }
+    let kind = |id: &String| model::find_event(p, id).map(|(e, ..)| e["type"].as_str().unwrap_or("").to_owned()).unwrap_or_default();
+    ids.iter().find(|id| !matches!(kind(id).as_str(), "comment" | "control.loop")).unwrap_or(&ids[0]).clone()
+}
+
+/// Variables to watch: a label (an actor's with its name before) and its value, to change.
+fn watch_grid(ui: &mut Ui, c: &mut Console, id: &str, list: &[crate::play::Watched]) {
+    egui::Grid::new(id).num_columns(2).striped(true).show(ui, |ui| {
+        for w in list {
+            let v = c.read(w);
+            let text = match &w.actor {
+                Some(a) => format!("{a}: {}", w.name),
+                None => w.name.clone(),
+            };
+            let l = ui.label(text).id;
+            if w.bit.is_some() {
+                let mut on = v != 0;
+                if ui.checkbox(&mut on, "").labelled_by(l).changed() {
+                    c.write(w, on as i32);
+                }
+            } else {
+                let mut n = v;
+                if ui.add(egui::DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
+                    c.write(w, n);
+                }
+            }
+            ui.end_row();
+        }
     });
 }
 

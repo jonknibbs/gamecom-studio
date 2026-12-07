@@ -52,8 +52,21 @@ While the game plays, the list on the left marks the scene the game is in with *
 screen, the **live watch** shows your game's variables as they change; type a number or tick
 a flag to change it in the running game. **Stop** goes back to editing.
 
+Under your game's variables, the watch shows the variables of the scene playing and of its
+characters ("Guard: steps"), and those change the same way.
+
 **Play here**, in a scene's tools, starts the game in that scene: move the pointer to where
-the player should stand, and click. The game's real start doesn't change.
+the player should stand, and click. The game's real start doesn't change. While Play here is
+picked, **Start with:** lets you choose values to start with: **+ Starting value** picks a
+variable (the game's, or this scene's), and you set it beside its name. Try a level with one
+life left, or with a door already open, without playing up to it. **×** takes one off again.
+Your project's own starting values don't change.
+
+**Script trace**, under the watch, lists each event as it starts, newest first, with where it
+is: the scene and the character or trigger, or the script. An event that runs again and again
+(in a loop, or **Every tick**) shows once with a count. It's the quickest way to see which
+script is running, and where one stops. It only watches while it's open, and it stays open
+from one Play to the next: open it, then Stop and Play again to see the first scene's events.
 
 ## The BIOS button
 

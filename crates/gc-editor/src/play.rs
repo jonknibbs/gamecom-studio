@@ -74,26 +74,110 @@ pub struct Watched {
     pub addr: u16,
     /// A flag's bit in its byte; None for a number (a big-endian 16-bit word).
     pub bit: Option<u8>,
+    /// A scene's or an actor's variable: the scene it belongs to (None: the game's).
+    pub scene: Option<String>,
+    /// An actor's variable: the actor's name.
+    pub actor: Option<String>,
 }
 
-/// The game's variables from a build's map, by name.
-pub fn watch_list(map: &str) -> Vec<Watched> {
+/// The game's variables from a build's map, then each scene's and each actor's, by name (the
+/// names from the project, which the map leaves out for scenes' and actors' variables).
+pub fn watch_list(map: &str, p: &crate::project::Project) -> Vec<Watched> {
     let map: serde_json::Value = serde_json::from_str(map).unwrap_or_default();
+    let scenes = crate::model::scenes(p);
+    let scene = |id: &str| scenes.iter().find(|s| s.id() == id).map(|s| s.scene.clone()).unwrap_or_default();
     let mut out: Vec<Watched> = map["variables"]
         .as_object()
         .into_iter()
         .flatten()
         .filter_map(|(id, v)| {
+            let sid = v["scene"].as_str();
+            let (name, actor) = match (v["kind"].as_str(), sid) {
+                (Some("scene"), Some(s)) => (scene(s)["variables"][id]["name"].as_str().map(str::to_owned), None),
+                (Some("actor"), Some(s)) => {
+                    let a = &scene(s)["actors"][v["actor"].as_str()?];
+                    (a["variables"][id]["name"].as_str().map(str::to_owned), Some(a["name"].as_str().unwrap_or("?").to_owned()))
+                }
+                _ => (v["name"].as_str().map(str::to_owned), None),
+            };
             Some(Watched {
                 id: id.clone(),
-                name: v["name"].as_str().unwrap_or(id).to_owned(),
+                name: name.unwrap_or_else(|| id.clone()),
                 addr: u16::from_str_radix(v["address"].as_str()?, 16).ok()?,
                 bit: if v["kind"] == "flag" { Some(v["bit"].as_u64()? as u8) } else { None },
+                scene: sid.map(str::to_owned),
+                actor,
             })
         })
         .collect();
-    out.sort_by_key(|w| w.name.to_lowercase());
+    out.sort_by_key(|w| (w.scene.is_some(), w.actor.clone().map(|a| a.to_lowercase()), w.name.to_lowercase()));
     out
+}
+
+/// The script trace: each event as it starts, caught where the VM fetches an opcode (a
+/// breakpoint at `vm.next` while it's on), whose script PC (rr12) is an event's address in
+/// the thread's bank.
+#[derive(Clone, Debug, Default)]
+pub struct Trace {
+    /// Catching events (the breakpoint is set).
+    pub on: bool,
+    next: u16,
+    threads: u16,
+    /// Event ids by bank and address (an address can start more than one: a comment, a
+    /// loop and its first event).
+    events: std::collections::HashMap<(u8, u16), Vec<String>>,
+    /// The newest last, at most `TRACE_LINES`.
+    pub log: std::collections::VecDeque<Traced>,
+    /// Each event's line to read and where it is, as found in the project.
+    pub text: std::collections::HashMap<String, (String, String)>,
+}
+
+/// An event starting: the frame, the thread (0-7), its owner (an actor's index, 255 the
+/// scene) and the event (ids starting at its address).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Traced {
+    pub frame: u32,
+    pub thread: u8,
+    pub owner: u8,
+    pub events: Vec<String>,
+}
+
+pub const TRACE_LINES: usize = 400;
+
+/// The trace's addresses and events from a build's map (None from a map without them).
+pub fn trace(map: &str) -> Option<Trace> {
+    let map: serde_json::Value = serde_json::from_str(map).ok()?;
+    let at = |s: &serde_json::Value| -> Option<(u8, u16)> {
+        let (b, a) = s.as_str()?.split_once(':')?;
+        Some((u8::from_str_radix(b, 16).unwrap_or(0), u16::from_str_radix(a, 16).ok()?))
+    };
+    let mut events: std::collections::HashMap<(u8, u16), Vec<String>> = Default::default();
+    for (id, a) in map["events"].as_object()? {
+        if let Some(k) = at(a) {
+            events.entry(k).or_default().push(id.clone());
+        }
+    }
+    let (next, threads) = (at(&map["vm"]["next"])?.1, at(&map["vm"]["threads"])?.1);
+    Some(Trace { on: false, next, threads, events, log: Default::default(), text: Default::default() })
+}
+
+/// Where the engine keeps the scene playing, and each scene's word there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Playing {
+    pub addr: u16,
+    pub scenes: Vec<(u16, String)>,
+}
+
+/// The scene playing, from a build's map (None from a map without it).
+pub fn playing(map: &str) -> Option<Playing> {
+    let map: serde_json::Value = serde_json::from_str(map).ok()?;
+    let addr = u16::from_str_radix(map["playing"].as_str()?, 16).ok()?;
+    let scenes = map["scenes"]
+        .as_object()?
+        .iter()
+        .filter_map(|(id, a)| Some((u16::from_str_radix(a.as_str()?.rsplit(':').next()?, 16).ok()?, id.clone())))
+        .collect();
+    Some(Playing { addr, scenes })
 }
 
 pub struct Console {
@@ -103,6 +187,10 @@ pub struct Console {
     behind: f64,
     /// The variables shown while the game plays.
     pub watch: Vec<Watched>,
+    /// How to tell the scene playing, for its variables and its actors'.
+    pub playing: Option<Playing>,
+    /// The script trace, when the build's map has what it needs.
+    pub trace: Option<Trace>,
     bios: BiosChoice,
     rom: Vec<u8>,
     /// The engine's tick counter, when the cart counts as running once it moves.
@@ -163,7 +251,7 @@ impl Console {
     pub fn cold(bios: &BiosChoice, rom: &[u8]) -> Result<Console, String> {
         let mut sys = gc_core::System::new(bios.load()?);
         sys.insert_cart(0, gc_core::Cart::from_bytes(rom).map_err(|e| format!("{e:?}"))?);
-        Ok(Console { sys, frames: 0, behind: 0.0, watch: vec![], bios: bios.clone(), rom: rom.to_vec(), ticking: None })
+        Ok(Console { sys, frames: 0, behind: 0.0, watch: vec![], playing: None, trace: None, bios: bios.clone(), rom: rom.to_vec(), ticking: None })
     }
 
     /// Keep the state at the BIOS menu for the next console, unless one is kept for these dumps.
@@ -196,6 +284,32 @@ impl Console {
             Some(b) => (self.sys.peek(w.addr) >> b & 1) as i32,
             None => i16::from_be_bytes([self.sys.peek(w.addr), self.sys.peek(w.addr.wrapping_add(1))]) as i32,
         }
+    }
+
+    /// At the VM's fetch: the event starting there, if the script's PC is one's address.
+    fn traced(&mut self) {
+        use gc_studio::engine::ram::{MAX_THREADS, T_BANK, T_OWNER, THREAD_SIZE};
+        let Some(t) = &self.trace else { return };
+        let (pc, rec) = (self.sys.cpu().rr(12), self.sys.cpu().rr(14));
+        let k = rec.wrapping_sub(t.threads);
+        if k % THREAD_SIZE != 0 || k / THREAD_SIZE >= MAX_THREADS as u16 {
+            return; // not the VM (the same address in another bank)
+        }
+        let bank = self.sys.peek(rec + T_BANK);
+        let Some(ids) = t.events.get(&(bank, pc)) else { return };
+        let line = Traced { frame: self.frames, thread: (k / THREAD_SIZE) as u8, owner: self.sys.peek(rec + T_OWNER), events: ids.clone() };
+        let t = self.trace.as_mut().unwrap();
+        if t.log.len() == TRACE_LINES {
+            t.log.pop_front();
+        }
+        t.log.push_back(line);
+    }
+
+    /// The id of the scene playing, once the game has started one.
+    pub fn scene_playing(&self) -> Option<&str> {
+        let p = self.playing.as_ref()?;
+        let word = u16::from_be_bytes([self.sys.peek(p.addr), self.sys.peek(p.addr.wrapping_add(1))]);
+        p.scenes.iter().find(|(w, _)| *w == word).map(|(_, id)| id.as_str())
     }
 
     /// Change a variable in the running game (numbers are clamped to 16 bits).
@@ -240,7 +354,14 @@ impl Console {
     }
 
     pub fn frame(&mut self) {
-        self.sys.run_frame();
+        let on = self.trace.as_ref().filter(|t| t.on).map(|t| t.next);
+        if on.is_some() != !self.sys.breakpoints().is_empty() {
+            self.sys.set_breakpoints(on.into_iter().collect());
+        }
+        // A breakpoint stops the frame part way; going on runs to the same vblank.
+        while let gc_core::StopReason::Breakpoint(_) = self.sys.run_frame() {
+            self.traced();
+        }
         self.frames += 1;
         let tapped = self.bios == BiosChoice::Open || self.frames > MENU_FRAMES + TAP_FRAMES;
         if tapped && !self.launched()
@@ -324,10 +445,73 @@ mod tests {
             "v_talks": {"name": "talks", "kind": "number", "address": "E502"},
             "v_met": {"name": "Met", "kind": "flag", "address": "E700", "bit": 3}
         }, "scenes": {}}"#;
-        let w = watch_list(map);
+        let p = crate::template::blank_project("T");
+        let w = watch_list(map, &p);
         assert_eq!(w.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Met", "talks"]);
         assert_eq!((w[0].addr, w[0].bit), (0xE700, Some(3)));
         assert_eq!((w[1].addr, w[1].bit), (0xE502, None));
-        assert!(watch_list("not json").is_empty());
+        assert!(watch_list("not json", &p).is_empty());
+        assert_eq!(playing(map), None);
+    }
+
+    /// The trace catches each event as it starts, in order, in the thread that runs it, and an
+    /// event in a loop each time round; off, it catches nothing and sets no breakpoint.
+    #[test]
+    fn the_trace_catches_events_as_they_start() {
+        let p = crate::model::update_scene(&crate::template::blank_project("T"), "sc_start", |s| {
+            s["variables"] = serde_json::json!({ "v_n": { "name": "n" } });
+            s["scripts"]["init"] = serde_json::json!([
+                { "id": "t_1", "type": "var.set", "var": "v_n", "value": 1 },
+                { "id": "t_2", "type": "control.wait", "ticks": 20 },
+                { "id": "t_3", "type": "control.loop", "body": [
+                    { "id": "t_4", "type": "var.add", "var": "v_n", "value": 1 },
+                    { "id": "t_5", "type": "control.wait", "ticks": 10 } ] } ]);
+        });
+        let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let run = |on: bool| {
+            let mut c = Console::new(&BiosChoice::Open, &b.rom).unwrap();
+            c.trace = trace(&b.map);
+            c.trace.as_mut().unwrap().on = on;
+            (0..120).for_each(|_| c.frame());
+            c
+        };
+        let off = run(false);
+        assert!(off.trace.as_ref().unwrap().log.is_empty() && off.sys.breakpoints().is_empty());
+        let c = run(true);
+        let t = c.trace.as_ref().unwrap();
+        // (The loop starts where its first event does.)
+        let ids: Vec<String> = t.log.iter().map(|l| l.events.iter().filter(|e| *e != "t_3").cloned().collect::<Vec<_>>().join("+")).collect();
+        assert_eq!(&ids[..5], ["t_1", "t_2", "t_4", "t_5", "t_4"], "{ids:?}");
+        assert!(t.log.iter().all(|l| l.owner == 0xFF && l.thread == t.log[0].thread), "the scene's thread");
+        let (f2, f4) = (t.log[1].frame, t.log[2].frame);
+        assert!((19..=22).contains(&(f4 - f2)), "the wait between: {f2} to {f4}");
+        let count = |id: &str| t.log.iter().filter(|l| l.events.iter().any(|e| e == id)).count();
+        assert!(count("t_4") >= 8 && count("t_4") == count("t_5"), "once each time round: {} and {}", count("t_4"), count("t_5"));
+    }
+
+    /// A built game's map: the scene's variable and the actor's, named from the project, after
+    /// the game's; the scene playing told from the engine's word for it.
+    #[test]
+    fn the_watch_list_has_scene_and_actor_variables() {
+        let p = crate::model::update_scene(&crate::template::blank_project("T"), "sc_start", |s| {
+            s["variables"] = serde_json::json!({ "v_visits": { "name": "visits", "initial": 2 } });
+            s["actors"]["a_1"] = serde_json::json!({ "name": "Guard", "sprite": "sp_old_man", "x": 40, "y": 40,
+                "variables": { "v_a": { "name": "steps", "initial": 0 }, "v_b": { "name": "anger", "initial": 7 } } });
+        });
+        let p = crate::model::update_project_json(&p, |j| j["variables"]["v_g"] = serde_json::json!({ "name": "gold", "kind": "number", "initial": 5 }));
+        let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let w = watch_list(&b.map, &p);
+        let names: Vec<_> = w.iter().map(|w| (w.name.as_str(), w.scene.as_deref(), w.actor.as_deref())).collect();
+        assert_eq!(names, [("gold", None, None), ("visits", Some("sc_start"), None), ("anger", Some("sc_start"), Some("Guard")), ("steps", Some("sc_start"), Some("Guard"))]);
+        let mut c = Console::new(&BiosChoice::Open, &b.rom).unwrap();
+        c.watch = w.clone();
+        c.playing = playing(&b.map);
+        while !c.launched() {
+            c.launch_step();
+        }
+        (0..10).for_each(|_| c.frame());
+        assert_eq!(c.scene_playing(), Some("sc_start"));
+        let read = |c: &Console, n: &str| c.read(w.iter().find(|w| w.name == n).unwrap());
+        assert_eq!((read(&c, "gold"), read(&c, "visits"), read(&c, "anger"), read(&c, "steps")), (5, 2, 7, 0), "where the engine keeps them");
     }
 }

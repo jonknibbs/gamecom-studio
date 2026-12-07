@@ -64,6 +64,9 @@ pub struct SceneUi {
     pub canvas: Option<(egui::Rect, f32)>,
     /// Set by a click with Play here: where the player starts, for the app to play.
     pub play_from: Option<(i64, i64)>,
+    /// Play here's starting values: variable id to the value it starts at (the game's, and
+    /// the scene's), kept from scene to scene.
+    pub start_with: std::collections::BTreeMap<String, i32>,
 }
 
 impl SceneUi {
@@ -81,6 +84,7 @@ impl SceneUi {
             problem: None,
             canvas: None,
             play_from: None,
+            start_with: Default::default(),
         }
     }
 }
@@ -119,6 +123,56 @@ fn place(
     let (w, h) = (r.2 as i64, r.3 as i64);
     // Mirrored frames are reflected about the origin, as the compiler does.
     (((if mirror { x + ox - w } else { x - ox }), y - oy, w, h), Some(tex))
+}
+
+/// Play here's starting values: each chosen variable with its value (a tick for a flag) and ×,
+/// and + Starting value to choose another of the game's or this scene's.
+fn starting_values(ui: &mut Ui, pj: &Value, scene: &Value, st: &mut SceneUi) {
+    let mut vars: Vec<(String, String, bool)> = vec![];
+    for (owner, list) in [("", &pj["variables"]), ("scene: ", &scene["variables"])] {
+        for (id, v) in list.as_object().into_iter().flatten() {
+            vars.push((id.clone(), format!("{owner}{}", v["name"].as_str().unwrap_or(id)), v["kind"] == "flag"));
+        }
+    }
+    vars.sort_by_key(|v| v.1.to_lowercase());
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Start with:").on_hover_text("Values the game starts with when you click: the game's start and its variables in the project don't change.");
+        let mut drop = None;
+        let chosen: Vec<_> = vars.iter().filter(|v| st.start_with.contains_key(&v.0)).collect();
+        for (id, name, flag) in chosen {
+            let v = st.start_with.get_mut(id).unwrap();
+            let l = ui.label(name).id;
+            if *flag {
+                let mut on = *v != 0;
+                if ui.checkbox(&mut on, "").labelled_by(l).changed() {
+                    *v = on as i32;
+                }
+            } else {
+                ui.add(egui::DragValue::new(v).range(-32768..=32767)).labelled_by(l);
+            }
+            if ui.small_button("×").on_hover_text(format!("Start {name} as usual")).clicked() {
+                drop = Some(id.clone());
+            }
+        }
+        if let Some(id) = drop {
+            st.start_with.remove(&id);
+        }
+        let left: Vec<_> = vars.iter().filter(|v| !st.start_with.contains_key(&v.0)).collect();
+        if left.is_empty() {
+            if vars.is_empty() {
+                ui.weak("(the game has no variables)");
+            }
+            return;
+        }
+        ui.menu_button("+ Starting value", |ui| {
+            for (id, name, _) in left {
+                if ui.button(name).clicked() {
+                    st.start_with.insert(id.clone(), 0);
+                    ui.close();
+                }
+            }
+        });
+    });
 }
 
 pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi, su: &mut ScriptUi) -> Option<String> {
@@ -200,6 +254,9 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 }
             }).response.labelled_by(lc1);
         });
+        if st.tool == Tool::PlayHere {
+            starting_values(ui, &pj, &scene, st);
+        }
         // Fit leaves room for the help line and a problem under the canvas.
         let room = ui.available_size() - vec2(0.0, 48.0);
         let (sw, sh) = model::scene_size(&p, &scene);

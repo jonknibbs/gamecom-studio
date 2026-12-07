@@ -306,6 +306,16 @@ fn makes_a_scene_and_plays() {
     assert_eq!(h.state().view(), "scene:sc_1");
     assert!(scene_by_id(h.state().project(), "sc_1").is_some());
     shot(&mut h, "6-new-scene");
+    // A variable of the room's own, to see in the live watch.
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    h.get_by_label("+ Variable").click();
+    h.run();
+    let room = scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+    let local = room["variables"].as_object().expect("a scene variable").values().next().unwrap()["name"].as_str().unwrap().to_owned();
+    let new = scene_by_id(h.state().project(), "sc_1").unwrap().scene["name"].as_str().unwrap().to_owned();
+    h.get_by_label(&new).click();
+    h.run();
 
     h.get_by_label("Play").click();
     for _ in 0..40 {
@@ -333,6 +343,18 @@ fn makes_a_scene_and_plays() {
     h.step();
     h.step();
     assert_eq!(value(&h, "talks"), 7, "typed: the number is in RAM");
+    // The scene playing's own variables, under its name.
+    assert_eq!(h.state().console().unwrap().scene_playing(), Some("sc_room"));
+    assert!(h.query_by_label("In Room").is_some());
+    assert_eq!(value(&h, &local), 0);
+    h.get_by_label(&local).focus();
+    h.step();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_by_label(&local).type_text("5");
+    h.key_press(Key::Enter);
+    h.step();
+    h.step();
+    assert_eq!(value(&h, &local), 5, "a scene's variable changed in RAM");
     shot(&mut h, "7b-live-watch");
 
     // Play from here: in the new scene, the player standing where the canvas was clicked.
@@ -341,6 +363,17 @@ fn makes_a_scene_and_plays() {
     assert_eq!(h.state().view(), "scene:sc_1");
     h.get_by_label("Play here").click();
     h.run();
+    // Starting with talks at 9 and met_old_man ticked.
+    for name in ["talks", "met_old_man"] {
+        h.get_by_label("+ Starting value").click();
+        h.run();
+        h.get_by_label(name).click();
+        h.run();
+    }
+    retype(&mut h, "talks", "9");
+    h.get_by_label("met_old_man").click();
+    h.run();
+    shot(&mut h, "8a-starting-values");
     // A click, stepped rather than run: once the game plays, the window repaints every frame.
     let pos = on_canvas(&h, 120.0, 100.0);
     h.event(Event::PointerMoved(pos));
@@ -354,6 +387,9 @@ fn makes_a_scene_and_plays() {
     assert_eq!(c.sys.peek(0xE102), 115, "the hero's hitbox is 5 left of the clicked origin");
     let start = gc_editor::model::project_json(h.state().project())["start"].clone();
     assert_eq!((start["scene"].as_str(), start["x"].as_i64()), (Some("sc_room"), Some(45)), "the game's start is unchanged");
+    assert_eq!((value(&h, "talks"), value(&h, "met_old_man")), (9, 1), "the starting values");
+    let vars = &gc_editor::model::project_json(h.state().project())["variables"];
+    assert!(vars.as_object().unwrap().values().all(|v| v["initial"] != 9), "the project's own are unchanged");
     shot(&mut h, "8-playing-from-here");
 }
 
@@ -1326,4 +1362,34 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
     assert_eq!((c["x"].as_i64(), &c["movement"], &c["stompable"]), (Some(a["x"].as_i64().unwrap() + 16), &a["movement"], &a["stompable"]));
     let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+}
+
+#[test]
+fn the_script_trace_lists_events_as_they_start() {
+    let mut h = harness();
+    h.run();
+    h.get_by_label("Play").click();
+    for _ in 0..40 {
+        h.step();
+    }
+    h.get_by_label("Script trace").click();
+    h.step();
+    assert!(h.state().console().unwrap().trace.as_ref().unwrap().on, "on while open");
+    // Again from the start, the trace open: the room's On entering the scene, by name.
+    h.get_by_label("Stop").click();
+    h.run();
+    h.get_by_label("Play").click();
+    for _ in 0..40 {
+        h.step();
+    }
+    let t = h.state().console().unwrap().trace.clone().unwrap();
+    assert!(!t.log.is_empty());
+    assert!(h.query_by_label("visits += 1").is_some(), "{:?}", t.log);
+    shot(&mut h, "7c-script-trace");
+    // Closed, it stops.
+    h.get_by_label("Script trace").click();
+    h.step();
+    assert!(!h.state().console().unwrap().trace.as_ref().unwrap().on);
+    h.step();
+    assert!(h.state().console().unwrap().sys.breakpoints().is_empty(), "the breakpoint goes");
 }

@@ -108,7 +108,7 @@ crates/gc-editor
 | 3 | World view, scene editor (background, walls, actors, triggers and doors, the start), inspector | done |
 | 4 | Events and variables: the event list with a form per event, expressions typed as text, the variables panel | done |
 | 5 | Assets: background and sprite import (PNG, Aseprite) with a pen preview, the animation timeline | done |
-| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | done; left for later: chosen values before Play from here, scene and actor variables in the watch |
+| 6 | Play from here, live watch, the ROM/RAM budget bar; a first-time-user pass | done; what it left for later, chosen values before Play from here and scene and actor variables in the watch, came in milestone 30 |
 | 7 | Music and sounds (phase 6): the tracker, instruments, recordings, Preview through the speakers, the playhead, Preview from a row | done |
 | 8 | Animations (phase 6): once and hold with Then, frame events (a sound, a signal, shades), an actor's shades and "when an animation ends", the animation events | done |
 | 9 | The pixel editor (phase 6, `editor-plan.md` §5.3): Draw on a sprite's frame or a background | done |
@@ -132,6 +132,7 @@ crates/gc-editor
 | 27 | Cards and levels (phase 11, milestone 4): New scene starts a scene as a Title card, Intermission card or Menu screen (`src/template.rs`, `add_card`: point-and-click scenes with their init script, played in the emulator by its tests); Levels in Game settings (scene, facing, `::` handles dragged or Up and Down, Remove, After the last level, the save and the password keeping the level); each level's start marked on its scene (`Sel::Level`), dragged there; the world view's level badges and gold arrows in level order | done |
 | 28 | Lives and game over (phase 12, milestone 3): **+ Lives** in a scene with a player (`template::add_lives`): the game's `lives` variable (3) if it has none, LIVES n printed at the top left as the scene starts, a player-hit script that takes a life, prints it, flashes the player and holds off further hits for 60 ticks (a scene variable, `hurt`; a custom script and a game variable since milestone 29), and at none goes to a Game over card, made if the game has none; a start with no player puts the lives back. The Game over card in New scene (GAME OVER, a wait, the lives back, the start). The title card's A now goes to level 1 (`level.go`), not the next level, which after Quit to title or a game over skipped levels. `template.rs`'s tests play it in the emulator; `tests/ui.rs`, `lives_are_added_to_a_scene` | done |
 | 29 | The platformer kit (phase 13, milestone 1): an actor's **Stomped on** tick (its **When stomped on** script) and **Moves: Moving platform** with its **Range**; **Duplicate** beside Delete actor (a copy 16 pixels right, fresh event ids, its variables renamed: `template::duplicate_actor`); in a scene's inspector **+ Coin** (the Coin sprite, the game's `coins`, the custom script Collect a coin: COINS n at the top right and a life every 100 with lives), **+ Checkpoint** and, in a platformer, **+ Pit** (triggers that set and use the game's `respawn_x` and `respawn_y`, set as the scene starts; a pit takes a life in a game with lives). **+ Lives** now makes a custom script, Lose a life, which the player-hit script and pits call, and `hurt` became a game variable. `template.rs`'s tests play pits, checkpoints, coins and lives in the emulator; `tests/ui.rs`, `a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform` | done |
+| 30 | Debugging (phase 13, milestone 2): the live watch shows the scene playing's variables and its actors' (the map gives their addresses and `playing`); Play here's **Start with:** chosen starting values; the **Script trace** of events as they start, through a breakpoint at the VM's fetch. `play.rs`'s tests trace a loop and read scene and actor variables in the emulator; `model.rs` the starting values; `tests/ui.rs`, `makes_a_scene_and_plays` and `the_script_trace_lists_events_as_they_start` | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -598,7 +599,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 - **Play here** (a scene's tools): the player follows the pointer, faintly; a click plays
   the game from that scene with the player standing there. It builds a copy of the project
   with the start moved, so the game's start and the undo history don't change. Stop goes
-  back to the scene.
+  back to the scene. While Play here is picked, **Start with:** under the tools sets
+  starting values: **+ Starting value** picks one of the game's variables or the scene's,
+  and the copy starts it there (`model::with_starting_values`, within its min and max). The
+  values stay from scene to scene for the session.
 - **The budget bar** (along the bottom): how full the cart's limited spaces are: code (the
   engine and the game's tables share 16 KiB), cart banks (pictures, recordings, and the data
   banks scripts and scenes are packed into), number variables (the game's
@@ -609,9 +613,16 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   **Save data** counts the saved variables' bits. The per-scene DMA meter comes with the
   hardware calibration (phase 2).
 - **Live watch**: while the game plays, the game's variables are beside the screen with their
-  values now, read from RAM at the addresses in the build's map. Type a number or tick a flag
-  and it's written into the game's RAM at once. Scene and actor variables aren't in the map
-  yet, so they aren't shown.
+  values now, read from RAM at the addresses in the build's map, then, under **In** and the
+  scene's name, the variables of the scene playing and of its actors ("Guard: steps"). The
+  scene playing is told from the engine's `cur_scene` (the map's `playing`). Type a number or
+  tick a flag and it's written into the game's RAM at once.
+- **Script trace**, under the watch: each event as it starts, newest first, with where it is
+  (scene, actor or trigger, or custom script), the same event again in a row counted (×12).
+  While it's open, a breakpoint at the VM's fetch (`vm_next`, from the map) stops the
+  emulator at each opcode; one whose script PC (rr12) is an event's address in its thread's
+  bank (rr14's record) is that event starting. Closed, the breakpoint goes, and the game
+  runs at full speed. Open from the start, it catches the first scene's events.
 
 ## Tests
 

@@ -116,6 +116,33 @@ pub fn play_from(p: &Project, scene: &str, x: i64, y: i64) -> Project {
     })
 }
 
+/// The project with variables starting at other values (Play here's starting values): the
+/// game's (a flag at 0 or 1) and scene `scene`'s, each kept within its min and max. Ids that
+/// are no longer variables are left out.
+pub fn with_starting_values(p: &Project, scene: &str, values: &std::collections::BTreeMap<String, i32>) -> Project {
+    let j = project_json(p);
+    let (game, local): (Vec<_>, Vec<_>) = values.iter().partition(|(id, _)| j["variables"].get(id.as_str()).is_some());
+    let q = update_project_json(p, |j| {
+        for (id, v) in &game {
+            let var = &mut j["variables"][id.as_str()];
+            var["initial"] = if var["kind"] == "flag" {
+                (**v != 0).into()
+            } else {
+                let lo = var["min"].as_i64().unwrap_or(-32768) as i32;
+                let hi = var["max"].as_i64().unwrap_or(32767) as i32;
+                (**v).clamp(lo, hi.max(lo)).into()
+            };
+        }
+    });
+    update_scene(&q, scene, |s| {
+        for (id, v) in &local {
+            if let Some(var) = s["variables"].get_mut(id.as_str()) {
+                var["initial"] = (**v).into();
+            }
+        }
+    })
+}
+
 /// Apply `f` to the scene and write it back.
 pub fn update_scene(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project {
     let Some(mut s) = scene_by_id(p, id) else { return p.clone() };
@@ -802,6 +829,41 @@ impl ScriptFile {
     }
 }
 
+/// The event with id `id`, wherever it is: the event, its place (for its names), and where it
+/// is, to read: the scene and the actor, trigger or touch region, or the custom script.
+pub fn find_event(p: &Project, id: &str) -> Option<(Value, crate::expr::Place, String)> {
+    fn search<'v>(v: &'v Value, id: &str) -> Option<&'v Value> {
+        match v {
+            Value::Object(o) => {
+                if o.get("id").and_then(Value::as_str) == Some(id) && o.contains_key("type") {
+                    return Some(v);
+                }
+                o.values().find_map(|x| search(x, id))
+            }
+            Value::Array(a) => a.iter().find_map(|x| search(x, id)),
+            _ => None,
+        }
+    }
+    for s in scenes(p) {
+        let place = |actor: Option<String>| crate::expr::Place { scene: Some(s.id().to_owned()), actor, custom: None };
+        for kind in ["actors", "triggers", "touchRegions"] {
+            for (oid, o) in s.scene[kind].as_object().into_iter().flatten() {
+                if let Some(e) = search(&o["scripts"], id) {
+                    let actor = (kind == "actors").then(|| oid.clone());
+                    return Some((e.clone(), place(actor), format!("{} · {}", s.name(), o["name"].as_str().unwrap_or(oid))));
+                }
+            }
+        }
+        if let Some(e) = search(&s.scene["scripts"], id) {
+            return Some((e.clone(), place(None), s.name().to_owned()));
+        }
+    }
+    custom_scripts(p).into_iter().find_map(|c| {
+        let e = search(&c.value["script"], id)?.clone();
+        Some((e, crate::expr::Place { scene: None, actor: None, custom: Some(c.id().to_owned()) }, format!("script {}", c.name())))
+    })
+}
+
 pub fn custom_scripts(p: &Project) -> Vec<ScriptFile> {
     p.files_in("scripts")
         .into_iter()
@@ -1222,6 +1284,23 @@ pub fn add_local(p: &Project, owner: &Owner) -> Result<(Project, String), String
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn starting_values_change_only_the_copy_and_keep_in_range() {
+        let p = crate::template::blank_project("T");
+        let p = update_project_json(&p, |j| {
+            j["variables"]["v_n"] = serde_json::json!({ "name": "n", "kind": "number", "initial": 1, "min": 0, "max": 10 });
+            j["variables"]["v_f"] = serde_json::json!({ "name": "f", "kind": "flag" });
+        });
+        let p = update_scene(&p, "sc_start", |s| s["variables"] = serde_json::json!({ "v_s": { "name": "s", "initial": 0 } }));
+        let values = [("v_n", 50), ("v_f", 1), ("v_s", -3), ("v_gone", 4)].map(|(k, v)| (k.to_owned(), v)).into_iter().collect();
+        let q = with_starting_values(&p, "sc_start", &values);
+        let j = project_json(&q);
+        assert_eq!((j["variables"]["v_n"]["initial"].as_i64(), j["variables"]["v_f"]["initial"].as_bool()), (Some(10), Some(true)), "kept to its max; a flag ticked");
+        assert_eq!(scene_by_id(&q, "sc_start").unwrap().scene["variables"]["v_s"]["initial"], -3);
+        assert!(j["variables"].get("v_gone").is_none() && !scene_by_id(&q, "sc_start").unwrap().scene.to_string().contains("v_gone"));
+        gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
     use super::*;
     use crate::project::tests::example;
 

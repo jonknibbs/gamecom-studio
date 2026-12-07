@@ -76,7 +76,7 @@ fn a_script_made_with_events_runs() {
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     let bios = BiosChoice::find(None);
     let mut c = Console::new(&bios, &b.rom).unwrap();
-    c.watch = watch_list(&b.map);
+    c.watch = watch_list(&b.map, &p);
     assert_eq!(c.watch.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["coins", "rich"]);
     while !c.launched() {
         c.launch_step();

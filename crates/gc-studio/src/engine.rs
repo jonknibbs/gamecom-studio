@@ -22,12 +22,18 @@ pub fn assets() -> Vec<(&'static str, Vec<u8>)> {
 pub mod ram {
     pub const ACTORS: u16 = 0xE100;
     pub const ACTOR_SIZE: u16 = 32;
+    /// An actor's 4 variables (words) in its record.
+    pub const A_VARS: u16 = 24;
     pub const MAX_ACTORS: usize = 16;
     pub const VARS: u16 = 0xE500;
     pub const MAX_VARS: usize = 256;
     pub const FLAGS: u16 = 0xE700;
     pub const MAX_FLAGS: usize = 1024;
     pub const MAX_THREADS: usize = 8;
+    /// A thread's record: its size, its owner (actor index, $FF the scene) and its bank.
+    pub const THREAD_SIZE: u16 = 42;
+    pub const T_OWNER: u16 = 1;
+    pub const T_BANK: u16 = 40;
     pub const STACK_DEPTH: usize = 16;
 }
 

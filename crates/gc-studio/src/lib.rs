@@ -1649,7 +1649,11 @@ fn json_str(s: &str) -> String {
     o
 }
 
-/// Where everything is, as JSON: variables (RAM addresses), scenes and events (ROM).
+/// Where everything is, as JSON: variables (RAM addresses: the game's, each scene's while it
+/// plays, each actor's in its record), scenes and events (ROM), and `playing`, where the
+/// engine keeps the scene playing (a scene's address there, without its bank), and for a
+/// trace `vm.next`, where the VM fetches each opcode (the script's PC in rr12, its thread's
+/// record in rr14), and `vm.threads`, the records.
 fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _nglobal: usize) -> String {
     let mut vars = vec![];
     for v in &p.vars {
@@ -1671,6 +1675,17 @@ fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _n
                 ));
             }
         }
+        for (k, a) in s.actors.iter().enumerate() {
+            for (n, (id, _)) in a.vars.iter().enumerate() {
+                let at = engine::ram::ACTORS + engine::ram::ACTOR_SIZE * (k as u16 + 1) + engine::ram::A_VARS + 2 * n as u16;
+                vars.push(format!(
+                    "    {}: {{\"kind\": \"actor\", \"scene\": {}, \"actor\": {}, \"address\": \"{at:04X}\"}}",
+                    json_str(id),
+                    json_str(&s.id),
+                    json_str(&a.id)
+                ));
+            }
+        }
     }
     let scenes: Vec<String> =
         p.scenes.iter().map(|s| format!("    {}: {}", json_str(&s.id), addr(out, &format!("g_sc_{}", s.id)))).collect();
@@ -1682,7 +1697,10 @@ fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _n
     events.sort_by(|a, b| a.1.cmp(&b.1));
     let events: Vec<String> = events.iter().map(|(name, id)| format!("    {}: {}", json_str(id), addr(out, name))).collect();
     format!(
-        "{{\n  \"variables\": {{\n{}\n  }},\n  \"scenes\": {{\n{}\n  }},\n  \"events\": {{\n{}\n  }}\n}}\n",
+        "{{\n  \"playing\": {},\n  \"vm\": {{\"next\": {}, \"threads\": {}}},\n  \"variables\": {{\n{}\n  }},\n  \"scenes\": {{\n{}\n  }},\n  \"events\": {{\n{}\n  }}\n}}\n",
+        lookup(out, "cur_scene").map_or("null".into(), |s| format!("\"{:04X}\"", s.value)),
+        addr(out, "vm_next"),
+        addr(out, "threads"),
         vars.join(",\n"),
         scenes.join(",\n"),
         events.join(",\n")

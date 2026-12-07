@@ -15,7 +15,7 @@ the top, choices of 3-4 options, number entry, button scripts, scene transitions
 shakes, scripted moves that stop at walls, and the engine values `scene` and `choice` are done,
 so every schema event and option builds and plays. Phase 10, the user experience of the
 creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
-editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md`, and its milestones are done: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline, walking a sprite in a scene, pictures from other programs (reload, Aseprite), the piano with mute and solo, the piano roll, the score (read and written), MIDI files with sound effect presets, and a MIDI keyboard; its done-when waits for a person. Phase 11 (title cards, intermission cards, menus, levels and a pause menu) is done. Phase 12, room in the engine, a fuller platformer and lives, is done. Phase 13 has started: its platformer pieces are done. Hardware runs for 0-2 are waiting for a game.flash cart.
+editor, and backgrounds drawn there or imported through a preview with adjustments), is planned in `docs/ux-plan.md`, and its milestones are done: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline, walking a sprite in a scene, pictures from other programs (reload, Aseprite), the piano with mute and solo, the piano roll, the score (read and written), MIDI files with sound effect presets, and a MIDI keyboard; its done-when waits for a person. Phase 11 (title cards, intermission cards, menus, levels and a pause menu) is done. Phase 12, room in the engine, a fuller platformer and lives, is done. Phase 13 has started: its platformer pieces and debugging tools are done. Hardware runs for 0-2 are waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -32,7 +32,7 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 10 | The music composer, the sprite editor and backgrounds | All 14 milestones are done (`docs/ux-plan.md`, milestones in §4): the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview, pictures from other programs, the piano with mute and solo, the piano roll, the score (read and written), MIDI files and sound effect presets, and a MIDI keyboard. Left: its done-when, a check by a person |
 | 11 | Title cards, intermission cards and menus | Done (2026-12-07; §4): room in the engine (saves, passwords, songs and movement moved out), text printed on the screen, menus, the level list, the editor's cards and Levels, `examples/quest`, the tutorial "A title screen and levels", and a pause menu over a running level |
 | 12 | Room in the engine; a fuller platformer; lives | Done (2026-12-07; §4): the sound driver moved into the motion bank (engine 9,402 to 8,779 bytes), dropping through one-way cells and a run button, and **+ Lives** with a Game over card |
-| 13 | Platformer pieces, debugging, programmers' tools, housekeeping | Started (2026-12-07; §4): milestone 1, stomping, moving platforms, coins, pits and checkpoints, is done |
+| 13 | Platformer pieces, debugging, programmers' tools, housekeeping | Started (2026-12-07; §4): milestone 1 (stomping, moving platforms, coins, pits and checkpoints) and milestone 2 (scene and actor variables in the watch, starting values, a script trace) are done |
 
 ## 1. What exists today
 
@@ -365,7 +365,7 @@ most action games need and every game would otherwise build by hand.
 | # | What | State |
 |---|---|---|
 | 1 | Platformer pieces: stomping enemies, moving platforms, coins and a score, pits with a respawn, checkpoints | Done (2026-12-07): `stompable` and `stomped`, movement `platform` with `range` (`docs/engine.md`, Platformers: Stomping, Moving platforms; AHIT gained the stomped script); **+ Coin**, **+ Checkpoint**, **+ Pit** and **Duplicate** in the editor, Lose a life a custom script (`docs/editor.md`, milestone 29; the book's Platformers and Scenes pages). Engine 8,797 bytes, motion bank 3,462. `tests/platformer.rs` (stomps, rides, pushes), `template.rs` (pits, checkpoints, coins, lives in the emulator), `tests/ui.rs` |
-| 2 | Debugging, in the editor: the live watch shows scene and actor variables; Play from here with chosen starting values; a script trace through the build's `.map` | Planned |
+| 2 | Debugging, in the editor: the live watch shows scene and actor variables; Play from here with chosen starting values; a script trace through the build's `.map` | Done (2026-12-07): the map gained scenes' and actors' variables, `playing` and `vm`; the watch's In (scene) section, Play here's Start with:, and the Script trace through a breakpoint at the VM's fetch (`docs/editor.md`, milestone 30; the book's Editor page) |
 | 3 | Programmers: Tiger's `ASM8521` syntax in gc-asm (from public sources only); a look at Cate; a standalone release of the assembler and the calibration ROM (published only with the owner's go-ahead) | Planned |
 | 4 | Housekeeping: a review of the whole project; the old clippy warnings | Planned |
 
