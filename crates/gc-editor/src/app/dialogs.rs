@@ -1,0 +1,429 @@
+//! The editor's dialogs (`Dialog`): a new project, scene, script, sound, background or
+//! sprite, importing a MIDI file, and asking before replacing a project with unsaved changes.
+
+use super::*;
+
+impl App {
+    pub(super) fn dialogs(&mut self, ui: &mut Ui) {
+        let Some(d) = &mut self.dialog else { return };
+        // The music a MIDI file can go into.
+        let musics: Vec<(String, String)> = match d {
+            Dialog::ImportMidi(_) => music::all(&self.history.present, true).iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect(),
+            _ => vec![],
+        };
+        let present = &self.history.present;
+        let mut close = false;
+        let mut action: Option<Then> = None;
+        egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
+            ui.set_width(320.0);
+            match d {
+                Dialog::NewProject(name) => {
+                    ui.heading("New game");
+                    let l = ui.label("What's your game called?").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    r.request_focus();
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let name = name.clone();
+                            action = Some(Box::new(move |app: &mut App| {
+                                app.replace(template::blank_project(&name), None);
+                                app.note = "A new game: one room and the player. Press Play to try it, Save to keep it.".into();
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewScene(name, bg, card, start_here) => {
+                    ui.heading("New scene");
+                    ui.label("It starts as:");
+                    for (c, label, what) in template::CARDS {
+                        let before = *card;
+                        if ui.radio_value(card, c, label).on_hover_text(what).changed() {
+                            // A name nobody typed follows the kind: "Title" for a title card.
+                            if name.starts_with("Scene ") || template::card_name(before) == name.as_str() {
+                                *name = match c {
+                                    template::Card::Room => name.clone(),
+                                    _ => template::card_name(c).to_owned(),
+                                };
+                            }
+                            // A card has no doorway: no turned room for it.
+                            if c != template::Card::Room && bg.as_deref() == Some(model::ROOM_LEFT) {
+                                *bg = None;
+                            }
+                        }
+                    }
+                    if let Some((_, _, what)) = template::CARDS.iter().find(|(c, ..)| c == card) {
+                        ui.weak(*what);
+                    }
+                    if *card == template::Card::Title {
+                        ui.checkbox(start_here, "The game starts here");
+                    }
+                    ui.add_space(6.0);
+                    let l = ui.label("Its name:").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    r.request_focus();
+                    let mut choices = model::new_scene_backgrounds(&self.history.present);
+                    if *card != template::Card::Room && choices.len() > 1 {
+                        choices.retain(|(id, _)| id != model::ROOM_LEFT);
+                    }
+                    if bg.is_none() {
+                        *bg = choices.first().map(|(id, _)| id.clone());
+                    }
+                    let lb = ui.label("Its picture:").id;
+                    let shown = choices.iter().find(|(id, _)| Some(id) == bg.as_ref()).map_or("none".to_owned(), |(_, n)| n.clone());
+                    egui::ComboBox::from_id_salt("new-scene-bg")
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            for (id, n) in &choices {
+                                ui.selectable_value(bg, Some(id.clone()), n);
+                            }
+                        })
+                        .response
+                        .labelled_by(lb);
+                    ui.weak("Change it, and draw on it, any time: Backgrounds, on the left.");
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let name = name.clone();
+                            let bg = bg.clone();
+                            let (card, start_here) = (*card, *start_here);
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id) = template::add_card(app.project(), card, &name, bg.as_deref(), start_here);
+                                app.history.apply(p, None);
+                                app.go(View::Scene(id));
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewScript(name) => {
+                    ui.heading("New script");
+                    let l = ui.label("Its name:").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    r.request_focus();
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let name = name.clone();
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id) = model::add_custom_script(app.project(), &name);
+                                app.history.apply(p, None);
+                                app.go(View::Script(id));
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewSound(is_music, name, preset) => {
+                    ui.heading(if *is_music { "New music" } else { "New sound effect" });
+                    let l = ui.label("Its name:").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    r.request_focus();
+                    if !*is_music {
+                        ui.label("Start from:");
+                        ui.horizontal_wrapped(|ui| {
+                            for (k, p) in music::SOUND_PRESETS.iter().enumerate() {
+                                ui.selectable_value(preset, k, *p);
+                            }
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let (name, is_music, preset) = (name.clone(), *is_music, music::SOUND_PRESETS[*preset]);
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id) = if is_music { music::add_music(app.project(), &name) } else { music::add_sound_preset(app.project(), &name, preset) };
+                                app.history.apply(p, None);
+                                app.go(View::Music(id));
+                            }));
+                        }
+                        if *is_music
+                            && ui.button("From a MIDI file...").on_hover_text("Import a tune from a MIDI file").clicked()
+                            && let Some(path) = rfd::FileDialog::new().set_title("A MIDI file").add_filter("MIDI", &["mid", "midi"]).pick_file()
+                        {
+                            let file = path.file_name().map_or("tune.mid".into(), |n| n.to_string_lossy().into_owned());
+                            match std::fs::read(&path) {
+                                Ok(bytes) => action = Some(Box::new(move |app: &mut App| app.import_midi(&file, &bytes))),
+                                Err(e) => {
+                                    let note = format!("Couldn't read {file}: {e}");
+                                    action = Some(Box::new(move |app: &mut App| app.note = note));
+                                }
+                            }
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::ImportMidi(m) => {
+                    ui.set_width(460.0);
+                    ui.heading("Import a MIDI file");
+                    // New music, or into music that's there (replacing channels, or after it).
+                    ui.horizontal(|ui| {
+                        let l = ui.label("Into").id;
+                        let shown = m.into.as_ref().and_then(|id| musics.iter().find(|(i, _)| i == id)).map_or("New music".to_owned(), |(_, n)| n.clone());
+                        egui::ComboBox::from_id_salt("midi-into")
+                            .selected_text(shown)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut m.into, None, "New music");
+                                for (id, name) in &musics {
+                                    ui.selectable_value(&mut m.into, Some(id.clone()), name);
+                                }
+                            })
+                            .response
+                            .labelled_by(l)
+                            .on_hover_text("Make new music, or put the tune in music you have");
+                    });
+                    if m.into.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.radio_value(&mut m.place, crate::midi::Place::Replace, "Replace the channels picked");
+                            ui.radio_value(&mut m.place, crate::midi::Place::After, "After the end");
+                        });
+                    } else {
+                        let l = ui.label("The music's name:").id;
+                        ui.text_edit_singleline(&mut m.name).labelled_by(l);
+                    }
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let l = ui.label("Quantise to").id;
+                        let shown = crate::midi::GRIDS.iter().find(|g| g.0 == m.opts.grid).map_or("", |g| g.1);
+                        egui::ComboBox::from_id_salt("midi-grid")
+                            .selected_text(shown)
+                            .show_ui(ui, |ui| {
+                                for (g, name) in crate::midi::GRIDS {
+                                    ui.selectable_value(&mut m.opts.grid, g, name);
+                                }
+                            })
+                            .response
+                            .labelled_by(l)
+                            .on_hover_text("Notes start and end on the nearest of these: coarser tidies a tune played by hand");
+                    });
+                    let MidiImport { sources, pick, opts, .. } = &mut **m;
+                    for (ch, slot) in [("Tone 1 plays", &mut pick.tone1), ("Tone 2 plays", &mut pick.tone2), ("Noise plays", &mut pick.noise)] {
+                        ui.horizontal(|ui| {
+                            let l = ui.label(ch).id;
+                            let shown = slot.and_then(|k| sources.get(k)).map_or("Nothing".to_owned(), |s| s.describe());
+                            egui::ComboBox::from_id_salt(("midi-pick", ch))
+                                .selected_text(shown)
+                                .width(300.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(slot, None, "Nothing");
+                                    for (k, s) in sources.iter().enumerate() {
+                                        ui.selectable_value(slot, Some(k), s.describe());
+                                    }
+                                })
+                                .response
+                                .labelled_by(l);
+                        });
+                    }
+                    // The drum map: what each drum on Noise becomes.
+                    if let Some(s) = pick.noise.and_then(|k| sources.get(k)).filter(|s| s.drums()) {
+                        ui.add_space(4.0);
+                        ui.label("The drums on Noise become:");
+                        egui::Grid::new("midi-drums").num_columns(2).show(ui, |ui| {
+                            for (key, hits) in crate::midi::drum_keys(s) {
+                                let l = ui.label(format!("{}, {}", crate::midi::gm_drum_name(key), if hits == 1 { "1 hit".to_owned() } else { format!("{hits} hits") })).id;
+                                let now = opts.drum(key);
+                                let mut to = now.clone();
+                                egui::ComboBox::from_id_salt(("midi-drum", key))
+                                    .selected_text(to.clone().unwrap_or("Left out".into()))
+                                    .show_ui(ui, |ui| {
+                                        for (d, _) in crate::midi::DRUMS {
+                                            ui.selectable_value(&mut to, Some(d.to_owned()), d);
+                                        }
+                                        ui.selectable_value(&mut to, None, "Left out");
+                                    })
+                                    .response
+                                    .labelled_by(l);
+                                if to != now {
+                                    opts.set_drum(key, to);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    }
+                    let i = crate::midi::import_with(&m.smf, &m.sources, m.pick, &m.opts);
+                    // Into music that's there: what it becomes, and what else changes.
+                    let merged = m.into.as_ref().and_then(|id| music::find(present, id)).map(|s| crate::midi::merge(&s.value, &i, m.place));
+                    let changes: Vec<&String> = i.changes.iter().chain(merged.iter().flat_map(|(_, c)| c)).collect();
+                    ui.add_space(4.0);
+                    if changes.is_empty() {
+                        ui.label("It imports as it is.");
+                    } else {
+                        ui.label("What changes:");
+                        for c in changes {
+                            ui.label(format!("• {c}"));
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(m.pick != crate::midi::Pick::default(), egui::Button::new("Import")).clicked() {
+                            let name = m.name.clone();
+                            let into = m.into.clone().zip(merged.map(|(v, _)| v));
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id, v) = match into {
+                                    Some((id, v)) => (app.project().clone(), id, v),
+                                    None => {
+                                        let (p, id) = music::add_music(app.project(), &name);
+                                        let v = crate::midi::music_file(&id, &name, &i);
+                                        (p, id, v)
+                                    }
+                                };
+                                let p = music::update(&p, &id, |x| *x = v.clone());
+                                app.history.apply(p, None);
+                                app.go(View::Music(id));
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewBackground(name, across, down, fill) => {
+                    ui.heading("New background");
+                    let l = ui.label("Its name:").id;
+                    ui.text_edit_singleline(name).labelled_by(l);
+                    ui.horizontal(|ui| {
+                        let la = ui.label("Screens across").id;
+                        ui.add(egui::DragValue::new(across).range(1..=assets::MAX_SCREENS.0)).labelled_by(la);
+                        let ld = ui.label("down").id;
+                        ui.add(egui::DragValue::new(down).range(1..=assets::MAX_SCREENS.1)).labelled_by(ld);
+                    });
+                    ui.weak(if (*across, *down) == (1, 1) {
+                        "200x160 pixels: one screen.".to_owned()
+                    } else {
+                        format!("{}x{} pixels: the scene scrolls.", *across * 200, *down * 160)
+                    });
+                    ui.horizontal(|ui| {
+                        let l = ui.label("Filled with").id;
+                        let mut f = *fill as usize;
+                        egui::ComboBox::from_id_salt("new-bg-fill")
+                            .selected_text(assets_ui::SHADES[f])
+                            .show_ui(ui, |ui| {
+                                for (k, n) in assets_ui::SHADES.iter().enumerate() {
+                                    ui.selectable_value(&mut f, k, *n);
+                                }
+                            })
+                            .response
+                            .labelled_by(l);
+                        *fill = f as u8;
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let (name, w, h, fill) = (name.clone(), *across * 200, *down * 160, *fill);
+                            action = Some(Box::new(move |app: &mut App| match assets::new_background(app.project(), &name, w, h, fill) {
+                                Ok((p, id)) => {
+                                    app.history.apply(p, None);
+                                    app.note = "A new background: draw on it, then pick it in a scene's inspector.".into();
+                                    app.go(View::Background(id.clone()));
+                                    // Ready to draw: the pencil and the darkest shade.
+                                    let st = app.background_ui.get_or_insert_with(|| BackgroundUi::new(&id));
+                                    st.paint.tool = crate::paint::Tool::Pencil;
+                                    st.paint.pen = 3;
+                                }
+                                Err(e) => app.note = e,
+                            }));
+                        }
+                        if ui.button("Import a picture instead...").clicked() {
+                            action = Some(Box::new(|app: &mut App| {
+                                app.dialog = None;
+                                app.pick_import(Kind::Background);
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::NewSprite(f) => {
+                    ui.heading("New sprite");
+                    let l = ui.label("Its name:").id;
+                    ui.text_edit_singleline(&mut f.name).labelled_by(l);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Size");
+                        for (k, (w, h)) in crate::sprites::SIZES.iter().enumerate() {
+                            if ui.selectable_label(f.size == Some(k), format!("{w}x{h}")).clicked() {
+                                f.size = Some(k);
+                                (f.w, f.h) = (*w, *h);
+                            }
+                        }
+                        if ui.selectable_label(f.size.is_none(), "Other").clicked() {
+                            f.size = None;
+                        }
+                    });
+                    if f.size.is_none() {
+                        ui.horizontal(|ui| {
+                            let lw = ui.label("Width").id;
+                            ui.add(egui::DragValue::new(&mut f.w).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lw);
+                            let lh = ui.label("height").id;
+                            ui.add(egui::DragValue::new(&mut f.h).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lh);
+                        });
+                    }
+                    ui.label("Kind");
+                    for (k, name, about) in crate::sprites::KINDS {
+                        ui.radio_value(&mut f.kind, k, name).on_hover_text(about);
+                    }
+                    ui.weak(crate::sprites::KINDS.iter().find(|k| k.0 == f.kind).map_or("", |k| k.2));
+                    if f.kind == crate::sprites::NewKind::Character {
+                        ui.checkbox(&mut f.template, "Start from a figure to draw over").on_hover_text("A plain figure in the light shade, walking, in each frame");
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            let f = f.clone();
+                            action = Some(Box::new(move |app: &mut App| match crate::sprites::new_sprite(app.project(), &f.name, f.w, f.h, f.kind, f.template) {
+                                Ok((p, id)) => {
+                                    app.history.apply(p, None);
+                                    app.note = "A new sprite: draw its frames, then give it to an actor or the player.".into();
+                                    app.go(View::Sprite(id.clone()));
+                                    // Ready to draw the first frame: the pencil and the darkest shade.
+                                    let st = app.sprite_ui.get_or_insert_with(|| SpriteUi::new(&id));
+                                    st.paint.on = true;
+                                    st.paint.tool = crate::paint::Tool::Pencil;
+                                    st.paint.pen = 3;
+                                }
+                                Err(e) => app.note = e,
+                            }));
+                        }
+                        if ui.button("Import a picture instead...").clicked() {
+                            action = Some(Box::new(|app: &mut App| {
+                                app.dialog = None;
+                                app.pick_import(Kind::Sprite);
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Dialog::Discard(..) => {
+                    ui.heading("Unsaved changes");
+                    ui.label("Your changes since the last save will be lost.");
+                    ui.horizontal(|ui| {
+                        if ui.button("Discard them").clicked() {
+                            action = Some(Box::new(|app: &mut App| {
+                                if let Some(Dialog::Discard(p, dir)) = app.dialog.take() {
+                                    app.load(p, dir);
+                                }
+                            }));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+            }
+        });
+        if let Some(a) = action {
+            let keep = matches!(self.dialog, Some(Dialog::Discard(..)));
+            if !keep {
+                self.dialog = None;
+            }
+            a(self);
+            self.dialog = None;
+        } else if close {
+            self.dialog = None;
+        }
+    }
+}

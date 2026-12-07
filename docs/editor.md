@@ -34,19 +34,23 @@ crates/gc-editor
   project.rs   path -> bytes, values shared between versions; read and save folders
   history.rs   undo and redo over project values; tagged runs (a drag) are one step
   model.rs     scene, actor, trigger, door, speech, settings, variable and custom script
-               edits on the JSON files
+               edits on the JSON files; model/doors.rs (doors, arrivals, free spots) and
+               model/vars.rs (variables, names, saving, levels, the password)
   expr.rs      expressions: infix text <-> the stored tree, names resolved by a scope
   events.rs    the event kinds, new events, one-line summaries, list edits, where an id is used
   template.rs  New: a walled room with a doorway, and the example's hero and old man
   images.rs    pictures converted by gc_studio::source_pens (the build's own conversion)
   play.rs      the emulator: boot the BIOS, tap the Cartridge icon, run at 59.73 Hz
-  app.rs       the window: menu, navigation, dialogs, Play, Export, build problems
+  app.rs       the window: menu, navigation, Play, Export, build problems; app/dialogs.rs
+               (the New ... dialogs, MIDI import, unsaved changes) and app/panels.rs (the
+               budget bar, the live watch, the script trace)
   script_ui.rs the event list and a form per event
   variables.rs the Variables view, scene and actor variables, custom scripts
   assets.rs    sprites and backgrounds: import (PNG, JPEG, Aseprite tags), import settings
                (and refitting scenes when a background's size changes), animations, facing
                layouts, frames, uses, the ROM cost, the preview's timing
-  assets_ui.rs the Sprites and Backgrounds views
+  assets_ui.rs the Sprites and Backgrounds views; assets_ui/background.rs (Backgrounds),
+               assets_ui/timeline.rs and assets_ui/walking.rs (a sprite's timeline and walk)
   import_ui.rs the import window: size, crop, shades and adjustments with a live preview
   paint.rs     the pixel editor's drawing: shapes, fills, pattern fill, selections, walls
                from a picture, saving the shades into the PNG
