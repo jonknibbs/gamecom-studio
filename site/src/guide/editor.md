@@ -25,11 +25,21 @@ With a game open, the window has four parts:
 - **The middle**: whatever you picked on the left. A scene, a sprite, a tune.
 - **The inspector on the right**: the settings of what's selected in the middle.
 
-Along the bottom, the **budget bar** shows how full the cartridge is (see [Limits](limits.md)).
-Problems with the game, such as a script that uses a variable you deleted, are listed there
-too, each with where it is: click that to go straight to the event. The editor builds the game again a moment after each change, so the list is always up to
-date. Below them, a line says what just happened (saved, exported, reloaded); it goes with
-your next change. After **Export** it shows where the cartridge went, with **Show in folder**.
+Along the bottom, the **status bar** says what's going on. The editor builds the game again a
+moment after each change, without stopping you working: **Building...**, then **Ready**. If
+something stops the game from building, such as a script that uses a variable you deleted,
+the status bar counts the problems instead: click the count to see them, each with where it
+is. Click that to go straight to the event. Hover over something to see what it does in the
+middle of the status bar. On the right, small meters show how full the cartridge is (see
+[Limits](limits.md)).
+
+Messages about what just happened (saved, exported, reloaded) appear at the bottom right and
+go by themselves after a few seconds, or with your next change. Messages about something
+that went wrong stay until you close them. After **Export**, the message says where the
+cartridge went, with **Show in folder**.
+
+In a dialog, **Enter** presses its main button and **Escape** cancels. If a name is missing or
+already used, the dialog says so before you press **Create**.
 
 A game is a folder of PNG pictures and JSON text files, so you can change them in other
 programs while the editor is open. When another program saves one, the editor loads it again

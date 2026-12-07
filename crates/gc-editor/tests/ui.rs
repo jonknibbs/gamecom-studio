@@ -261,7 +261,7 @@ fn export_writes_the_cart_into_the_project_folder() {
     let _ = std::fs::remove_dir_all(&dir);
     copy_dir(&example(), &dir);
     let _ = std::fs::remove_dir_all(dir.join("build"));
-    let mut h = Harness::builder().with_size((1200.0, 800.0)).wgpu().build_eframe({
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe({
         let dir = dir.clone();
         move |_| App::new(Some(dir))
     });
@@ -277,14 +277,16 @@ fn export_writes_the_cart_into_the_project_folder() {
     h.state_mut().export();
     h.run();
     // The result stands out, with a button to its folder.
+    let note = h.state().note().to_owned();
+    assert_eq!(h.state().notices()[0].0, gc_editor::theme::Tone::Done);
     h.get_by_label("Show in folder").click();
     h.run();
+    assert_eq!(h.state().note(), "", "the notice goes once its button is used");
     let carts: Vec<_> = std::fs::read_dir(dir.join("build")).unwrap().map(|e| e.unwrap().path()).collect();
     assert_eq!(carts.len(), 1, "{carts:?}");
     assert_eq!(carts[0].extension().unwrap(), "tgc");
     let rom = std::fs::read(&carts[0]).unwrap();
     assert!(gc_pack::verify(&rom).is_ok(), "a cart whose header checks pass");
-    let note = h.state().note().to_owned();
     let opened = opened.borrow().clone();
     if let (Some(c), Some(b)) = (&config, &saved_config) {
         let _ = std::fs::write(c, b);
@@ -1452,14 +1454,19 @@ fn a_build_problem_says_where_it_is_and_goes_there() {
     room["actors"]["a_old_man"]["scripts"]["interact"][3]["then"][1]["actor"] = "a_nobody".into();
     p = p.with_json("scenes/room.json", &room);
     gc_editor::project::save_to_folder(&dir, &p, None).unwrap();
-    let mut h = Harness::builder().with_size((1200.0, 800.0)).wgpu().build_eframe(|_| App::new(Some(dir.clone())));
-    for _ in 0..20 {
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir.clone())));
+    // Built in the background: the status bar counts the problem, and opens the panel.
+    for _ in 0..40 {
         h.run_steps(5);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        if h.query_by_label_contains("Room › Old man › when talked to › event 4").is_some() {
+        if h.query_by_label("1 problem").is_some() {
             break;
         }
     }
+    assert!(!h.state().problems_open(), "the panel waits to be asked for");
+    h.get_by_label("1 problem").click();
+    h.run();
+    assert!(h.query_by_label_contains("Room › Old man › when talked to › event 4").is_some());
     assert!(h.query_by_label(": \"a_nobody\" doesn't exist").is_some());
     shot(&mut h, "problem-link");
     h.get_by_label_contains("Room › Old man › when talked to › event 4 (If answer == 0) › then › event 2 (").click();

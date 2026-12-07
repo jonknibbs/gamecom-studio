@@ -45,7 +45,9 @@ crates/gc-editor
                bar, the toolbar, the start screen and Recent, the title, the window kept,
                the book), app/dialogs.rs (the New ... dialogs, MIDI import, unsaved changes,
                recovered work, About),
-               app/panels.rs (the budget bar, the live watch, the script trace) and
+               app/feedback.rs (notices, the status bar and its budget meters, the problems
+               panel, the build on its own thread), app/panels.rs (the live watch, the script
+               trace) and
                app/work.rs (asking on close, recovery copies, the Undo toast)
   recovery.rs  recovery copies of unsaved work on disk, and the panic hook
   theme.rs     the design system: the dark and light palettes, fonts, type sizes, spacing,
@@ -154,6 +156,7 @@ crates/gc-editor
 
 | 34 | The design system (phase 14, milestone 2; `polish-plan.md` §5): `theme.rs` with a dark and a light palette (their text pairs AA-contrast, tested), Inter for text, Phosphor for icons in a family of its own, type sizes and spacing; button kinds (primary for Play and each dialog's action, danger for every Delete, quiet and icon buttons with accessible names); shared widgets (folding section, labelled property row, segmented control, empty state, message with its tone); drop-down lists tall enough not to scroll; the gear menu (Like the system, Dark, Light; 80-150%, which Ctrl+plus and minus follow), kept in the config. Chrome colours from the palette (the note, the budget bar, the timeline, the world's arrows). `tests/look.rs`: snapshots in `tests/snapshots` of the world, a scene, a sprite, Game settings and a dialog, and the widgets, in both themes | Done (2026-12-07) |
 | 35 | The shell (phase 14, milestone 3; `polish-plan.md` §3): a menu bar (File, Edit, View, Game, Help, each item with its key) and a slim toolbar (Save, Undo, Redo, Play or Stop, Export, BIOS); the gear's Theme and Size moved to View. A start screen instead of opening the last game: New game, Open, Recent (10, newest first, a lost folder marked "Not found" and removable, Clear the list) and links into the book. Close game (Ctrl+W) asks about unsaved work and goes back to it. The window's size, place and maximised state kept; the title "name • — Game.com Studio" (• with unsaved work); the program's icon (`assets/make_icon.py` draws it; `build.rs` puts it and the version into the exe with windres or rc, and gives About the commit in release builds); About with the version, the licences and the trademark sentence. `tests/shell.rs`; `tests/look.rs` snapshots of the start screen, the File menu and About | Done (2026-12-07) |
+| 36 | Feedback (phase 14, milestone 4; `polish-plan.md` §7): notices at the bottom right in place of the one-line note (`App::tell`, `say`, `say_done`, `say_error`); the status bar with the build's state, the problems' count, the hint for what's under the pointer (`theme::hint`) and the budget meters; the problems panel; the build on a thread of its own, waking the window when done; `theme::dialog_buttons` for every dialog and the import window (Windows' order, Enter and Escape, a name empty or taken said in the dialog: `theme::check_name`). `tests/feedback.rs`; the problems snapshots in `tests/look.rs` | Done (2026-12-07) |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -189,9 +192,27 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   scene, script, sprite, background, music or sound shows a toast with **Undo**.
 - **The title** is the game's name alone; the cart's name is in its tooltip and Game
   settings.
-- **The note** (the bottom line: saved, exported, reloaded, a new game) goes with the next
-  change to the project (`App::age_note`). After Export it shows the cart's path, in the
-  system's separators, in green with **Show in folder** (through the launcher).
+- **Notices** (phase 14, milestone 4; `app/feedback.rs`) stack at the bottom right, newest
+  lowest, four at most. Information and done notices (saved, exported, reloaded, a new
+  game) go after 4 s, held while the pointer is on one, or with the next change to the
+  project (`App::age_notices`); one with **Undo** (a deletion) stays 8 s. Warnings and
+  errors stay until closed. After Export the done notice has the cart's path, in the
+  system's separators, with **Show in folder** (through the launcher); when the emulator
+  can't start, the error has **BIOS...**.
+- **The status bar** (along the bottom): what is going on (**Building...** or **Starting
+  the console...** with a spinner, **Playing**, **Ready**, or the count of problems or
+  warnings, which opens and closes the problems panel), then the hint for what the pointer
+  is on (`theme::hint`: icon buttons set theirs), then the budget meters. The build runs on
+  a thread of its own (`App::build_in_background`) 0.4 s after the last edit and wakes the
+  window when it's in; Play and Export build at once, as they need the cart. A build that
+  stops Play or Export opens the problems panel, with an error notice.
+- **The problems panel**: what stops the build, each linked to its place (`events::locate`),
+  the warnings, and the build's summary.
+- **Dialogs** answer Enter (the primary button) and Escape (Cancel), not while a drop-down
+  list is open, with their buttons right-aligned in Windows' order
+  (`theme::dialog_buttons`). A name that is empty or already used by a scene, script,
+  sprite, background, tune or sound effect is said in the dialog, and Create is greyed out
+  until it's fixed (`theme::check_name`).
 - **Scenes** (left) list the start scene first. While the game plays, the scene it is in
   (the engine's `cur_scene` looked up in the build's map, `App::playing_scene`) is the one
   selected, as "<name> (playing)".
@@ -373,9 +394,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   folder, a thread looks at its pictures (PNG and Aseprite) and JSON files (scenes, sprites,
   backgrounds, music, scripts, project.json: those the project has) twice a second (each
   one's time and size) and wakes the window when one changes; one another program has saved
-  reloads: a step Undo takes back, the note saying so (and that unsaved changes to it were
+  reloads: a step Undo takes back, a notice saying so (and that unsaved changes to it were
   replaced, if there were any). A JSON file that doesn't parse (saved half-done) is left as
-  it was, the note naming it, until it's saved again. A reload
+  it was, a warning naming it, until it's saved again. A reload
   doesn't make the project unsaved: the folder already has it. **Open in another program**
   (a PNG sprite or background) opens it with the program the system opens PNGs with; **Open
   in Aseprite** (an Aseprite sprite) opens it in Aseprite, found where it installs (and
@@ -649,13 +670,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   starting values: **+ Starting value** picks one of the game's variables or the scene's,
   and the copy starts it there (`model::with_starting_values`, within its min and max). The
   values stay from scene to scene for the session.
-- **The budget bar** (along the bottom): how full the cart's limited spaces are: code (the
+- **The budget meters** (the status bar's right end): how full the cart's limited spaces are: code (the
   engine and the game's tables share 16 KiB), cart banks (pictures, recordings, and the data
   banks scripts and scenes are packed into), number variables (the game's
   plus the most any scene has) and flags. Amber from 75%, red from 90%; hover for what each
-  holds. Code's colour counts only the game's part (`Usage::engine`, the engine's own bytes to
-  `engine_end`, is left out), so a new game's 12 of 16 KiB is green, not amber. The project is built again 0.4 s after the last edit, so the bar and the build
-  problems follow the edits; after a failed build the bar keeps the last good numbers.
+  holds, with the figures. Code's colour counts only the game's part (`Usage::engine`, the engine's own bytes to
+  `engine_end`, is left out), so a new game's 12 of 16 KiB is green, not amber. The project is built again 0.4 s after the last edit, so the meters and the build
+  problems follow the edits; after a failed build the meters keep the last good numbers.
   **Save data** counts the saved variables' bits. The per-scene DMA meter comes with the
   hardware calibration (phase 2).
 - **Live watch**: while the game plays, the game's variables are beside the screen with their
@@ -672,8 +693,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 
 ## Tests
 
+- `tests/feedback.rs`: the build under way off the UI thread, then Ready and the meters;
+  the problems counted, their panel opened and closed, and Export with a problem (the panel
+  opens, an error that stays until closed); done notices passing in time and with a change;
+  a dialog's Escape, a name taken or empty said with Create greyed out, and Enter; the
+  status bar's hint.
 - `tests/look.rs`: snapshots (egui_kittest's, in `tests/snapshots`) of the main views and
-  of `theme.rs`'s widgets, the start screen, the File menu and About in the dark and light
+  of `theme.rs`'s widgets, the start screen, the File menu, About, the problems panel in the dark and light
   themes (the start screen's Recent list from a config of the test's own, with no one's
   folders in it). A change that moves pixels fails
   until accepted with `UPDATE_SNAPSHOTS=1`; look at the new pictures before committing them.
@@ -758,7 +784,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   it won't open until saved), Open in another program asks the system to open the file; an
   Aseprite sprite opens in Aseprite (a stand-in program), reloads when Aseprite saves it, and
   is made a studio sprite; a scene's JSON saved elsewhere (renamed, an actor moved) reloads
-  and shows, a half-saved one doesn't (the note says so) until it's fixed, and Undo takes
+  and shows, a half-saved one doesn't (a warning says so) until it's fixed, and Undo takes
   each back. `src/outside.rs` finds a saved picture or JSON file once (not one saved with
   the same bytes, not other files); `src/sprites.rs` checks a studio sprite made from an
   Aseprite file frame for frame and builds it.

@@ -22,12 +22,13 @@ use crate::world::WorldUi;
 use crate::{assets, assets_ui, model, music, music_ui, scene, settings, template, variables, world};
 
 mod dialogs;
+mod feedback;
 mod look;
 mod panels;
 mod shell;
 pub use shell::ICON_PNG;
 mod work;
-use panels::{budget_bar, live_watch};
+use panels::live_watch;
 
 #[derive(Clone, PartialEq, Eq)]
 enum View {
@@ -93,18 +94,6 @@ pub enum Pending {
     Home,
 }
 
-/// A message at the bottom right that goes by itself, with Undo for what can be undone.
-struct Toast {
-    text: String,
-    /// The project just after the change: Undo shows while it is still the present.
-    undo: Option<Project>,
-    /// When it was shown (egui time).
-    at: f64,
-}
-
-/// Seconds a toast stays (longer while the pointer is on it).
-const TOAST_SECONDS: f64 = 8.0;
-
 /// A MIDI file being imported: its sources, the pick, the new music's name, the grid and drum
 /// map, and the music it goes into (None: new music) and where.
 pub struct MidiImport {
@@ -132,7 +121,14 @@ pub struct App {
     recovery: Option<crate::recovery::Recovery>,
     /// The person chose to close the window (Don't save, or nothing unsaved).
     closing: bool,
-    toast: Option<Toast>,
+    /// The messages at the bottom right (`app/feedback.rs`).
+    notices: Vec<feedback::Notice>,
+    /// The build running on its own thread, if one is.
+    building: Option<feedback::Building>,
+    /// Whether the problems panel shows.
+    problems_open: bool,
+    /// The status bar's hint: what the pointer was on in the last frame.
+    hint: String,
     /// The start screen shows: no game is open (an untouched blank one waits behind it).
     home: bool,
     /// The window's title as last sent.
@@ -187,11 +183,6 @@ pub struct App {
     watching: Option<Project>,
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
-    note: String,
-    /// The note and the project when it was first shown: the next change clears it.
-    note_at: Option<(String, Project)>,
-    /// The cart just exported, while its note shows: "Show in folder" opens its folder.
-    exported: Option<std::path::PathBuf>,
     dialog: Option<Dialog>,
     /// The import window, while it's open.
     import: Option<ImportUi>,
@@ -204,14 +195,14 @@ impl App {
             Ok(smf) => {
                 let sources = crate::midi::sources(&smf);
                 if sources.is_empty() {
-                    self.note = format!("{file} has no notes.");
+                    self.say_error(format!("{file} has no notes."));
                     return;
                 }
                 let pick = crate::midi::default_pick(&sources);
                 let stem = file.rsplit_once('.').map_or(file, |s| s.0).to_owned();
                 self.dialog = Some(Dialog::ImportMidi(Box::new(MidiImport { smf, sources, pick, name: stem, opts: Default::default(), into: None, place: crate::midi::Place::Replace })));
             }
-            Err(e) => self.note = format!("Couldn't import {file}: {e}."),
+            Err(e) => self.say_error(format!("Couldn't import {file}: {e}.")),
         }
     }
 
@@ -226,7 +217,10 @@ impl App {
             base: Some(blank),
             recovery: None,
             closing: false,
-            toast: None,
+            notices: vec![],
+            building: None,
+            problems_open: false,
+            hint: String::new(),
             home: false,
             title: String::new(),
             logo: None,
@@ -261,9 +255,6 @@ impl App {
             watch: Default::default(),
             watching: None,
             launcher: Box::new(crate::outside::launch),
-            note: String::new(),
-            note_at: None,
-            exported: None,
             dialog: None,
             import: None,
         };
@@ -271,7 +262,7 @@ impl App {
             Some(dir) => match read_folder(&dir) {
                 Ok(p) => app.load(p, Some(dir)),
                 Err(e) => {
-                    app.note = e;
+                    app.say_error(e);
                     app.home = true;
                 }
             },
@@ -333,13 +324,13 @@ impl App {
                     self.audio = Some(Output::new());
                 }
                 match &self.audio {
-                    Some(Err(e)) => self.note = format!("No sound: {e}."),
+                    Some(Err(e)) => self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None),
                     Some(Ok(o)) => o.set_prime(None),
                     None => {}
                 }
                 self.preview = Some(pv);
             }
-            Err(e) => self.note = format!("Couldn't preview it: {e}."),
+            Err(e) => self.say_error(format!("Couldn't preview it: {e}.")),
         }
     }
 
@@ -435,7 +426,7 @@ impl App {
         }
         match ImportUi::open(kind, Target::New, file, data, Default::default(), None) {
             Ok(w) => self.import = Some(w),
-            Err(e) => self.note = format!("Couldn't import {file}: {e}"),
+            Err(e) => self.say_error(format!("Couldn't import {file}: {e}")),
         }
     }
 
@@ -474,7 +465,7 @@ impl App {
         };
         match ImportUi::open(r.kind, r.target, &file, data, settings, want) {
             Ok(w) => self.import = Some(w),
-            Err(e) => self.note = format!("Couldn't open {file}: {e}"),
+            Err(e) => self.say_error(format!("Couldn't open {file}: {e}")),
         }
     }
 
@@ -491,7 +482,7 @@ impl App {
                 let kind = w.kind;
                 self.import = None;
                 self.history.apply(np, None);
-                self.note = note;
+                self.say_done(note);
                 if let Some(id) = open {
                     self.go(match kind {
                         Kind::Sprite => View::Sprite(id),
@@ -523,13 +514,13 @@ impl App {
         match done {
             Ok((p, id)) => {
                 self.history.apply(p, None);
-                self.note = format!("Imported {file}.");
+                self.say_done(format!("Imported {file}."));
                 self.go(match kind {
                     Kind::Sprite => View::Sprite(id),
                     Kind::Background => View::Background(id),
                 });
             }
-            Err(e) => self.note = format!("Couldn't import {file}: {e}"),
+            Err(e) => self.say_error(format!("Couldn't import {file}: {e}")),
         }
     }
 
@@ -540,7 +531,7 @@ impl App {
         };
         match assets_ui::pick_file(title, exts) {
             Some(Ok((name, data))) => self.import(kind, &name, data),
-            Some(Err(e)) => self.note = e,
+            Some(Err(e)) => self.say_error(e),
             None => {}
         }
     }
@@ -556,10 +547,6 @@ impl App {
     /// What the budget bar shows: the last good build's usage.
     pub fn usage(&self) -> Option<&gc_studio::Usage> {
         self.usage.as_ref()
-    }
-
-    pub fn note(&self) -> &str {
-        &self.note
     }
 
     fn dirty(&self) -> bool {
@@ -591,7 +578,6 @@ impl App {
         }
         self.dir = dir;
         self.home = false;
-        self.toast = None;
         if let Some(r) = &mut self.recovery {
             r.reset(self.dir.as_deref());
             if self.dir.is_some() {
@@ -610,7 +596,9 @@ impl App {
         self.build = None;
         self.built = None;
         self.usage = None;
-        self.note.clear();
+        self.building = None;
+        self.problems_open = false;
+        self.notices.clear();
     }
 
     /// Load, asking first if there is unsaved work.
@@ -626,7 +614,7 @@ impl App {
         let Some(dir) = rfd::FileDialog::new().set_title("Open a project folder").pick_folder() else { return };
         match read_folder(&dir) {
             Ok(p) => self.replace(p, Some(dir)),
-            Err(e) => self.note = e,
+            Err(e) => self.say_error(e),
         }
     }
 
@@ -644,7 +632,7 @@ impl App {
         let Some(chosen) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         match crate::project::target_folder(&chosen, &self.project().name) {
             Ok(d) => self.save_into(d, true),
-            Err(e) => self.note = e,
+            Err(e) => self.say_error(e),
         }
     }
 
@@ -654,7 +642,7 @@ impl App {
         let first = whole || self.dir.is_none();
         match save_to_folder(&dir, self.project(), if first { None } else { self.saved.as_ref() }) {
             Ok(n) => {
-                self.note = if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) };
+                self.say_done(if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) });
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
                 self.watching = None;
@@ -667,18 +655,17 @@ impl App {
                 }
                 self.dir = Some(dir);
             }
-            Err(e) => self.note = format!("Couldn't save: {e}"),
+            Err(e) => self.say_error(format!("Couldn't save: {e}")),
         }
     }
 
+    /// Build `p` now (Play and Export need the cart at once); a background build of an
+    /// older project is dropped.
     fn compile(&mut self, p: &Project) -> Option<Vec<u8>> {
+        self.building = None;
         let b = gc_studio::build(&p.mem_files());
         let rom = b.as_ref().ok().map(|b| b.rom.clone());
-        if let Ok(b) = &b {
-            self.usage = Some(b.usage);
-        }
-        self.build = Some(b);
-        self.built = Some(p.clone());
+        self.took_build(b, p);
         rom
     }
 
@@ -702,7 +689,7 @@ impl App {
         }
         let wait = IDLE_BUILD - (now - changed_at);
         if wait <= 0.0 {
-            self.compile(&p);
+            self.build_in_background(ui.ctx(), &p);
         } else {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
         }
@@ -719,7 +706,7 @@ impl App {
         self.play_project(&p);
         if self.console.is_some() {
             let name = model::scene_by_id(self.project(), scene).map(|s| s.name().to_owned()).unwrap_or_default();
-            self.note = format!("Playing from {name} at {x}, {y}. Stop goes back to the scene; the game's start is unchanged.");
+            self.say(format!("Playing from {name} at {x}, {y}. Stop goes back to the scene; the game's start is unchanged."));
         }
     }
 
@@ -729,10 +716,10 @@ impl App {
             Ok(q) => {
                 self.play_project(&q);
                 if self.console.is_some() {
-                    self.note = "Walking the sprite on the console: the arrow keys walk it. Stop goes back to the sprite.".into();
+                    self.say("Walking the sprite on the console: the arrow keys walk it. Stop goes back to the sprite.");
                 }
             }
-            Err(e) => self.note = format!("Couldn't walk it on the console: {e}"),
+            Err(e) => self.say_error(format!("Couldn't walk it on the console: {e}")),
         }
     }
 
@@ -759,7 +746,7 @@ impl App {
         let bad_note = (!bad.is_empty()).then(|| format!(" Not reloaded: {} (not JSON the editor can read; fix it and save again).", bad.join(", ")));
         if changed.is_empty() {
             if let Some(n) = bad_note {
-                self.note = n.trim_start().to_owned();
+                self.tell(crate::theme::Tone::Warning, n.trim_start(), None);
             }
             return;
         }
@@ -780,12 +767,16 @@ impl App {
             self.saved = Some(self.project().clone());
         }
         let names: Vec<&str> = changed.iter().map(|(k, _)| k.as_str()).collect();
-        self.note = format!("Reloaded {}: another program saved it.", names.join(", "));
+        let mut note = format!("Reloaded {}: another program saved it.", names.join(", "));
         if lost {
-            self.note.push_str(" Your unsaved changes to it were replaced: Undo brings them back.");
+            note.push_str(" Your unsaved changes to it were replaced: Undo brings them back.");
         }
-        if let Some(n) = bad_note {
-            self.note.push_str(&n);
+        match bad_note {
+            Some(n) => {
+                note.push_str(&n);
+                self.tell(crate::theme::Tone::Warning, note, None);
+            }
+            None => self.say(note),
         }
     }
 
@@ -800,11 +791,11 @@ impl App {
         let Some(a) = crate::assets::find(self.project(), kind, id) else { return };
         let source = a.v["source"].as_str().unwrap_or("").to_owned();
         let Some(dir) = self.dir.clone() else {
-            self.note = "Save the project first: the picture opens from its folder.".into();
+            self.say_error("Save the project first: the picture opens from its folder.");
             return;
         };
         if self.saved.as_ref().and_then(|s| s.files.get(&source)) != self.project().files.get(&source) {
-            self.note = "Save first: the picture has changes that aren't saved yet.".into();
+            self.say_error("Save first: the picture has changes that aren't saved yet.");
             return;
         }
         let program = if crate::assets::is_aseprite(&source) {
@@ -812,7 +803,7 @@ impl App {
                 Some(a) => Some(a),
                 None => {
                     let Some(a) = rfd::FileDialog::new().set_title("Where is Aseprite?").pick_file() else {
-                        self.note = "Aseprite wasn't found: choose where it is to open the picture in it.".into();
+                        self.say_error("Aseprite wasn't found: choose where it is to open the picture in it.");
                         return;
                     };
                     self.config.aseprite = Some(a.clone());
@@ -824,15 +815,18 @@ impl App {
             None
         };
         let l = crate::outside::Launch { program, file: dir.join(&source) };
-        self.note = match (self.launcher)(&l) {
-            Ok(()) => format!("Opened {source}: it reloads here each time it's saved there."),
-            Err(e) => format!("Couldn't open {source}: {e}"),
-        };
+        match (self.launcher)(&l) {
+            Ok(()) => self.say(format!("Opened {source}: it reloads here each time it's saved there.")),
+            Err(e) => self.say_error(format!("Couldn't open {source}: {e}")),
+        }
     }
 
     fn play_project(&mut self, p: &Project) {
         self.stop_preview();
-        let Some(rom) = self.compile(p) else { return };
+        let Some(rom) = self.compile(p) else {
+            self.build_stopped("Play");
+            return;
+        };
         match Console::new(&self.bios(), &rom) {
             Ok(mut c) => {
                 if let Some(Ok(b)) = &self.build {
@@ -842,14 +836,17 @@ impl App {
                 }
                 self.console = Some(c);
             }
-            Err(e) => self.note = format!("The emulator couldn't start: {e}. Choose the BIOS folder again (BIOS...)."),
+            Err(e) => self.tell(crate::theme::Tone::Error, format!("The emulator couldn't start: {e}. Choose the BIOS folder again."), Some(feedback::Act::ChooseBios)),
         }
     }
 
     /// Export writes the cart to `build/<cart name>.tgc` in the project folder, as `gcs studio
     /// build` does. A project that hasn't been saved yet asks where to put it.
     pub fn export(&mut self) {
-        let Some(rom) = self.compile(&self.project().clone()) else { return };
+        let Some(rom) = self.compile(&self.project().clone()) else {
+            self.build_stopped("the export");
+            return;
+        };
         let stem: String = self.project().cart_name().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         let file = format!("{}.tgc", stem.trim_matches('-'));
         let path = match &self.dir {
@@ -866,27 +863,10 @@ impl App {
         let path: std::path::PathBuf = path.components().collect();
         match written {
             Ok(()) => {
-                self.note = format!("Exported the cart: {}", path.display());
-                self.exported = Some(path);
+                let text = format!("Exported the cart: {}", path.display());
+                self.tell(crate::theme::Tone::Done, text, Some(feedback::Act::ShowInFolder(path)));
             }
-            Err(e) => self.note = format!("Couldn't export: {e}"),
-        }
-    }
-
-    /// A note stays until the project changes after it was shown (a step done, undone or
-    /// reloaded), so it never describes a game that has moved on.
-    fn age_note(&mut self) {
-        match &self.note_at {
-            Some((n, p)) if *n == self.note => {
-                if !p.same(self.project()) {
-                    self.note.clear();
-                    self.note_at = None;
-                }
-            }
-            _ => self.note_at = (!self.note.is_empty()).then(|| (self.note.clone(), self.project().clone())),
-        }
-        if self.note.is_empty() || !self.note.starts_with("Exported") {
-            self.exported = None;
+            Err(e) => self.say_error(format!("Couldn't export: {e}")),
         }
     }
 
@@ -902,9 +882,9 @@ impl App {
             Ok(_) => {
                 self.config.bios_dir = Some(dir);
                 self.config.save();
-                self.note = "BIOS found: Play starts games from your console's menu.".into();
+                self.say_done("BIOS found: Play starts games from your console's menu.");
             }
-            Err(e) => self.note = format!("{e}: the folder needs the 4 KiB internal ROM and the 256 KiB external ROM."),
+            Err(e) => self.say_error(format!("{e}: the folder needs the 4 KiB internal ROM and the 256 KiB external ROM.")),
         }
     }
 
@@ -1129,63 +1109,6 @@ impl App {
         self.scripts.reveal = l.events.last().cloned();
     }
 
-    fn problems(&mut self, ui: &mut Ui) {
-        if let Some(u) = &self.usage {
-            budget_bar(ui, u, matches!(self.build, Some(Err(_))));
-            ui.separator();
-        }
-        let err = ui.visuals().error_fg_color;
-        let warn = ui.visuals().warn_fg_color;
-        let mut go = None;
-        match &self.build {
-            Some(Ok(b)) => {
-                ui.weak(&b.summary);
-                for w in &b.warnings {
-                    ui.colored_label(warn, w.to_string());
-                }
-            }
-            Some(Err(f)) => {
-                ui.colored_label(err, format!("{} the build:", model::count(f.errors.len(), "problem stops", "problems stop")));
-                for e in &f.errors {
-                    // Where it is, for people, with a link there; else the file and message.
-                    match crate::events::locate(self.project(), &e.file, &e.message) {
-                        Some(l) => {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing.x = 0.0;
-                                if ui.link(&l.place).on_hover_text("Go there").clicked() {
-                                    go = Some(l.clone());
-                                }
-                                ui.colored_label(err, format!(": {}", l.message));
-                            });
-                        }
-                        None => {
-                            ui.colored_label(err, e.to_string());
-                        }
-                    }
-                }
-                for w in &f.warnings {
-                    ui.colored_label(warn, w.to_string());
-                }
-            }
-            None => {}
-        }
-        if let Some(l) = go {
-            self.go_to_problem(l);
-        }
-        if let Some(path) = &self.exported {
-            ui.horizontal(|ui| {
-                ui.colored_label(crate::theme::palette(ui).success, &self.note);
-                if ui.button("Show in folder").clicked()
-                    && let Some(dir) = path.parent()
-                {
-                    let _ = (self.launcher)(&crate::outside::Launch { program: None, file: dir.to_owned() });
-                }
-            });
-        } else if !self.note.is_empty() {
-            ui.weak(&self.note);
-        }
-    }
-
     fn play_view(&mut self, ui: &mut Ui) {
         let dt = ui.input(|i| i.stable_dt) as f64;
         let buttons = if ui.ctx().egui_wants_keyboard_input() {
@@ -1250,8 +1173,14 @@ impl eframe::App for App {
                 self.paste_picture(ui);
             }
         }
-        self.age_note();
+        self.age_notices();
+        let hint = crate::theme::take_hint(ui.ctx());
+        if hint != self.hint {
+            self.hint = hint;
+            ui.ctx().request_repaint(); // once: the pointer has moved off what set it
+        }
         if !self.home {
+            self.collect_build();
             self.build_when_idle(ui);
         }
         self.run_preview(ui);
@@ -1262,13 +1191,14 @@ impl eframe::App for App {
         if self.home {
             egui::CentralPanel::default().show(ui, |ui| self.home_screen(ui));
             self.dialogs(ui);
-            self.toast(ui);
+            self.notices_ui(ui);
             self.keep_title(ui);
             return;
         }
-        egui::Panel::bottom("problems").resizable(true).max_size(200.0).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| self.problems(ui));
-        });
+        egui::Panel::bottom("status").exact_size(26.0).show(ui, |ui| self.status_bar(ui));
+        if self.problems_open {
+            egui::Panel::bottom("problems").resizable(true).default_size(150.0).min_size(70.0).max_size(400.0).show(ui, |ui| self.problems_panel(ui));
+        }
         egui::Panel::left("nav").resizable(false).exact_size(200.0).show(ui, |ui| self.nav(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             if self.console.is_some() {
@@ -1347,7 +1277,7 @@ impl eframe::App for App {
         });
         self.dialogs(ui);
         self.import_window(ui);
-        self.toast(ui);
+        self.notices_ui(ui);
         self.keep_recovery(ui);
         self.keep_title(ui);
         // A deleted scene or script (or one gone after undo) sends the view back to the world.

@@ -16,7 +16,7 @@ use gc_studio::image::Pens;
 
 fn harness() -> Harness<'static, App> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
-    Harness::builder().with_size((1280.0, 860.0)).wgpu().build_eframe(|_| App::new(Some(dir)))
+    Harness::builder().with_size((1280.0, 860.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir)))
 }
 
 fn shot(h: &mut Harness<App>, name: &str) {

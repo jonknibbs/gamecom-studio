@@ -22,7 +22,7 @@ use serde_json::json;
 
 fn harness() -> Harness<'static, App> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
-    Harness::builder().with_size((1280.0, 900.0)).wgpu().build_eframe(|_| App::new(Some(dir)))
+    Harness::builder().with_size((1280.0, 900.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir)))
 }
 
 fn shot(h: &mut Harness<App>, name: &str) {
@@ -485,7 +485,7 @@ fn the_hitbox_is_dragged_in_animate() {
 fn the_preview_jumps_in_a_platformer_scene() {
     use gc_editor::walk;
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/platformer");
-    let mut h = Harness::builder().with_size((1280.0, 900.0)).wgpu().build_eframe(|_| App::new(Some(dir)));
+    let mut h = Harness::builder().with_size((1280.0, 900.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir)));
     h.run();
     click(&mut h, "Hero");
     let walker = |h: &Harness<App>| h.state().sprite_ui().unwrap().walk.expect("the walking preview");

@@ -1,60 +1,6 @@
-//! The Play view's side panels: the budget bar, the live watch and the script trace.
+//! The Play view's side panels: the live watch and the script trace.
 
 use super::*;
-
-/// How full each of the cart's limited spaces is, from the last build that worked.
-pub(super) fn budget_bar(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
-    let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
-    // The engine is most of Code in every game: the colour warns by the game's own share.
-    let game_share = u.code.saturating_sub(u.engine) as f32 / u.code_limit.saturating_sub(u.engine).max(1) as f32;
-    let code_hint = format!(
-        "The engine and the game's tables (sprites, animations, frames) share 16 KiB. The engine takes {} KiB of it in every game, so a new game starts most of the way along: your game has {} KiB left. Scripts, scenes, music and sounds have banks of their own.",
-        kib(u.engine),
-        kib(u.code_limit.saturating_sub(u.code)),
-    );
-    let meters = [
-        ("Code", u.code as f32 / u.code_limit as f32, game_share, format!("{} / {} KiB", kib(u.code), kib(u.code_limit)), code_hint),
-        (
-            "Banks",
-            u.image_banks as f32 / u.image_bank_limit as f32,
-            u.image_banks as f32 / u.image_bank_limit as f32,
-            format!("{} / {}", u.image_banks, u.image_bank_limit),
-            "The cart's 16 KiB banks: backgrounds and sprite frames (each background takes most of one), sound recordings, and the scripts and scenes (two 8 KiB banks to one).".to_owned(),
-        ),
-        (
-            "Numbers",
-            u.variables as f32 / u.variable_limit as f32,
-            u.variables as f32 / u.variable_limit as f32,
-            format!("{} / {}", u.variables, u.variable_limit),
-            "Number variables: the game's, plus the most any one scene has.".to_owned(),
-        ),
-        ("Flags", u.flags as f32 / u.flag_limit as f32, u.flags as f32 / u.flag_limit as f32, format!("{} / {}", u.flags, u.flag_limit), "On/off variables.".to_owned()),
-        (
-            "Save data",
-            u.save_bits as f32 / u.save_bit_limit as f32,
-            u.save_bits as f32 / u.save_bit_limit as f32,
-            format!("{} / {} bits", u.save_bits, u.save_bit_limit),
-            "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.".to_owned(),
-        ),
-    ];
-    ui.horizontal(|ui| {
-        for (name, full, warn, text, hint) in meters {
-            let colour = if warn >= 0.9 {
-                ui.visuals().error_fg_color
-            } else if warn >= 0.75 {
-                ui.visuals().warn_fg_color
-            } else {
-                crate::theme::palette(ui).selection
-            };
-            let l = ui.label(name).id;
-            ui.add(egui::ProgressBar::new(full).text(text).fill(colour).desired_width(130.0)).labelled_by(l).on_hover_text(hint);
-            ui.add_space(8.0);
-        }
-        if stale {
-            ui.weak("(from the last build that worked)");
-        }
-    });
-}
 
 /// The game's variables as they are now in the running game, then the scene playing's and its
 /// actors'; a change is written into RAM. Then the script trace.

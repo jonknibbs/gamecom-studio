@@ -48,7 +48,7 @@ impl App {
                 self.base = None; // all of it is work to save
             }
         }
-        self.note = format!("Restored the unsaved work from {when}. Save to keep it.");
+        self.say(format!("Restored the unsaved work from {when}. Save to keep it."));
     }
 
     /// Throw a recovery copy away (Discard on the Recover dialog).
@@ -122,15 +122,21 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
             return;
         }
-        match recovery::write(&r.root, &r.key, r.dir.as_deref(), &p, r.written.as_ref()) {
-            Ok(()) => r.written = Some(p),
+        let failed = match recovery::write(&r.root, &r.key, r.dir.as_deref(), &p, r.written.as_ref()) {
+            Ok(()) => {
+                r.written = Some(p);
+                None
+            }
             // Tried again after the next change; a full write then, as the copy may be torn.
             Err(e) => {
                 r.written = None;
-                self.note = format!("Couldn't keep a recovery copy: {e}");
+                Some(e)
             }
-        }
+        };
         r.since = None;
+        if let Some(e) = failed {
+            self.tell(crate::theme::Tone::Warning, format!("Couldn't keep a recovery copy: {e}"), None);
+        }
     }
 
     /// A scene, script, sprite, background, music or sound was deleted (it was `was` in the
@@ -149,51 +155,9 @@ impl App {
             Some((kind, name)) => format!("Deleted the {kind} {name}."),
             None => "Deleted.".to_owned(),
         };
-        self.note.clear();
-        self.toast = Some(Toast { text, undo: Some(self.project().clone()), at: self.now });
+        let undo = feedback::Act::Undo(self.project().clone());
+        self.tell(crate::theme::Tone::Info, text, Some(undo));
         self.go(View::World);
     }
 
-    /// The toast, at the bottom right over the main area, while it lasts.
-    pub(super) fn toast(&mut self, ui: &mut Ui) {
-        let Some(t) = &self.toast else { return };
-        let can_undo = t.undo.as_ref().is_some_and(|u| u.same(self.project()));
-        let text = t.text.clone();
-        let mut undo = false;
-        let mut close = false;
-        let shown = egui::Area::new(egui::Id::unique("toast"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -72.0])
-            .order(egui::Order::Foreground)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(&text);
-                        if can_undo && ui.button("Undo").on_hover_text("Ctrl+Z").clicked() {
-                            undo = true;
-                        }
-                        if ui.small_button("×").on_hover_text("Close").clicked() {
-                            close = true;
-                        }
-                    });
-                });
-            });
-        if undo {
-            self.step(ui, false);
-        }
-        let t = self.toast.as_mut().unwrap();
-        if shown.response.contains_pointer() {
-            t.at = self.now; // held while the pointer is on it
-        }
-        let left = TOAST_SECONDS - (self.now - t.at);
-        if undo || close || left <= 0.0 {
-            self.toast = None;
-        } else {
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
-        }
-    }
-
-    /// The toast's text, if one shows (for tests).
-    pub fn toast_text(&self) -> Option<&str> {
-        self.toast.as_ref().map(|t| t.text.as_str())
-    }
 }

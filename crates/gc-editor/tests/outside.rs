@@ -70,7 +70,7 @@ fn pictures_saved_in_other_programs_reload() {
     let opened: Arc<Mutex<Vec<Launch>>> = Arc::default();
     let rec = opened.clone();
     let d2 = dir.clone();
-    let mut h = Harness::builder().with_size((1280.0, 900.0)).wgpu().build_eframe(move |_| App::new(Some(d2)));
+    let mut h = Harness::builder().with_size((1280.0, 900.0)).with_max_steps(16).wgpu().build_eframe(move |_| App::new(Some(d2)));
     h.state_mut().launcher = Box::new(move |l| {
         rec.lock().unwrap().push(l.clone());
         Ok(())
@@ -144,7 +144,7 @@ fn json_saved_in_other_programs_reloads() {
     let _ = std::fs::remove_dir_all(&dir);
     copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo"), &dir);
     let d2 = dir.clone();
-    let mut h = Harness::builder().with_size((1280.0, 900.0)).wgpu().build_eframe(move |_| App::new(Some(d2)));
+    let mut h = Harness::builder().with_size((1280.0, 900.0)).with_max_steps(16).wgpu().build_eframe(move |_| App::new(Some(d2)));
     h.run();
     h.get_all_by_label("Room").next().unwrap().click(); // the scene
     h.run();

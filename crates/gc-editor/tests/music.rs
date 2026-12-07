@@ -14,7 +14,7 @@ use serde_json::Value;
 
 fn harness() -> Harness<'static, App> {
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
-    Harness::builder().with_size((1300.0, 860.0)).wgpu().build_eframe(|_| App::new(Some(demo)))
+    Harness::builder().with_size((1300.0, 860.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(demo)))
 }
 
 /// One render at a time: on Windows without a GPU, wgpu runs on WARP (d3d10warp.dll), which
@@ -185,7 +185,7 @@ fn a_file_the_build_refuses_still_opens() {
     let dir = std::env::temp_dir().join("gcstudio-music-odd");
     let _ = std::fs::remove_dir_all(&dir);
     gc_editor::project::save_to_folder(&dir, &p, None).unwrap();
-    let mut h = Harness::builder().with_size((1300.0, 860.0)).wgpu().build_eframe(|_| App::new(Some(dir)));
+    let mut h = Harness::builder().with_size((1300.0, 860.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir)));
     h.run();
     h.get_by_label("Odd").click();
     h.run();
@@ -519,7 +519,7 @@ fn heads(v: &Value) -> Vec<usize> {
 fn every_examples_music_draws_on_the_score() {
     for (ex, name, id) in [("demo", "Music 1", "mu_1"), ("platformer", "Over the Hills", "mu_hills"), ("scroller", "Long Walk", "mu_trail"), ("shmup", "Saucer Attack", "mu_saucers")] {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(ex);
-        let mut h = Harness::builder().with_size((1300.0, 860.0)).wgpu().build_eframe(|_| App::new(Some(dir)));
+        let mut h = Harness::builder().with_size((1300.0, 860.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir)));
         h.run();
         if ex == "demo" {
             create(&mut h, "+ Music");
@@ -563,7 +563,7 @@ fn every_examples_music_draws_on_the_score() {
 fn the_score_wraps_into_lines() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/platformer");
     let open = |w: f32| {
-        let mut h = Harness::builder().with_size((w, 860.0)).wgpu().build_eframe(|_| App::new(Some(dir.clone())));
+        let mut h = Harness::builder().with_size((w, 860.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir.clone())));
         h.run();
         h.get_by_label("Over the Hills").click();
         h.run();

@@ -16,14 +16,31 @@ fn example() -> std::path::PathBuf {
 }
 
 fn app(choice: Choice) -> Harness<'static, App> {
+    app_of(choice, example())
+}
+
+fn app_of(choice: Choice, dir: std::path::PathBuf) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(move |_| {
-        let mut a = App::new(Some(example()));
+        let mut a = App::new(Some(dir));
         a.without_speakers();
         a.set_look(choice, 1.0);
         a
     });
-    h.run();
+    built(&mut h);
     h
+}
+
+/// Wait for the build (on its own thread), so the status bar is the same in every picture.
+fn built(h: &mut Harness<'static, App>) {
+    for _ in 0..300 {
+        h.step();
+        if h.state().build_result().is_some() && !h.state().building() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(h.state().build_result().is_some(), "built");
+    h.run();
 }
 
 /// The world, a scene, a sprite, Game settings and a dialog. One harness a test: kittest
@@ -63,6 +80,38 @@ fn the_main_views_dark() {
 #[test]
 fn the_main_views_light() {
     views(Choice::Light, "light");
+}
+
+/// The status bar's problem count, the problems panel and an error notice: Export with a
+/// script that moves an actor who isn't there.
+fn feedback(choice: Choice, name: &str) {
+    // The folder is the game's name in the title: the same in every run.
+    let base = std::env::temp_dir().join(format!("gcstudio-look-feedback-{name}-{}", std::process::id()));
+    let dir = base.join("demo");
+    let _ = std::fs::remove_dir_all(&base);
+    let mut p = gc_editor::project::read_folder(&example()).unwrap();
+    let mut room: serde_json::Value = p.read_json("scenes/room.json").unwrap();
+    room["actors"]["a_old_man"]["scripts"]["interact"][3]["then"][1]["actor"] = "a_nobody".into();
+    p = p.with_json("scenes/room.json", &room);
+    gc_editor::project::save_to_folder(&dir, &p, None).unwrap();
+    {
+        let mut h = app_of(choice, dir.clone());
+        h.state_mut().export();
+        h.run();
+        assert!(h.state().problems_open());
+        h.snapshot(format!("problems-{name}"));
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn feedback_dark() {
+    feedback(Choice::Dark, "dark");
+}
+
+#[test]
+fn feedback_light() {
+    feedback(Choice::Light, "light");
 }
 
 /// The start screen, its Recent list from a config of the test's own: the example (a path

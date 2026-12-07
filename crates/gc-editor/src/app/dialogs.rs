@@ -3,6 +3,7 @@
 //! work back.
 
 use super::*;
+use crate::theme::Pressed;
 
 impl App {
     pub(super) fn dialogs(&mut self, ui: &mut Ui) {
@@ -31,18 +32,18 @@ impl App {
                     let l = ui.label("What's your game called?").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
-                    ui.horizontal(|ui| {
-                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            let name = name.clone();
+                    let ready = crate::theme::check_name(name, "game", []);
+                    match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let name = name.trim().to_owned();
                             action = Some(Box::new(move |app: &mut App| {
                                 app.replace(template::blank_project(&name), None);
-                                app.note = "A new game: one room and the player. Press Play to try it, Save to keep it.".into();
+                                app.say("A new game: one room and the player. Press Play to try it, Save to keep it.");
                             }));
                         }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
                 }
                 Dialog::NewScene(name, bg, card, start_here) => {
                     ui.heading("New scene");
@@ -92,9 +93,11 @@ impl App {
                         .response
                         .labelled_by(lb);
                     ui.weak("Change it, and draw on it, any time: Backgrounds, on the left.");
-                    ui.horizontal(|ui| {
-                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            let name = name.clone();
+                    let taken = names(model::scenes(present), |s| s.name());
+                    let ready = crate::theme::check_name(name, "scene", taken.iter().map(String::as_str));
+                    match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let name = name.trim().to_owned();
                             let bg = bg.clone();
                             let (card, start_here) = (*card, *start_here);
                             action = Some(Box::new(move |app: &mut App| {
@@ -103,29 +106,29 @@ impl App {
                                 app.go(View::Scene(id));
                             }));
                         }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
                 }
                 Dialog::NewScript(name) => {
                     ui.heading("New script");
                     let l = ui.label("Its name:").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     r.request_focus();
-                    ui.horizontal(|ui| {
-                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            let name = name.clone();
+                    let taken = names(model::custom_scripts(present), |s| s.name());
+                    let ready = crate::theme::check_name(name, "script", taken.iter().map(String::as_str));
+                    match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let name = name.trim().to_owned();
                             action = Some(Box::new(move |app: &mut App| {
                                 let (p, id) = model::add_custom_script(app.project(), &name);
                                 app.history.apply(p, None);
                                 app.go(View::Script(id));
                             }));
                         }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
                 }
                 Dialog::NewSound(is_music, name, preset) => {
                     ui.heading(if *is_music { "New music" } else { "New sound effect" });
@@ -140,32 +143,34 @@ impl App {
                             }
                         });
                     }
-                    ui.horizontal(|ui| {
-                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            let (name, is_music, preset) = (name.clone(), *is_music, music::SOUND_PRESETS[*preset]);
+                    let what = if *is_music { "tune" } else { "sound effect" };
+                    let taken = names(music::all(present, *is_music), |s| s.name());
+                    let ready = crate::theme::check_name(name, what, taken.iter().map(String::as_str));
+                    let others: &[&str] = if *is_music { &["From a MIDI file..."] } else { &[] };
+                    match crate::theme::dialog_buttons(ui, "Create", ready, others, Some("Cancel")) {
+                        Pressed::Primary => {
+                            let (name, is_music, preset) = (name.trim().to_owned(), *is_music, music::SOUND_PRESETS[*preset]);
                             action = Some(Box::new(move |app: &mut App| {
                                 let (p, id) = if is_music { music::add_music(app.project(), &name) } else { music::add_sound_preset(app.project(), &name, preset) };
                                 app.history.apply(p, None);
                                 app.go(View::Music(id));
                             }));
                         }
-                        if *is_music
-                            && ui.button("From a MIDI file...").on_hover_text("Import a tune from a MIDI file").clicked()
-                            && let Some(path) = rfd::FileDialog::new().set_title("A MIDI file").add_filter("MIDI", &["mid", "midi"]).pick_file()
-                        {
-                            let file = path.file_name().map_or("tune.mid".into(), |n| n.to_string_lossy().into_owned());
-                            match std::fs::read(&path) {
-                                Ok(bytes) => action = Some(Box::new(move |app: &mut App| app.import_midi(&file, &bytes))),
-                                Err(e) => {
-                                    let note = format!("Couldn't read {file}: {e}");
-                                    action = Some(Box::new(move |app: &mut App| app.note = note));
+                        Pressed::Other(_) => {
+                            if let Some(path) = rfd::FileDialog::new().set_title("A MIDI file").add_filter("MIDI", &["mid", "midi"]).pick_file() {
+                                let file = path.file_name().map_or("tune.mid".into(), |n| n.to_string_lossy().into_owned());
+                                match std::fs::read(&path) {
+                                    Ok(bytes) => action = Some(Box::new(move |app: &mut App| app.import_midi(&file, &bytes))),
+                                    Err(e) => {
+                                        let note = format!("Couldn't read {file}: {e}");
+                                        action = Some(Box::new(move |app: &mut App| app.say_error(note)));
+                                    }
                                 }
                             }
                         }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
                 }
                 Dialog::ImportMidi(m) => {
                     ui.set_width(460.0);
@@ -267,9 +272,17 @@ impl App {
                             ui.label(format!("• {c}"));
                         }
                     }
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(m.pick != crate::midi::Pick::default(), egui::Button::new("Import")).clicked() {
-                            let name = m.name.clone();
+                    let ready = if m.pick == crate::midi::Pick::default() {
+                        Err("Pick what at least one channel plays.".to_owned())
+                    } else if m.into.is_none() {
+                        let taken = names(music::all(present, true), |s| s.name());
+                        crate::theme::check_name(&m.name, "tune", taken.iter().map(String::as_str))
+                    } else {
+                        Ok(())
+                    };
+                    match crate::theme::dialog_buttons(ui, "Import", ready, &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let name = m.name.trim().to_owned();
                             let into = m.into.clone().zip(merged.map(|(v, _)| v));
                             action = Some(Box::new(move |app: &mut App| {
                                 let (p, id, v) = match into {
@@ -285,10 +298,9 @@ impl App {
                                 app.go(View::Music(id));
                             }));
                         }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
                 }
                 Dialog::NewBackground(name, across, down, fill) => {
                     ui.heading("New background");
@@ -319,32 +331,33 @@ impl App {
                             .labelled_by(l);
                         *fill = f as u8;
                     });
-                    ui.horizontal(|ui| {
-                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            let (name, w, h, fill) = (name.clone(), *across * 200, *down * 160, *fill);
+                    let taken = names(assets::all(present, Kind::Background), |a| a.name());
+                    let ready = crate::theme::check_name(name, "background", taken.iter().map(String::as_str));
+                    match crate::theme::dialog_buttons(ui, "Create", ready, &["Import a picture instead..."], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let (name, w, h, fill) = (name.trim().to_owned(), *across * 200, *down * 160, *fill);
                             action = Some(Box::new(move |app: &mut App| match assets::new_background(app.project(), &name, w, h, fill) {
                                 Ok((p, id)) => {
                                     app.history.apply(p, None);
-                                    app.note = "A new background: draw on it, then pick it in a scene's inspector.".into();
+                                    app.say("A new background: draw on it, then pick it in a scene's inspector.");
                                     app.go(View::Background(id.clone()));
                                     // Ready to draw: the pencil and the darkest shade.
                                     let st = app.background_ui.get_or_insert_with(|| BackgroundUi::new(&id));
                                     st.paint.tool = crate::paint::Tool::Pencil;
                                     st.paint.pen = 3;
                                 }
-                                Err(e) => app.note = e,
+                                Err(e) => app.say_error(e),
                             }));
                         }
-                        if ui.button("Import a picture instead...").clicked() {
+                        Pressed::Other(_) => {
                             action = Some(Box::new(|app: &mut App| {
                                 app.dialog = None;
                                 app.pick_import(Kind::Background);
                             }));
                         }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
                 }
                 Dialog::NewSprite(f) => {
                     ui.heading("New sprite");
@@ -378,13 +391,16 @@ impl App {
                     if f.kind == crate::sprites::NewKind::Character {
                         ui.checkbox(&mut f.template, "Start from a figure to draw over").on_hover_text("A plain figure in the light shade, walking, in each frame");
                     }
-                    ui.horizontal(|ui| {
-                        if crate::theme::primary(ui, "Create").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            let f = f.clone();
+                    let taken = names(assets::all(present, Kind::Sprite), |a| a.name());
+                    let ready = crate::theme::check_name(&f.name, "sprite", taken.iter().map(String::as_str));
+                    match crate::theme::dialog_buttons(ui, "Create", ready, &["Import a picture instead..."], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let mut f = f.clone();
+                            f.name = f.name.trim().to_owned();
                             action = Some(Box::new(move |app: &mut App| match crate::sprites::new_sprite(app.project(), &f.name, f.w, f.h, f.kind, f.template) {
                                 Ok((p, id)) => {
                                     app.history.apply(p, None);
-                                    app.note = "A new sprite: draw its frames, then give it to an actor or the player.".into();
+                                    app.say("A new sprite: draw its frames, then give it to an actor or the player.");
                                     app.go(View::Sprite(id.clone()));
                                     // Ready to draw the first frame: the pencil and the darkest shade.
                                     let st = app.sprite_ui.get_or_insert_with(|| SpriteUi::new(&id));
@@ -392,19 +408,18 @@ impl App {
                                     st.paint.tool = crate::paint::Tool::Pencil;
                                     st.paint.pen = 3;
                                 }
-                                Err(e) => app.note = e,
+                                Err(e) => app.say_error(e),
                             }));
                         }
-                        if ui.button("Import a picture instead...").clicked() {
+                        Pressed::Other(_) => {
                             action = Some(Box::new(|app: &mut App| {
                                 app.dialog = None;
                                 app.pick_import(Kind::Sprite);
                             }));
                         }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
                 }
                 Dialog::About => {
                     ui.set_width(440.0);
@@ -428,12 +443,9 @@ impl App {
                     ui.label("Bravura, the music font: SIL Open Font License 1.1, Steinberg Media Technologies.");
                     ui.add_space(8.0);
                     ui.weak("Game.com is a trademark of Tiger Electronics, now owned by Hasbro. This project is not affiliated with, endorsed by or sponsored by either; the name only describes the hardware it targets.");
-                    ui.add_space(8.0);
-                    buttons_row(ui, |ui| {
-                        if crate::theme::primary(ui, "Close").clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
-                            close = true;
-                        }
-                    });
+                    if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
+                        close = true;
+                    }
                 }
                 Dialog::Unsaved(pending) => {
                     ui.heading("Unsaved changes");
@@ -443,20 +455,13 @@ impl App {
                     };
                     let name = &present.name;
                     ui.label(format!("Save the changes to {name} {what}? If you don't, they will be lost."));
-                    ui.add_space(8.0);
                     // Windows' order: Save (the default, Enter), Don't save, Cancel (Escape).
-                    buttons_row(ui, |ui| {
-                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                            close = true;
-                        }
-                        if ui.button("Don't save").clicked() {
-                            unsaved = Some(false);
-                        }
-                        let save = crate::theme::primary(ui, "Save");
-                        if save.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            unsaved = Some(true);
-                        }
-                    });
+                    match crate::theme::dialog_buttons(ui, "Save", Ok(()), &["Don't save"], Some("Cancel")) {
+                        Pressed::Primary => unsaved = Some(true),
+                        Pressed::Other(_) => unsaved = Some(false),
+                        Pressed::Cancel => close = true,
+                        Pressed::Nothing => {}
+                    }
                 }
                 Dialog::Recover(f) => {
                     ui.heading("Recovered work");
@@ -466,16 +471,13 @@ impl App {
                         None => format!("to {}, a game that was never saved", f.project.name),
                     };
                     ui.label(format!("The editor closed without saving changes {what}. A copy was kept {when}. Restore it?"));
-                    ui.add_space(8.0);
-                    buttons_row(ui, |ui| {
-                        if ui.button("Discard").on_hover_text("Throw the copy away").clicked() {
-                            recover = Some(false);
-                        }
-                        let restore = crate::theme::primary(ui, "Restore").on_hover_text("Put the changes back (Undo takes them off again)");
-                        if restore.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                            recover = Some(true);
-                        }
-                    });
+                    ui.label("Restore puts the changes back (Undo takes them off again); Discard throws the copy away.");
+                    // No Cancel: the copy is kept or let go, so Escape does nothing here.
+                    match crate::theme::dialog_buttons(ui, "Restore", Ok(()), &["Discard"], None) {
+                        Pressed::Primary => recover = Some(true),
+                        Pressed::Other(_) => recover = Some(false),
+                        _ => {}
+                    }
                 }
             }
         });
@@ -507,9 +509,7 @@ impl App {
     }
 }
 
-/// A dialog's buttons, right-aligned on one row its own height (a right-to-left layout on its
-/// own would take all the height left in the dialog).
-fn buttons_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add);
+/// The names in use among `things`, for `theme::check_name`.
+fn names<T>(things: Vec<T>, name: impl Fn(&T) -> &str) -> Vec<String> {
+    things.iter().map(|t| name(t).to_owned()).collect()
 }

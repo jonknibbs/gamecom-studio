@@ -22,8 +22,17 @@ fn shot_path(name: &str) -> std::path::PathBuf {
     }
 }
 
-/// The window as it is now.
+/// The window as it is now, once the game is built (so the status bar says the same in every
+/// run, not "Building..." in some).
 fn shot(h: &mut Harness<App>, name: &str) {
+    for _ in 0..300 {
+        if h.state().console().is_some() || h.state().up_to_date() {
+            break;
+        }
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.step();
     if let Ok(img) = h.render() {
         img.save(shot_path(name)).unwrap();
     }

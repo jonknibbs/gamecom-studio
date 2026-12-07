@@ -470,28 +470,17 @@ impl ImportUi {
         });
         ui.separator();
         let ready = self.ready();
-        ui.horizontal(|ui| {
-            let label = if self.target == Target::New { "Import" } else { "Done" };
-            let r = ui.add_enabled(ready.is_ok(), crate::theme::primary_button(ui, label));
-            let r = match &ready {
-                Err(e) => r.on_disabled_hover_text(e),
-                Ok(()) => r,
-            };
-            if r.clicked() {
-                match self.finish(p) {
-                    Ok(o) => out = Some(o),
-                    Err(e) => self.problem = Some(e),
-                }
-            }
-            if ui.button("Cancel").clicked() {
-                out = Some(Outcome::Cancel);
-            }
-            if let Err(e) = &ready {
-                ui.colored_label(ui.visuals().warn_fg_color, e);
-            }
-        });
         if let Some(e) = &self.problem {
-            ui.colored_label(ui.visuals().error_fg_color, e);
+            crate::theme::message(ui, crate::theme::Tone::Error, e.as_str());
+        }
+        let label = if self.target == Target::New { "Import" } else { "Done" };
+        match crate::theme::dialog_buttons(ui, label, ready, &[], Some("Cancel")) {
+            crate::theme::Pressed::Primary => match self.finish(p) {
+                Ok(o) => out = Some(o),
+                Err(e) => self.problem = Some(e),
+            },
+            crate::theme::Pressed::Cancel => out = Some(Outcome::Cancel),
+            _ => {}
         }
         out
     }

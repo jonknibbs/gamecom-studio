@@ -286,13 +286,13 @@ pub fn primary_icon(ui: &mut Ui, glyph: &str, text: &str) -> Response {
     let p = palette(ui);
     let label = RichText::new(text).color(p.on_accent).family(FontFamily::Name(SEMIBOLD.into()));
     let b = egui::Button::new((icon(glyph).color(p.on_accent), label)).fill(p.accent);
-    named(ui.add(b), text)
+    hint(named(ui.add(b), text), text)
 }
 
 /// A normal button with an icon before its text; its accessible name is the text alone.
 pub fn icon_text(ui: &mut Ui, glyph: &str, text: &str) -> Response {
     let r = ui.add(egui::Button::new((icon(glyph), text)));
-    named(r, text)
+    hint(named(r, text), text)
 }
 
 /// Give a button the accessible name `text` (for screen readers and tests), in place of its
@@ -327,7 +327,111 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, name: &str) -> Response {
     let r = ui.add(egui::Button::new(icon(glyph).size(size::ICON)).frame_when_inactive(false));
     let enabled = ui.is_enabled();
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    r.on_hover_text(name)
+    hint(r, name).on_hover_text(name)
+}
+
+// ---------------------------------------------------------------------------------------
+// The status bar's hint, progress, and dialogs' buttons.
+
+fn hint_id() -> egui::Id {
+    egui::Id::unique("status-hint")
+}
+
+/// Put `text` in the status bar while the pointer is on `r` (shown from the next frame).
+pub fn hint(r: Response, text: &str) -> Response {
+    if r.hovered() {
+        r.ctx.data_mut(|d| d.insert_temp(hint_id(), text.to_owned()));
+    }
+    r
+}
+
+/// The hint set during the last frame, taken (the status bar shows it this frame).
+pub fn take_hint(ctx: &egui::Context) -> String {
+    ctx.data_mut(|d| d.remove_temp::<String>(hint_id())).unwrap_or_default()
+}
+
+/// A small arc: work going on. It turns as the window redraws, but asks for no frames of its
+/// own, so it never keeps the window (or a test harness) busy: what it waits for wakes it.
+pub fn spinner(ui: &mut Ui) -> Response {
+    let size = size::BODY;
+    let (rect, r) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
+    let t = ui.input(|i| i.time);
+    let start = (t * 5.0) % std::f64::consts::TAU;
+    let points: Vec<egui::Pos2> = (0..=20)
+        .map(|k| {
+            let a = start + k as f64 / 20.0 * 4.2;
+            rect.center() + vec2(a.cos() as f32, a.sin() as f32) * (size * 0.4)
+        })
+        .collect();
+    ui.painter().add(egui::Shape::line(points, Stroke::new(1.6, palette(ui).weak)));
+    r
+}
+
+/// What a dialog's buttons were asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressed {
+    Nothing,
+    /// The primary button, or Enter when it is enabled.
+    Primary,
+    /// Cancel, or Escape (a dialog without Cancel decides what Escape does).
+    Cancel,
+    /// One of the other buttons, by its place in the list.
+    Other(usize),
+}
+
+/// A dialog's buttons, right-aligned in Windows' order: the primary first (Enter), the
+/// others, then Cancel (Escape). When `ready` is an error, it shows above the buttons and the
+/// primary is greyed out: the dialog says what's wrong before it is pressed, not after.
+/// Enter and Escape are left to a drop-down list while one is open.
+pub fn dialog_buttons(ui: &mut Ui, primary: &str, ready: Result<(), String>, others: &[&str], cancel: Option<&str>) -> Pressed {
+    let mut pressed = Pressed::Nothing;
+    if let Err(e) = &ready {
+        message(ui, Tone::Warning, e.as_str());
+    }
+    ui.add_space(space::S);
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y.max(DIALOG_BUTTON.y));
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if let Some(c) = cancel
+            && ui.add(egui::Button::new(c).min_size(DIALOG_BUTTON)).clicked()
+        {
+            pressed = Pressed::Cancel;
+        }
+        for (k, o) in others.iter().enumerate().rev() {
+            if ui.add(egui::Button::new(*o).min_size(DIALOG_BUTTON)).clicked() {
+                pressed = Pressed::Other(k);
+            }
+        }
+        let b = primary_button(ui, primary).min_size(DIALOG_BUTTON);
+        let r = ui.add_enabled(ready.is_ok(), b);
+        let r = match &ready {
+            Err(e) => r.on_disabled_hover_text(e),
+            Ok(()) => r,
+        };
+        if r.clicked() {
+            pressed = Pressed::Primary;
+        }
+    });
+    if pressed == Pressed::Nothing && !egui::Popup::is_any_open(ui.ctx()) {
+        if ready.is_ok() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+            pressed = Pressed::Primary;
+        } else if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            pressed = Pressed::Cancel;
+        }
+    }
+    pressed
+}
+
+/// Whether `name` is fit for something new among `taken` (names in use): not empty, and
+/// not one of them (case and spaces at the ends ignored).
+pub fn check_name<'a>(name: &str, what: &str, taken: impl IntoIterator<Item = &'a str>) -> Result<(), String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err(format!("Give the {what} a name."));
+    }
+    if taken.into_iter().any(|t| t.trim().eq_ignore_ascii_case(n)) {
+        return Err(format!("There is already a {what} called {n}."));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------

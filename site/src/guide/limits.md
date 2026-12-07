@@ -1,8 +1,8 @@
 # Limits
 
-The Game.com is a small machine, and a game has to fit in it. The **budget bar** along the
-bottom of the editor shows how full each space is. A meter turns amber at 75% and red at 90%;
-hover over it to see what it holds. **Code** starts most of the way along, because the engine
+The Game.com is a small machine, and a game has to fit in it. The **meters** at the right of the
+status bar, along the bottom of the editor, show how full each space is. A meter turns amber
+at 75% and red at 90%; hover over it to see its figures and what it holds. **Code** starts most of the way along, because the engine
 takes about 9 KiB of it in every game: its colour counts only your game's part, so it stays
 green until your game fills most of what's left.
 

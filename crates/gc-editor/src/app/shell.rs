@@ -45,7 +45,6 @@ impl App {
     /// The start screen, with an untouched blank game behind it.
     pub(super) fn go_home(&mut self) {
         self.load(template::blank_project("My game"), None);
-        self.note.clear();
         self.home = true;
     }
 
@@ -53,7 +52,7 @@ impl App {
     pub fn open_recent(&mut self, dir: &Path) {
         match read_folder(dir) {
             Ok(p) => self.replace(p, Some(dir.to_owned())),
-            Err(e) => self.note = e,
+            Err(e) => self.say_error(e),
         }
     }
 
@@ -97,13 +96,13 @@ impl App {
     /// Open a page of the book in the browser.
     fn open_book(&mut self, page: &str) {
         let Some(index) = Self::book() else {
-            self.note = "The book isn't here: build it with mdbook (site/README.md).".into();
+            self.say_error("The book isn't here: build it with mdbook (site/README.md).");
             return;
         };
         let file = index.parent().unwrap().join(page);
         let file = if file.exists() { file } else { index };
         if let Err(e) = (self.launcher)(&crate::outside::Launch { program: None, file }) {
-            self.note = format!("Couldn't open the book: {e}");
+            self.say_error(format!("Couldn't open the book: {e}"));
         }
     }
 
@@ -332,10 +331,6 @@ impl App {
                     }
                     if ui.link("Tutorial: make your first game").clicked() {
                         self.open_book("tutorials/first-game.html");
-                    }
-                    if !self.note.is_empty() {
-                        ui.add_space(theme::space::L);
-                        theme::message(ui, theme::Tone::Error, self.note.clone());
                     }
                 });
             });
