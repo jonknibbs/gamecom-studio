@@ -73,6 +73,7 @@ fn a_tiger_program_writes_its_own_header_and_runs() {
 #[test]
 fn homebrew_tetris_assembles_and_draws() {
     let Some(dir) = std::env::var_os("GCS_TIGER_TETRIS").map(PathBuf::from) else {
+        assert!(std::env::var_os("GCS_REQUIRE_ROMS").is_none(), "GCS_REQUIRE_ROMS is set, but GCS_TIGER_TETRIS isn't");
         eprintln!("skipped: set GCS_TIGER_TETRIS to the Tetris source's assembler folder");
         return;
     };
@@ -109,4 +110,11 @@ fn tetris(dir: &Path) -> Vec<u8> {
         out.used[at..at + bytes.len()].fill(true);
     }
     gcs::build::cart(&out).unwrap()
+}
+
+#[test]
+fn a_header_entering_another_bank_is_refused() {
+    let src = SOURCE.replacen("\t\tdb\t20h\n", "\t\tdb\t80h\n", 1);
+    let out = gc_asm::assemble_tiger("tiny.asm", &src, &|n: &str| Err(format!("no file {n}"))).unwrap();
+    assert_eq!(gcs::build::cart(&out).unwrap_err(), "entry bank $80: a cart built here starts in bank $20, with its header");
 }

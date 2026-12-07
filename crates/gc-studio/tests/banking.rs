@@ -155,3 +155,32 @@ fn far_more_script_than_the_engine_banks_hold_runs() {
     let (_, text_open) = label(&b, "text_open");
     assert_ne!(sys.peek(text_open), 0, "the text from a far bank shows");
 }
+
+/// The same game in each bigger cart size: the header goes in bank $20 (file offset 0x40000
+/// in these sizes, gc_pack::ChipSize), and every script in its data bank still runs.
+#[test]
+fn bigger_carts_run_their_data_banks() {
+    for size in ["512K", "1M", "2M"] {
+        let mut f = project();
+        let p = f.0.get_mut("project.json").unwrap();
+        *p = String::from_utf8(p.clone()).unwrap().replace(r#""programId": "0000" }"#, &format!(r#""programId": "0000", "romSize": "{size}" }}"#)).into_bytes();
+        let b = build(&f).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        assert_eq!(gc_pack::verify(&b.rom).unwrap().file_offset, 0x40000, "{size}");
+        let mut sys = common::launch(&b.rom, |_| {});
+        let map = gc_studio::json::parse(&b.map).unwrap();
+        let var = |sys: &gc_core::System, id: &str| {
+            let v = map.get("variables").and_then(|v| v.get(id)).unwrap();
+            let Some(gc_studio::json::Value::Str(a)) = v.get("address") else { panic!() };
+            let a = u16::from_str_radix(a, 16).unwrap();
+            i16::from_be_bytes([sys.peek(a), sys.peek(a + 1)])
+        };
+        for _ in 0..900 {
+            sys.run_frame();
+            if var(&sys, "v_done") == 1 {
+                break;
+            }
+        }
+        assert_eq!(var(&sys, "v_done"), 1, "{size}: the script got to its end");
+        assert_eq!(var(&sys, "v_n") as usize, BIG * ADDS, "{size}: every big script ran");
+    }
+}

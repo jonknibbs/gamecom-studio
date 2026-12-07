@@ -35,6 +35,10 @@ pub fn cart_with_icon(out: &Output, icon: Icon) -> Result<Vec<u8>, String> {
             checksum: 0, // computed by pack
         }
     };
+    if written && header.entry_bank != 0x20 {
+        // The header goes in bank $20; another entry bank would be some other part of the image.
+        return Err(format!("entry bank ${:02X}: a cart built here starts in bank $20, with its header", header.entry_bank));
+    }
     let entry_addr = header.entry_addr;
     if !(0x4000..0x6000).contains(&entry_addr) {
         // The BIOS maps the entry bank at MMU2 and calls the entry address there.

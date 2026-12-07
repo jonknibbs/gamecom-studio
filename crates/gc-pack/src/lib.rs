@@ -224,9 +224,10 @@ pub const FILL: u8 = 0xFF;
 ///
 /// The cart is addressed in 8 KiB banks, bank `b` at `b * 0x2000` modulo the image size (a
 /// smaller chip repeats through the 2 MiB space). The header and entry are in bank `$20`,
-/// so the header is at file offset `0x40000` in every size but 256K, where that wraps to 0
-/// (real 512K and 1M carts do this too, or keep the header at 0 and enter in bank `$40` or
-/// `$80`). Banks past the end of the image wrap to its start, so the whole image is usable
+/// so the header is at file offset `0x40000` in every size but 256K, where that wraps to 0.
+/// Real 1M and 2M carts do this too (Frogger, 1M); the real 512K carts (Wheel of Fortune)
+/// keep the header at 0 and enter in bank `$40`, so 512K this way rests on the emulator
+/// alone until it's run on hardware. Banks past the end of the image wrap to its start, so the whole image is usable
 /// from bank `$20` up, except in 2M, whose first 256 KiB only kernel banks would reach.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChipSize {

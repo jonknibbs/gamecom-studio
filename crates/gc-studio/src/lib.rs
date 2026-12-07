@@ -529,6 +529,9 @@ fn names(p: &Project, r: &mut Report) -> Names {
     if signals.len() > 255 {
         r.error("", "more than 255 different signals".into());
     }
+    if anims.len() > 253 {
+        r.error("", "more than 253 different animation names".into());
+    }
     Names {
         anims: anims.into_iter().enumerate().map(|(i, n)| (n, (i + 2).min(255) as u8)).collect(),
         signals: signals.into_iter().enumerate().map(|(i, n)| (n, (i + 1).min(255) as u8)).collect(),
