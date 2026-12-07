@@ -524,3 +524,6 @@ number_tick:
 
 font:    .incbin "font.bin"     ; ASCII 32-95, GLYPH_BYTES each (font.rs, engine_font)
 textbox: .incbin "textbox.bin"  ; column patterns: blank, edge, inside (demo.rs, textbox)
+
+        .include "save.s"       ; saves and passwords (engine.s, op_save to pw_tick)
+text_end:                       ; the game's save and password tables follow (gc-studio)

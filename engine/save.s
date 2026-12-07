@@ -200,8 +200,11 @@ save_entry:
         ret
 
 ; ---------------------------------------------------------------- opcodes
+; Each runs in the text bank, called by its op_ routine in engine.s, which goes on with the
+; script (vm_next, push_next or text_wait) once it returns.
+
 ; SAVE table: write the saved variables into the record.
-op_save:
+sv_save:
         call vm_word
         call save_open
         movw rr2, save_rec      ; clear the packed bytes
@@ -218,7 +221,7 @@ op_save:
         call save_sum
         movw rr2, save_rec
         mov SAVE_SUM(rr2), r0
-        jmp vm_next
+        ret
 
 ; Pack the variables of the table (save_tab) into the bytes at save_rec + SAVE_PACKED, which
 ; the caller has cleared.
@@ -248,9 +251,9 @@ pack_vars:
         br .entry
 .done:  ret
 
-; LOADSAVE table: if the record holds a save, read the variables from it and push 1;
-; otherwise change nothing and push 0.
-op_loadsave:
+; LOADSAVE table: if the record holds a save, read the variables from it and rr0 = 1 (pushed);
+; otherwise change nothing and rr0 = 0.
+sv_loadsave:
         call vm_word
         call save_find
         call save_valid
@@ -258,9 +261,9 @@ op_loadsave:
         br z, .no
         call unpack_vars
         movw rr0, #1
-        jmp push_next
+        ret
 .no:    movw rr0, #0
-        jmp push_next
+        ret
 
 ; Read the variables of the table (save_tab) back from the bytes at save_rec + SAVE_PACKED.
 unpack_vars:
@@ -297,26 +300,26 @@ unpack_vars:
         br .entry
 .done:  ret
 
-; HASSAVE table: push 1 if the record holds a save with this layout version, else 0.
-op_hassave:
+; HASSAVE table: rr0 = 1 (pushed) if the record holds a save with this layout version, else 0.
+sv_hassave:
         call vm_word
         call save_find
         call save_valid
         mov r1, r0
         clr r0
-        jmp push_next
+        ret
 
 ; ERASE table: the record no longer counts as a save.
-op_erase:
+sv_erase:
         call vm_word
         call save_find
         movw rr2, save_rec
         cmpw rr2, #0
-        jmp z, vm_next          ; no record: nothing to erase
+        br z, .out              ; no record: nothing to erase
         clr r0
         mov SAVE_VERSION(rr2), r0
         mov SAVE_SUM(rr2), r0
-        jmp vm_next
+.out:   ret
 
 ; ---------------------------------------------------------------- passwords
 ; docs/engine.md, "Passwords"; crates/gc-studio/src/password.rs does the same in Rust.
@@ -476,13 +479,14 @@ pw_key:
         add r3, r1
         adc r2, #0
         mov r4, @rr2
-        call tx_put_char
+        call put_char
         clr r0
         mov text_inv, r0
         ret
 
-; PWSHOW table, bytes, chars: show the password in the text box; A closes it.
-op_pwshow:
+; PWSHOW table, bytes, chars: show the password in the text box; A closes it (op_pwshow
+; waits in TS_TEXT).
+sv_pwshow:
         call pw_operands
         call pw_pack
         movw rr0, #pw_title
@@ -492,14 +496,12 @@ op_pwshow:
         clr r4
         mov @rr8, r4
         movw rr0, #pw_text
-        call tx_show_text
-        mov r0, #TS_TEXT
-        jmp text_wait
+        jmp show_text
 
 ; PWENTER table, bytes, chars: the entry screen in the text box, the characters typed so far
-; on the first line and the keyboard on the next two. The thread waits in TS_PASSWORD;
-; pw_tick pushes 1 (a password for this table: its variables are loaded) or 0.
-op_pwenter:
+; on the first line and the keyboard on the next two. The thread waits in TS_PASSWORD
+; (op_pwenter); sv_pw_tick pushes 1 (a password for this table: its variables are loaded) or 0.
+sv_pwenter:
         call pw_operands
         movw rr8, #pw_text
         clr r11
@@ -517,21 +519,19 @@ op_pwenter:
         clr r4
         mov @rr8, r4
         movw rr0, #pw_text
-        call tx_show_text
+        call show_text
         clr r0
         mov pw_len, r0
         mov pw_cur, r0
         mov r0, #$FF            ; the selected key, inverted
         clr r1
-        call pw_key
-        mov r0, #TS_PASSWORD
-        jmp text_wait
+        jmp pw_key
 
 ; Each tick while a thread (rr14) waits in TS_PASSWORD: the D-pad moves the selected key,
 ; A types it (or, once every character is in, checks the password), B rubs out the last
 ; character (or, with none, gives up). r4 = 1 when the thread goes on (the box closed, 1 or
-; 0 pushed). Keeps r5, the scheduler's.
-pw_tick:
+; 0 pushed). Keeps r5, the scheduler's. Called through pw_tick in engine.s.
+sv_pw_tick:
         mov r0, pad_new
         bbs r0, #PAD_A, .a
         mov r1, pad2_new
@@ -585,7 +585,7 @@ pw_tick:
         add r3, r1
         adc r2, #0
         mov r4, @rr2
-        call tx_put_char
+        call put_char
         clr r4
         ret
 .b:     mov r1, pw_len
@@ -595,7 +595,7 @@ pw_tick:
         mov pw_len, r1
         call pw_slot
         mov r4, #'_'
-        call tx_put_char
+        call put_char
         clr r4
         ret
 .cancel:
@@ -603,7 +603,7 @@ pw_tick:
         br .end
 .check: call pw_decode
 .end:   pushw rr0
-        call tx_close_text
+        call close_text
         popw rr0
         call vm_push
         mov r4, #1

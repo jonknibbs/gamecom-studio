@@ -128,42 +128,76 @@ fn the_compiler_checks_choices_and_positions() {
     assert!(e.contains("top or bottom"), "{e}");
 }
 
-/// The text bank (engine/text.s) runs at 6000 in place of bank $21, so the engine reaches it
-/// only through the tx_ routines, which must sit below $6000, and it may only call engine
-/// routines below $6000 too: those it calls, and all they call, are grouped before
-/// text_deps_end. Every call or jump out of text.s is checked against the build.
+/// The text bank (engine/text.s, with save.s) runs at 6000 in place of bank $21, so the engine
+/// reaches it only through the tx_ and op_ routines before tx_end, which must sit below
+/// $6000, and it may only call engine routines, or read engine tables, below $6000 too: those
+/// it uses, and all they call, are grouped before text_deps_end. Every call or jump out of
+/// the bank, and every label of the engine's banks it names, is checked against the build.
 #[test]
 fn the_text_bank_reaches_only_what_stays_mapped() {
     let b = compiled(&project(r#"{ "id": "t1", "type": "text.show", "pages": ["Hi"] }"#));
-    let at = |name: &str| -> (String, u16) {
-        let line = b.sym.lines().find(|l| l.split_once(' ').is_some_and(|(_, n)| n == name)).unwrap_or_else(|| panic!("no {name}"));
+    let at = |name: &str| -> Option<(String, u16)> {
+        let line = b.sym.lines().find(|l| l.split_once(' ').is_some_and(|(_, n)| n == name))?;
         let (bank, addr) = line.split_once(' ').unwrap().0.split_once(':').unwrap();
-        (bank.to_owned(), u16::from_str_radix(addr, 16).unwrap())
+        Some((bank.to_owned(), u16::from_str_radix(addr, 16).ok()?))
     };
+    let at = |name: &str| at(name).unwrap_or_else(|| panic!("no {name}"));
     let text_bank = at("show_text").0;
     assert!(at("show_text").1 >= 0x6000, "the text bank runs at 6000");
+    for name in ["sv_save", "sv_pw_tick", "g_save", "g_pass"] {
+        assert_eq!(at(name).0, text_bank, "{name} is in the text bank");
+    }
     assert!(at("tx_end").1 < 0x6000, "the tx_ routines are below 6000: {:04X}", at("tx_end").1);
+    for stub in ["op_save", "op_pwenter", "pw_tick"] {
+        assert!(at(stub).1 < at("tx_end").1, "{stub} is with the tx_ routines");
+    }
     let deps_end = at("text_deps_end").1;
-    assert!(at("text_deps_end").0 != text_bank && deps_end <= 0x6000, "what text.s calls is below 6000: it ends at {deps_end:04X}");
+    assert!(at("text_deps_end").0 != text_bank && deps_end <= 0x6000, "what the text bank calls is below 6000: it ends at {deps_end:04X}");
     for irq in ["tick_irq", "smp_irq"] {
         let (bank, addr) = at(irq);
         assert!(bank != text_bank && addr < 0x6000, "{irq} at {bank}:{addr:04X}: the BIOS stubs map only MMU2, and MMU3 may hold the text bank");
     }
-    let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == "text.s").unwrap().1;
-    let own: Vec<&str> = src.lines().filter_map(|l| l.split_once(':').map(|(n, _)| n.trim())).filter(|n| !n.is_empty() && !n.starts_with(';') && !n.starts_with('.') && !n.contains(' ')).collect();
-    let mut outside = 0;
-    for l in src.lines() {
-        let l = l.split(';').next().unwrap().trim();
-        let Some(target) = l.strip_prefix("call ").or_else(|| l.strip_prefix("jmp ")).map(|t| t.rsplit(',').next().unwrap().trim()) else { continue };
-        if target.starts_with('.') || own.contains(&target) {
+    let files: Vec<&str> = ["text.s", "save.s"].iter().map(|f| gc_studio::engine::SOURCES.iter().find(|(n, _)| n == f).unwrap().1).collect();
+    let own: Vec<&str> = files
+        .iter()
+        .flat_map(|src| src.lines())
+        .filter_map(|l| l.split_once(':').or_else(|| l.split_once(" = ")).map(|(n, _)| n.trim()))
+        .filter(|n| !n.is_empty() && !n.starts_with(';') && !n.starts_with('.') && !n.contains(' '))
+        .collect(); // labels and constants (SVC_GATE, the BIOS's gate, is always mapped)
+    let (mut outside, mut tables) = (0, 0);
+    for l in files.iter().flat_map(|src| src.lines()) {
+        let l = l.split(';').next().unwrap();
+        let l = l.split_once(':').filter(|(n, _)| !n.contains(' ')).map_or(l, |(_, rest)| rest).trim();
+        if l.starts_with('.') {
             continue;
         }
-        let (bank, addr) = at(target);
-        assert!(bank != text_bank && addr < 0x6000, "text.s calls {target} at {bank}:{addr:04X}, which isn't mapped while the text bank is");
-        assert!(addr < deps_end, "text.s calls {target}, which belongs before text_deps_end with what it calls");
-        outside += 1;
+        if let Some(target) = l.strip_prefix("call ").or_else(|| l.strip_prefix("jmp ")).map(|t| t.rsplit(',').next().unwrap().trim()) {
+            if target.starts_with('.') || own.contains(&target) {
+                continue;
+            }
+            let (bank, addr) = at(target);
+            assert!(bank != text_bank && addr < 0x6000, "the text bank calls {target} at {bank}:{addr:04X}, which isn't mapped while it is");
+            assert!(addr < deps_end, "the text bank calls {target}, which belongs before text_deps_end with what it calls");
+            outside += 1;
+            continue;
+        }
+        // Labels named as operands (#bit_masks): a table in the engine's banks must stay mapped.
+        for word in l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).skip(1) {
+            if word.is_empty() || own.contains(&word) || word.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let Some(line) = b.sym.lines().find(|s| s.split_once(' ').is_some_and(|(_, n)| n == word)) else { continue };
+            let bank = line.split_once(':').unwrap().0;
+            if bank == "--" {
+                continue; // RAM
+            }
+            let (bank, addr) = at(word);
+            assert!(bank != text_bank && addr < deps_end, "the text bank reads {word} at {bank}:{addr:04X}, which belongs before text_deps_end");
+            tables += 1;
+        }
     }
-    assert!(outside >= 4, "the check sees text.s's calls out ({outside})");
+    assert!(outside >= 8, "the check sees the text bank's calls out ({outside})");
+    assert!(tables >= 1, "the check sees the tables the text bank reads ({tables})");
 }
 
 #[test]

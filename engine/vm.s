@@ -307,12 +307,6 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
 
-; rr0 = the word operand at the PC.
-vm_word:
-        mov r0, (rr12)+
-        mov r1, (rr12)+
-        ret
-
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:
         mov r4, (rr12)+
@@ -340,13 +334,6 @@ vm_var: clr r2
         addw rr2, #vars
         ret
 
-; rr2 = the address of global variable rr0.
-var_at: movw rr2, rr0
-        sll r3
-        rlc r2
-        addw rr2, #vars
-        ret
-
 ; rr2 = the address of the owner's actor variable (byte operand at the PC).
 vm_local:
         mov r4, T_OWNER(rr14)
@@ -361,29 +348,6 @@ vm_local:
         add r3, r4
         adc r2, #0
         ret
-
-; rr2 = the flag's byte, r4 = its bit mask (word operand at the PC).
-vm_flag:
-        call vm_word
-; The same for flag number rr0. Uses rr8.
-flag_at:
-        mov r4, r1
-        and r4, #7
-        srl r0                  ; rr0 / 8
-        rrc r1
-        srl r0
-        rrc r1
-        srl r0
-        rrc r1
-        movw rr2, #flags
-        addw rr2, rr0
-        movw rr8, #bit_masks
-        add r9, r4
-        adc r8, #0
-        mov r4, @rr8
-        ret
-bit_masks:
-        .db $01, $02, $04, $08, $10, $20, $40, $80
 
 ; rr8 = the address of the stack entry n below the top (n: byte operand at the PC), and
 ; r4 = 1; r4 = 0 if there is no such entry.

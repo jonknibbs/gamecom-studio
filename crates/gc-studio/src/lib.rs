@@ -1206,22 +1206,6 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
         line(&format!("        .db {}", chunk.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")));
     }
     line(&format!("VAR_INIT_LEN = {init_len}"));
-    // The save table (engine/save.s).
-    line("g_save:");
-    line(&format!("        .dw ${:04X}", p.program_id));
-    line(&format!("        .db {}, {}", p.save_version, save.len()));
-    for (w, i, min) in &save {
-        line(&format!("        .db ${w:02X}"));
-        line(&format!("        .dw {i}, ${:04X}", *min as u16));
-    }
-    // The password table: the same format (engine/save.s, PWSHOW and PWENTER).
-    line("g_pass:");
-    line(&format!("        .dw ${:04X}", p.program_id));
-    line(&format!("        .db {}, {}", p.save_version, pass.len()));
-    for (w, i, min) in &pass {
-        line(&format!("        .db ${w:02X}"));
-        line(&format!("        .dw {i}, ${:04X}", *min as u16));
-    }
     line("");
     // Collision grids, shared when equal.
     // Collision grids, shared when their bytes are equal (each scene reads its own width).
@@ -1408,6 +1392,22 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     line(&format!("        .bank ${text_bank:02X}"));
     line("        .org $6000");
     line("        .include \"text.s\"");
+    // The save table, read by save.s in the text bank, so it is there too.
+    line("g_save:");
+    line(&format!("        .dw ${:04X}", p.program_id));
+    line(&format!("        .db {}, {}", p.save_version, save.len()));
+    for (w, i, min) in &save {
+        line(&format!("        .db ${w:02X}"));
+        line(&format!("        .dw {i}, ${:04X}", *min as u16));
+    }
+    // The password table: the same format (engine/save.s, PWSHOW and PWENTER).
+    line("g_pass:");
+    line(&format!("        .dw ${:04X}", p.program_id));
+    line(&format!("        .db {}, {}", p.save_version, pass.len()));
+    for (w, i, min) in &pass {
+        line(&format!("        .db ${w:02X}"));
+        line(&format!("        .dw {i}, ${:04X}", *min as u16));
+    }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));
         line("        .org $8000");

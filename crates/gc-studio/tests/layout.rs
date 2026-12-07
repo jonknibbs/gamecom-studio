@@ -138,3 +138,20 @@ fn the_engine_stays_inside_its_budget() {
     );
     println!("engine: {size} of {ENGINE_BUDGET} bytes budgeted, {} of {} in all", size, gc_studio::CODE_LIMIT);
 }
+
+/// Bytes of the text bank (engine/text.s with save.s, run at $6000 through MMU3) the engine's
+/// code may take. The game's save and password tables follow it in the bank, so this budget
+/// plus the largest tables the compiler allows must fit the bank's 8 KiB.
+const TEXT_BANK_BUDGET: i64 = 5_376;
+
+#[test]
+fn the_text_bank_stays_inside_its_budget() {
+    let b = engine();
+    let size = label(&b, "text_end") - 0x6000;
+    assert!(size <= TEXT_BANK_BUDGET, "the text bank's code takes {size} bytes, over its budget of {TEXT_BANK_BUDGET}");
+    // The largest tables: an entry (5 bytes) for every bit a save or a password holds, after
+    // a 4-byte header each.
+    let tables = (4 + 5 * gc_studio::SAVE_BITS + 4 + 5 * gc_studio::password::MAX_BITS) as i64;
+    assert!(TEXT_BANK_BUDGET + tables <= 0x2000, "the budget leaves {} bytes for tables of up to {tables}", 0x2000 - TEXT_BANK_BUDGET);
+    println!("text bank: {size} of {TEXT_BANK_BUDGET} bytes budgeted; tables up to {tables}");
+}

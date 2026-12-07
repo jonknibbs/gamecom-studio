@@ -384,12 +384,74 @@ tx_show_number:
 tx_number_tick:
         farcall number_tick
         ret
+; Saves and passwords (save.s) are in the text bank too: these opcodes call them there and go
+; on with the script here, where vm_next, push_next and text_wait are mapped.
+op_save:
+        farcall sv_save
+        jmp vm_next
+op_loadsave:
+        farcall sv_loadsave
+        jmp push_next
+op_hassave:
+        farcall sv_hassave
+        jmp push_next
+op_erase:
+        farcall sv_erase
+        jmp vm_next
+op_pwshow:
+        farcall sv_pwshow
+        mov r0, #TS_TEXT
+        jmp text_wait
+op_pwenter:
+        farcall sv_pwenter
+        mov r0, #TS_PASSWORD
+        jmp text_wait
+pw_tick:
+        farcall sv_pw_tick
+        ret
 tx_end:
 
 ; ---------------------------------------------------------------- what the text bank calls
 ; These, and everything they call, sit between tx_end and text_deps_end, below $6000, so they
 ; stay mapped while the text bank is (pal_fx is further up). tests/text.rs checks that every
 ; call out of text.s lands before text_deps_end.
+
+; Script operands, variables and flags (vm.s's; save.s's too).
+; rr0 = the word operand at the PC.
+vm_word:
+        mov r0, (rr12)+
+        mov r1, (rr12)+
+        ret
+
+; rr2 = the address of global variable rr0.
+var_at: movw rr2, rr0
+        sll r3
+        rlc r2
+        addw rr2, #vars
+        ret
+
+; rr2 = the flag's byte, r4 = its bit mask (word operand at the PC).
+vm_flag:
+        call vm_word
+; The same for flag number rr0. Uses rr8.
+flag_at:
+        mov r4, r1
+        and r4, #7
+        srl r0                  ; rr0 / 8
+        rrc r1
+        srl r0
+        rrc r1
+        srl r0
+        rrc r1
+        movw rr2, #flags
+        addw rr2, rr0
+        movw rr8, #bit_masks
+        add r9, r4
+        adc r8, #0
+        mov r4, @rr8
+        ret
+bit_masks:
+        .db $01, $02, $04, $08, $10, $20, $40, $80
 
 ; The script stack (vm.s's threads).
 ; Push rr0 on the thread's stack (dropped if it is full).
@@ -3115,5 +3177,4 @@ dest_page:
         ret
 
         .include "vm.s"
-        .include "save.s"
         .include "sound.s"

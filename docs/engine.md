@@ -174,14 +174,16 @@ data is hand-written in `engine/demo.s`, with images and grids made by
 **Banks.** The engine and the game's tables (sprites, animations, frames, frame events,
 sounds, variables' initial values, save tables) are in banks `$20`-`$21`, mapped at MMU2 and
 MMU3. The text box's code and font (`text.s`) are in the **text bank**, a memory bank of their
-own assembled at `$6000`: the `tx_` routines in `engine.s` map it at MMU3 in place of bank
+own assembled at `$6000`, with the save and password code (`save.s`, Saves below) after it: the
+`tx_` routines in `engine.s` map it at MMU3 in place of bank
 `$21`, call into it and map `$21` back. MMU3 because MMU4 is unsafe for code (the BIOS's
 interrupt code maps its own banks there, Sound below) and the interrupt stubs leave MMU3
 alone. So the `tx_` routines, and every engine routine the text code calls (`vm_pop`,
 `vm_push`, `udiv`, `bg_blit`, and what they call), must sit below `$6000`: they are grouped
 right after the `tx_` routines, up to `text_deps_end`, so the engine's growth can't push
-them up. The text code reads no tables in bank `$21`; `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
-call out of `text.s` against the build, and that both interrupt handlers (`tick_irq`, and
+them up. The text bank reads no tables in bank `$21` (`bit_masks`, which `save.s` reads, sits before
+`text_deps_end` too); `the_text_bank_reaches_only_what_stays_mapped` (`tests/text.rs`) checks every
+call out of `text.s` and `save.s`, and every engine label they name, against the build, and that both interrupt handlers (`tick_irq`, and
 `smp_irq`, which lives in `engine.s` for this) sit below `$6000`. The compiler gives the text bank a new image bank's first memory
 bank after the pictures and recordings (data takes the other half); `demo.s` and
 `vmtest.s` put it in `$2A`. Scripts, their strings, scene data and collision grids are in **data banks**:
@@ -520,6 +522,13 @@ an actor cut at the screen's left edge, talking to an actor and a trigger past x
 fast it draws while scrolling. `examples/scroller` is an 800x160 platformer trail.
 
 ## Saves (`engine/save.s`)
+
+In the text bank (Banks, above) since phase 11's milestone 0 (2026-12-07), with the save and
+password tables the compiler writes after it: about 1.4 KB the engine's 16 KB no longer
+holds. The opcodes (`op_save` to `op_pwenter`) and `pw_tick` are stubs beside the `tx_`
+routines that call `sv_save` to `sv_pw_tick` there and go on with the script themselves
+(`vm_next`, `push_next`, `text_wait`). The BIOS's service `4C` is called from the text bank at
+MMU3, as it was from bank `$21` before: the save tests pass under both BIOSes.
 
 The BIOS keeps one 64-byte record per program id in battery RAM (`FC60-FEDF`, 10 records:
 the id, a byte the BIOS takes from the caller's r2, then 61 data bytes). SAVE calls service
