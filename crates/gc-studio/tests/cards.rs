@@ -477,3 +477,51 @@ fn an_intermission_card_prints_the_level() {
     let e = errors_of(&project(r#"{ "id": "p1", "type": "text.print", "text": "{$engine.lives}", "row": 0 }"#));
     assert!(e.contains("the engine has no value \"lives\""), "{e}");
 }
+
+#[test]
+fn a_pause_menu_holds_the_game_still_and_lets_it_go_on() {
+    // A box flying right by itself, and a loop counting ticks into v_a with the box's x in
+    // v_b. Pause opens a pause menu: nothing moves or counts until it closes.
+    let mut f = halves(
+        r#"{ "id": "a1", "type": "input.attach", "button": "pause", "script": [
+              { "id": "m1", "type": "menu", "options": ["Resume", "Restart"], "column": 2, "row": 4, "pause": true, "cancel": 0, "var": "v_c" },
+              { "id": "m2", "type": "var.add", "var": "v_d", "value": 1 } ] },
+           { "id": "l1", "type": "control.loop", "body": [
+              { "id": "l2", "type": "var.add", "var": "v_a", "value": 1 },
+              { "id": "l3", "type": "var.set", "var": "v_b", "value": { "actor": "a_box", "prop": "x" } },
+              { "id": "l4", "type": "control.wait", "ticks": 1 } ] }"#,
+        true,
+    );
+    let s = String::from_utf8(f.0["scenes/sc_main.json"].clone())
+        .unwrap()
+        .replace(r#""x": 25, "y": 28 }"#, r#""x": 25, "y": 28, "direction": "right", "movement": { "type": "fly", "speed": 1 } }"#);
+    f.0.insert("scenes/sc_main.json".into(), s.into_bytes());
+    let mut r = Run::start(&compiled(&f));
+    let (a, b) = (r.var("v_a"), r.var("v_b"));
+    r.frames(10);
+    assert!(r.var("v_a") > a && r.var("v_b") != b, "running: the loop counts and the box flies");
+
+    r.press(button::PAUSE);
+    shows(&r, &[(2, 4, ">"), (4, 4, "RESUME"), (4, 5, "RESTART")]);
+    let held = (r.var("v_a"), r.var("v_b"), r.sys.framebuffer().to_vec());
+    r.frames(40);
+    assert_eq!((r.var("v_a"), r.var("v_b")), (held.0, held.1), "paused: no counting, no flying");
+    assert!(r.sys.framebuffer() == held.2.as_slice(), "nothing on the screen moves");
+    r.shot("pause-menu");
+
+    // Pause again picks the cancel option, Resume: the game goes on, the menu's rows clean.
+    r.press(button::PAUSE);
+    assert_eq!((r.var("v_c"), r.var("v_d")), (0, 0), "Resume (v_d starts at -1)");
+    r.frames(10);
+    assert!(r.var("v_a") > held.0 && r.var("v_b") != held.1, "running again");
+    assert!(clean(&r, 48..64), "what the menu covered is drawn again");
+
+    // Pause, Down, A: Restart; B on a pause menu also resumes.
+    r.press(button::PAUSE);
+    r.press(button::DOWN);
+    r.press(button::A);
+    assert_eq!((r.var("v_c"), r.var("v_d")), (1, 1), "Restart picked");
+    r.press(button::PAUSE);
+    r.press(button::B);
+    assert_eq!((r.var("v_c"), r.var("v_d")), (0, 2), "B: Resume");
+}

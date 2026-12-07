@@ -213,6 +213,42 @@ fn card_script(p: &Project, card: Card) -> (Value, Value) {
     }
 }
 
+/// Whether the scene's init attaches the Pause button.
+pub fn has_pause_menu(scene: &Value) -> bool {
+    scene["scripts"]["init"].as_array().is_some_and(|a| a.iter().any(|e| e["type"] == "input.attach" && e["button"] == "pause"))
+}
+
+/// The pause menu, added to the end of scene `id`'s init: Pause opens a menu that holds the
+/// game still, with Resume (B and Pause too), Restart level (when the game has levels: the
+/// level playing again) and Quit to title (the start).
+pub fn add_pause_menu(p: &Project, id: &str) -> Project {
+    let j = crate::model::project_json(p);
+    let levels = !crate::model::levels(p).is_empty();
+    let start = j["start"]["scene"].as_str().unwrap_or("").to_owned();
+    let mut options = vec![json!({ "text": "Resume" })];
+    let mut picks = vec![];
+    if levels {
+        options.push(json!({ "text": "Restart level" }));
+        picks.push(json!([{ "id": "", "type": "level.go", "level": { "engine": "level" }, "transition": "fade" }]));
+    }
+    options.push(json!({ "text": "Quit to title" }));
+    let (x, y) = (j["start"]["x"].clone(), j["start"]["y"].clone());
+    let dir = j["start"]["direction"].as_str().unwrap_or("down").to_owned();
+    picks.push(json!([{ "id": "", "type": "scene.change", "scene": start, "x": x, "y": y, "direction": dir, "transition": "fade" }]));
+    let mut script = vec![json!({ "id": "", "type": "menu", "options": options, "row": 4, "spacing": 2, "wrap": true, "cancel": 0, "pause": true })];
+    for (k, then) in picks.into_iter().enumerate() {
+        script.push(json!({ "id": "", "type": "control.if", "condition": { "op": "==", "args": [{ "engine": "choice" }, k + 1] }, "then": then }));
+    }
+    let mut ev = json!({ "id": "", "type": "input.attach", "button": "pause", "script": script });
+    number(p, &mut ev);
+    crate::model::update_scene(p, id, |s| {
+        if !s["scripts"]["init"].is_array() {
+            s["scripts"]["init"] = json!([]);
+        }
+        s["scripts"]["init"].as_array_mut().unwrap().push(ev);
+    })
+}
+
 /// A new scene made as `card` on background `bg`, right of the others in the world view.
 /// A card has no player (point and click) and its script ready; a title card can be where
 /// the game starts.
@@ -383,5 +419,50 @@ mod tests {
             let levelled = matches!(card, Card::Title | Card::Intermission | Card::Menu);
             assert_eq!(b.warnings.iter().any(|w| w.message.contains("no levels yet")), levelled, "{card:?}: {:?}", b.warnings);
         }
+    }
+
+    #[test]
+    fn the_pause_menu_resumes_restarts_and_quits() {
+        let (p, title) = add_card(&blank_project("T"), Card::Title, "Title", None, true);
+        let p = with_levels(&p, &["sc_start"]);
+        let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
+        assert!(!has_pause_menu(&room));
+        let p = add_pause_menu(&p, "sc_start");
+        assert!(has_pause_menu(&crate::model::scene_by_id(&p, "sc_start").unwrap().scene));
+        let mut g = Game::start(&p);
+        g.press_a(); // level 1
+        assert_eq!(g.level(), 1);
+        let press = |g: &mut Game, b: u16| {
+            g.sys.input_mut().buttons = b;
+            g.frames(3);
+            g.sys.input_mut().buttons = 0;
+            g.frames(8);
+        };
+        // Pause: the menu; the player can't walk.
+        press(&mut g, gc_core::button::PAUSE);
+        assert_eq!((g.row(4), g.row(6), g.row(8)), ("> Resume".into(), "Restart level".into(), "Quit to title".into()));
+        let at = (g.sys.peek(0xE102), g.sys.peek(0xE104));
+        g.sys.input_mut().buttons = gc_core::button::LEFT;
+        g.frames(20);
+        g.sys.input_mut().buttons = 0;
+        assert_eq!((g.sys.peek(0xE102), g.sys.peek(0xE104)), at, "held still");
+        press(&mut g, gc_core::button::PAUSE); // Resume
+        assert_eq!(g.row(4), "", "closed");
+        g.sys.input_mut().buttons = gc_core::button::LEFT;
+        g.frames(20);
+        g.sys.input_mut().buttons = 0;
+        assert!(g.sys.peek(0xE102) < at.0, "walking again");
+        // Restart level: back where level 1 begins.
+        press(&mut g, gc_core::button::PAUSE);
+        press(&mut g, gc_core::button::DOWN);
+        press(&mut g, gc_core::button::A);
+        g.frames(60);
+        assert_eq!((g.level(), g.sys.peek(0xE102), g.sys.peek(0xE104)), (1, at.0, at.1), "restarted");
+        // Quit to title: the start, the title card.
+        press(&mut g, gc_core::button::PAUSE);
+        press(&mut g, gc_core::button::UP); // wraps round to the last
+        press(&mut g, gc_core::button::A);
+        g.frames(60);
+        assert_eq!(g.row(3), "T", "the title ({title}), with the game's name");
     }
 }

@@ -545,6 +545,7 @@
         "start": { "description": "The option the cursor starts on (the first shown if it's hidden).", "type": "integer", "minimum": 0, "maximum": 7, "default": 0 },
         "cancel": { "description": "The option B picks. Left out: B does nothing.", "type": "integer", "minimum": 0, "maximum": 7 },
         "wrap": { "description": "The cursor goes round from the last option to the first, and back.", "type": "boolean", "default": false },
+        "pause": { "description": "The game holds still while the menu is open: actors, their animations, waits and other scripts, hits and buttons. Pause, as B, picks the cancel option.", "type": "boolean", "default": false },
         "ink": { "enum": ["dark", "light"], "default": "dark" },
         "cursor": { "description": "An actor to use as the cursor, moved beside the option. Left out: a > glyph.", "$ref": "#/$defs/actorRef" },
         "var": { "$ref": "#/$defs/id" }

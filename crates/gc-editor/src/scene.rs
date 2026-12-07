@@ -1217,6 +1217,17 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.separator();
             ui.strong("Scripts");
             script_ui::slots(ui, h, su, path, "", &SCENE_SLOTS, &at(None));
+            if kind != "pointclick" {
+                let has = crate::template::has_pause_menu(&scene);
+                if ui
+                    .add_enabled(!has, egui::Button::new("+ Pause menu"))
+                    .on_hover_text("Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene, to change as you like.")
+                    .on_disabled_hover_text("The scene has one: Pause is attached in On entering the scene.")
+                    .clicked()
+                {
+                    h.apply(crate::template::add_pause_menu(p, &sid), None);
+                }
+            }
             ui.separator();
             if ui.button("Delete scene").clicked() {
                 match model::delete_scene(p, &sid) {
@@ -1233,11 +1244,12 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
 }
 
 /// The scene's Print text and Menu events, in its scripts and its actors' scripts, the events
-/// inside others included, in order: what the canvas shows over the scene.
+/// inside others included, in order: what the canvas shows over the scene. Not pause menus,
+/// which show only while the game is paused.
 pub fn printed(scene: &Value) -> Vec<&Value> {
     fn walk<'a>(list: &'a Value, out: &mut Vec<&'a Value>) {
         for e in list.as_array().into_iter().flatten() {
-            if e["type"] == "text.print" || e["type"] == "menu" {
+            if e["type"] == "text.print" || (e["type"] == "menu" && e["pause"] != true) {
                 out.push(e);
             }
             for b in crate::events::bodies(e["type"].as_str().unwrap_or("")) {

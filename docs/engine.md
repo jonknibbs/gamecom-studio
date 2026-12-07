@@ -797,6 +797,16 @@ menu at a time; its state is in RAM at `F0DF`.
   on the scene and attached buttons, as the text box does. Actors that move themselves keep
   moving, so a title screen stays alive. A new scene, or the end of the menu's thread
   (`end_owned`), clears `menu_open`.
+- **A pause menu** (`MN_PAUSE`, the event's `pause`) sets `menu_open` to 2. Then `update`
+  skips the actors (their moves, scripted walks, animations and flashes), hits, triggers,
+  talking, taps and attached buttons, and `run_threads` runs only threads waiting on a menu,
+  so every other wait holds where it was; sound and the tick count go on. Pause, like B,
+  picks the cancel option, so Pause opens the menu (through ATTACH) and Pause closes it.
+  When it closes, the printed text's wipe draws back what it covered. A pause menu clears
+  the printed text in its own cells, so a score on the same rows must be printed again.
+  `cards.rs` checks a pause (a flying actor and a counting loop held, the screen unchanged,
+  then running again); `tests/quest.rs` pauses under either BIOS. It cost the engine 26
+  bytes and the text bank 12.
 
 `engine.saved` (for a Continue option) compiles to HASSAVE with the save table, so it needs
 a saved variable. `crates/gc-studio/tests/cards.rs` plays menus under the open BIOS: moving

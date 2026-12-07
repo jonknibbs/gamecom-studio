@@ -82,6 +82,16 @@ as in [A locked door](../tutorials/locked-door.md).
 The game starts in the scene named under **Start in** in [Game settings](editor.md#game-settings),
 at the **Start** marker. Drag the marker to move it. The start scene is listed first.
 
+## A pause menu
+
+In a scene with a player, **+ Pause menu** (under the scene's scripts) adds a pause menu to
+**On entering the scene**: the Pause button opens a menu over the scene, and everything else
+holds still until it closes: the player, the characters, their animations and the other
+scripts. Its options are **Resume** (Pause and B pick it too), **Restart level** (in a game
+with [levels](#levels)) and **Quit to title**, which goes to the start. Change them as you
+like; any menu with **Pauses the game** ticked works the same way. Add one to each level's
+scene. The canvas doesn't show it, since it appears only when the game is paused.
+
 ## Levels
 
 The **Levels** list in [Game settings](editor.md#levels) gives the game's levels in order.

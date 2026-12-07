@@ -176,14 +176,20 @@ thread_busy:
         clr r4
         ret
 
-; Run every thread whose wait is over.
+; Run every thread whose wait is over. While a pause menu is open (menu_open 2), only its
+; thread: the others' waits hold.
 run_threads:
         movw rr14, #threads
         mov r5, #MAX_THREADS
 .t:     mov r0, T_STATE(rr14)
         cmp r0, #TS_FREE
         br z, .next
-        cmp r0, #TS_TICKS
+        mov r1, menu_open
+        cmp r1, #2
+        br nz, .live
+        cmp r0, #TS_MENU
+        br nz, .next
+.live:  cmp r0, #TS_TICKS
         br nz, .move
         movw rr0, T_WAIT(rr14)
         decw rr0
@@ -222,7 +228,8 @@ run_threads:
         mov T_STATE(rr14), r0
         call vm_run
 .next:  addw rr14, #THREAD_SIZE
-        dbnz r5, .t
+        dec r5
+        jmp nz, .t
         ret
 
 ; A thread (rr14) in state r0 waiting on a screen of the text box (a choice or the password

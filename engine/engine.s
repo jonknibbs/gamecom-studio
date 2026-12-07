@@ -872,7 +872,10 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
         br z, .calm
         dec r0
         mov shake_t, r0
-.calm:  movw rr10, #actors
+.calm:  mov r0, menu_open       ; a pause menu: the actors, hits and buttons hold
+        cmp r0, #2
+        br z, .held
+        movw rr10, #actors
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
         bbc r0, #0, .next       ; F_ACTIVE
@@ -903,7 +906,7 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
         call check_talk
         call check_tap
         call check_keys
-        call sound_tick
+.held:  call sound_tick
         movw rr0, tick_count
         addw rr0, #1
         movw tick_count, rr0

@@ -980,6 +980,9 @@ impl Sc<'_, '_, '_> {
         if e.opt_bool("wrap", false)? {
             flags |= 2;
         }
+        if e.opt_bool("pause", false)? {
+            flags |= 32; // MN_PAUSE: the game holds still while it is open
+        }
         match e.opt_str("ink")? {
             None | Some("dark") => {}
             Some("light") => flags |= 4,

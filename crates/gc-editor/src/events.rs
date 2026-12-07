@@ -313,7 +313,10 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
                 Some("flash") => ", with a flash",
                 _ => "",
             };
-            format!("Go to {name} at {}, {}{how}", e["x"].as_i64().unwrap_or(0), e["y"].as_i64().unwrap_or(0))
+            match (e["x"].as_i64(), e["y"].as_i64()) {
+                (Some(x), Some(y)) => format!("Go to {name} at {x}, {y}{how}"),
+                _ => format!("Go to {name}, where the player is{how}"),
+            }
         }
         "scene.shake" => format!("Shake the screen for {} ticks", e["ticks"].as_i64().unwrap_or(0)),
         "level.next" | "level.go" => {

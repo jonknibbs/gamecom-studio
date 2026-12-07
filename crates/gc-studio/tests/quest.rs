@@ -1,6 +1,6 @@
 //! `examples/quest`, the cards and levels example (phase 11, milestone 5), played through: the
-//! title card, the menu, level 1, the intermission card, level 2, the ending, and back to the
-//! menu, where Continue brings back the saved level. Runs under the console's BIOS when its
+//! title card, the menu, level 1 (paused and resumed), the intermission card, level 2, the
+//! ending, and back to the menu, where Continue brings back the saved level. Runs under the console's BIOS when its
 //! dumps are found, otherwise the open BIOS (common::launch).
 
 mod common;
@@ -86,6 +86,14 @@ fn the_quest_plays_from_title_to_ending_and_continues() {
     assert!(g.is_in("sc_room"));
     assert_eq!(g.level(), 1);
     let start = g.player();
+
+    // Pause: the menu over the room, everything held; Pause again goes on.
+    g.hold(button::PAUSE, 3);
+    assert_eq!((g.row(4), g.row(6), g.row(8)), ("> Resume".into(), "Restart level".into(), "Quit to title".into()));
+    g.hold(button::RIGHT, 30);
+    assert_eq!(g.player(), start, "held still");
+    g.hold(button::PAUSE, 3);
+    assert_eq!(g.row(4), "", "resumed");
 
     // Through the door on the right: the intermission card, then level 2.
     let mut card = false;

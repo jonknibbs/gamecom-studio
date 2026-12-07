@@ -630,6 +630,20 @@ impl Cx<'_> {
                     }
                 });
             }
+            let mut pause = e["pause"].as_bool().unwrap_or(false);
+            if ui
+                .checkbox(&mut pause, "Pauses the game")
+                .on_hover_text("Everything else holds still while it's open: actors, their animations, waits and other scripts. Pause, like B, picks the B option")
+                .changed()
+            {
+                self.set(id, "pause", |e| {
+                    if pause {
+                        e["pause"] = true.into();
+                    } else {
+                        e.as_object_mut().unwrap().remove("pause");
+                    }
+                });
+            }
             let mut wrap = e["wrap"].as_bool().unwrap_or(false);
             if ui.checkbox(&mut wrap, "Wraps round").on_hover_text("Down from the last option goes to the first, and Up from the first to the last").changed() {
                 self.set(id, "wrap", |e| {

@@ -104,6 +104,7 @@ PAD_UP = 0
 PAD_DOWN = 1
 PAD_LEFT = 2
 PAD_RIGHT = 3
+PAD_PAUSE = 5
 PAD_A = 7
 ; pad2: B C Power D
 PAD2_B = 0
@@ -322,7 +323,9 @@ MN_WRAP = 2                     ; the cursor wraps round from the last to the fi
 MN_LIGHT = 4                    ; light ink
 MN_SPRITE = 8                   ; the cursor is an actor (mn_aptr), not '>'
 MN_STEP2 = 16                   ; the options are two rows apart
-menu_open:  .ds 1               ; not 0 while a menu waits: the player and the buttons stop
+MN_PAUSE = 32                   ; the game holds still while it is open (menu_open = 2)
+menu_open:  .ds 1               ; not 0 while a menu waits: the player and the buttons stop;
+                                ; 2: a pause menu, and nothing but its thread runs (update)
 mn_cnt:     .ds 1               ; MENU's operands: the options
 mn_col:     .ds 1               ; the cursor's column (the text is two to its right)
 mn_col2:    .ds 1               ; the second column's

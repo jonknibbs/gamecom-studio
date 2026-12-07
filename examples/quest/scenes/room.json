@@ -58,6 +58,77 @@
       {
         "id": "e_q23",
         "type": "save.save"
+      },
+      {
+        "id": "e_pr1",
+        "type": "input.attach",
+        "button": "pause",
+        "script": [
+          {
+            "id": "e_pr2",
+            "type": "menu",
+            "options": [
+              {
+                "text": "Resume"
+              },
+              {
+                "text": "Restart level"
+              },
+              {
+                "text": "Quit to title"
+              }
+            ],
+            "row": 4,
+            "spacing": 2,
+            "wrap": true,
+            "cancel": 0,
+            "pause": true
+          },
+          {
+            "id": "e_pr3",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "engine": "choice"
+                },
+                1
+              ]
+            },
+            "then": [
+              {
+                "id": "e_pr4",
+                "type": "level.go",
+                "level": {
+                  "engine": "level"
+                },
+                "transition": "fade"
+              }
+            ]
+          },
+          {
+            "id": "e_pr5",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "engine": "choice"
+                },
+                2
+              ]
+            },
+            "then": [
+              {
+                "id": "e_pr6",
+                "type": "scene.change",
+                "scene": "sc_title",
+                "transition": "fade"
+              }
+            ]
+          }
+        ]
       }
     ]
   }

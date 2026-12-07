@@ -97,6 +97,7 @@ fn the_compilers_copies_match_the_engine() {
         ("MN_LIGHT", 4),
         ("MN_SPRITE", 8),
         ("MN_STEP2", 16),
+        ("MN_PAUSE", 32),
         ("AF_MIRROR", gc_studio::AF_MIRROR as i64),
         ("AF_ONCE", gc_studio::AF_ONCE as i64),
         ("AF_HOLD", gc_studio::AF_HOLD as i64),

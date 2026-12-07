@@ -83,7 +83,10 @@ mn_show:
         br .find
 .found: mov mn_sel, r0
         mov r4, #1
-        mov menu_open, r4
+        mov r0, mn_flags
+        bbc r0, #5, .open       ; MN_PAUSE: menu_open 2 holds the game still
+        inc r4
+.open:  mov menu_open, r4
         call mn_cursor_on
         pop r6
         pop r5
@@ -176,7 +179,9 @@ menu_tick:
         jmp .pick
 .nota:  mov r1, pad2_new
         bbs r1, #PAD2_TAP, .tap
+        bbs r0, #PAD_PAUSE, .cancel ; Pause, as B: so Pause closes a pause menu
         bbc r1, #PAD2_B, .move
+.cancel:
         mov r1, mn_cancel
         cmp r1, #$FF
         br z, .move

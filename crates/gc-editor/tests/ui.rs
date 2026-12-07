@@ -1181,3 +1181,34 @@ fn a_title_card_and_levels_are_made_placed_and_drawn() {
     let b = gc_studio::build(&files).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.warnings.is_empty(), "{:?}", b.warnings);
 }
+
+#[test]
+fn a_pause_menu_is_added_to_a_scene() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    // Where the menu would print: row 4, "> Quit to title" centred (columns 9-23).
+    let strip = (54.0, 48.0, 90.0, 8.0);
+    let before = dark_on_canvas(&mut h, strip);
+    h.get_by_label("+ Pause menu").scroll_to_me();
+    h.run_steps(10);
+    h.get_by_label("+ Pause menu").click();
+    h.run_steps(10);
+    assert_eq!(dark_on_canvas(&mut h, strip), before, "a pause menu shows only while paused, not on the canvas");
+    let init = scene_by_id(h.state().project(), "sc_room").unwrap().scene["scripts"]["init"].clone();
+    let attach = init.as_array().unwrap().last().unwrap().clone();
+    assert_eq!((attach["type"].as_str(), attach["button"].as_str()), (Some("input.attach"), Some("pause")));
+    let menu = &attach["script"][0];
+    assert_eq!((menu["pause"].clone(), menu["options"].clone()), (json!(true), json!([{ "text": "Resume" }, { "text": "Quit to title" }])), "no levels: no Restart");
+    let quit = &attach["script"][1]["then"][0];
+    assert_eq!((quit["scene"].as_str(), quit["x"].as_i64(), quit["y"].as_i64()), (Some("sc_room"), Some(45), Some(86)), "to the start, where the game starts");
+    assert!(h.query_by_label("When pause is pressed, from now on:").is_some(), "in On entering the scene");
+    h.get_by_label("+ Pause menu").click();
+    h.run_steps(10);
+    assert_eq!(scene_by_id(h.state().project(), "sc_room").unwrap().scene["scripts"]["init"], init, "one is enough: the button is off");
+    shot(&mut h, "26-pause-menu");
+    let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
+    let b = gc_studio::build(&files).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+}
