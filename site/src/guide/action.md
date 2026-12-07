@@ -41,6 +41,30 @@ conversation. Pick C or D to keep the two apart.
 Actors that wander, follow or patrol fall too, and walk only left and right. A patrol turns
 back at the edge of a ledge, so it walks a platform end to end.
 
+### Stomping
+
+Tick **Stomped on: landing on it defeats it** on an actor, and the player landing on its top
+bounces off (higher with A held) and runs its **When stomped on** script. With that script
+empty, the actor disappears. Walking into it from the side is still a hit, as usual; landing
+on it isn't. Give it a script to do something else, such as squashing it with an animation and
+adding to a score: the script runs on each landing, so remove the actor in it if it should go.
+
+### Moving platforms
+
+An actor whose **Moves** is **Moving platform** goes back and forth the way it faces,
+**Range** pixels each way before it turns back, at its **Speed**. Face it left or right for a
+platform that slides, up or down for a lift. It is always solid. The player standing on it
+rides along; one in its way is pushed out of it.
+
+### Pits and checkpoints
+
+In a platformer's inspector, **+ Pit** adds a trigger along the bottom of the scene. Falling
+into it puts the player back where they came into the scene, or at the last checkpoint they
+went through, and in a game with [lives](scenes.md#lives) takes one. Leave gaps in the floor
+above it. **+ Checkpoint** adds a trigger (drag it into place): going into it makes that the
+place the player comes back to. Both use the game's **respawn_x** and **respawn_y**
+variables, which **On entering the scene** sets to where the player starts.
+
 ## Shoot-'em-ups
 
 In a shoot-'em-up the player flies eight ways with the D-pad and keeps facing the same way.

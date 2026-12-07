@@ -434,7 +434,7 @@ fn all_scripts(p: &Project) -> Vec<&project::Script> {
     for s in &p.scenes {
         v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.player_hit));
         for a in &s.actors {
-            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit));
+            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped));
         }
         for t in &s.triggers {
             v.extend(t.enter.iter().chain(&t.leave));
@@ -1088,9 +1088,21 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
                 }
                 None => None,
             };
-            if hit.is_some() || a.group != 0 {
+            let stomped = match &a.stomped {
+                Some(sc) => {
+                    let label = format!("g_stomp_{}", a.id);
+                    match g.compile(&cx, &label, &[], Some(sc), End::Stop) {
+                        Ok(b) => bodies.push((label.clone(), b)),
+                        Err(e) => fail(r, e),
+                    }
+                    entries.push((s.file.clone(), label.clone()));
+                    Some(label)
+                }
+                None => None,
+            };
+            if hit.is_some() || a.group != 0 || stomped.is_some() {
                 let mask = if hit.is_some() { a.hit_by } else { 0 };
-                pro.push(format!("OP_AHIT, {index}, {}, {mask}, w:{}", a.group, hit.as_deref().unwrap_or("0")));
+                pro.push(format!("OP_AHIT, {index}, {}, {mask}, w:{}, w:{}", a.group, hit.as_deref().unwrap_or("0"), stomped.as_deref().unwrap_or("0")));
             }
         }
         let cx = Ctx { scene: Some(&s.id), actor: None, custom: None };
@@ -1101,7 +1113,7 @@ fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
                 Err(e) => fail(r, e),
             }
             entries.push((s.file.clone(), label.clone()));
-            pro.push(format!("OP_AHIT, 0, {}, {}, w:{label}", project::GROUP_PLAYER, s.player_hit_by));
+            pro.push(format!("OP_AHIT, 0, {}, {}, w:{label}, w:0", project::GROUP_PLAYER, s.player_hit_by));
         }
         if let Some(u) = &s.update {
             let label = format!("g_su_{}", s.id);

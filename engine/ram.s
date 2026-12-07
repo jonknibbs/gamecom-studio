@@ -61,6 +61,8 @@ A_XH = A_EXT + 25               ; the high bytes of its position (A_X, A_Y) and 
 A_YH = A_EXT + 26               ;   scripted walk goes (A_TX, A_TY)
 A_TXH = A_EXT + 27
 A_TYH = A_EXT + 28
+A_STOMP = A_EXT + 29            ; platformers: its stomped script (word, 0: it can't be
+                                ; stomped); the player landing on its top starts it, each time
 
 MOVE_WANDER = 1                 ; random steps
 MOVE_FOLLOW = 2                 ; walks towards the player
@@ -68,6 +70,9 @@ MOVE_PATROL = 3                 ; walks the way it faces, turning back when stop
 MOVE_PROJECTILE = 4             ; flies its way (A_MDIR); removed at walls and the edges
 MOVE_FLY = 5                    ; flies the way it faces through everything, wrapping round
 MOVE_ZIGZAG = 6                 ; the same, swaying across its way every A_LIFE pixels
+MOVE_PLATFORM = 7               ; flies its way through everything, turning back every A_LIFE
+                                ; pixels; carries the player standing on it, pushes one in
+                                ; its way
 
 GROUP_PLAYER = 1                ; collision groups (A_GROUP, A_HITBY)
 GROUP_1 = 2
@@ -202,6 +207,7 @@ plat_new:   .ds 1               ; and newly pressed
 plat_dirs:  .ds 1               ; the directions it walks or climbs this tick
 plat_y:     .ds 1               ; its y before a pixel's move
 plat_run:   .ds 1               ; non-zero while the run button (RUN_MASK in pad2) is held
+ride:       .ds 1               ; move_ride: 1 the player stands on the platform, 2 carried
 player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
 hit_now:    .ds 2               ; check_hits: the actors touching this one now
 hit_new:    .ds 2               ; and those that weren't last tick

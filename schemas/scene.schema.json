@@ -102,11 +102,12 @@
           "type": "object",
           "properties": {
             "type": {
-              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer). In a platformer, wander, follow and patrol fall and walk left and right. fly: flies the way it faces through walls and actors, coming back in at the other side of the screen. zigzag: the same, swaying across its way.",
-              "enum": ["static", "wander", "follow", "patrol", "fly", "zigzag"],
+              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer). In a platformer, wander, follow and patrol fall and walk left and right. fly: flies the way it faces through walls and actors, coming back in at the other side of the screen. zigzag: the same, swaying across its way. platform: a moving platform, always solid, going the way it faces through walls and actors and turning back every range pixels; the player standing on it goes with it, and one in its way is pushed.",
+              "enum": ["static", "wander", "follow", "patrol", "fly", "zigzag", "platform"],
               "default": "static"
             },
             "width": { "description": "zigzag: the pixels of each sway.", "type": "integer", "minimum": 1, "maximum": 255, "default": 24 },
+            "range": { "description": "platform: the pixels it goes before it turns back.", "type": "integer", "minimum": 1, "maximum": 255, "default": 48 },
             "speed": {
               "description": "Its movement's speed and its scripted walks' (left out: half a pixel a tick, and a pixel a tick for a static actor's walks).",
               "$ref": "common.schema.json#/$defs/speed"
@@ -127,6 +128,7 @@
           "default": ["player"]
         },
         "solid": { "description": "Blocks the player and other actors.", "type": "boolean", "default": true },
+        "stompable": { "description": "Platformers: the player landing on its top stomps it (its stomped script, else it is removed) and bounces off, higher with A held; that touch isn't a hit.", "type": "boolean", "default": false },
         "visible": { "type": "boolean", "default": true },
         "palette": { "$ref": "common.schema.json#/$defs/paletteEffect" },
         "variables": {
@@ -143,7 +145,8 @@
             "interact": { "description": "The player presses A while facing this actor.", "$ref": "common.schema.json#/$defs/script" },
             "hit": { "description": "Something in hitBy starts to touch it (overlaps it or meets its edge). A projectile that hits it is removed.", "$ref": "common.schema.json#/$defs/script" },
             "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
-            "animationEnd": { "description": "A once or hold animation ends.", "$ref": "common.schema.json#/$defs/script" }
+            "animationEnd": { "description": "A once or hold animation ends.", "$ref": "common.schema.json#/$defs/script" },
+            "stomped": { "description": "Platformers, stompable: the player lands on its top (each time). None: it is removed.", "$ref": "common.schema.json#/$defs/script" }
           },
           "additionalProperties": false
         }

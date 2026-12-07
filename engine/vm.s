@@ -76,8 +76,9 @@ OP_AEND = 53                    ; actor, script (word): its animation-end script
 OP_AMOVET = 54                  ; actor, type, speed (word), width: how it moves itself
                                 ; (MOVE_*; width: a zigzag's sway)
 OP_ASPEED = 55                  ; actor, speed (word): pixels a tick, 8.8 (the player's too)
-OP_AHIT = 56                    ; actor, group, hit-by groups, script (word): its collision
-                                ; group and what starts its hit script
+OP_AHIT = 56                    ; actor, group, hit-by groups, script (word), stomped script
+                                ; (word): its collision group, what starts its hit script,
+                                ; and what landing on it starts
 OP_ALAUNCH = 57                 ; actor, sprite, way (DIR_*, diagonals too; $FF: the actor's
                                 ; facing), speed (word), group, lifetime: a projectile
 OP_AREMOVE = 58                 ; actor: remove it (not the player); its scripts end
@@ -1154,6 +1155,8 @@ op_ahit:
         mov A_HITBY(rr10), r0
         call vm_word
         movw A_HITSCR(rr10), rr0
+        call vm_word
+        movw A_STOMP(rr10), rr0
         jmp vm_next
 
 ; A projectile from the actor (engine.s, launch).

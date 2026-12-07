@@ -519,6 +519,8 @@ m_cell_at:
         engine_call cell_at
 m_step_of:
         engine_call step_of
+m_thread_start:
+        engine_call thread_start
 tx_end:
 
 ; ---------------------------------------------------------------- what the text bank calls

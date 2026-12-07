@@ -126,6 +126,13 @@ optional `direction` and `lifetime` in ticks) from an actor's centre; `actor.rem
 actor for the rest of the scene (not the player, an error); `actor.set_speed` sets an actor's
 speed, or the player's walking speed (`docs/engine.md`, Actors that move themselves, Hits).
 
+Platformer actors (phase 13): `stompable` makes the player landing on an actor's top bounce
+and run its `stomped` script (left out: one that removes it), not a hit; `stompable` outside
+a platformer is an error, and a `stomped` script without it is never run. Movement `platform`
+goes back and forth the way the actor faces, `range` pixels (48 when left out), carrying the
+player standing on it; such an actor is always solid. Both are in the motion bank
+(`docs/engine.md`, Platformers).
+
 Shmups (phase 7): `shmup` scenes, whose player flies eight ways keeping its facing and fires
 `player.shot` with A (`sprite`, `speed`, `direction` up when left out, `cooldown` in ticks, 12
 when left out, `group` 1 when left out) and talks with B; the `fly` and `zigzag` movements

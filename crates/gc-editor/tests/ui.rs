@@ -1246,9 +1246,11 @@ fn lives_are_added_to_a_scene() {
     let room = scene_by_id(&p, "sc_room").unwrap().scene;
     assert_eq!(room["scripts"]["init"][0]["text"], format!("LIVES {{${id}}}"), "printed first as the scene starts");
     let hit = &room["scripts"]["playerHit"][0];
-    assert_eq!(hit["type"], "control.if");
+    assert_eq!(hit["type"], "control.call");
+    let lose = gc_editor::model::custom_scripts(&p).into_iter().find(|s| s.name() == gc_editor::template::LOSE_A_LIFE).expect("Lose a life");
+    assert_eq!(hit["script"], lose.id(), "a hit calls Lose a life");
     let over = gc_editor::model::scenes(&p).into_iter().find(|s| s.name() == "Game over").expect("a Game over card");
-    assert!(hit.to_string().contains(&format!("\"scene\":\"{}\"", over.id())), "at none: the card");
+    assert!(lose.value["script"].to_string().contains(&format!("\"scene\":\"{}\"", over.id())), "at none: the card");
     // Once is enough: the button is off.
     h.get_by_label("+ Lives").scroll_to_me();
     h.run_steps(10);
@@ -1265,4 +1267,63 @@ fn lives_are_added_to_a_scene() {
     h.run();
     assert!(gc_editor::model::scenes(h.state().project()).iter().all(|s| s.name() != "Game over"));
     assert!(scene_by_id(h.state().project(), "sc_room").unwrap().scene["scripts"]["playerHit"].is_null());
+}
+
+#[test]
+fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    let room = |h: &Harness<App>| scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+    let names = |h: &Harness<App>, what: &str| -> Vec<String> {
+        let mut n: Vec<String> = room(h)[what].as_object().map_or(vec![], |o| o.values().map(|v| v["name"].as_str().unwrap_or("").to_owned()).collect());
+        n.sort();
+        n
+    };
+    assert!(h.query_by_label("+ Pit").is_none(), "only a platformer has a pit");
+    h.get_by_label("Kind").click();
+    h.run();
+    h.get_by_label("Platformer: the player runs, jumps with A and climbs").click();
+    h.run();
+    for b in ["+ Pit", "+ Checkpoint", "+ Coin", "+ Coin"] {
+        h.get_by_label(b).scroll_to_me();
+        h.run_steps(10);
+        h.get_by_label(b).click();
+        h.run_steps(10);
+    }
+    assert_eq!(names(&h, "triggers"), ["Checkpoint", "Door to the garden", "Pit"]);
+    assert!(names(&h, "actors").contains(&"Coin".to_owned()) && names(&h, "actors").contains(&"Coin 2".to_owned()));
+    let init = room(&h)["scripts"]["init"].to_string();
+    assert_eq!(init.matches("COINS").count(), 1, "the count printed once as the scene starts");
+    assert_eq!(init.matches("\"prop\":\"x\"").count(), 1, "the respawn point set once, for the pit and checkpoint both");
+    // One pit is enough: the button is off.
+    let before = room(&h);
+    h.get_by_label("+ Pit").scroll_to_me();
+    h.run_steps(10);
+    h.get_by_label("+ Pit").click();
+    h.run_steps(10);
+    assert_eq!(room(&h)["triggers"], before["triggers"]);
+    shot(&mut h, "platformer-kit");
+
+    // The old man: stomped on, a moving platform, and a duplicate of him.
+    click(&mut h, 146.0, 60.0);
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(Sel::Actor("a_old_man".into())));
+    h.get_by_label("Stomped on: landing on it defeats it").click();
+    h.run();
+    assert_eq!(room(&h)["actors"]["a_old_man"]["stompable"], true);
+    assert!(h.query_by_label("When stomped on").is_some(), "its script slot");
+    h.get_by_label("Moves").click();
+    h.run();
+    h.get_by_label("Moving platform: back and forth, carrying the player").click();
+    h.run();
+    assert_eq!(room(&h)["actors"]["a_old_man"]["movement"]["type"], "platform");
+    h.get_by_label("Duplicate").click();
+    h.run();
+    let Some(Sel::Actor(copy)) = h.state().scene_ui().unwrap().sel.clone() else { panic!("the copy is selected") };
+    let (a, c) = (&room(&h)["actors"]["a_old_man"], &room(&h)["actors"][&copy]);
+    assert_ne!(copy, "a_old_man");
+    assert_eq!((c["x"].as_i64(), &c["movement"], &c["stompable"]), (Some(a["x"].as_i64().unwrap() + 16), &a["movement"], &a["stompable"]));
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
 }

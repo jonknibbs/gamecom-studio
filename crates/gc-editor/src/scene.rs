@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::images::{Images, color_image, frame_rect, standing_frame};
-use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, TOUCH_SLOTS, TRIGGER_SLOTS};
+use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, STOMPED_SLOT, TOUCH_SLOTS, TRIGGER_SLOTS};
 use crate::expr::Place;
 use crate::model::{self, DIRS, Door, Owner, Speech};
 use crate::project::Project;
@@ -229,13 +229,14 @@ const BRUSHES: [(u8, &str, &str); 3] = [
 ];
 
 /// Movement types (scene.schema.json, actor movement), as the inspector names them.
-const MOVES: [(&str, &str); 6] = [
+const MOVES: [(&str, &str); 7] = [
     ("static", "Stays put (scripts move it)"),
     ("wander", "Wanders about"),
     ("follow", "Follows the player"),
     ("patrol", "Patrols: walks, turns back at walls"),
     ("fly", "Flies straight on, round the screen"),
     ("zigzag", "Zigzags on, round the screen"),
+    ("platform", "Moving platform: back and forth, carrying the player"),
 ];
 
 const PLATFORM_WALLS_HELP: &str = "Pick Wall, One-way or Ladder above, then click or drag to paint cells; on a cell of that kind, it rubs them out. A jumps, B talks.";
@@ -734,6 +735,12 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     if ui.button("Delete actor").clicked() {
                         remove_selected(h, st);
                     }
+                    if ui.button("Duplicate").on_hover_text("A copy, 16 pixels to the right, scripts and all.").clicked()
+                        && let Some((q, new)) = crate::template::duplicate_actor(p, &sid, &id)
+                    {
+                        h.apply(q, None);
+                        st.sel = Some(Sel::Actor(new));
+                    }
                 });
             });
             let mut name = a["name"].as_str().unwrap_or("").to_owned();
@@ -777,6 +784,22 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             if ui.checkbox(&mut visible, "Visible").changed() {
                 set(h, "visible", &|a| a["visible"] = visible.into());
             }
+            if scene["type"] == "platformer" {
+                let mut stomp = a["stompable"] == true;
+                if ui
+                    .checkbox(&mut stomp, "Stomped on: landing on it defeats it")
+                    .on_hover_text("The player landing on its top runs its \"when stomped on\" script (none: it disappears) and bounces off, higher with A held. That touch isn't a hit.")
+                    .changed()
+                {
+                    set(h, "stompable", &|a| {
+                        if stomp {
+                            a["stompable"] = true.into();
+                        } else if let Some(o) = a.as_object_mut() {
+                            o.remove("stompable");
+                        }
+                    });
+                }
+            }
             let none = serde_json::json!({ "effect": "none" });
             if let Some(v) = script_ui::palette_form(ui, "actor-pal", if a["palette"].is_object() { &a["palette"] } else { &none }) {
                 set(h, "palette", &|a| {
@@ -813,7 +836,14 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         set(h, "width", &|a| a["movement"]["width"] = w.into());
                     }
                 }
-                if mv == "fly" || mv == "zigzag" {
+                if mv == "platform" {
+                    let mut w = a["movement"]["range"].as_i64().unwrap_or(48);
+                    let lw = ui.label("Range (pixels before it turns back)").id;
+                    if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(lw).changed() {
+                        set(h, "range", &|a| a["movement"]["range"] = w.into());
+                    }
+                    ui.weak("It goes the way it faces (Facing: right, left, up or down) through walls, and back. It is always solid: the player stands on it and goes with it, and it pushes the player out of its way.");
+                } else if mv == "fly" || mv == "zigzag" {
                     ui.weak("It flies the way it faces, through walls, and comes back in at the other side of the screen.");
                 } else if scene["type"] == "platformer" {
                     ui.weak("In a platformer it walks left and right, and falls.");
@@ -884,7 +914,11 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             variables::locals(ui, h, su, &Owner::Actor(sid.clone(), id.clone()), &a["variables"], "actor");
             ui.separator();
             ui.strong("Scripts");
-            script_ui::slots(ui, h, su, path, &format!("/actors/{id}"), &ACTOR_SLOTS, &at(Some(&id)));
+            let mut slots = ACTOR_SLOTS.to_vec();
+            if a["stompable"] == true {
+                slots.push(STOMPED_SLOT);
+            }
+            script_ui::slots(ui, h, su, path, &format!("/actors/{id}"), &slots, &at(Some(&id)));
         }
         Some(Sel::Trigger(id)) if scene["triggers"].get(&id).is_some() => {
             let t = &scene["triggers"][&id];
@@ -1218,24 +1252,54 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.strong("Scripts");
             script_ui::slots(ui, h, su, path, "", &SCENE_SLOTS, &at(None));
             if kind != "pointclick" {
-                let has = crate::template::has_pause_menu(&scene);
-                if ui
-                    .add_enabled(!has, egui::Button::new("+ Pause menu"))
-                    .on_hover_text("Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene, to change as you like.")
-                    .on_disabled_hover_text("The scene has one: Pause is attached in On entering the scene.")
-                    .clicked()
-                {
-                    h.apply(crate::template::add_pause_menu(p, &sid), None);
-                }
-                let has = crate::template::has_lives(p, &scene);
-                if ui
-                    .add_enabled(!has, egui::Button::new("+ Lives"))
-                    .on_hover_text("LIVES and the number at the top left; a hit takes one, flashes the player (who can't be hit again for a second), and at none the game goes to a Game over card, then the start. Makes the lives variable (3) and the card if the game has none. It goes in On entering the scene and When the player is hit, to change as you like.")
-                    .on_disabled_hover_text("The scene has them: When the player is hit takes a life.")
-                    .clicked()
-                {
-                    h.apply(crate::template::add_lives(p, &sid), None);
-                }
+                ui.label("Add to the scene (each in its scripts, to change as you like):");
+                ui.horizontal_wrapped(|ui| {
+                    let has = crate::template::has_pause_menu(&scene);
+                    if ui
+                        .add_enabled(!has, egui::Button::new("+ Pause menu"))
+                        .on_hover_text("Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene.")
+                        .on_disabled_hover_text("The scene has one: Pause is attached in On entering the scene.")
+                        .clicked()
+                    {
+                        h.apply(crate::template::add_pause_menu(p, &sid), None);
+                    }
+                    let has = crate::template::has_lives(p, &scene);
+                    if ui
+                        .add_enabled(!has, egui::Button::new("+ Lives"))
+                        .on_hover_text("LIVES and the number at the top left; a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none.")
+                        .on_disabled_hover_text("The scene has them: When the player is hit calls Lose a life.")
+                        .clicked()
+                    {
+                        h.apply(crate::template::add_lives(p, &sid), None);
+                    }
+                    if ui
+                        .button("+ Coin")
+                        .on_hover_text("A coin to collect: touching it calls the script Collect a coin, which counts it and prints COINS n at the top right, with a life every 100 in a game with lives. Click again for another, or select one and Duplicate it; drag each where you want it.")
+                        .clicked()
+                    {
+                        let (x, y) = model::free_spot(p, &sid);
+                        h.apply(crate::template::add_coin(p, &sid, x, y), None);
+                    }
+                    if ui
+                        .button("+ Checkpoint")
+                        .on_hover_text("A trigger: entering it makes that the place the player comes back to after a pit. Drag it where you want it.")
+                        .clicked()
+                    {
+                        let (x, y) = model::free_spot(p, &sid);
+                        h.apply(crate::template::add_checkpoint(p, &sid, x - 8, y - 24), None);
+                    }
+                    if kind == "platformer" {
+                        let has = crate::template::has_pit(&scene);
+                        if ui
+                            .add_enabled(!has, egui::Button::new("+ Pit"))
+                            .on_hover_text("A trigger along the bottom of the scene: falling into it puts the player back where it came in (or at the last checkpoint), and takes a life in a game with lives. Leave gaps in the floor above it.")
+                            .on_disabled_hover_text("The scene has one: the Pit trigger along its bottom.")
+                            .clicked()
+                        {
+                            h.apply(crate::template::add_pit(p, &sid), None);
+                        }
+                    }
+                });
             }
             ui.separator();
             if ui.button("Delete scene").clicked() {

@@ -267,6 +267,8 @@ pub enum MoveKind {
     Patrol = 3,
     Fly = 5,
     Zigzag = 6,
+    /// A moving platform: back and forth through everything, carrying the player.
+    Platform = 7,
 }
 
 impl MoveKind {
@@ -278,6 +280,8 @@ impl MoveKind {
 
 /// A zigzag's sway when the project doesn't give one, in pixels.
 pub const DEFAULT_SWAY: u8 = 24;
+/// A moving platform's range when none is given, in pixels.
+pub const DEFAULT_RANGE: u8 = 48;
 
 /// A projectile's way (`common.schema.json#/$defs/way`) as the engine's DIR_* name.
 pub fn way(n: &N) -> Result<&'static str, String> {
@@ -405,6 +409,9 @@ pub struct Actor {
     pub anim_end: Option<Script>,
     /// An actor of a group in `hit_by` starts to touch it.
     pub hit: Option<Script>,
+    /// Platformers, `stompable`: the player lands on it (its `stomped` script, else one that
+    /// removes it). None: it can't be stomped.
+    pub stomped: Option<Script>,
     pub movement: MoveKind,
     /// 8.8 pixels a tick, for its movement and scripted walks.
     pub speed: u16,
@@ -1006,7 +1013,11 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let mut actors = vec![];
     if let Some(a) = n.get("actors") {
         for (id, a) in a.obj()? {
+            // A zigzag's sway, or a platform's range: the pixels before it turns back.
             let width = match a.get("movement") {
+                Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("platform")) => {
+                    m.opt_int_in("range", 1, 255)?.map_or(DEFAULT_RANGE, |w| w as u8)
+                }
                 Some(m) => m.opt_int_in("width", 1, 255)?.map_or(DEFAULT_SWAY, |w| w as u8),
                 None => DEFAULT_SWAY,
             };
@@ -1021,6 +1032,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                         "patrol" => MoveKind::Patrol,
                         "fly" => MoveKind::Fly,
                         "zigzag" => MoveKind::Zigzag,
+                        "platform" => MoveKind::Platform,
                         s => return Err(t.err(format!("unknown movement \"{s}\""))),
                     };
                     let sp = m.get("speed").map(|s| speed(&s)).transpose()?;
@@ -1036,7 +1048,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 y: a.req("y")?.int_in(-32768, 32767)? as i32,
                 dir: a.get("direction").map(|d| dir(&d)).transpose()?.unwrap_or(Dir::Down),
                 animation: a.opt_str("animation")?.map(str::to_owned),
-                solid: a.opt_bool("solid", true)?,
+                // A moving platform is stood on: always solid.
+                solid: a.opt_bool("solid", true)? || movement == MoveKind::Platform,
                 visible: a.opt_bool("visible", true)?,
                 vars: local_vars(&a, 4)?,
                 palette: a.get("palette").map(|p| palette(&p)).transpose()?.filter(|&p| p != (dmpl([0, 1, 2, 3]), 0)),
@@ -1045,6 +1058,16 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 update: slot("update"),
                 anim_end: slot("animationEnd"),
                 hit: slot("hit"),
+                // (A stomped script without stompable is kept, unused: unticked in the editor.)
+                stomped: match a.opt_bool("stompable", false)? {
+                    false => None,
+                    true if kind != SceneKind::Platformer => return Err(a.err("stompable actors work in platformer scenes only")),
+                    true => Some(slot("stomped").unwrap_or_else(|| Script {
+                        file: file.to_owned(),
+                        path: format!("{}.scripts.stomped", a.path),
+                        events: crate::json::parse(&format!(r#"[{{ "id": "stomp_{id}", "type": "actor.remove", "actor": "$self" }}]"#)).unwrap(),
+                    })),
+                },
                 movement,
                 speed,
                 group: a.get("collisionGroup").map(|g| group_bit(&g)).transpose()?.unwrap_or(0),

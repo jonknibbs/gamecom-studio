@@ -480,6 +480,148 @@ fn a_run_button_without_a_run_animation_runs_with_the_walk_one() {
     assert!(e.contains("isn't a run button"), "{e}");
 }
 
+/// The project with the player starting at `start` (feet in the air, so it falls), the
+/// scene's player-hit script counting hits in v_talks, and `actors`.
+fn project_hits(start: (i32, i32), actors: &str) -> MemFiles {
+    let mut f = project(start.0, actors);
+    let p = String::from_utf8(f.0["project.json"].clone()).unwrap().replace(r#""y": 144, "direction""#, &format!(r#""y": {}, "direction""#, start.1));
+    f.0.insert("project.json".into(), p.into_bytes());
+    let s = String::from_utf8(f.0["scenes/level.json"].clone()).unwrap().replace(
+        r#""actors": {"#,
+        r#""scripts": { "playerHit": [{ "id": "ph", "type": "var.add", "var": "v_talks", "value": 1 }] }, "actors": {"#,
+    );
+    f.0.insert("scenes/level.json".into(), s.into_bytes());
+    f
+}
+
+const GOOMBA: &str = r#""a_foe": { "name": "Foe", "sprite": "sp_box", "x": 80, "y": 144, "solid": false, "collisionGroup": "1", "stompable": true }"#;
+const FOE: u16 = PLAYER + 32;
+
+#[test]
+fn landing_on_a_stompable_actor_removes_it_and_bounces() {
+    // The player starts 40 pixels over the foe and falls onto it.
+    let b = compiled(&project_hits((80, 100), GOOMBA));
+    let c = Console::launch(&b);
+    // (Console::launch runs 500 frames: long done.)
+    assert_eq!(c.peek(FOE) & 1, 0, "the foe was stomped and removed");
+    assert_eq!(c.var("v_talks"), 0, "landing on it isn't a hit");
+    assert_eq!((c.y(), c.peek(GROUND)), (144, 1), "the player came down on the floor after");
+
+    // Watched from the start: the player lands on its top and bounces up off it.
+    let mut c2 = Console { sys: common::launch(&b.rom, |_| {}), map: gc_studio::json::parse(&b.map).unwrap() };
+    let (mut lowest, mut rose, mut there, mut at_removal) = (0u8, false, false, None);
+    for _ in 0..600 {
+        c2.frames(1);
+        there |= c2.peek(FOE) & 1 != 0;
+        if !there {
+            continue; // the game hasn't started its scene yet
+        }
+        let y = c2.y();
+        rose |= y < lowest && lowest > 120;
+        lowest = lowest.max(y);
+        if c2.peek(FOE) & 1 == 0 && at_removal.is_none() {
+            at_removal = Some(lowest);
+        }
+    }
+    // Removed: the player's feet were at the foe's top (y 144 - 8) when it landed.
+    assert_eq!(at_removal, Some(136), "it landed on the foe's top");
+    assert!(rose, "it bounced up");
+}
+
+#[test]
+fn walking_into_a_stompable_actor_is_a_hit() {
+    let b = compiled(&project_hits((40, 144), GOOMBA));
+    let mut c = Console::launch(&b);
+    c.hold(button::RIGHT, 60);
+    assert!(c.var("v_talks") >= 1, "touched from the side: a hit");
+    assert_eq!(c.peek(FOE) & 1, 1, "and it is still there");
+}
+
+#[test]
+fn a_stomped_script_runs_on_each_landing_in_place_of_removing() {
+    let foe = r#""a_foe": { "name": "Foe", "sprite": "sp_box", "x": 80, "y": 144, "solid": true, "collisionGroup": "1", "stompable": true,
+      "scripts": { "stomped": [{ "id": "st", "type": "var.add", "var": "v_talks", "value": 10 }] } }"#;
+    let b = compiled(&project_hits((80, 60), foe));
+    let c = Console::launch(&b);
+    // It stays (solid): the player bounces off it, lower each time without A, and each
+    // landing is a stomp, never a hit.
+    assert_eq!(c.peek(FOE) & 1, 1, "its script didn't remove it");
+    let n = c.var("v_talks");
+    assert!(n >= 20 && n % 10 == 0, "stomped again and again, no hit: {n}");
+    assert!(c.y() <= 136, "on top of it, not beside it: y {}", c.y());
+
+    // Not stompable (its script kept, unused): landing on it is a hit, and it stands there.
+    let b = compiled(&project_hits((80, 60), &foe.replace(r#""stompable": true,"#, "")));
+    let c = Console::launch(&b);
+    assert_eq!((c.var("v_talks"), c.y()), (1, 136), "one hit, standing on it");
+}
+
+/// A moving platform (the box sprite, 8x8) at `at`, facing `dir`, over `range` pixels.
+fn lift(at: (i32, i32), dir: &str, range: i32) -> String {
+    format!(
+        r#""a_lift": {{ "name": "Lift", "sprite": "sp_box", "x": {}, "y": {}, "direction": "{dir}", "solid": false,
+      "movement": {{ "type": "platform", "range": {range}, "speed": 1 }} }}"#,
+        at.0, at.1
+    )
+}
+
+/// Frames after the start, with the player and the platform (actor 1) seen each frame.
+fn watch(b: &Build, frames: u32, mut each: impl FnMut(&Console, (u8, u8), (u8, u8))) {
+    let mut c = Console { sys: common::launch(&b.rom, |_| {}), map: gc_studio::json::parse(&b.map).unwrap() };
+    let mut started = false;
+    for _ in 0..frames {
+        c.frames(1);
+        started |= c.peek(FOE) & 1 != 0;
+        if started {
+            each(&c, (c.x(), c.y()), (c.peek(FOE + 2), c.peek(FOE + 4)));
+        }
+    }
+}
+
+#[test]
+fn a_moving_platform_carries_the_player_across() {
+    // The player stands on the lift (top y 120), which goes right 24 pixels and back.
+    let b = compiled(&project_hits((80, 112), &lift((80, 120), "right", 24)));
+    let (mut lo, mut hi, mut n) = (255u8, 0u8, 0);
+    watch(&b, 700, |c, (px, py), (fx, fy)| {
+        if c.peek(GROUND) == 0 {
+            return; // still landing on it
+        }
+        n += 1;
+        assert_eq!((fy, py, px), (120, 112, fx), "riding it, in step");
+        lo = lo.min(fx);
+        hi = hi.max(fx);
+    });
+    assert!(n > 300, "on it most of the time: {n}");
+    assert_eq!((lo, hi), (80, 104), "back and forth over its range");
+}
+
+#[test]
+fn a_moving_platform_lifts_the_player_up_and_down() {
+    let b = compiled(&project_hits((80, 128), &lift((80, 136), "up", 40)));
+    let (mut lo, mut riding) = (255u8, 0);
+    watch(&b, 700, |c, (px, py), (fx, fy)| {
+        lo = lo.min(fy);
+        if c.peek(GROUND) != 0 && py + 8 == fy && px == fx {
+            riding += 1;
+        }
+    });
+    assert_eq!(lo, 96, "up 40 pixels");
+    assert!(riding > 400, "the player rides it up and down: {riding} frames");
+}
+
+#[test]
+fn a_moving_platform_pushes_the_player_out_of_its_way() {
+    // On the floor at x 90; the lift, on the floor too, comes from x 60 to 100.
+    let b = compiled(&project_hits((90, 144), &lift((60, 144), "right", 40)));
+    let mut furthest = 0u8;
+    watch(&b, 400, |_, (px, _), (fx, _)| {
+        assert!(px >= fx + 8 || px + 8 <= fx, "never inside it: player {px}, lift {fx}");
+        furthest = furthest.max(px);
+    });
+    assert_eq!(furthest, 108, "pushed to x 108, the lift's far end (100) + 8");
+}
+
 #[test]
 fn one_way_and_ladder_cells_need_a_platformer() {
     let mut f = project(40, "");

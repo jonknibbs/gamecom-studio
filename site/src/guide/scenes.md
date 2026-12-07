@@ -99,17 +99,28 @@ In a scene with a player, **+ Lives** (beside **+ Pause menu**) gives the player
 
 - The game gets a **lives** variable, 3 at the start, unless it has one.
 - **On entering the scene** prints LIVES and the number at the top left.
-- **When the player is hit** takes a life, prints the number again and flashes the player,
-  who can't be hit again for a second (the scene's **hurt** variable is 1 meanwhile). With
-  none left, the game goes to a **Game over** card, which it makes if the game has none: it
-  puts the lives back to full and goes to the start.
+- **When the player is hit** calls the custom script **Lose a life** (under Scripts at the
+  left), which takes a life, prints the number again and flashes the player, who can't lose
+  another for a second (the game's **hurt** variable is 1 meanwhile). With none left, the
+  game goes to a **Game over** card, which it makes if the game has none: it puts the lives
+  back to full and goes to the start.
 - If the start has no player (a title card or a menu), it puts the lives back too as it
   starts, so a new game always has them all.
 
 What hits the player is set by **The player's "When the player is hit" runs when it is
 touched by**, in the same inspector, and each character's **Its group (for what it hits)**. Add lives to
-each level's scene; they all share the one variable. To take a life another way (falling
-into a pit, say), copy the If from **When the player is hit** into that trigger's script.
+each level's scene; they all share the one variable and the one script. To take a life
+another way, add a **Call a script** event for **Lose a life** to that script. A [pit](action.md#pits-and-checkpoints)
+does that itself.
+
+## Coins
+
+**+ Coin** adds a coin (an 8 by 8 sprite, **Coin**, made the first time) in a free spot.
+Click it again for another, or select one and **Duplicate** it, and drag each where you want
+it. Touching a coin calls the custom script **Collect a coin**, which adds one to the game's
+**coins** variable and prints COINS and the number at the top right; in a game with lives,
+every 100 coins is a life. The scene prints the count as it starts, and a start with no
+player puts it back to 0. Change the sprite and the script as you like.
 
 ## Levels
 

@@ -538,6 +538,8 @@ pub const ACTOR_SLOTS: [(&str, &str); 5] = [
     ("hit", "when hit"),
     ("animationEnd", "when an animation ends"),
 ];
+/// A stompable actor's (platformers), after ACTOR_SLOTS.
+pub const STOMPED_SLOT: (&str, &str) = ("stomped", "when stomped on");
 pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
 pub const SCENE_SLOTS: [(&str, &str); 4] = [
     ("init", "on entering the scene"),
@@ -555,7 +557,8 @@ pub fn slots(p: &Project) -> Vec<Slot> {
             out.push(Slot { file: s.path.clone(), list: format!("/scripts/{slot}"), place: format!("{}, {when}", s.name()), at: at(None) });
         }
         for (id, a) in s.scene["actors"].as_object().into_iter().flatten() {
-            for (slot, when) in ACTOR_SLOTS {
+            let stomp = (a["stompable"] == true).then_some(STOMPED_SLOT);
+            for (slot, when) in ACTOR_SLOTS.into_iter().chain(stomp) {
                 let place = format!("{}: {}, {when}", s.name(), a["name"].as_str().unwrap_or(id));
                 out.push(Slot { file: s.path.clone(), list: format!("/actors/{id}/scripts/{slot}"), place, at: at(Some(id)) });
             }

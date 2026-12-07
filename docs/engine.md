@@ -167,6 +167,7 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 24 | 1 | the way it walks by itself (`$FF`: it stands); a projectile's way (`DIR_*`, the diagonals 4-7 too); a zigzag's sway (bit 0: the negative way) |
 | 25, 26 | 1 each | the high bytes of its x and y (16-bit world pixels) |
 | 27, 28 | 1 each | the high bytes of a scripted walk's target |
+| 29 | 2 | platformers: its stomped script (0: it can't be stomped; phase 13) |
 
 ## Data (ROM)
 
@@ -212,6 +213,8 @@ banks, entered through `sound_tick`, `op_music` and `sfx_play`. Those read the s
 effect's far pointer in the engine's banks (`far_at`) before they map the motion bank, so the
 driver calls nothing in the engine and names no engine table (the same layout test checks
 it). The engine went from 9,402 bytes to 8,779, and the motion bank from 2,197 to 2,858.
+After phase 13's stomping and moving platforms (both in the motion bank, which reaches
+`thread_start` through `m_thread_start`) they are 8,797 and 3,462.
 
 Scripts, their strings, scene data, collision grids, and songs and effects are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
@@ -352,7 +355,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 53 | AEND | actor, script (word) | its animation-end script (the compiler's scene init sets it) |
 | 54 | AMOVET | actor, type, speed (word), width | how it moves itself (`MOVE_*`), how fast (8.8) and a zigzag's sway (Actors that move themselves, below) |
 | 55 | ASPEED | actor, speed (word) | its speed, 8.8; for the player, how fast the D-pad walks it (kept across scenes) |
-| 56 | AHIT | actor, group, hit-by, script (word) | its collision group, the groups whose touch starts its hit script, and the script (Hits, below) |
+| 56 | AHIT | actor, group, hit-by, script (word), stomped script (word) | its collision group, the groups whose touch starts its hit script, the script, and the script the player landing on it starts (0: none; Hits, Platformers' Stomping, below) |
 | 57 | ALAUNCH | actor, sprite, way, speed (word), group, lifetime | a projectile from the actor's centre, the way it faces (way `$FF`) or the given way, diagonals included (`launch`) |
 | 58 | AREMOVE | actor | it stops being active and its threads end (not the player) |
 | 59 | TEXTTOP | string | as TEXT, in a box at the top of the screen (Text, below) |
@@ -462,12 +465,32 @@ the top-down walk. Everything counts in ticks, as the rest of the engine does.
 - **Locked.** While the player is locked or the text box is open the buttons count as up:
   it doesn't walk or jump, and a jump in progress is cut short, but gravity goes on. B talks,
   as A does in top-down scenes.
+- **Stomping** (phase 13). Each pixel the player falls, `stomp` looks for an active, visible
+  actor with a stomped script (`A_STOMP`, set by AHIT) whose hitbox's top is the row just
+  below the player's feet and across from them. Found, its stomped script starts, owned by
+  it; the player bounces (its speed down set to `JUMP_VY`, so holding A bounces higher) and
+  that pixel isn't moved. Both actors' `A_TOUCH` bits for each other are set, as if they had
+  touched last tick, so the landing is no hit either way; from the side it is a hit as
+  usual. `A_STOMP` stays: every landing is a stomp, so an actor that isn't removed can be
+  bounced on again. The compiler gives a `stompable` actor without a `stomped` script one
+  that removes it.
+- **Moving platforms** (phase 13). `MOVE_PLATFORM` (`move_ride`) moves an actor its speed's
+  pixels a tick the way it faces, through walls and actors, turning back (its facing, `A_DIR`,
+  flipped) every `A_LIFE` pixels (counted in `A_MTIMER`). Before each pixel `rider`
+  checks whether the player stands on it (a platformer's player, on the ground, not
+  climbing, its feet just above the platform's top and across from it); a rider is carried
+  the same pixel through `try_move`, first when going up so the platform never moves into
+  it, and `ride` says so for the tick (1 on it, 2 carried). A player in the platform's way
+  is pushed a pixel, walls stopping it. The compiler makes such an actor solid and puts its
+  `range` (48 pixels when left out) in `A_LIFE`.
 
 Actors that move themselves fall the same way (`fall`), below.
 
 `crates/gc-studio/tests/platformer.rs` drops through a platform (and not through a ladder's
 top, or with Down alone), runs with and without a run animation, and checks a run button
-does nothing when the game has none; the editor's walking preview runs the same moves and
+does nothing when the game has none, bounces off a stompable actor (removed, or its script
+run on each landing) and is hit walking into one, and rides a platform across, up and down
+and is pushed by one; the editor's walking preview runs the same moves and
 `it_jumps_falls_and_climbs_as_the_engine_does` compares it with the engine tick by tick.
 
 `crates/gc-studio/tests/platformer.rs` plays a level under the BIOS: standing still on the

@@ -4,6 +4,8 @@ Anything in a scene that isn't part of the background is an **actor**: people, m
 chests, signs, bullets. The player is an actor too, in every scene.
 
 **+ Actor**, in a scene's tools, adds one in a free spot. Select it to see its inspector.
+**Duplicate**, beside **Delete actor**, adds a copy 16 pixels to its right, with its scripts
+and its own variables (renamed, `steps_2` for `steps`), and selects it.
 
 ## Settings
 
@@ -36,6 +38,7 @@ moving about, use its **When talked to** script.
 | Every tick | about 60 times a second |
 | When hit | when something in its **Hit by** list starts to touch it |
 | When an animation ends | when an animation that plays once finishes |
+| When stomped on | in a platformer, when the player lands on it, if **Stomped on** is ticked (see [Stomping](action.md#stomping)) |
 
 ## Moving by itself
 
@@ -49,6 +52,7 @@ Under **Moving and hitting**, **Moves** says how an actor gets about without a s
 | Patrols: walks, turns back at walls | walks the way it faces, and turns round when stopped |
 | Flies straight on, round the screen | flies the way it faces, through walls, and comes back in at the other side |
 | Zigzags on, round the screen | flies like that, swaying from side to side by **Sway** pixels |
+| Moving platform | in a platformer: goes back and forth the way it faces for **Range** pixels, carrying the player (see [Moving platforms](action.md#moving-platforms)) |
 
 **Speed** is in pixels a tick: 1 is about 60 pixels a second, and 0.5 is half that. Walls,
 solid actors and the edges of the scene stop actors that walk. Nothing moves while a text

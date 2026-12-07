@@ -231,7 +231,10 @@ fall:   mov r4, A_CLIMB(rr10)
         br nz, .up
         br .settle
 .down:  mov move_steps, r2
-.dn:    call land_hit
+.dn:    call stomp              ; the player landing on a stompable actor bounces off it
+        cmp r4, #0
+        br nz, .bounce
+        call land_hit
         cmp r4, #0
         br nz, .stop
         mov r0, A_Y(rr10)
@@ -265,6 +268,97 @@ fall:   mov r4, A_CLIMB(rr10)
         mov A_Y+1(rr10), r0
 .gset:  mov A_GROUND(rr10), r4
         ret
+.bounce:
+        movw rr0, #JUMP_VY      ; a jump's speed up: A held bounces as high as a jump
+        movw A_VY(rr10), rr0
+        clr r0
+        mov A_Y+1(rr10), r0
+        mov A_GROUND(rr10), r0
+        ret
+
+; r4 = 1 if the player at rr10, about to move down a pixel, lands on the top of a stompable
+; actor (A_STOMP): active, visible, its hitbox's top on the row just below the player's feet
+; and across from them. That actor's stomped script starts, owned by it (each landing on it
+; is a stomp, so one that stays can be bounced on again); neither its touch of the player
+; nor the player's of it counts as a hit (each one's A_TOUCH bit is set, as if they touched
+; last tick). Not for other actors. Uses r0-r4, r7-r9 and rr12.
+stomp:  clr r4
+        mov r0, A_FLAGS(rr10)
+        bbs r0, #2, .me         ; F_PLAYER
+        ret
+.me:    call feet_box
+        movw rr12, #actors
+        mov r7, #MAX_ACTORS
+.a:     cmpw rr12, rr10
+        br z, .next
+        movw rr0, A_STOMP(rr12)
+        cmpw rr0, #0
+        br z, .next
+        call on_top
+        cmp r4, #0
+        br nz, .hit
+.next:  addw rr12, #ACTOR_SIZE
+        dbnz r7, .a
+        clr r4
+        ret
+.hit:   pushw rr10
+        movw rr10, rr12
+        call m_actor_index      ; r2: its index, the script's owner
+        movw rr0, A_STOMP(rr10)
+        push r2
+        call m_thread_start
+        pop r2
+        mov r0, A_TOUCH+1(rr10) ; its touch of the player (actor 0)
+        or r0, #1
+        mov A_TOUCH+1(rr10), r0
+        popw rr10
+        mov r3, #1              ; the player's of it: bit r2 of the word
+        mov r0, r2
+        and r0, #7
+        br z, .bit
+.sh:    sll r3
+        dbnz r0, .sh
+.bit:   cmp r2, #8
+        br nc, .high
+        mov r0, A_TOUCH+1(rr10)
+        or r0, r3
+        mov A_TOUCH+1(rr10), r0
+        br .done
+.high:  mov r0, A_TOUCH(rr10)
+        or r0, r3
+        mov A_TOUCH(rr10), r0
+.done:  mov r4, #1
+        ret
+
+; The box: the pixel row just below the feet of the actor at rr10, as wide as its hitbox.
+; Uses r0, r1 (and what m_actor_box does).
+feet_box:
+        call m_actor_box
+        mov r1, box_y+1
+        mov r0, box_y
+        add r1, box_h
+        adc r0, #0
+        movw box_y, rr0
+        mov r0, #1
+        mov box_h, r0
+        ret
+
+; r4 = 1 if the actor at rr12 is active and visible and the top of its hitbox is the box's
+; row (feet_box), across from it. Uses r0-r3, r8, r9.
+on_top: clr r4
+        mov r0, A_FLAGS(rr12)
+        and r0, #F_ACTIVE | F_VISIBLE
+        cmp r0, #F_ACTIVE | F_VISIBLE
+        br nz, .no
+        mov r0, A_YH(rr12)
+        mov r1, A_Y(rr12)
+        movw rr2, box_y
+        cmpw rr0, rr2
+        br nz, .no
+        push r7
+        call m_box_overlaps
+        pop r7
+.no:    ret
 
 ; r4 = 1 if the actor at rr10 stands on something: a solid cell or actor or the bottom of the
 ; scene right below it, or a one-way cell or ladder top it would land on.
@@ -402,6 +496,8 @@ mo_move_actor:
 .go:    mov r4, A_MOVE(rr10)
         cmp r4, #MOVE_PROJECTILE
         jmp z, move_projectile
+        cmp r4, #MOVE_PLATFORM
+        jmp z, move_ride
         cmp r4, #MOVE_FLY
         jmp nc, move_fly
         cmp r4, #MOVE_WANDER
@@ -671,6 +767,121 @@ dir_delta:
 dir_deltas:
         .db 0, 1, 0, $FF, 1, 0, $FF, 0  ; down, up, right, left
         .db $FF, 1, 1, 1, $FF, $FF, 1, $FF ; down-left, down-right, up-left, up-right
+
+; A moving platform (MOVE_PLATFORM, at rr10): its speed's pixels the way it faces, through
+; walls and actors, turning back every A_LIFE pixels (A_MTIMER counts them). The player
+; standing on it goes with it, and a player it moves into is pushed, each a pixel at a time
+; through try_move, so walls stop them. Going up, the rider moves first.
+move_ride:
+        call m_speed_steps
+        cmp r4, #0
+        jmp z, .anim
+        mov move_steps, r4
+.step:  mov r1, A_DIR(rr10)
+        call dir_delta          ; r0, r1: its pixel
+        push r1
+        push r0
+        call rider
+        mov ride, r4
+        pop r0
+        pop r1
+        cmp r4, #0
+        br z, .self
+        cmp r1, #$FF
+        br nz, .self
+        call carry              ; going up: the rider first
+        mov r4, #2
+        mov ride, r4
+.self:  call shift              ; the platform
+        mov r4, ride
+        cmp r4, #1
+        br z, .carry
+        cmp r4, #2
+        br z, .count
+        push r1                 ; nobody on it: a player in its way is pushed
+        push r0
+        movw rr12, rr10
+        pushw rr10
+        movw rr10, #actors
+        call m_actor_box
+        call m_box_overlaps
+        popw rr10
+        pop r0
+        pop r1
+        cmp r4, #0
+        br z, .count
+.carry: call carry
+.count: mov r4, A_MTIMER(rr10)  ; A_LIFE pixels, then back
+        inc r4
+        mov r3, A_LIFE(rr10)
+        cmp r4, r3
+        br c, .left
+        mov r4, A_DIR(rr10)
+        xor r4, #1              ; down and up, right and left
+        mov A_DIR(rr10), r4
+        clr r4
+.left:  mov A_MTIMER(rr10), r4
+        mov r4, move_steps
+        dec r4
+        mov move_steps, r4
+        cmp r4, #0
+        jmp nz, .step
+.anim:  mov r0, #ANIM_IDLE
+        mov r1, A_DIR(rr10)
+        jmp m_auto_anim
+
+; r4 = 1 if the player stands on the actor at rr10: a platformer's player, on the ground and
+; not climbing, its feet just above its top and across from it. Uses r0-r4, r7-r9, rr12.
+rider:  movw rr12, rr10
+        pushw rr10
+        movw rr10, #actors
+        clr r4
+        mov r0, A_FLAGS(rr10)
+        and r0, #F_ACTIVE | F_GRAVITY
+        cmp r0, #F_ACTIVE | F_GRAVITY
+        br nz, .out
+        mov r0, A_GROUND(rr10)
+        cmp r0, #0
+        br z, .out
+        mov r0, A_CLIMB(rr10)
+        cmp r0, #0
+        br nz, .out
+        call feet_box
+        call on_top
+.out:   popw rr10
+        ret
+
+; Move the player by (r0, r1) through try_move; r0 and r1 are kept.
+carry:  push r1
+        push r0
+        pushw rr10
+        movw rr10, #actors
+        call m_try_move
+        popw rr10
+        pop r0
+        pop r1
+        ret
+
+; The actor at rr10 moves by (r0, r1), each -1, 0 or 1, whatever is there. Keeps r0, r1.
+shift:  clr r4
+        bbc r0, #7, .x
+        mov r4, #$FF
+.x:     mov r3, A_X(rr10)
+        mov r2, A_XH(rr10)
+        add r3, r0
+        adc r2, r4
+        mov A_X(rr10), r3
+        mov A_XH(rr10), r2
+        clr r4
+        bbc r1, #7, .y
+        mov r4, #$FF
+.y:     mov r3, A_Y(rr10)
+        mov r2, A_YH(rr10)
+        add r3, r1
+        adc r2, r4
+        mov A_Y(rr10), r3
+        mov A_YH(rr10), r2
+        ret
 
 ; Fly and zigzag: its speed's pixels the way it faces, through walls and actors, coming back
 ; in at the other side past an edge of the screen. A zigzag also sways across its way,
