@@ -70,14 +70,14 @@ marks the row playing. The first preview takes a couple of seconds to start. Whi
 plays, your changes are heard as you make them: change a note, an instrument or the speed and
 the music carries on with the change, a moment later, without stopping.
 
-**M** (mute) and **S** (solo), next to each channel's name beside the view tabs, choose what
-Preview plays: a muted channel is silent, and once any channel is soloed only the soloed
+**Mute** (the crossed-out speaker) and **Solo** (the headphones), next to each channel's name
+beside the view switch, choose what Preview plays: a muted channel is silent, and once any channel is soloed only the soloed
 ones play. They aren't saved: the game plays every channel.
 
-**Metronome**, beside Preview, clicks on every beat while Preview plays, with a higher click
+**Metronome**, the first of the three buttons beside Preview, clicks on every beat while Preview plays, with a higher click
 on the first beat of each bar. Only you hear it: the game doesn't.
 
-**Loop selection** makes Preview play part of the tune over and over, which helps while you
+**Loop selection** (the arrows going round) makes Preview play part of the tune over and over, which helps while you
 work on a few bars. Select notes on the score or in the piano roll (click one, Shift-click
 another) and Preview repeats from the first to the end of the last. With nothing selected it
 repeats the bar the cursor is in. The rows it repeats are shaded. While it plays, add, change
@@ -103,7 +103,7 @@ row A S D F G H J K L ; is the white keys and W E T Y U O P the black ones (the 
 which letter plays which key). **Z** and **X** go down and up an octave. It's off at first,
 because while it's on the letters play notes instead of writing them by name on the score.
 
-**Record**, beside Loop selection, writes what you play in time with the music. Preview
+**Record** (the dot), beside Loop selection, writes what you play in time with the music. Preview
 starts, and each key you play goes on the piano's channel with the instrument you're
 editing, from the row playing when you press it to the row playing when you let go. Notes
 start and end on the piano roll's **Snap to**, so pick Half beats or Beats to tidy your

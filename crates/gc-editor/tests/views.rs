@@ -1,7 +1,7 @@
-//! The per-view passes (docs/polish-plan.md §6, phase 14 milestone 6): the sidebar's tree
-//! (rename where it is, its right-click menu, the filter), event cards (search, drag to
-//! move, Escape), and the scene's toolbar (tool keys, the zoom buttons, Ctrl and the wheel,
-//! Space and drag).
+//! The per-view passes (docs/polish-plan.md §6, phase 14 milestones 6-8): the sidebar's
+//! tree (rename where it is, its right-click menu, the filter), event cards (search, drag to
+//! move, Escape), the scene's toolbar (tool keys, the zoom buttons, Ctrl and the wheel, Space
+//! and drag), the drawing tools, music's toolbar, Play's toolbar, Game settings and Variables.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::Harness;
@@ -453,4 +453,141 @@ fn the_frame_strip_is_always_in_sight() {
     h.get_by_label("Preview").click();
     h.run_steps(4);
     assert_eq!(h.query_all_by_label("Play").count(), plays - 1, "folded");
+}
+
+/// Music: the views are one segmented control, the transport and Mute and Solo are icon
+/// toggles that keep their names, and how to use a view is in the status bar, not on it.
+#[test]
+fn the_music_toolbar() {
+    let mut h = harness();
+    h.get_by_label("New music").click();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    fn st<'a>(h: &'a Harness<'_, App>) -> &'a gc_editor::music_ui::MusicUi {
+        h.state().music_ui().unwrap()
+    }
+    assert_eq!(st(&h).view, gc_editor::music_ui::View::Score);
+    h.get_by_label("Piano roll").click();
+    h.run();
+    assert_eq!(st(&h).view, gc_editor::music_ui::View::Roll);
+    for name in ["Metronome", "Loop selection"] {
+        h.get_by_label(name).click();
+        h.run();
+    }
+    assert!(st(&h).metronome && st(&h).looping);
+    h.get_by_label("Metronome").click();
+    h.run();
+    assert!(!st(&h).metronome, "a second click turns it off");
+    h.get_by_label("Mute Tone 2").click();
+    h.get_by_label("Solo Tone 1").click();
+    h.run();
+    assert_eq!((st(&h).mute, st(&h).solo), ([false, true, false], [true, false, false]));
+    // The piano roll's help: on the status bar while the pointer is on the notes.
+    assert!(h.query_by_label_contains("Click to add a note").is_none(), "not on the view");
+    h.get_by_label("Notes (the piano roll)").hover();
+    h.run();
+    assert!(h.state().hint().starts_with("Click to add a note"), "{}", h.state().hint());
+}
+
+fn play(h: &mut Harness<App>) {
+    h.get_by_label("Play").click();
+    for _ in 0..40 {
+        h.step();
+    }
+    assert!(h.state().console().expect("playing").launched());
+}
+
+/// Play's toolbar: Pause holds the game still and Step runs it a frame; Restart starts it
+/// again; a screenshot is saved where asked; Mute and the LCD grid are toggles.
+#[test]
+fn the_play_toolbar() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("gcstudio-play-shot-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join("shot.png");
+    let to = file.clone();
+    h.state_mut().asker = Box::new(move |q| {
+        assert_eq!(q.title, "Save a screenshot");
+        Some(to.clone())
+    });
+    play(&mut h);
+    let frames = |h: &Harness<App>| h.state().console().unwrap().frames;
+    assert!(egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Step a frame")).is_disabled(), "Step waits for Pause");
+    h.get_by_label("Pause").click();
+    h.step();
+    let at = frames(&h);
+    h.run_steps(10);
+    assert_eq!(frames(&h), at, "paused");
+    assert!(h.query_by_label_contains("Paused at frame").is_some());
+    h.get_by_label("Step a frame").click();
+    h.step();
+    assert_eq!(frames(&h), at + 1, "a step");
+    h.get_by_label("Pause").click();
+    h.run_steps(10);
+    assert!(frames(&h) > at + 1, "going again");
+
+    h.get_by_label("Save a screenshot").click();
+    h.step();
+    let png = std::fs::read(&file).expect("saved");
+    assert_eq!(gc_editor::model::png_size(&png), Some((200, 160)));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(!h.state().play_muted && !h.state().play_lcd);
+    h.get_by_label("Mute").click();
+    h.get_by_label("LCD grid").click();
+    h.step();
+    assert!(h.state().play_muted && h.state().play_lcd);
+
+    let before = frames(&h);
+    h.get_by_label("Restart").click();
+    h.step();
+    assert!(frames(&h) < before, "started again: {} after {before}", frames(&h));
+    // The watch is docked beside the screen, and the screen at a whole-number scale.
+    let (screen, scale) = h.state().screen_rect.unwrap();
+    assert_eq!(scale.fract(), 0.0);
+    assert!(h.get_all_by_label("Variables").any(|n| n.rect().left() >= screen.right()), "the watch's heading");
+
+    // Restart after Play from here starts there again, not at the game's start.
+    h.state_mut().play_from("sc_garden", 40, 40);
+    for _ in 0..40 {
+        h.step();
+    }
+    assert_eq!(h.state().console().unwrap().scene_playing(), Some("sc_garden"));
+    h.get_by_label("Restart").click();
+    for _ in 0..40 {
+        h.step();
+    }
+    assert_eq!(h.state().console().unwrap().scene_playing(), Some("sc_garden"), "restarted where it was played from");
+}
+
+/// Game settings: property rows in folding sections; Variables: a section a kind.
+#[test]
+fn settings_and_variables_are_sections_of_rows() {
+    let mut h = harness();
+    h.get_by_label("Game settings").click();
+    h.run();
+    for title in ["The cart", "Where it starts", "The player", "Levels"] {
+        assert!(h.query_by_label(title).is_some(), "{title}");
+    }
+    // The labels line up in a column.
+    let x = h.get_by_label("Name on the cart").rect().left();
+    for label in ["Program id", "Start in", "Facing", "Player's sprite", "Player speed", "After the last level"] {
+        assert_eq!(h.get_by_label(label).rect().left(), x, "{label}");
+    }
+    // A section folds.
+    h.get_by_label("The cart").click();
+    h.run();
+    assert!(h.query_by_label("Program id").is_none());
+
+    h.get_all_by_label("Variables").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().view(), "variables");
+    for title in ["Numbers", "Flags", "Constants"] {
+        assert!(h.query_by_label(title).is_some(), "{title}");
+    }
+    let n = h.query_all_by_label("Name").count();
+    h.get_by_label("+ Constant").click();
+    h.run();
+    assert_eq!(h.query_all_by_label("Name").count(), n + 1);
 }

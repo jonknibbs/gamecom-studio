@@ -74,10 +74,10 @@ In [Game settings](editor.md#game-settings), once the game has a shoot-'em-up sc
 
 | Setting | What |
 |---|---|
-| Shot (A fires it) | the sprite of the player's shot |
+| Shot | the sprite of the player's shot (A fires it) |
 | Shot speed | in pixels a tick |
 | Shot direction | which way shots fly, up by default |
-| Ticks between shots | how often a held A fires |
+| Between shots | how often a held A fires, in ticks |
 
 Enemies are actors that **fly** or **zigzag** (see [Characters](actors.md#moving-by-itself)).
 Give them a group the player's shot hits, and a **When hit** script that adds to the score

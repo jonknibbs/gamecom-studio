@@ -598,13 +598,15 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
     if st.value.rows(&m).is_none() {
         st.value.dotted = false;
     }
-    ui.weak(if st.writing && st.kb_piano {
+    // How to use it: in the status bar while the pointer is on the score; a short line here.
+    ui.weak(if st.writing { "Writing at the cursor: Esc stops." } else { "Click the score, then N to write notes." });
+    let help = if st.writing && st.kb_piano {
         "Writing: the keyboard plays the piano, and each key is written at the cursor (A is C; Z and X an octave). 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below, Ctrl+D the bar twice. Esc stops."
     } else if st.writing {
         "Writing: A-G write a note at the cursor (Shift adds one over it on the other tone channel), 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below, Ctrl+D the bar twice. Esc stops."
     } else {
         "Click the score, then N to write notes. Click a note to select it (Shift for more, Ctrl+A for all): Up and Down move it a semitone (Ctrl an octave), Delete removes it, Ctrl+X, C and V cut, copy and paste (at the cursor), Ctrl+D plays its bars twice; Plays changes its instrument."
-    });
+    };
 
     let chans = music::channels(v);
     let total = chans.iter().map(Vec::len).max().unwrap_or(0);
@@ -692,6 +694,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let resp = ui.interact(area, egui::Id::unique(("score-canvas", id)), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "The score"));
+        let resp = crate::theme::hint(resp, help);
         st.score_at = Some(area);
         let x0 = area.left();
         let mut top = area.top() + SP;

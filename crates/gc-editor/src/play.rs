@@ -184,6 +184,10 @@ pub struct Console {
     rom: Vec<u8>,
     /// The engine's tick counter, when the cart counts as running once it moves.
     ticking: Option<Ticking>,
+    /// Held still: `advance` runs nothing (`frame` still steps one).
+    pub paused: bool,
+    /// The speaker's filter, for `sound`.
+    stage: gc_host::audio_output::OutputStage,
 }
 
 struct Ticking {
@@ -240,7 +244,19 @@ impl Console {
     pub fn cold(bios: &BiosChoice, rom: &[u8]) -> Result<Console, String> {
         let mut sys = gc_core::System::new(bios.load()?);
         sys.insert_cart(0, gc_core::Cart::from_bytes(rom).map_err(|e| format!("{e:?}"))?);
-        Ok(Console { sys, frames: 0, behind: 0.0, watch: vec![], playing: None, trace: None, bios: bios.clone(), rom: rom.to_vec(), ticking: None })
+        Ok(Console {
+            sys,
+            frames: 0,
+            behind: 0.0,
+            watch: vec![],
+            playing: None,
+            trace: None,
+            bios: bios.clone(),
+            rom: rom.to_vec(),
+            ticking: None,
+            paused: false,
+            stage: Default::default(),
+        })
     }
 
     /// Keep the state at the BIOS menu for the next console, unless one is kept for these dumps.
@@ -362,6 +378,12 @@ impl Console {
         }
     }
 
+    /// One frame with `buttons` held (Play's Step a frame, while paused).
+    pub fn step(&mut self, buttons: u16) {
+        self.sys.input_mut().buttons = buttons;
+        self.frame();
+    }
+
     /// Advance by `dt` seconds of real time: the launch sequence as fast as it goes (in
     /// slices, so the window stays responsive), then the game at the LCD's rate.
     pub fn advance(&mut self, dt: f64, buttons: u16) {
@@ -371,6 +393,10 @@ impl Console {
     /// `advance`, calling `each` after every frame once the cart runs (Preview reads the
     /// row playing and the sound frame by frame).
     pub fn advance_with(&mut self, dt: f64, buttons: u16, mut each: impl FnMut(&mut Console)) {
+        if self.paused && self.launched() {
+            self.behind = 0.0;
+            return;
+        }
         if !self.launched() {
             for _ in 0..120 {
                 if self.launched() {
@@ -378,6 +404,8 @@ impl Console {
                 }
                 self.launch_step();
             }
+            // The BIOS's sounds while the cart starts aren't the game's.
+            self.sys.audio_mut().clear_samples();
             return;
         }
         self.behind = (self.behind + dt * FPS).min(4.0); // after a stall, don't race to catch up
@@ -391,6 +419,23 @@ impl Console {
 
     pub fn image(&self) -> egui::ColorImage {
         egui::ColorImage::from_rgba_unmultiplied([200, 160], &self.sys.framebuffer_rgba())
+    }
+
+    /// Catch the game's sound for `sound` (Play; off by default, as nothing would take it).
+    pub fn hear(&mut self) {
+        self.sys.audio_mut().set_capture(true);
+    }
+
+    /// The game's sound since the last call, through the console's speaker (-1 to 1, 48 kHz):
+    /// none from the BIOS while the cart starts (`advance` drops it).
+    pub fn sound(&mut self) -> Vec<f32> {
+        let stage = &mut self.stage;
+        self.sys.audio_mut().drain_speaker_samples().map(|s| stage.process(s) / 32768.0).collect()
+    }
+
+    /// The screen as a PNG, 200 by 160.
+    pub fn screenshot(&self) -> Vec<u8> {
+        gc_host::png::encode_rgba(200, 160, &self.sys.framebuffer_rgba())
     }
 }
 
@@ -426,6 +471,34 @@ mod tests {
         let warm = launch(warm, 60);
         assert_eq!(warm.sys.framebuffer_rgba(), cold.sys.framebuffer_rgba());
         assert_eq!(warm.sys.peek(0xE500), cold.sys.peek(0xE500));
+    }
+
+    /// Paused, time runs nothing and a step runs one frame (with the keys held then); the game's sound comes a frame's
+    /// worth at a time once it runs, none while the console starts; a screenshot is a PNG.
+    #[test]
+    fn pause_step_sound_and_screenshot() {
+        let p = crate::template::blank_project("T");
+        let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let mut c = Console::new(&BiosChoice::Open, &b.rom).unwrap();
+        c.hear();
+        c.advance(0.0, 0);
+        assert!(c.sound().is_empty(), "nothing while starting");
+        while !c.launched() {
+            c.advance(0.0, 0);
+        }
+        c.sound();
+        c.advance(1.0 / FPS, 0);
+        let n = c.sound().len();
+        assert!((780..=820).contains(&n), "a frame's sound at 48 kHz: {n}");
+        c.paused = true;
+        let at = c.frames;
+        c.advance(1.0, 0);
+        assert_eq!(c.frames, at, "paused");
+        c.step(1);
+        assert_eq!(c.frames, at + 1, "a step");
+        assert_eq!(c.sys.input_mut().buttons, 1, "with the keys held now");
+        let png = c.screenshot();
+        assert_eq!(crate::model::png_size(&png), Some((200, 160)));
     }
 
     #[test]

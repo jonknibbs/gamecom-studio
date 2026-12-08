@@ -142,7 +142,7 @@ fn a_shmup_scene_gets_a_shot_in_game_settings() {
     let shot_of = |h: &Harness<App>| gc_editor::model::project_json(h.state().project())["player"]["shot"].clone();
     h.get_by_label("Game settings").click();
     h.run();
-    h.get_by_label("Shot (A fires it)").click();
+    h.get_by_label("Shot").click();
     h.run();
     h.get_all_by_label("Old man").last().unwrap().click(); // the dropdown's, after the sprite list's
     h.run();
@@ -193,16 +193,16 @@ fn a_platformer_scene_gets_one_way_and_ladder_cells() {
     // Game settings show the jump.
     h.get_by_label("Game settings").click();
     h.run();
-    assert!(h.query_by_label("Jump height (pixels, A held)").is_some());
+    assert!(h.query_by_label("Jump height").is_some());
     // No running until a button is picked; then its speed.
     let platform = |h: &Harness<App>| gc_editor::model::project_json(h.state().project())["player"]["platform"].clone();
-    assert!(h.query_by_label("Run speed (pixels a tick)").is_none());
+    assert!(h.query_by_label("Run speed").is_none());
     h.get_by_label("Run while holding").click();
     h.run();
     h.get_by_label("C").click();
     h.run();
     assert_eq!(platform(&h)["runButton"], "c");
-    assert!(h.query_by_label("Run speed (pixels a tick)").is_some());
+    assert!(h.query_by_label("Run speed").is_some());
     let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.source.lines().any(|l| l == "RUN_MASK = 2"), "the build runs with C");
     shot(&mut h, "platformer-settings");
@@ -1207,7 +1207,7 @@ fn a_title_card_and_levels_are_made_placed_and_drawn() {
     h.run_steps(10);
     assert_eq!(levels(&h), [first[1].clone(), first[0].clone()], "Up moves the second first");
     // Dragging the first level's handle onto the second row puts it back.
-    let from = h.get_all_by_label("::").next().unwrap().rect().center();
+    let from = h.get_all_by_label("Move this level").next().unwrap().rect().center();
     let to = h.get_by_label("Level 2").rect().center();
     h.event(Event::PointerMoved(from));
     h.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });

@@ -114,3 +114,4 @@ pub const PLAY_CIRCLE: &str = "\u{E3D2}";
 pub const SWAP: &str = "\u{E83C}";
 pub const FLIP_VERTICAL: &str = "\u{ED6C}";
 pub const TRANSFORM: &str = "\u{E094}"; // arrows clockwise
+pub const HEADPHONES: &str = "\u{E2A6}";

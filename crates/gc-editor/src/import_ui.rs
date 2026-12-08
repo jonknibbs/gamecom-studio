@@ -447,17 +447,16 @@ impl ImportUi {
         }
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.weak(if self.fit == Fit::Crop && self.kind == Kind::Background {
-                    "The picture: drag the frame to move it, its corner to size it"
-                } else {
-                    "The picture"
-                });
+                crate::theme::group_label(ui, "The picture");
+                if self.fit == Fit::Crop && self.kind == Kind::Background {
+                    ui.weak("Drag the frame to move it, its corner to size it.");
+                }
                 self.source_panel(ui, images);
             });
             ui.add_space(12.0);
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
-                    ui.weak("On the Game.com");
+                    crate::theme::group_label(ui, "On the Game.com");
                     ui.checkbox(&mut self.compare, "Compare").on_hover_text("Split the view: the picture on the left, the Game.com's shades on the right");
                 });
                 self.result_panel(ui, images);

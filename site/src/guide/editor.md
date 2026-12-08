@@ -117,7 +117,20 @@ While the game plays, the list on the left marks the scene the game is in with *
 
 **Play** builds the game and runs it beside the editor, in a Game.com emulator. Next to the
 screen, the **live watch** shows your game's variables as they change; type a number or tick
-a flag to change it in the running game. **Stop** goes back to editing.
+a flag to change it in the running game. Drag the watch's edge to make it wider. **Stop**
+goes back to editing. The screen is drawn at a whole number of times its size (up to 4x, as
+the window allows), so every pixel is the same size.
+
+Above the screen, Play's toolbar has:
+
+| Button | What |
+|---|---|
+| Pause | Holds the game still (once it has started). Click it again to go on |
+| Step a frame | While paused, runs the game one frame (a sixtieth of a second), with the keys you're holding |
+| Restart | Builds the game again and starts it from the beginning (or from the same place, after **Play here**) |
+| Save a screenshot | Saves the screen as a 200 by 160 PNG picture |
+| Mute | Plays the game without its sound |
+| LCD grid | Draws thin lines between the pixels, as on the console's screen (at 3x and over) |
 
 Under your game's variables, the watch shows the variables of the scene playing and of its
 characters ("Guard: steps"), and those change the same way.
@@ -147,7 +160,7 @@ starts your game from the console's own menu. See [Getting started](../getting-s
 |---|---|
 | Name on the cart | The name in the cartridge, 1 to 9 letters, digits or symbols (made capitals) |
 | Program id | Four hex digits that tell your game's saves apart from other games'. 0000 means the game doesn't save |
-| Start in, Starting point, Facing at the start | Where the game begins |
+| Start in, Starting point, Facing | Where the game begins, and which way the player faces |
 | Player's sprite | The sprite the player is drawn with |
 | Player speed | How fast the player walks, in pixels a tick |
 
@@ -160,7 +173,7 @@ A **tick** is one step of the game: about 60 a second.
 
 Below the settings, **Levels** lists the game's levels, level 1 first. Each row has the
 level's scene and, in a scene with a player, which way they face as it begins (where they
-arrive is marked on the scene: drag it there). Drag a level by its **::** handle to move it,
+arrive is marked on the scene: drag it there). Drag a level by its handle (the six dots) to move it,
 or use **Up** and **Down**. **+ Level** adds one at the end; **Remove** takes one out.
 
 | Setting | What |

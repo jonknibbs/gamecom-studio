@@ -332,6 +332,15 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, name: &str) -> Response {
     hint(r, name).on_hover_text(name)
 }
 
+/// A toolbar button that shows only its icon and stays lit while `on`: `name` for screen
+/// readers, `tip` in a tooltip and the status bar.
+pub fn icon_toggle(ui: &mut Ui, on: bool, glyph: &str, name: &str, tip: &str) -> Response {
+    let r = ui.add(egui::Button::selectable(on, icon(glyph).size(size::ICON)).min_size(vec2(30.0, 28.0)));
+    let enabled = ui.is_enabled();
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
+    hint(r, tip).on_hover_text(tip)
+}
+
 // ---------------------------------------------------------------------------------------
 // The status bar's hint, progress, and dialogs' buttons.
 
@@ -351,6 +360,14 @@ pub fn hint(r: Response, text: &str) -> Response {
         r.ctx.data_mut(|d| d.insert_temp(hint_id(), text.to_owned()));
     }
     r
+}
+
+/// Put `text` in the status bar while the pointer is in `rect` (a widget drawn in it later,
+/// with a hint of its own, wins).
+pub fn hint_at(ui: &Ui, rect: egui::Rect, text: &str) {
+    if ui.rect_contains_pointer(rect) {
+        ui.ctx().data_mut(|d| d.insert_temp(hint_id(), text.to_owned()));
+    }
 }
 
 /// The hint set during the last frame, taken (the status bar shows it this frame).
@@ -495,19 +512,23 @@ pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> Response) -> R
     .inner
 }
 
-/// A segmented control: one of a few options, side by side in one frame. Returns whether
-/// the choice changed.
-pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
+/// A segmented control: one of a few options, side by side in one frame, each `(value,
+/// label, tip)` (an empty tip: none). Returns whether the choice changed.
+pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str, &str)]) -> bool {
     let p = palette(ui);
     let mut changed = false;
     egui::Frame::new().fill(p.field).corner_radius(CornerRadius::same(RADIUS + 1)).inner_margin(Margin::same(2)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.horizontal(|ui| {
-            for (v, label) in options {
+            for (v, label, tip) in options {
                 let on = *value == *v;
                 let text = if on { RichText::new(*label).color(p.on_accent) } else { RichText::new(*label) };
                 let b = egui::Button::new(text).fill(if on { p.accent } else { Color32::TRANSPARENT }).frame_when_inactive(on);
-                if ui.add(b).clicked() && !on {
+                let r = ui.add(b);
+                let enabled = r.enabled();
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, *label));
+                let r = if tip.is_empty() { r } else { hint(r, tip).on_hover_text(*tip) };
+                if r.clicked() && !on {
                     *value = *v;
                     changed = true;
                 }

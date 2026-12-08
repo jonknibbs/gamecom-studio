@@ -1,7 +1,7 @@
 //! Game settings (project.json): the cart's name and id, where the game starts, the player's
 //! speed, how a platformer's player jumps and falls, a shmup's shot, and the level list.
 
-use egui::{ComboBox, DragValue, RichText, TextEdit, Ui};
+use egui::{ComboBox, DragValue, TextEdit, Ui};
 
 use crate::history::History;
 use crate::model::{self, DIRS, WAYS, project_json, scenes, sprites, update_project_json};
@@ -10,228 +10,260 @@ const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
 
 pub fn show(ui: &mut Ui, h: &mut History) {
     egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.set_max_width(640.0);
         settings(ui, h);
-        ui.add_space(20.0);
-        levels(ui, h);
+        section(ui, "Levels", |ui| levels(ui, h));
+    });
+}
+
+/// A folding section of the settings, open at first.
+fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    crate::theme::section(ui, title, true, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        add(ui);
+        ui.add_space(6.0);
+    });
+}
+
+/// A speed: "1 pixel a tick", "1.5 pixels a tick".
+fn per_tick(s: f64) -> String {
+    format!("{s} {} a tick", if s == 1.0 { "pixel" } else { "pixels" })
+}
+
+/// A list to pick from, `shown` on it, its entries drawn by `add`.
+fn combo(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, shown: impl Into<egui::WidgetText>, add: impl FnOnce(&mut Ui)) -> egui::Response {
+    ComboBox::from_id_salt(id).width(200.0).truncate().selected_text(shown).show_ui(ui, add).response
+}
+
+/// A problem with the value in the row above.
+fn problem(ui: &mut Ui, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(crate::theme::LABEL_WIDTH + ui.spacing().item_spacing.x);
+        crate::theme::message(ui, crate::theme::Tone::Error, text);
     });
 }
 
 fn settings(ui: &mut Ui, h: &mut History) {
+    use crate::theme::row;
     let p = h.present.clone();
     let j = project_json(&p);
     if !j["cart"].is_object() || !j["start"].is_object() || !j["player"].is_object() {
-        ui.colored_label(ui.visuals().error_fg_color, "project.json is missing or damaged.");
+        crate::theme::message(ui, crate::theme::Tone::Error, "project.json is missing or damaged.");
         return;
     }
     ui.heading("Game settings");
-    ui.add_space(8.0);
-    egui::Grid::new("settings").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
-        let ln = ui.label("Name on the cart").id;
+    ui.add_space(4.0);
+    section(ui, "The cart", |ui| {
         let mut name = j["cart"]["name"].as_str().unwrap_or("").to_owned();
-        ui.vertical(|ui| {
-            if ui.add(TextEdit::singleline(&mut name).char_limit(9).desired_width(160.0)).labelled_by(ln).changed() {
-                let v = name.to_uppercase();
-                h.apply(update_project_json(&p, |j| j["cart"]["name"] = v.into()), Some("settings:name"));
-            }
-            if !(1..=9).contains(&name.len()) || !name.bytes().all(|b| (32..127).contains(&b)) {
-                ui.colored_label(ui.visuals().error_fg_color, "1 to 9 plain letters, digits or symbols");
-            }
-        });
-        ui.end_row();
-
-        let li = ui.label("Program id").id;
+        let r = row(ui, "Name on the cart", |ui| ui.add(TextEdit::singleline(&mut name).char_limit(9).desired_width(160.0)));
+        if r.on_hover_text("The name in the cartridge, made capitals").changed() {
+            let v = name.to_uppercase();
+            h.apply(update_project_json(&p, |j| j["cart"]["name"] = v.into()), Some("settings:name"));
+        }
+        if !(1..=9).contains(&name.len()) || !name.bytes().all(|b| (32..127).contains(&b)) {
+            problem(ui, "1 to 9 plain letters, digits or symbols");
+        }
         let mut id = j["cart"]["programId"].as_str().unwrap_or("").to_owned();
-        ui.vertical(|ui| {
-            if ui.add(TextEdit::singleline(&mut id).char_limit(4).desired_width(60.0)).labelled_by(li).changed() {
-                let v = id.to_uppercase();
-                h.apply(update_project_json(&p, |j| j["cart"]["programId"] = v.into()), Some("settings:id"));
-            }
-            let ok = id.len() == 4 && id.bytes().all(|b| b.is_ascii_hexdigit());
-            if ok {
-                ui.label(RichText::new("4 hex digits; 0000 means the game doesn't save").small().weak());
-            } else {
-                ui.colored_label(ui.visuals().error_fg_color, "4 hex digits, like 7A01");
-            }
-        });
-        ui.end_row();
+        let r = row(ui, "Program id", |ui| ui.add(TextEdit::singleline(&mut id).char_limit(4).desired_width(60.0)));
+        if r.on_hover_text("4 hex digits that tell this game's saves from other games'; 0000 means the game doesn't save").changed() {
+            let v = id.to_uppercase();
+            h.apply(update_project_json(&p, |j| j["cart"]["programId"] = v.into()), Some("settings:id"));
+        }
+        if !(id.len() == 4 && id.bytes().all(|b| b.is_ascii_hexdigit())) {
+            problem(ui, "4 hex digits, like 7A01");
+        }
+    });
 
-        let lc1 = ui.label("Start in").id;
+    section(ui, "Where it starts", |ui| {
         let start = j["start"]["scene"].as_str().unwrap_or("").to_owned();
         let all = scenes(&p);
         let shown = all.iter().find(|s| s.id() == start).map_or(start.clone(), |s| s.name().to_owned());
-        let _ = ComboBox::from_id_salt("start-scene").selected_text(shown).show_ui(ui, |ui| {
-            for s in &all {
-                if ui.selectable_label(s.id() == start, s.name()).clicked() {
-                    let id = s.id().to_owned();
-                    h.apply(update_project_json(&p, |j| j["start"]["scene"] = id.into()), None);
+        row(ui, "Start in", |ui| {
+            combo(ui, "start-scene", shown, |ui| {
+                for s in &all {
+                    if ui.selectable_label(s.id() == start, s.name()).clicked() {
+                        let id = s.id().to_owned();
+                        h.apply(update_project_json(&p, |j| j["start"]["scene"] = id.into()), None);
+                    }
                 }
-            }
-        }).response.labelled_by(lc1);
-        ui.end_row();
-
-        ui.label("Starting point");
-        let (sw, sh) = crate::model::scene_by_id(&p, &start).map_or((200, 160), |s| crate::model::scene_size(&p, &s.scene));
-        ui.horizontal(|ui| {
-            for (k, max) in [("x", sw as i64 - 1), ("y", sh as i64 - 1)] {
-                let mut v = j["start"][k].as_i64().unwrap_or(0);
-                let l = ui.label(k).id;
-                if ui.add(DragValue::new(&mut v).range(0..=max)).labelled_by(l).changed() {
-                    h.apply(update_project_json(&p, |j| j["start"][k] = v.into()), Some(&format!("settings:{k}")));
-                }
-            }
+            })
         });
-        ui.end_row();
-
-        let lc2 = ui.label("Facing at the start").id;
-        let dir = j["start"]["direction"].as_str().unwrap_or("down").to_owned();
-        let _ = ComboBox::from_id_salt("start-dir").selected_text(&dir).show_ui(ui, |ui| {
-            for d in DIRS {
-                if ui.selectable_label(d == dir, d).clicked() {
-                    h.apply(update_project_json(&p, |j| j["start"]["direction"] = d.into()), None);
+        let (sw, sh) = crate::model::scene_by_id(&p, &start).map_or((200, 160), |s| crate::model::scene_size(&p, &s.scene));
+        row(ui, "Starting point", |ui| {
+            ui.horizontal(|ui| {
+                for (k, max) in [("x", sw as i64 - 1), ("y", sh as i64 - 1)] {
+                    let mut v = j["start"][k].as_i64().unwrap_or(0);
+                    let l = ui.label(k).id;
+                    if ui.add(DragValue::new(&mut v).range(0..=max)).labelled_by(l).changed() {
+                        h.apply(update_project_json(&p, |j| j["start"][k] = v.into()), Some(&format!("settings:{k}")));
+                    }
                 }
-            }
-        }).response.labelled_by(lc2);
-        ui.end_row();
+            })
+            .response
+        });
+        let dir = j["start"]["direction"].as_str().unwrap_or("down").to_owned();
+        row(ui, "Facing", |ui| {
+            combo(ui, "start-dir", &dir, |ui| {
+                for d in DIRS {
+                    if ui.selectable_label(d == dir, d).clicked() {
+                        h.apply(update_project_json(&p, |j| j["start"]["direction"] = d.into()), None);
+                    }
+                }
+            })
+        })
+        .on_hover_text("Which way the player faces as the game starts");
+    });
 
-        let lps = ui.label("Player's sprite").id;
+    section(ui, "The player", |ui| {
         let all = sprites(&p);
         let cur = j["player"]["sprite"].as_str().unwrap_or("").to_owned();
         let shown = all.iter().find(|s| s["id"] == cur.as_str()).and_then(|s| s["name"].as_str()).unwrap_or(&cur).to_owned();
-        let _ = ComboBox::from_id_salt("player-sprite").selected_text(shown).show_ui(ui, |ui| {
-            for s in all.iter().filter(|s| !crate::areas::is_area(s)) {
-                let id = s["id"].as_str().unwrap_or("").to_owned();
-                if ui.selectable_label(id == cur, s["name"].as_str().unwrap_or(&id)).clicked() {
-                    h.apply(update_project_json(&p, |j| j["player"]["sprite"] = id.clone().into()), None);
-                }
-            }
-        }).response.labelled_by(lps);
-        ui.end_row();
-
-        let lc3 = ui.label("Player speed (pixels a tick)").id;
-        let speed = j["player"]["speed"].as_f64().unwrap_or(1.0);
-        let _ = ComboBox::from_id_salt("speed").selected_text(speed.to_string()).show_ui(ui, |ui| {
-            for s in SPEEDS {
-                if ui.selectable_label(s == speed, s.to_string()).clicked() {
-                    h.apply(update_project_json(&p, |j| j["player"]["speed"] = s.into()), None);
-                }
-            }
-        }).response.labelled_by(lc3);
-        ui.end_row();
-
-        // A platformer's jump (player.platform; defaults as gc_studio::project::Platform).
-        if scenes(&p).iter().any(|s| s.scene["type"] == "platformer") {
-            let pf = &j["player"]["platform"];
-            let fields: [(&str, &str, f64, f64, f64, f64); 3] = [
-                ("jumpHeight", "Jump height (pixels, A held)", 32.0, 1.0, 150.0, 1.0),
-                ("gravity", "Gravity (pixels a tick, each tick)", 0.25, 0.01, 2.0, 0.01),
-                ("maxFall", "Fastest fall (pixels a tick)", 4.0, 0.25, 8.0, 0.05),
-            ];
-            for (key, label, default, lo, hi, step) in fields {
-                let l = ui.label(label).id;
-                let mut v = pf[key].as_f64().unwrap_or(default);
-                let mut drag = DragValue::new(&mut v).range(lo..=hi).speed(step);
-                if key == "jumpHeight" {
-                    drag = drag.fixed_decimals(0);
-                } else {
-                    drag = drag.max_decimals(2);
-                }
-                if ui.add(drag).labelled_by(l).changed() {
-                    let v = if key == "jumpHeight" { serde_json::json!(v.round() as i64) } else { serde_json::json!((v * 100.0).round() / 100.0) };
-                    h.apply(update_project_json(&p, |j| j["player"]["platform"][key] = v), Some(&format!("settings:{key}")));
-                }
-                ui.end_row();
-            }
-            // Running: a button held (player.platform.runButton) and its speed.
-            let lr = ui.label("Run while holding").id;
-            let run = pf["runButton"].as_str().unwrap_or("none").to_owned();
-            let shown = |b: &str| if b == "none" { "nothing (no running)".to_owned() } else { b.to_uppercase() };
-            let _ = ComboBox::from_id_salt("run-button").selected_text(shown(&run)).show_ui(ui, |ui| {
-                for b in ["none", "b", "c", "d"] {
-                    if ui.selectable_label(run == b, shown(b)).clicked() {
-                        h.apply(
-                            update_project_json(&p, |j| {
-                                if b == "none" {
-                                    if let Some(o) = j["player"]["platform"].as_object_mut() {
-                                        o.remove("runButton");
-                                    }
-                                } else {
-                                    j["player"]["platform"]["runButton"] = b.into();
-                                }
-                            }),
-                            None,
-                        );
+        row(ui, "Player's sprite", |ui| {
+            combo(ui, "player-sprite", shown, |ui| {
+                for s in all.iter().filter(|s| !crate::areas::is_area(s)) {
+                    let id = s["id"].as_str().unwrap_or("").to_owned();
+                    if ui.selectable_label(id == cur, s["name"].as_str().unwrap_or(&id)).clicked() {
+                        h.apply(update_project_json(&p, |j| j["player"]["sprite"] = id.clone().into()), None);
                     }
                 }
-            }).response.labelled_by(lr).on_hover_text("Held, the player runs at the run speed, with its \"run\" animation (or its walk one). B also talks to the character the player faces.");
-            ui.end_row();
-            if run != "none" {
-                let l = ui.label("Run speed (pixels a tick)").id;
-                let mut v = pf["runSpeed"].as_f64().unwrap_or(2.0);
-                if ui.add(DragValue::new(&mut v).range(0.25..=8.0).speed(0.05).max_decimals(2)).labelled_by(l).changed() {
-                    let v = serde_json::json!((v * 100.0).round() / 100.0);
-                    h.apply(update_project_json(&p, |j| j["player"]["platform"]["runSpeed"] = v), Some("settings:runSpeed"));
+            })
+        });
+        let speed = j["player"]["speed"].as_f64().unwrap_or(1.0);
+        row(ui, "Player speed", |ui| {
+            combo(ui, "speed", per_tick(speed), |ui| {
+                for s in SPEEDS {
+                    if ui.selectable_label(s == speed, per_tick(s)).clicked() {
+                        h.apply(update_project_json(&p, |j| j["player"]["speed"] = s.into()), None);
+                    }
                 }
-                ui.end_row();
-            }
-        }
+            })
+        })
+        .on_hover_text("How fast the player walks (a tick is a step of the game, about 60 a second)");
+    });
 
-        // A shmup's shot (player.shot; defaults as gc_studio::project's).
-        if scenes(&p).iter().any(|s| s.scene["type"] == "shmup") {
-            let shot = &j["player"]["shot"];
-            let ls = ui.label("Shot (A fires it)").id;
-            let all = sprites(&p);
-            let cur = shot["sprite"].as_str().map(str::to_owned);
-            let name = |id: &str| all.iter().find(|s| s["id"] == id).and_then(|s| s["name"].as_str()).unwrap_or(id).to_owned();
-            let _ = ComboBox::from_id_salt("shot-sprite").selected_text(cur.as_deref().map_or("none".into(), name)).show_ui(ui, |ui| {
-                if ui.selectable_label(cur.is_none(), "none").clicked() {
-                    h.apply(update_project_json(&p, |j| {
-                        if let Some(o) = j["player"].as_object_mut() {
-                            o.remove("shot");
+    // A platformer's jump (player.platform; defaults as gc_studio::project::Platform).
+    if scenes(&p).iter().any(|s| s.scene["type"] == "platformer") {
+        section(ui, "Jumping and running", |ui| platform(ui, h, &p, &j));
+    }
+    // A shmup's shot (player.shot; defaults as gc_studio::project's).
+    if scenes(&p).iter().any(|s| s.scene["type"] == "shmup") {
+        section(ui, "The player's shot", |ui| shot(ui, h, &p, &j));
+    }
+}
+
+/// A platformer's jump and fall, and running.
+fn platform(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serde_json::Value) {
+    use crate::theme::row;
+    let pf = &j["player"]["platform"];
+    // Key, label, unit, tip, default, least, most, drag step.
+    type Field<'a> = (&'a str, &'a str, &'a str, &'a str, f64, f64, f64, f64);
+    let fields: [Field; 3] = [
+        ("jumpHeight", "Jump height", " px", "How many pixels a full jump (A held) rises", 32.0, 1.0, 150.0, 1.0),
+        ("gravity", "Gravity", " px a tick", "How much faster the player falls each tick, in pixels a tick", 0.25, 0.01, 2.0, 0.01),
+        ("maxFall", "Fastest fall", " px a tick", "The most pixels a tick the player falls", 4.0, 0.25, 8.0, 0.05),
+    ];
+    for (key, label, unit, tip, default, lo, hi, step) in fields {
+        let mut v = pf[key].as_f64().unwrap_or(default);
+        let mut drag = DragValue::new(&mut v).range(lo..=hi).speed(step).suffix(unit);
+        if key == "jumpHeight" {
+            drag = drag.fixed_decimals(0);
+        } else {
+            drag = drag.max_decimals(2);
+        }
+        if row(ui, label, |ui| ui.add(drag)).on_hover_text(tip).changed() {
+            let v = if key == "jumpHeight" { serde_json::json!(v.round() as i64) } else { serde_json::json!((v * 100.0).round() / 100.0) };
+            h.apply(update_project_json(p, |j| j["player"]["platform"][key] = v), Some(&format!("settings:{key}")));
+        }
+    }
+    // Running: a button held (player.platform.runButton) and its speed.
+    let run = pf["runButton"].as_str().unwrap_or("none").to_owned();
+    let shown = |b: &str| if b == "none" { "nothing (no running)".to_owned() } else { b.to_uppercase() };
+    row(ui, "Run while holding", |ui| {
+        combo(ui, "run-button", shown(&run), |ui| {
+            for b in ["none", "b", "c", "d"] {
+                if ui.selectable_label(run == b, shown(b)).clicked() {
+                    h.apply(
+                        update_project_json(p, |j| {
+                            if b == "none" {
+                                if let Some(o) = j["player"]["platform"].as_object_mut() {
+                                    o.remove("runButton");
+                                }
+                            } else {
+                                j["player"]["platform"]["runButton"] = b.into();
+                            }
+                        }),
+                        None,
+                    );
+                }
+            }
+        })
+    })
+    .on_hover_text("Held, the player runs at the run speed, with its \"run\" animation (or its walk one). B also talks to the character the player faces.");
+    if run != "none" {
+        let mut v = pf["runSpeed"].as_f64().unwrap_or(2.0);
+        let r = row(ui, "Run speed", |ui| ui.add(DragValue::new(&mut v).range(0.25..=8.0).speed(0.05).max_decimals(2).suffix(" px a tick")));
+        if r.on_hover_text("How fast the player runs, in pixels a tick").changed() {
+            let v = serde_json::json!((v * 100.0).round() / 100.0);
+            h.apply(update_project_json(p, |j| j["player"]["platform"]["runSpeed"] = v), Some("settings:runSpeed"));
+        }
+    }
+}
+
+/// A shoot-'em-up's shot: its sprite, speed, direction and how often a held A fires.
+fn shot(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serde_json::Value) {
+    use crate::theme::row;
+    let shot = &j["player"]["shot"];
+    let all = sprites(p);
+    let cur = shot["sprite"].as_str().map(str::to_owned);
+    let name = |id: &str| all.iter().find(|s| s["id"] == id).and_then(|s| s["name"].as_str()).unwrap_or(id).to_owned();
+    row(ui, "Shot", |ui| {
+        combo(ui, "shot-sprite", cur.as_deref().map_or("none".into(), name), |ui| {
+            if ui.selectable_label(cur.is_none(), "none").clicked() {
+                h.apply(update_project_json(p, |j| {
+                    if let Some(o) = j["player"].as_object_mut() {
+                        o.remove("shot");
+                    }
+                }), None);
+            }
+            for s in &all {
+                let id = s["id"].as_str().unwrap_or("").to_owned();
+                if ui.selectable_label(cur.as_deref() == Some(id.as_str()), s["name"].as_str().unwrap_or(&id)).clicked() {
+                    h.apply(update_project_json(p, |j| {
+                        if !j["player"]["shot"].is_object() {
+                            j["player"]["shot"] = serde_json::json!({ "speed": 3, "cooldown": 12 });
                         }
+                        j["player"]["shot"]["sprite"] = id.clone().into();
                     }), None);
                 }
-                for s in &all {
-                    let id = s["id"].as_str().unwrap_or("").to_owned();
-                    if ui.selectable_label(cur.as_deref() == Some(id.as_str()), s["name"].as_str().unwrap_or(&id)).clicked() {
-                        h.apply(update_project_json(&p, |j| {
-                            if !j["player"]["shot"].is_object() {
-                                j["player"]["shot"] = serde_json::json!({ "speed": 3, "cooldown": 12 });
-                            }
-                            j["player"]["shot"]["sprite"] = id.clone().into();
-                        }), None);
-                    }
-                }
-            }).response.labelled_by(ls);
-            ui.end_row();
-            if cur.is_some() {
-                let lsp = ui.label("Shot speed (pixels a tick)").id;
-                let old = shot["speed"].as_f64().unwrap_or(3.0);
-                let mut v = old;
-                let r = ui.add(DragValue::new(&mut v).range(0.0625..=8.0).speed(0.0625).max_decimals(4)).labelled_by(lsp);
-                let v = ((v * 16.0).round() / 16.0).clamp(0.0625, 8.0);
-                if let Some(s) = (r.changed() && v != old).then_some(v) {
-                    h.apply(update_project_json(&p, |j| j["player"]["shot"]["speed"] = s.into()), Some("settings:shot-speed"));
-                }
-                ui.end_row();
-                let ld = ui.label("Shot direction").id;
-                let way = shot["direction"].as_str().unwrap_or("up").to_owned();
-                let _ = ComboBox::from_id_salt("shot-dir").selected_text(way.replace('_', "-")).show_ui(ui, |ui| {
-                    for w in WAYS {
-                        if ui.selectable_label(w == way, w.replace('_', "-")).clicked() {
-                            h.apply(update_project_json(&p, |j| j["player"]["shot"]["direction"] = w.into()), None);
-                        }
-                    }
-                }).response.labelled_by(ld);
-                ui.end_row();
-                let lc = ui.label("Ticks between shots (A held)").id;
-                let mut t = shot["cooldown"].as_i64().unwrap_or(12);
-                if ui.add(DragValue::new(&mut t).range(1..=255)).labelled_by(lc).changed() {
-                    h.apply(update_project_json(&p, |j| j["player"]["shot"]["cooldown"] = t.into()), Some("settings:cooldown"));
-                }
-                ui.end_row();
             }
-        }
+        })
+    })
+    .on_hover_text("The sprite of the player's shot: A fires it");
+    if cur.is_none() {
+        return;
+    }
+    let old = shot["speed"].as_f64().unwrap_or(3.0);
+    let mut v = old;
+    let r = row(ui, "Shot speed", |ui| ui.add(DragValue::new(&mut v).range(0.0625..=8.0).speed(0.0625).max_decimals(4).suffix(" px a tick")));
+    let v = ((v * 16.0).round() / 16.0).clamp(0.0625, 8.0);
+    if let Some(s) = (r.changed() && v != old).then_some(v) {
+        h.apply(update_project_json(p, |j| j["player"]["shot"]["speed"] = s.into()), Some("settings:shot-speed"));
+    }
+    let way = shot["direction"].as_str().unwrap_or("up").to_owned();
+    row(ui, "Shot direction", |ui| {
+        combo(ui, "shot-dir", way.replace('_', "-"), |ui| {
+            for w in WAYS {
+                if ui.selectable_label(w == way, w.replace('_', "-")).clicked() {
+                    h.apply(update_project_json(p, |j| j["player"]["shot"]["direction"] = w.into()), None);
+                }
+            }
+        })
     });
+    let mut t = shot["cooldown"].as_i64().unwrap_or(12);
+    let r = row(ui, "Between shots", |ui| ui.add(DragValue::new(&mut t).range(1..=255).suffix(" ticks")));
+    if r.on_hover_text("How often a held A fires, in ticks").changed() {
+        h.apply(update_project_json(p, |j| j["player"]["shot"]["cooldown"] = t.into()), Some("settings:cooldown"));
+    }
 }
 
 /// The level list: each level's scene and facing (where the player arrives is placed on the
@@ -243,15 +275,15 @@ fn levels(ui: &mut Ui, h: &mut History) {
     let list = model::levels(&p);
     let all = scenes(&p);
     let name = |id: &str| all.iter().find(|s| s.id() == id).map_or(format!("?{id}"), |s| s.name().to_owned());
-    ui.heading("Levels");
-    ui.weak("Go to the next level and Go to a level go through these in order, and engine.level is the level playing (1 for the first, 0 before any). Drag a level by its handle to move it. Where the player arrives is marked on each level's scene: drag it there.");
-    ui.add_space(6.0);
+    ui.weak("Go to the next level and Go to a level go through these in order; engine.level is the level playing (1 for the first, 0 before any). Where the player arrives is marked on each level's scene: drag it there.");
     let mut moved: Option<(usize, usize)> = None;
     for (i, l) in list.iter().enumerate() {
         let scene = l["scene"].as_str().unwrap_or("").to_owned();
         let row = ui.horizontal(|ui| {
             ui.dnd_drag_source(ui.scope_id().with(("level-handle", i)), i, |ui| {
-                ui.label(RichText::new("::").strong()).on_hover_text("Drag to move this level");
+                let r = ui.label(crate::theme::icon(crate::icons::GRIP).color(crate::theme::palette(ui).weak));
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Move this level"));
+                r.on_hover_text("Drag to move this level");
             });
             let ll = ui.label(format!("Level {}", i + 1)).id;
             let _ = ComboBox::from_id_salt(("level-scene", i)).selected_text(name(&scene)).show_ui(ui, |ui| {
@@ -327,11 +359,10 @@ fn levels(ui: &mut Ui, h: &mut History) {
         }
     }
     ui.add_space(8.0);
-    egui::Grid::new("levels-more").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
-        let la = ui.label("After the last level").id;
-        let after = j["levels"]["after"]["scene"].as_str().map(str::to_owned);
-        let shown = after.as_deref().map_or("the start".to_owned(), name);
-        let _ = ComboBox::from_id_salt("levels-after").selected_text(shown).show_ui(ui, |ui| {
+    let after = j["levels"]["after"]["scene"].as_str().map(str::to_owned);
+    let shown = after.as_deref().map_or("the start".to_owned(), name);
+    crate::theme::row(ui, "After the last level", |ui| {
+        combo(ui, "levels-after", shown, |ui| {
             if ui.selectable_label(after.is_none(), "the start").clicked() {
                 h.apply(model::set_levels_after(&p, None), None);
             }
@@ -340,17 +371,26 @@ fn levels(ui: &mut Ui, h: &mut History) {
                     h.apply(model::set_levels_after(&p, Some(s.id())), None);
                 }
             }
-        }).response.labelled_by(la);
-        ui.end_row();
-        ui.label("");
-        ui.vertical(|ui| {
-            for (key, label) in [("saved", "The save keeps the level"), ("password", "The password holds the level")] {
-                let mut on = j["levels"][key] == true;
-                if ui.checkbox(&mut on, label).changed() {
-                    h.apply(model::set_level_kept(&p, key, on), None);
-                }
+        })
+    })
+    .on_hover_text("Where Go to the next level goes after the last level: the start, or a scene you pick (an ending)");
+    for (key, label) in [("saved", "The save keeps the level"), ("password", "The password holds the level")] {
+        let mut on = j["levels"][key] == true;
+        ui.horizontal(|ui| {
+            ui.add_space(crate::theme::LABEL_WIDTH + ui.spacing().item_spacing.x);
+            if ui.checkbox(&mut on, label).changed() {
+                h.apply(model::set_level_kept(&p, key, on), None);
             }
         });
-        ui.end_row();
-    });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_speed_reads_right() {
+        assert_eq!(super::per_tick(1.0), "1 pixel a tick");
+        assert_eq!(super::per_tick(1.5), "1.5 pixels a tick");
+        assert_eq!(super::per_tick(0.5), "0.5 pixels a tick");
+    }
 }

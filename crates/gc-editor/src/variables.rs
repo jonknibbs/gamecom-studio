@@ -119,7 +119,7 @@ fn saving(ui: &mut Ui, h: &mut History, id: &str, v: &Value, flag: bool) {
                     if ra.changed() || rb.changed() {
                         h.apply(model::set_range(&h.present, id, Some((a, b))), Some(&format!("range:{id}")));
                     }
-                    if ui.small_button("x").on_hover_text("Any number").clicked() {
+                    if crate::theme::icon_button(ui, crate::icons::CLOSE, "Any number").clicked() {
                         h.apply(model::set_range(&h.present, id, None), None);
                     }
                 });
@@ -145,7 +145,7 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
     if bits > 0 {
         let text = format!("Saved: {bits} of {} bits. A save keeps the ticked ones; a number with a range takes fewer bits.", gc_studio::SAVE_BITS);
         if bits > gc_studio::SAVE_BITS {
-            ui.colored_label(ui.visuals().error_fg_color, text);
+            crate::theme::message(ui, crate::theme::Tone::Error, text);
         } else {
             ui.weak(text);
         }
@@ -158,7 +158,7 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
             chars_for(bytes_for(pw_bits))
         );
         if pw_bits > MAX_BITS {
-            ui.colored_label(ui.visuals().error_fg_color, text);
+            crate::theme::message(ui, crate::theme::Tone::Error, text);
         } else {
             ui.weak(text);
         }
@@ -166,42 +166,81 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         let all: Vec<(String, Value)> = pj["variables"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
         for flag in [false, true] {
-            ui.add_space(10.0);
+            ui.add_space(6.0);
+            crate::theme::section(ui, if flag { "Flags" } else { "Numbers" }, true, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(if flag { "+ Flag" } else { "+ Number" }).clicked() {
+                        let (q, _) = model::add_global(&h.present, flag);
+                        h.apply(q, None);
+                    }
+                    ui.weak(if flag { "On or off." } else { "Whole numbers from -32768 to 32767." });
+                });
+                let rows: Vec<&(String, Value)> = all.iter().filter(|(_, v)| (v["kind"] == "flag") == flag).collect();
+                if rows.is_empty() {
+                    ui.weak("None yet.");
+                    return;
+                }
+                egui::Grid::new(if flag { "flags" } else { "numbers" }).num_columns(6).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
+                    for (id, v) in rows {
+                        ui.push_id(id, |ui| {
+                            let name = v["name"].as_str().unwrap_or("").to_owned();
+                            ui.vertical(|ui| {
+                                name_field(ui, h, su, id, &name, "Name", 140.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
+                                ui.label(RichText::new(format!("{{${name}}}")).small().weak()).on_hover_text(format!("In text, {{${name}}} shows its value (stored as {{${id}}})"));
+                            });
+                            if flag {
+                                let mut on = v["initial"] == true;
+                                if ui.checkbox(&mut on, "starts on").changed() {
+                                    h.apply(model::update_var(&h.present, id, |x| x["initial"] = on.into()), None);
+                                }
+                            } else {
+                                ui.horizontal(|ui| {
+                                    let l = ui.label("starts at").id;
+                                    let mut n = v["initial"].as_i64().unwrap_or(0);
+                                    if ui.add(DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
+                                        h.apply(model::update_var(&h.present, id, |x| x["initial"] = n.into()), Some(&format!("initial:{id}")));
+                                    }
+                                });
+                            }
+                            saving(ui, h, id, v, flag);
+                            description(ui, h, su, id, v);
+                            let uses = events::uses(&p, id);
+                            used(ui, &uses);
+                            if delete_button(ui, su, id, &uses) {
+                                h.apply(model::delete_var(&h.present, id), None);
+                            }
+                        });
+                        ui.end_row();
+                    }
+                });
+            });
+        }
+
+        ui.add_space(6.0);
+        crate::theme::section(ui, "Constants", true, |ui| {
             ui.horizontal(|ui| {
-                ui.strong(if flag { "Flags (on or off)" } else { "Numbers (-32768 to 32767)" });
-                if ui.button(if flag { "+ Flag" } else { "+ Number" }).clicked() {
-                    let (q, _) = model::add_global(&h.present, flag);
+                if ui.button("+ Constant").clicked() {
+                    let (q, _) = model::add_constant(&h.present);
                     h.apply(q, None);
                 }
+                ui.weak("Fixed numbers: they take no memory.");
             });
-            let rows: Vec<&(String, Value)> = all.iter().filter(|(_, v)| (v["kind"] == "flag") == flag).collect();
-            if rows.is_empty() {
+            let consts: Vec<(String, Value)> = pj["constants"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
+            if consts.is_empty() {
                 ui.weak("None yet.");
-                continue;
             }
-            egui::Grid::new(if flag { "flags" } else { "numbers" }).num_columns(6).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
-                for (id, v) in rows {
+            egui::Grid::new("constants").num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
+                for (id, v) in &consts {
                     ui.push_id(id, |ui| {
                         let name = v["name"].as_str().unwrap_or("").to_owned();
-                        ui.vertical(|ui| {
-                            name_field(ui, h, su, id, &name, "Name", 140.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
-                            ui.label(RichText::new(format!("{{${name}}}")).small().weak()).on_hover_text(format!("In text, {{${name}}} shows its value (stored as {{${id}}})"));
-                        });
-                        if flag {
-                            let mut on = v["initial"] == true;
-                            if ui.checkbox(&mut on, "starts on").changed() {
-                                h.apply(model::update_var(&h.present, id, |x| x["initial"] = on.into()), None);
+                        name_field(ui, h, su, id, &name, "Name", 140.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
+                        ui.horizontal(|ui| {
+                            let l = ui.label("is").id;
+                            let mut n = v["value"].as_i64().unwrap_or(0);
+                            if ui.add(DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
+                                h.apply(model::update_var(&h.present, id, |x| x["value"] = n.into()), Some(&format!("value:{id}")));
                             }
-                        } else {
-                            ui.horizontal(|ui| {
-                                let l = ui.label("starts at").id;
-                                let mut n = v["initial"].as_i64().unwrap_or(0);
-                                if ui.add(DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
-                                    h.apply(model::update_var(&h.present, id, |x| x["initial"] = n.into()), Some(&format!("initial:{id}")));
-                                }
-                            });
-                        }
-                        saving(ui, h, id, v, flag);
+                        });
                         description(ui, h, su, id, v);
                         let uses = events::uses(&p, id);
                         used(ui, &uses);
@@ -212,41 +251,6 @@ pub fn show(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
                     ui.end_row();
                 }
             });
-        }
-
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            ui.strong("Constants (fixed numbers, no memory)");
-            if ui.button("+ Constant").clicked() {
-                let (q, _) = model::add_constant(&h.present);
-                h.apply(q, None);
-            }
-        });
-        let consts: Vec<(String, Value)> = pj["constants"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
-        if consts.is_empty() {
-            ui.weak("None yet.");
-        }
-        egui::Grid::new("constants").num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
-            for (id, v) in &consts {
-                ui.push_id(id, |ui| {
-                    let name = v["name"].as_str().unwrap_or("").to_owned();
-                    name_field(ui, h, su, id, &name, "Name", 140.0, |p, t| model::update_var(p, id, |x| x["name"] = t.into()));
-                    ui.horizontal(|ui| {
-                        let l = ui.label("is").id;
-                        let mut n = v["value"].as_i64().unwrap_or(0);
-                        if ui.add(DragValue::new(&mut n).range(-32768..=32767)).labelled_by(l).changed() {
-                            h.apply(model::update_var(&h.present, id, |x| x["value"] = n.into()), Some(&format!("value:{id}")));
-                        }
-                    });
-                    description(ui, h, su, id, v);
-                    let uses = events::uses(&p, id);
-                    used(ui, &uses);
-                    if delete_button(ui, su, id, &uses) {
-                        h.apply(model::delete_var(&h.present, id), None);
-                    }
-                });
-                ui.end_row();
-            }
         });
     });
 }

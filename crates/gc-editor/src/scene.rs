@@ -239,14 +239,14 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (t, name, glyph, key) in TOOLS {
-                if toggle(ui, st.tool == t, glyph, name, &format!("{name} ({}): {}", key.name(), help(t))).clicked() {
+                if crate::theme::icon_toggle(ui, st.tool == t, glyph, name, &format!("{name} ({}): {}", key.name(), help(t))).clicked() {
                     st.tool = t;
                 }
             }
             ui.add_space(6.0);
             ui.separator();
             ui.add_space(6.0);
-            let actor = toggle(ui, false, crate::icons::PERSON, "New actor", "New actor: a character or thing in the scene; pick its sprite and what it does beside");
+            let actor = crate::theme::icon_toggle(ui, false, crate::icons::PERSON, "New actor", "New actor: a character or thing in the scene; pick its sprite and what it does beside");
             if actor.clicked() {
                 let sprite = sprites.iter().map(|s| s["id"].as_str().unwrap_or("")).find(|s| *s != player).or(Some(player.as_str()));
                 match sprite.filter(|s| !s.is_empty()) {
@@ -260,7 +260,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                     None => st.problem = Some("Add a sprite first.".into()),
                 }
             }
-            let area = toggle(ui, false, crate::icons::FILM_STRIP, "New area", "New area: a sprite's animation playing in a spot (water, torches), not solid; pick the sprite and animation beside");
+            let area = crate::theme::icon_toggle(ui, false, crate::icons::FILM_STRIP, "New area", "New area: a sprite's animation playing in a spot (water, torches), not solid; pick the sprite and animation beside");
             if area.clicked() {
                 // A sprite other than the player's, with its first animation.
                 let pick = sprites.iter().find(|s| s["id"] != player.as_str()).or(sprites.first());
@@ -284,7 +284,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 ui.separator();
                 ui.add_space(6.0);
                 for (b, name, tip, glyph) in BRUSHES {
-                    if toggle(ui, st.brush == b, glyph, name, &format!("{name}: {tip}")).clicked() {
+                    if crate::theme::icon_toggle(ui, st.brush == b, glyph, name, &format!("{name}: {tip}")).clicked() {
                         st.brush = b;
                     }
                 }
@@ -849,14 +849,6 @@ fn canvas(
         st.drag = None;
         st.preview = None;
     }
-}
-
-/// A toolbar button that shows only its icon: `name` for screen readers, `tip` in a tooltip
-/// and the status bar.
-fn toggle(ui: &mut Ui, on: bool, glyph: &str, name: &str, tip: &str) -> egui::Response {
-    let r = ui.add(egui::Button::selectable(on, crate::theme::icon(glyph).size(crate::theme::size::ICON)).min_size(vec2(30.0, 28.0)));
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-    crate::theme::hint(r, tip).on_hover_text(tip)
 }
 
 /// A label on the canvas, on a dark backing so it reads over any background: `above` puts it

@@ -421,7 +421,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         match preview {
             PreviewState::Off => {
                 let tip = if is_music { "Hear it as the game will play it (it loops)" } else { "Hear it as the game will play it" };
-                if ui.button("Preview").on_hover_text(tip).clicked() {
+                if crate::theme::hint(crate::theme::icon_text(ui, crate::icons::PLAY, "Preview"), tip).on_hover_text(tip).clicked() {
                     action = Some(match st.loop_range(&v).filter(|_| is_music) {
                         Some((a, b)) => Action::Preview(a, Some(b)),
                         None => Action::Preview(0, None),
@@ -429,27 +429,30 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 }
             }
             PreviewState::Starting(f) => {
-                if ui.button("Stop").clicked() {
+                if crate::theme::icon_text(ui, crate::icons::STOP, "Stop").clicked() {
                     action = Some(Action::Stop);
                 }
                 ui.add(egui::ProgressBar::new(f).text("Starting the console...").desired_width(160.0));
             }
             PreviewState::Playing(_) => {
-                if ui.button("Stop").clicked() {
+                let tip = "Playing: your changes are heard as you make them";
+                if crate::theme::hint(crate::theme::icon_text(ui, crate::icons::STOP, "Stop"), tip).on_hover_text(tip).clicked() {
                     action = Some(Action::Stop);
                 }
-                ui.weak("Playing. Your changes are heard as you make them.");
             }
         }
         if is_music {
-            ui.toggle_value(&mut st.metronome, "Metronome").on_hover_text("Preview clicks on every beat, higher on a bar's first (in the editor only: the game doesn't)");
-            if ui.toggle_value(&mut st.looping, "Loop selection").on_hover_text("Preview plays the notes selected (on the score or in the piano roll) over and over; with none selected, the bar the cursor is in").changed() {
+            use crate::theme::icon_toggle;
+            if icon_toggle(ui, st.metronome, crate::icons::METRONOME, "Metronome", "Metronome: Preview clicks on every beat, higher on a bar's first (in the editor only: the game doesn't)").clicked() {
+                st.metronome = !st.metronome;
+            }
+            if icon_toggle(ui, st.looping, crate::icons::REPEAT, "Loop selection", "Loop selection: Preview plays the notes selected (on the score or in the piano roll) over and over; with none selected, the bar the cursor is in").clicked() {
+                st.looping = !st.looping;
                 st.restart = true;
             }
-            let rec = ui
-                .toggle_value(&mut st.recording, "Record")
-                .on_hover_text("Preview plays, and what you play on a MIDI keyboard (or the keyboard as piano) is written on the piano's channel as you play it, snapped as the piano roll's Snap to says. Click again or Stop to end the take; Undo takes it all back");
-            if rec.changed() {
+            let rec = icon_toggle(ui, st.recording, crate::icons::RECORD, "Record", "Record: Preview plays, and what you play on a MIDI keyboard (or the keyboard as piano) is written on the piano's channel as you play it, snapped as the piano roll's Snap to says. Click again or Stop to end the take; Undo takes it all back");
+            if rec.clicked() {
+                st.recording = !st.recording;
                 if st.recording {
                     (st.rec_take, st.rec_live, st.rec_open, st.rec_row) = (st.rec_take + 1, false, None, None);
                     if preview == PreviewState::Off {
@@ -555,28 +558,22 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         if !is_music && st.view == View::Score {
             st.view = View::Roll;
         }
-        for (view, name, tip) in [
+        let views = [
             (View::Score, "Score", "The rows as a score: a stave a channel"),
             (View::Roll, "Piano roll", "The rows as notes: time across, pitch up and down"),
             (View::Tracker, "Tracker", "The rows as text: exact, a row at a time"),
-        ] {
-            if view == View::Score && !is_music {
-                continue;
-            }
-            if ui.selectable_label(st.view == view, name).on_hover_text(tip).clicked() {
-                st.view = view;
-            }
-        }
+        ];
+        crate::theme::segmented(ui, &mut st.view, &views[if is_music { 0 } else { 1 }..]);
         // Mute and solo, for Preview (not saved), in every view.
         if is_music {
             ui.separator();
             for (c, n) in CHANNEL_NAMES.iter().enumerate().take(music::channels(&v).len().min(3)) {
                 ui.label(*n);
-                let m = ui.add(egui::Button::selectable(st.mute[c], "M").small()).accessible_name(format!("Mute {n}")).on_hover_text("Mute: Preview leaves this channel silent");
+                let m = crate::theme::icon_toggle(ui, st.mute[c], crate::icons::MUTE, &format!("Mute {n}"), &format!("Mute {n}: Preview leaves this channel silent"));
                 if m.clicked() {
                     st.mute[c] = !st.mute[c];
                 }
-                let s = ui.add(egui::Button::selectable(st.solo[c], "S").small()).accessible_name(format!("Solo {n}")).on_hover_text("Solo: Preview plays only the channels soloed");
+                let s = crate::theme::icon_toggle(ui, st.solo[c], crate::icons::HEADPHONES, &format!("Solo {n}"), &format!("Solo {n}: Preview plays only the channels soloed"));
                 if s.clicked() {
                     st.solo[c] = !st.solo[c];
                 }
@@ -727,7 +724,9 @@ fn tracker(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, 
             }
         }
     });
-    ui.weak("A row: a note and an instrument (C4 lead), a note (C4), off, or - to hold. Down and Enter go to the next row; right-click a row number to preview from it, and more.");
+    // How to fill a row: in the status bar while the pointer is on the rows (a cell's own
+    // hint, drawn later, wins).
+    crate::theme::hint_at(ui, ui.available_rect_before_wrap(), "A row: a note and an instrument (C4 lead), a note (C4), off, or - to hold. Down and Enter go to the next row; right-click a row number to preview from it, and more.");
     let first = errors.iter().enumerate().find_map(|(ch, e)| e.iter().enumerate().find_map(|(r, x)| x.as_ref().map(|x| (ch, r, x))));
     if let Some((ch, r, e)) = first {
         ui.colored_label(ui.visuals().error_fg_color, format!("{}, row {r}: {e}", names[ch]));
@@ -1337,17 +1336,15 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             .on_hover_text("Where notes start and end when you add, move or lengthen them");
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Zoom");
-            if ui.small_button("-").accessible_name("Zoom out").on_hover_text("Narrower (Ctrl and the mouse wheel)").clicked() {
+            if crate::theme::icon_button(ui, crate::icons::ZOOM_OUT, "Zoom out").on_hover_text("Narrower (Ctrl and the mouse wheel)").clicked() {
                 st.roll_zoom = (st.roll_zoom / 1.5).max(ROLL_ZOOM.0);
             }
             ui.weak(format!("{:.0}%", st.roll_zoom * 100.0));
-            if ui.small_button("+").accessible_name("Zoom in").on_hover_text("Wider (Ctrl and the mouse wheel)").clicked() {
+            if crate::theme::icon_button(ui, crate::icons::ZOOM_IN, "Zoom in").on_hover_text("Wider (Ctrl and the mouse wheel)").clicked() {
                 st.roll_zoom = (st.roll_zoom * 1.5).min(ROLL_ZOOM.1);
             }
         });
     });
-    ui.weak("Click to add a note, click a note to select it (Shift for more), drag it to move it (the selection moves together), drag its end to make it longer, right-click it to delete it.");
     let meter = crate::score::Meter::of(v);
     let grid_rows = st.roll_snap.rows(&meter);
     let roll_w = ROLL_W * st.roll_zoom;
@@ -1364,6 +1361,7 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
         let grid = Rect::from_min_max(Pos2::new(area.left() + ROLL_GUTTER, area.top()), area.max);
         let resp = ui.interact(grid, egui::Id::unique(("roll-grid", id)), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Notes (the piano roll)"));
+        let resp = crate::theme::hint(resp, "Click to add a note, click a note to select it (Shift for more), drag it to move it (the selection moves together), drag its end to make it longer, right-click it to delete it.");
         st.roll_at = Some((grid.min, roll_w, ROLL_H));
         // Ctrl and the wheel zoom (from the next frame).
         let zd = ui.input(|i| i.zoom_delta());

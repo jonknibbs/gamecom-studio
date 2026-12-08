@@ -179,6 +179,13 @@ pub struct App {
     midi: crate::midi_in::MidiIn,
     /// Whether sound goes to the speakers (tests turn it off).
     speakers: bool,
+    /// Play's toolbar: the game's sound off, and lines between the screen's pixels.
+    pub play_muted: bool,
+    pub play_lcd: bool,
+    /// What Play built and runs, for Restart (Play from here's or a sprite's walk, too).
+    played: Option<Project>,
+    /// Play's sound is queued at the speakers (cleared once Play stops).
+    play_sounding: bool,
     screen: Option<egui::TextureHandle>,
     /// Where the game's screen was last drawn, and its scale (for tests).
     pub screen_rect: Option<(egui::Rect, f32)>,
@@ -267,6 +274,10 @@ impl App {
             audio: None,
             audition: Default::default(),
             speakers: true,
+            play_muted: false,
+            play_lcd: false,
+            played: None,
+            play_sounding: false,
             midi: Default::default(),
             screen: None,
             screen_rect: None,
@@ -878,6 +889,16 @@ impl App {
         };
         match Console::new(&self.bios(), &rom) {
             Ok(mut c) => {
+                c.hear();
+                self.played = Some(p.clone());
+                // The speakers, opened now (not each frame); without them the game plays silent.
+                if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+                    self.audio = Some(Output::new());
+                    if let Some(Err(e)) = &self.audio {
+                        self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None);
+                    }
+                }
+                self.quiet();
                 if let Some(Ok(b)) = &self.build {
                     c.watch = watch_list(&b.map, p);
                     c.playing = crate::play::playing(&b.map);
@@ -1032,8 +1053,35 @@ impl App {
         };
         let p = self.project().clone();
         let Some(c) = &mut self.console else { return };
+        let launched = c.launched();
+        let mut act = None;
+        egui::Panel::top("play-tools").show(ui, |ui| {
+            ui.horizontal(|ui| act = self::play_tools(ui, c, launched, &mut self.play_muted, &mut self.play_lcd));
+        });
+        match act {
+            Some(PlayAct::Restart) => {
+                if let Some(q) = self.played.clone() {
+                    self.play_project(&q);
+                }
+            }
+            Some(PlayAct::Screenshot) => self.save_screenshot(),
+            Some(PlayAct::Step) => c.step(buttons),
+            Some(PlayAct::Muted) => self.quiet(),
+            None => {}
+        }
+        // (Restart may have failed to build: then it's the old console, still running.)
+        let Some(c) = &mut self.console else { return };
         c.advance(dt, buttons);
-        egui::Panel::right("live-watch").resizable(true).default_size(220.0).show(ui, |ui| live_watch(ui, c, &p));
+        // The game's sound, to the speakers unless muted (taken either way, so none piles up).
+        let sound = c.sound();
+        if !sound.is_empty()
+            && !self.play_muted
+            && let Some(Ok(o)) = &self.audio
+        {
+            o.push(&sound);
+            self.play_sounding = true;
+        }
+        egui::Panel::right("live-watch").resizable(true).default_size(240.0).min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         let image = c.image();
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
@@ -1041,12 +1089,24 @@ impl App {
         }
         let launched = c.launched();
         let progress = c.progress();
+        let lcd = self.play_lcd;
         ui.vertical_centered(|ui| {
-            let scale = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0)).floor().clamp(1.0, 4.0);
+            // A whole number of the screen's own pixels to each of the game's, so every pixel
+            // is the same size at any UI size; `scale` is that in points.
+            use egui::emath::GuiRounding;
+            let ppp = ui.pixels_per_point();
+            let fits = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0) * ppp).floor();
+            let scale = fits.clamp(1.0, (4.0 * ppp).round()) / ppp;
+            let (space, resp) = ui.allocate_exact_size(egui::vec2(200.0 * scale, 160.0 * scale), egui::Sense::drag());
+            let rect = egui::Rect::from_min_size(space.min.round_to_pixels(ppp), space.size());
             let tex = self.screen.as_ref().unwrap();
-            let resp = ui.add(egui::Image::new((tex.id(), egui::vec2(200.0 * scale, 160.0 * scale))).sense(egui::Sense::drag()));
+            egui::Image::new((tex.id(), rect.size())).paint_at(ui, rect);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The console's screen (the mouse is the stylus)"));
-            self.screen_rect = Some((resp.rect, scale));
+            if lcd && scale * ppp >= 3.0 {
+                lcd_grid(ui.painter(), rect, scale, ppp);
+            }
+            let resp = egui::Response { rect, ..resp };
+            self.screen_rect = Some((rect, scale));
             // The mouse is the stylus.
             if let Some(c) = &mut self.console {
                 match resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on()) {
@@ -1066,6 +1126,106 @@ impl App {
             }
         });
         ui.ctx().request_repaint();
+    }
+
+    /// Clear Play's sound queued at the speakers.
+    fn quiet(&mut self) {
+        if let Some(Ok(o)) = &self.audio
+            && self.play_sounding
+        {
+            o.clear();
+        }
+        self.play_sounding = false;
+    }
+
+    /// Save the game's screen as a PNG, where the user says.
+    fn save_screenshot(&mut self) {
+        let Some(png) = self.console.as_ref().map(Console::screenshot) else { return };
+        let stem: String = self.project().cart_name().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let stem = Some(stem.trim_matches('-')).filter(|s| !s.is_empty()).unwrap_or("screenshot");
+        let name = format!("{stem}-{}.png", self.console.as_ref().map_or(0, |c| c.frames));
+        let Some(path) = self.ask(AskKind::SaveFile, "Save a screenshot", Some(name), Some(("PNG picture", &["png"]))) else { return };
+        match std::fs::write(&path, png) {
+            Ok(()) => {
+                let text = format!("Saved the screenshot: {}", path.display());
+                self.tell(crate::theme::Tone::Done, text, Some(feedback::Act::ShowInFolder(path)));
+            }
+            Err(e) => self.say_error(format!("Couldn't save the screenshot: {e}")),
+        }
+    }
+}
+
+/// What Play's toolbar was asked for, beyond what it changes itself.
+enum PlayAct {
+    Restart,
+    Step,
+    Screenshot,
+    /// Mute turned on: what's queued at the speakers goes.
+    Muted,
+}
+
+/// Play's toolbar: pause, a frame at a time, start again, a screenshot, the sound and the LCD
+/// grid.
+fn play_tools(ui: &mut Ui, c: &mut Console, launched: bool, muted: &mut bool, lcd: &mut bool) -> Option<PlayAct> {
+    use crate::theme::{icon_button, icon_toggle};
+    // The game's keys (Enter is its Pause) mustn't press a button clicked before: none keeps
+    // the keyboard.
+    let done = |r: egui::Response| {
+        if r.has_focus() {
+            r.surrender_focus();
+        }
+        r.clicked()
+    };
+    let mut act = None;
+    let paused = c.paused && launched;
+    ui.add_enabled_ui(launched, |ui| {
+        if done(icon_toggle(ui, paused, crate::icons::PAUSE, "Pause", "Pause: hold the game still, to look at it or step it a frame at a time")) {
+            c.paused = !paused;
+        }
+    });
+    ui.add_enabled_ui(paused, |ui| {
+        if done(icon_button(ui, crate::icons::STEP, "Step a frame").on_disabled_hover_text("Pause first")) {
+            act = Some(PlayAct::Step);
+        }
+    });
+    if done(icon_button(ui, crate::icons::RESTART, "Restart").on_hover_text("Restart: build the game again and start it from the beginning")) {
+        act = Some(PlayAct::Restart);
+    }
+    ui.separator();
+    ui.add_enabled_ui(launched, |ui| {
+        if done(icon_button(ui, crate::icons::CAMERA, "Save a screenshot")) {
+            act = Some(PlayAct::Screenshot);
+        }
+    });
+    if done(icon_toggle(ui, *muted, crate::icons::MUTE, "Mute", "Mute: the game plays without sound")) {
+        *muted = !*muted;
+        if *muted {
+            act = Some(PlayAct::Muted);
+        }
+    }
+    if done(icon_toggle(ui, *lcd, crate::icons::GRID, "LCD grid", "LCD grid: thin lines between the pixels, as on the console's screen (at 3x and over)")) {
+        *lcd = !*lcd;
+    }
+    if paused {
+        ui.separator();
+        ui.weak(format!("Paused at frame {}", c.frames));
+    }
+    act
+}
+
+/// Thin dark lines between the screen's pixels, as the console's LCD has: a screen pixel
+/// wide, at the left and top of each of the game's (`scale` points each, `ppp` pixels a
+/// point).
+fn lcd_grid(painter: &egui::Painter, rect: egui::Rect, scale: f32, ppp: f32) {
+    let colour = egui::Color32::from_black_alpha(40);
+    let line = 1.0 / ppp;
+    for x in 1..200 {
+        let at = rect.left() + x as f32 * scale;
+        painter.rect_filled(egui::Rect::from_x_y_ranges(at..=at + line, rect.y_range()), 0.0, colour);
+    }
+    for y in 1..160 {
+        let at = rect.top() + y as f32 * scale;
+        painter.rect_filled(egui::Rect::from_x_y_ranges(rect.x_range(), at..=at + line), 0.0, colour);
     }
 }
 
@@ -1098,6 +1258,9 @@ impl eframe::App for App {
         if !self.home {
             self.collect_build();
             self.build_when_idle(ui);
+        }
+        if self.console.is_none() && self.play_sounding {
+            self.quiet(); // Play stopped: not a moment more of its sound
         }
         self.run_preview(ui);
         self.run_audition(ui);

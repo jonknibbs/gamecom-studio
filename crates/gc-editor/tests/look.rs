@@ -184,7 +184,7 @@ fn widgets(choice: Choice, name: &str) {
                 theme::icon_text(ui, icons::STOP, "Stop");
                 ui.add_enabled(false, egui::Button::new("Disabled"));
             });
-            theme::segmented(ui, &mut seg, &[(0, "Select"), (1, "Walls"), (2, "Door"), (3, "Touch")]);
+            theme::segmented(ui, &mut seg, &[(0, "Select", ""), (1, "Walls", ""), (2, "Door", ""), (3, "Touch", "")]);
             theme::section(ui, "A section", true, |ui| {
                 theme::row(ui, "Name", |ui| ui.text_edit_singleline(&mut "Room".to_owned()));
                 theme::row(ui, "Speed", |ui| ui.add(egui::DragValue::new(&mut 3)));
@@ -373,4 +373,41 @@ fn drawing_at_150_percent_dark() {
 #[test]
 fn drawing_at_150_percent_light() {
     drawing_small(Choice::Light, "light");
+}
+
+/// Music in the piano roll, Variables, and Play paused (milestone 8).
+fn more_views(choice: Choice, name: &str) {
+    {
+        let mut h = app(choice);
+        h.get_by_label("New music").click();
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        h.get_by_label("Piano roll").click();
+        h.run_steps(4); // past the pause before a build
+        built(&mut h);
+        h.snapshot(format!("music-{name}"));
+        h.get_all_by_label("Variables").next().unwrap().click();
+        h.run_steps(4);
+        built(&mut h);
+        h.snapshot(format!("variables-{name}"));
+        h.get_by_label("Play").click();
+        for _ in 0..40 {
+            h.step();
+        }
+        h.get_by_label("Pause").click();
+        h.step();
+        h.step();
+        h.snapshot(format!("play-{name}"));
+    }
+}
+
+#[test]
+fn more_views_dark() {
+    more_views(Choice::Dark, "dark");
+}
+
+#[test]
+fn more_views_light() {
+    more_views(Choice::Light, "light");
 }

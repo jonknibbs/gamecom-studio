@@ -34,7 +34,7 @@ scene. Click **+ Level** again and pick **Garden** for Level 2.
 
 ![Two levels: the start room, then the garden](../images/levels-03-list.png)
 
-You can drag a level by its **::** handle, or use **Up** and **Down**, to change the order.
+You can drag a level by its handle (the six dots), or use **Up** and **Down**, to change the order.
 **After the last level** says where the game goes when the last one is over: the start (the
 title) unless you pick another scene.
 
