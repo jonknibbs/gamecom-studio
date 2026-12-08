@@ -57,7 +57,8 @@ fn click(h: &mut Harness<App>, label: &str) {
 /// Select a 16x16 square of the background at x, y, animate it, and draw its two frames:
 /// the first all `a`, the second all `b`.
 fn torch(h: &mut Harness<App>, x: i64, y: i64, a: u8, b: u8) -> String {
-    click(h, "Select");
+    h.get_all_by_label("Select").next().unwrap().click(); // the background's (an area's may show too)
+    h.run();
     drag(h, (x, y), (x + 15, y + 15));
     click(h, "Animate this area");
     let id = h.state().background_ui().unwrap().area.clone().expect("drawing the new area");

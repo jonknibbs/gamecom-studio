@@ -9,10 +9,7 @@ use super::*;
 /// how long it (or every frame picked) lasts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn timeline(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi, fr: &[Value]) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("FRAMES").small().weak());
-        ui.weak("Drag to move, Alt-drag to copy, Alt-Shift-drag to link; drag a right edge to make it last longer.");
-    });
+    crate::theme::group_label(ui, "Frames");
     let links = crate::sprites::links_of(fr);
     let mods = ui.input(|i| i.modifiers);
     let mut tiles = vec![];
@@ -31,11 +28,13 @@ pub(super) fn timeline(ui: &mut Ui, h: &mut History, p: &Project, images: &mut I
                 let label = format!("Frame {}", i + 1);
                 let picked = i == st.frame || st.selected.contains(&i);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, picked, &label));
+                let resp = crate::theme::hint(resp, "Click to pick; drag to move, Alt-drag to copy, Alt-Shift-drag to link");
                 // The right edge, on top: how long it lasts.
                 let edge = Rect::from_min_max(pos2(rect.max.x - 7.0, rect.min.y), rect.max);
                 let eresp = ui.interact(edge, egui::Id::unique(("frame-edge", &st.sprite, &st.anim, &st.set, i)), Sense::drag());
                 let elabel = format!("Frame {} length", i + 1);
                 eresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, &elabel));
+                let eresp = crate::theme::hint(eresp, "Drag the edge to make the frame last longer or shorter");
                 if eresp.hovered() || eresp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }

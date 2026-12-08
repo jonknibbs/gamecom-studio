@@ -157,6 +157,7 @@ crates/gc-editor
 | 34 | The design system (phase 14, milestone 2; `polish-plan.md` §5): `theme.rs` with a dark and a light palette (their text pairs AA-contrast, tested), Inter for text, Phosphor for icons in a family of its own, type sizes and spacing; button kinds (primary for Play and each dialog's action, danger for every Delete, quiet and icon buttons with accessible names); shared widgets (folding section, labelled property row, segmented control, empty state, message with its tone); drop-down lists tall enough not to scroll; the gear menu (Like the system, Dark, Light; 80-150%, which Ctrl+plus and minus follow), kept in the config. Chrome colours from the palette (the note, the budget bar, the timeline, the world's arrows). `tests/look.rs`: snapshots in `tests/snapshots` of the world, a scene, a sprite, Game settings and a dialog, and the widgets, in both themes | Done (2026-12-07) |
 | 35 | The shell (phase 14, milestone 3; `polish-plan.md` §3): a menu bar (File, Edit, View, Game, Help, each item with its key) and a slim toolbar (Save, Undo, Redo, Play or Stop, Export, BIOS); the gear's Theme and Size moved to View. A start screen instead of opening the last game: New game, Open, Recent (10, newest first, a lost folder marked "Not found" and removable, Clear the list) and links into the book. Close game (Ctrl+W) asks about unsaved work and goes back to it. The window's size, place and maximised state kept; the title "name • — Game.com Studio" (• with unsaved work); the program's icon (`assets/make_icon.py` draws it; `build.rs` puts it and the version into the exe with windres or rc, and gives About the commit in release builds); About with the version, the licences and the trademark sentence. `tests/shell.rs`; `tests/look.rs` snapshots of the start screen, the File menu and About | Done (2026-12-07) |
 | 36 | Feedback (phase 14, milestone 4; `polish-plan.md` §7): notices at the bottom right in place of the one-line note (`App::tell`, `say`, `say_done`, `say_error`); the status bar with the build's state, the problems' count, the hint for what's under the pointer (`theme::hint`) and the budget meters; the problems panel; the build on a thread of its own, waking the window when done; `theme::dialog_buttons` for every dialog and the import window (Windows' order, Enter and Escape, a name empty or taken said in the dialog: `theme::check_name`). `tests/feedback.rs`; the problems snapshots in `tests/look.rs` | Done (2026-12-07) |
+| 39 | The per-view passes, part 2 (phase 14, milestone 7; `polish-plan.md` §6): the pixel editor's tools as a column of icons at the left of the picture (`paint_ui::tool_palette`) with new letters: B pencil, E eraser, L line, U rectangle and again for the ellipse, G fill, I pick, M select, T stamp, P pattern fill, H origin and hitbox; the four shades under them, a right-click setting the second shade, X (or the swap button) swapping the two, dithering starting with it, Shift+M mirroring. One bar above the picture: the chosen tool's settings only (brush, pixel-perfect, filled, dither, the mirrors, the stamp), the selection's commands, a **Transform** menu (flips, shifts, rotations, outline, replace shade) that stays open until a click elsewhere, and the view (`view_bar`: zoom out, the zoom, zoom in, fit, the pixel grid, and **...** with LCD colours, the tile grid, screens and onion skin). A sprite's frames in a strip along the bottom, always in sight, the help for dragging them in the status bar; the Preview and Walking in a scene panels folding, under the picture when the view is narrow; the sprite's and background's inspectors about a third of the window. `tests/views.rs`; `tests/look.rs` snapshots of Draw, the Transform menu, a background and Draw at 150% | Done (2026-12-08) |
 | 38 | The per-view passes, part 1 (phase 14, milestone 6; `polish-plan.md` §6): the sidebar (`app/sidebar.rs`) as one tree, each kind with its icon, count and + on a folding header; the start scene flagged and the playing scene marked; a double-click renames where it is (Enter keeps, Escape doesn't); a right-click menu (Open, Rename, Show in Explorer, Delete with Undo, or why not); a filter box from 16 things. The scene's, an actor's, a trigger's and a touch region's inspectors in folding sections of rows; the scene's kits in one **Add to the scene** menu (an icon, a name and a line each, greyed with the reason when the scene has one). Events as cards: a handle to drag them within their list (`events::move_to`), a menu and right-click with the same items, Escape closing the form, + Event searched by name (Enter adds the first). The scene's toolbar as icons, with keys (V, W, D, T, P) and the tool's help in the status bar; New actor and New area; labels on a dark backing that may stand past the canvas; cursors (a crosshair to draw, a hand over what drags) and hover outlines; zoom out, the zoom, zoom in and fit, Ctrl and the wheel, Space and drag to pan; the view's buttons on a row of their own when narrow; the inspector about 40% of the window. `tests/views.rs`; `tests/look.rs` snapshots of the kits menu, an actor and a scene at 1280 by 720 and 150% | Done (2026-12-08) |
 | 37 | The keyboard (phase 14, milestone 5; `polish-plan.md` §8): one table of commands and keys (`keys.rs`) feeding the key handler, the menus (each item's shortcut and greyed state), **Go to anything** (Ctrl+K: commands, scenes, scripts, music, sounds, sprites, backgrounds, the theme and size, matched by word starts) and the **Keyboard shortcuts** sheet (Ctrl+/, with the drawing tools', the score's and Play's keys); Duplicate (Ctrl+D), Delete, Rename (F2: the selection's name field, else the open thing's, selected to type over), zoom (Ctrl+=, Ctrl+-, Ctrl+0) for the scene, the picture being drawn and the piano roll, Ctrl+Tab and Ctrl+Shift+Tab through the views opened lately, F1 for the book. Keys without Ctrl are a text field's while it is typed in. Tab and Shift+Tab move through a dialog (its first field takes the keyboard only when nothing has it), with a ring round the control the keyboard is on until the next click. The scene, the world's tiles, the console's screen, the import window's picture and levels and an area's frames have names for screen readers. File dialogs go through `App::asker` (tests answer them) | done |
 
@@ -365,17 +366,19 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   wait for, a flash or other shades), move, duplicate and delete. Renaming an animation
   updates actors that start in it and animations that go on to it.
 - **Draw** (a sprite's view, by the facing tabs; a background's view is always the editor):
-  the pixel editor. Pencil, Eraser, Line, Rectangle, Ellipse, Fill, Pick a shade, Select,
-  Stamp and Pattern fill (keys B, E, L, R, O, F, I, S, T, P), the four shades
-  (keys 1-4; shade 0 is see-through in sprites). **Brush**: size 1-3 (keys [ and ]; a 2-pixel
+  the pixel editor. Its tools in a column at the left: Pencil, Eraser, Line, Rectangle,
+  Ellipse, Fill, Pick a shade, Select, Stamp and Pattern fill (keys B, E, L, U and U again,
+  G, I, M, T, P), the four shades under them (keys 1-4; shade 0 is see-through in sprites;
+  a right-click sets the second shade, X swaps them). The bar above shows the chosen tool's
+  settings: **Brush**: size 1-3 (keys [ and ]; a 2-pixel
   brush reaches right and down), **Pixel-perfect** (a 1-pixel pencil or eraser stroke drops
   the corner of each L), **Filled** rectangles and ellipses, **Dither** with a second shade
   (key D: a checker lined up on the picture, for every tool but the eraser, fills too) and
-  **Mirror left-right** (key M) and **top-bottom**, about the middle of the frame or
-  background (the axes drawn in blue). **Rotate right** and **left** turn the selection a
+  **Mirror left-right** (Shift+M) and **top-bottom**, about the middle of the frame or
+  background (the axes drawn in blue). In the **Transform** menu, **Rotate right** and **left** turn the selection a
   quarter about its middle (or a square frame), **Outline** draws the chosen shade round
   anything not shade 0, and **Replace shade** ... **with the chosen one** works in the
-  selection, the frame, or a sprite's every frame. LCD colours (on at first; not saved)
+  selection, the frame, or a sprite's every frame. In the **...** menu, LCD colours (on at first; not saved)
   shows every picture in the editor in the LCD's greens or, unticked, in greys
   (`images::shade`, read by every texture made; textures follow it). Zoom (fits unless set), a pixel grid and a
   tile grid every so many pixels, and for a sprite the frames before and after as an onion
@@ -709,7 +712,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   while typing), the zoom buttons, Ctrl and the wheel (a notch a step, a pinch's small
   changes adding up to one), Space and drag moving the view and nothing in the scene; a
   dialog taking the keys from the view behind it; an event card's right-click menu; a drag
-  let go away from its list moving nothing; the filter box staying while it filters.
+  let go away from its list moving nothing; the filter box staying while it filters. The
+  drawing tools' letters (U twice for the ellipse, G, M, I, E, L, B), a shape's options and
+  not the pencil's, the second shade set by right-click and swapped by X and its button,
+  dither starting with it, Shift+M mirroring; the Transform menu staying open for three
+  shifts; the view's menu and zoom buttons; the frame strip in the same place however far
+  the view above it scrolls, and the preview folding.
 - `tests/feedback.rs`: the build under way off the UI thread, then Ready and the meters;
   the problems counted, their panel opened and closed, and Export with a problem (the panel
   opens, an error that stays until closed); done notices passing in time and with a change;
@@ -718,7 +726,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 - `tests/look.rs`: snapshots (egui_kittest's, in `tests/snapshots`) of the main views and
   of `theme.rs`'s widgets, the start screen, the File menu, About, the problems panel, Go to
   anything, the Keyboard shortcuts sheet, a scene's Add to the scene menu, an actor's
-  inspector and a scene at 1280 by 720 and 150% in the dark and light
+  inspector, a scene at 1280 by 720 and 150%, a sprite in Draw (also at 150%), the
+  Transform menu and a background in the dark and light
   themes (the start screen's Recent list from a config of the test's own, with no one's
   folders in it). A change that moves pixels fails
   until accepted with `UPDATE_SNAPSHOTS=1`; look at the new pictures before committing them.

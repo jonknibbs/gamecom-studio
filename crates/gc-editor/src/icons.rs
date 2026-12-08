@@ -111,3 +111,6 @@ pub const WALL: &str = "\u{E688}";
 pub const PERSON: &str = "\u{E3A8}";
 pub const FILM_STRIP: &str = "\u{E792}";
 pub const PLAY_CIRCLE: &str = "\u{E3D2}";
+pub const SWAP: &str = "\u{E83C}";
+pub const FLIP_VERTICAL: &str = "\u{ED6C}";
+pub const TRANSFORM: &str = "\u{E094}"; // arrows clockwise

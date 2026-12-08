@@ -65,7 +65,9 @@ player, choose it as the **Player's sprite** in Game settings.
   `walk_down`, `walk_up` and `walk_side` make one `walk` animation with three facings.
 
 The sprite's view shows its animations, the selected frame large, a preview playing at the
-game's speed, and the timeline, where each frame is as wide as it lasts. In the timeline:
+game's speed, and the timeline along the bottom, always in sight, where each frame is as wide
+as it lasts. The **Preview** and **Walking in a scene** panels fold away with the arrow by
+their names. In the timeline (the status bar says this too, with the pointer on a frame):
 
 - **Drag** a frame to move it.
 - **Alt-drag** a frame to copy it.
@@ -130,23 +132,29 @@ signal** (the moment a sword swing lands), and **+ Shades** changes the actor's 
 ## Drawing
 
 A background's view is the pixel editor, with the background's settings on the right.
-**Draw**, in a sprite's view, opens it for a sprite:
+**Draw**, in a sprite's view, opens it for a sprite. The tools are a column of icons at the
+left of the picture, with the four shades under them; the pointer on a tool shows its name
+and key. The keys are the letters other paint programs use:
 
 | Tool | Key |
 |---|---|
 | Pencil | B |
 | Eraser | E |
 | Line | L |
-| Rectangle | R |
-| Ellipse | O |
-| Fill | F |
+| Rectangle, and again for the ellipse | U |
+| Fill | G |
 | Pick a shade | I |
-| Select | S |
+| Select | M |
 | Stamp | T |
 | Pattern fill | P |
+| Origin and hitbox (sprites) | H |
 | The four shades, lightest to darkest | 1 to 4 |
+| Swap the shade and the second shade | X |
 
-The **Brush** row sets how the tools draw:
+Click a shade to draw with it. Right-click one to make it the **second shade**, marked with a
+thin ring: X swaps the two, and dithering starts with it.
+
+The bar above the picture holds the chosen tool's settings:
 
 - **1**, **2** or **3**: the brush's size in pixels (keys [ and ]).
 - **Pixel-perfect**: a thin pencil line drawn by hand has no doubled corners on its curves.
@@ -154,29 +162,35 @@ The **Brush** row sets how the tools draw:
 - **Dither** (key D) lays a checker of the chosen shade and the one picked beside **with**, which
   looks like a shade between them: four shades go further this way. It works for lines,
   shapes and fills too.
-- **Mirror left-right** (key M) and **Mirror top-bottom** draw a copy on the other side of
-  the middle, shown by a blue line: handy for faces and anything seen from the front.
+- **Mirror left-right** (Shift+M) and **Mirror top-bottom**, the two mirror buttons, draw a
+  copy on the other side of the middle, shown by a blue line: handy for faces and anything
+  seen from the front.
 
 With **Select**, drag out a rectangle, then drag inside it to move what it holds (Ctrl-drag
 copies it). **Copy** (Ctrl+C) keeps what it holds, and **Paste** (Ctrl+V) puts it in any
 frame, sprite or background: at the top-left, or at the top-left of the selection there,
-selected so you can drag it into place. Ctrl+X cuts. **Flip left-right**, **Flip top-bottom**, **Shift**, **Rotate right** and
-**Rotate left** work on the selection, or on the whole frame. **Outline** draws the chosen
-shade round whatever's drawn, and **Replace shade** changes one shade into the chosen one
-(for a sprite, in every frame if you tick it). When drawing a sprite, the frames before and after show faintly behind
+selected so you can drag it into place. Ctrl+X cuts. The **Transform** menu, in the same
+bar, works on the selection, or on the whole frame: **Flip left-right**, **Flip top-bottom**,
+**Shift a pixel** (the arrows), **Rotate right** and **Rotate left**; **Outline** draws the
+chosen shade round whatever's drawn, and **Replace shade** changes one shade into the chosen
+one (for a sprite, in every frame if you tick it). The menu stays open until you click
+elsewhere, so you can shift a few pixels in a row. With **Onion skin** on, the frames before and after show faintly behind
 it (red before, blue after).
 
-Zoom with the mouse wheel or a pinch, about the pointer; when the picture is bigger than
-the view the wheel scrolls it instead. Drag with the middle button, or hold Space and drag,
-to move it. **Fit** shows it all again. Pictures show in the greens of the console's
-screen; untick **LCD colours** to see them in plain greys, everywhere in the editor.
+The view's buttons are at the right of the bar: zoom out, the zoom, zoom in, and fit, which
+shows it all again; the grid button shows or hides the pixel grid. Ctrl and the mouse wheel,
+or a pinch, zoom about the pointer; when the picture is bigger than the view the wheel
+scrolls it. Drag with the middle button, or hold Space and drag, to move it. The **...**
+menu holds the rest: pictures show in the greens of the console's screen, and unticking
+**LCD colours** shows them in plain greys, everywhere in the editor; **Tile grid every**
+draws a grid of that many pixels; **Onion skin** shows a sprite's frames before and after.
 
 **Make a stamp** turns the selection into a stamp, kept with the project and shared by every
 picture. Pick one in the **Stamp** list: the **Stamp** tool draws it centred where you
 click, and **Pattern fill** fills an area with it, repeated. Type a new name in **Stamp name**
 to rename the stamp chosen.
 
-For backgrounds, **Screens** shows where each screen ends, and **Show the walls of** draws a
+For backgrounds, **Screens** (in the **...** menu) shows where each screen ends, and **Show the walls of** draws a
 scene's walls over the picture in red. **Walls from the picture** makes that scene's walls
 from the picture: every 8 by 8 cell that's at least half the chosen shade becomes a wall.
 

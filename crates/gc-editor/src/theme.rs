@@ -463,6 +463,15 @@ pub fn section<R>(ui: &mut Ui, title: &str, open: bool, add: impl FnOnce(&mut Ui
         .body_returned
 }
 
+/// A folding section whose state is kept under `id`, wherever in the layout it's drawn.
+pub fn section_with_id<R>(ui: &mut Ui, id: egui::Id, title: &str, open: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    egui::CollapsingHeader::new(RichText::new(title).family(FontFamily::Name(SEMIBOLD.into())))
+        .id_salt(id)
+        .default_open(open)
+        .show(ui, add)
+        .body_returned
+}
+
 /// A small heading over a group, such as the sidebar's kinds: weak, small capitals.
 pub fn group_label(ui: &mut Ui, text: &str) -> Response {
     ui.label(RichText::new(text.to_uppercase()).size(size::SMALL).color(palette(ui).weak))

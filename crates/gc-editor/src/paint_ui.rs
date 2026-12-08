@@ -20,6 +20,8 @@ pub struct PaintUi {
     pub on: bool,
     pub tool: Tool,
     pub pen: u8,
+    /// The second shade: X swaps it with the chosen one; dithering starts with it.
+    pub alt: u8,
     /// Screen pixels per picture pixel (0: as large as fits).
     pub zoom: f32,
     /// Where the picture's top-left is from the view's top-left, in screen pixels, when it
@@ -125,6 +127,7 @@ impl Default for PaintUi {
             on: false,
             tool: Tool::Pencil,
             pen: 3,
+            alt: 0,
             zoom: 0.0,
             pan: Vec2::ZERO,
             grid: true,
@@ -271,19 +274,24 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         });
     }
 
-    // Keys, unless a text field is being typed in.
+    // Keys, unless a text field, a menu or a dialog has them.
     let mut clip_act = None;
-    if !ui.ctx().egui_wants_keyboard_input() {
+    if crate::theme::keys_free(ui.ctx()) {
         ui.input(|i| {
             for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4].into_iter().enumerate() {
                 if i.key_pressed(key) {
                     ps.pen = k as u8;
                 }
             }
-            for (t, _, key) in TOOLS {
-                if i.key_pressed(key) && i.modifiers.is_none() && (t != Tool::Origin || ps.origin.is_some()) {
-                    ps.tool = t;
-                }
+            // A press, not a held key's repeats (U and X go back and forth).
+            let fresh = |key: egui::Key| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, .. } if *k == key));
+            // A letter picks its tool; one with two (U) goes to the other the second time.
+            let hits: Vec<Tool> = TOOLS.iter().filter(|(t, _, key, _)| fresh(*key) && i.modifiers.is_none() && (*t != Tool::Origin || ps.origin.is_some())).map(|t| t.0).collect();
+            if let Some(&first) = hits.first() {
+                ps.tool = match hits.iter().position(|t| *t == ps.tool) {
+                    Some(k) => hits[(k + 1) % hits.len()],
+                    None => first,
+                };
             }
             if i.key_pressed(egui::Key::Escape) {
                 ps.sel = None;
@@ -296,12 +304,15 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                     _ => {}
                 }
             }
+            if i.modifiers.shift_only() && fresh(crate::keys::paint::MIRROR) {
+                ps.mirror.0 = !ps.mirror.0;
+            }
             if i.modifiers.is_none() {
-                if i.key_pressed(crate::keys::paint::DITHER) {
-                    ps.dither = if ps.dither.is_some() { None } else { Some(if ps.pen == 0 { 3 } else { 0 }) };
+                if fresh(crate::keys::paint::DITHER) {
+                    ps.dither = if ps.dither.is_some() { None } else { Some(second_shade(ps)) };
                 }
-                if i.key_pressed(crate::keys::paint::MIRROR) {
-                    ps.mirror.0 = !ps.mirror.0;
+                if fresh(crate::keys::paint::SWAP) {
+                    std::mem::swap(&mut ps.pen, &mut ps.alt);
                 }
                 if i.key_pressed(egui::Key::OpenBracket) {
                     ps.size = (ps.size - 1).max(1);
@@ -313,118 +324,136 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         });
     }
 
-    ui.horizontal_wrapped(|ui| {
-        for (t, name, key) in TOOLS {
-            if t == Tool::Origin && ps.origin.is_none() {
-                continue;
-            }
-            if ui.selectable_label(ps.tool == t, name).on_hover_text(format!("Key {}", key.name())).clicked() {
-                ps.tool = t;
-            }
-        }
-        ui.separator();
-        for (k, colour) in (0..4u8).map(crate::images::shade).enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-            let name = format!("Shade {}", k);
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.pen == k as u8, &name));
-            ui.painter().rect_filled(r, 3.0, colour);
-            if ps.pen == k as u8 {
-                ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, Color32::from_rgb(240, 120, 40)), StrokeKind::Outside);
-            }
-            if resp.on_hover_text(format!("{} (key {})", crate::script_ui::PENS[k], k + 1)).clicked() {
-                ps.pen = k as u8;
-            }
-        }
-        if kind == Kind::Sprite {
-            ui.weak("shade 0 is see-through");
-        }
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Brush");
-        for n in 1..=3 {
-            let r = ui.selectable_label(ps.size == n, format!("{n}")).on_hover_text("The brush's size in pixels (keys [ and ])");
-            let name = format!("Brush size {n}");
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.size == n, &name));
-            if r.clicked() {
-                ps.size = n;
-            }
-        }
-        ui.checkbox(&mut ps.perfect, "Pixel-perfect").on_hover_text("The pencil and eraser leave no doubled corners on curves (a 1-pixel brush)");
-        if matches!(ps.tool, Tool::Rect | Tool::Ellipse) {
-            ui.checkbox(&mut ps.filled, "Filled");
-        }
-        let mut on = ps.dither.is_some();
-        if ui.checkbox(&mut on, "Dither").on_hover_text("Lay a checker of the chosen shade and another: more tones from four shades (key D)").changed() {
-            ps.dither = on.then_some(if ps.pen == 0 { 3 } else { 0 });
-        }
-        if let Some(d) = &mut ps.dither {
-            let l = ui.label("with").id;
-            let mut k = *d as usize;
-            ComboBox::from_id_salt(("dither", &id))
-                .selected_text(crate::script_ui::PENS[k])
-                .show_index(ui, &mut k, 4, |i| crate::script_ui::PENS[i])
-                .labelled_by(l);
-            *d = k as u8;
-        }
-        ui.checkbox(&mut ps.mirror.0, "Mirror left-right").on_hover_text("Draw on both sides of the middle (key M)");
-        ui.checkbox(&mut ps.mirror.1, "Mirror top-bottom").on_hover_text("Draw above and below the middle");
-    });
+    // The chosen tool's options, then what acts on the selection, then the view, in one bar.
     let mut changed: Option<Pens> = None;
     let mut rotated: Option<Pens> = None;
     ui.horizontal_wrapped(|ui| {
+        let tool_name = TOOLS.iter().find(|t| t.0 == ps.tool).map_or("", |t| t.1);
+        ui.label(egui::RichText::new(tool_name).strong());
+        ui.add_space(4.0);
+        let lines = matches!(ps.tool, Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse);
+        if lines {
+            ui.label(egui::RichText::new("Brush").color(crate::theme::palette(ui).weak));
+            for n in 1..=3 {
+                let r = ui.selectable_label(ps.size == n, format!("{n}")).on_hover_text("The brush's size in pixels (keys [ and ])");
+                let name = format!("Brush size {n}");
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.size == n, &name));
+                if r.clicked() {
+                    ps.size = n;
+                }
+            }
+        }
+        if matches!(ps.tool, Tool::Pencil | Tool::Eraser) {
+            ui.checkbox(&mut ps.perfect, "Pixel-perfect").on_hover_text("The pencil and eraser leave no doubled corners on curves (a 1-pixel brush)");
+        }
+        if matches!(ps.tool, Tool::Rect | Tool::Ellipse) {
+            ui.checkbox(&mut ps.filled, "Filled");
+        }
+        if matches!(ps.tool, Tool::Pencil | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Fill) {
+            let mut on = ps.dither.is_some();
+            if ui.checkbox(&mut on, "Dither").on_hover_text("Lay a checker of the chosen shade and another: more tones from four shades (key D)").changed() {
+                ps.dither = on.then_some(second_shade(ps));
+            }
+            if let Some(d) = &mut ps.dither {
+                let l = ui.label("with").id;
+                let mut k = *d as usize;
+                ComboBox::from_id_salt(("dither", &id))
+                    .selected_text(crate::script_ui::PENS[k])
+                    .show_index(ui, &mut k, 4, |i| crate::script_ui::PENS[i])
+                    .labelled_by(l);
+                *d = k as u8;
+            }
+        }
+        if lines || ps.tool == Tool::Fill {
+            for (on, glyph, name) in [(&mut ps.mirror.0, crate::icons::FLIP, "Mirror left-right (Shift+M)"), (&mut ps.mirror.1, crate::icons::FLIP_VERTICAL, "Mirror top-bottom")] {
+                let r = ui.add(egui::Button::selectable(*on, crate::theme::icon(glyph).size(crate::theme::size::ICON)));
+                let label = name.trim_end_matches(" (Shift+M)");
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, label));
+                let tip = format!("{name}: draw on both sides of the middle");
+                if crate::theme::hint(r, &tip).on_hover_text(&tip).clicked() {
+                    *on = !*on;
+                }
+            }
+        }
+        if matches!(ps.tool, Tool::Stamp | Tool::Pattern) || !stamps.is_empty() && ps.stamp.is_some() {
+            stamp_options(ui, h, images, ps, &p, &id, &stamps, stamp.as_ref());
+        }
+        ui.separator();
+        // What acts on the selection (or everything): the transforms in a menu.
         let what = if ps.sel.is_some() { "the selection" } else { "everything" };
         let mut act = |f: &dyn Fn(&mut Pens)| {
             let mut n = pens.clone();
             f(&mut n);
             changed = Some(n);
         };
-        if ui.button("Flip left-right").on_hover_text(format!("Mirror {what}")).clicked() {
-            act(&|n| paint::mirror(n, target, true));
-        }
-        if ui.button("Flip top-bottom").on_hover_text(format!("Mirror {what}")).clicked() {
-            act(&|n| paint::mirror(n, target, false));
-        }
-        ui.label("Shift");
-        for (name, dx, dy) in [("Shift left", -1, 0), ("Shift right", 1, 0), ("Shift up", 0, -1), ("Shift down", 0, 1)] {
-            let short = name.trim_start_matches("Shift ");
-            let r = ui.button(short).on_hover_text(format!("Move {what} a pixel; what goes off one side comes in at the other"));
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-            if r.clicked() {
-                act(&|n| paint::shift(n, target, dx, dy));
+        let stay = egui::containers::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let m = egui::containers::menu::MenuButton::new((crate::theme::icon(crate::icons::TRANSFORM), "Transform")).config(stay).ui(ui, |ui| {
+            ui.weak(format!("On {what}"));
+            if ui.button("Flip left-right").clicked() {
+                act(&|n| paint::mirror(n, target, true));
             }
-        }
-        let square = target.2 == target.3;
-        for (name, cw) in [("Rotate right", true), ("Rotate left", false)] {
-            let r = ui.add_enabled(ps.sel.is_some() || square, egui::Button::new(name)).on_hover_text(format!("A quarter turn of {what}")).on_disabled_hover_text("Select part of the picture to turn it");
-            if r.clicked() {
-                let mut n = pens.clone();
-                let s = paint::rotate(&mut n, area, target, cw);
-                if ps.sel.is_some() {
-                    ps.sel = (s.2 > 0 && s.3 > 0).then_some(s);
+            if ui.button("Flip top-bottom").clicked() {
+                act(&|n| paint::mirror(n, target, false));
+            }
+            ui.horizontal(|ui| {
+                ui.label("Shift a pixel");
+                for (name, dx, dy, arrow) in [("Shift left", -1, 0, "←"), ("Shift right", 1, 0, "→"), ("Shift up", 0, -1, "↑"), ("Shift down", 0, 1, "↓")] {
+                    let r = ui.button(arrow).on_hover_text(format!("{name}: what goes off one side comes in at the other"));
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                    if r.clicked() {
+                        act(&|n| paint::shift(n, target, dx, dy));
+                    }
                 }
-                rotated = Some(n);
+            });
+            let square = target.2 == target.3;
+            for (name, cw) in [("Rotate right", true), ("Rotate left", false)] {
+                let r = ui.add_enabled(ps.sel.is_some() || square, egui::Button::new(name)).on_hover_text(format!("A quarter turn of {what}")).on_disabled_hover_text("Select part of the picture to turn it");
+                if r.clicked() {
+                    let mut n = pens.clone();
+                    let s = paint::rotate(&mut n, area, target, cw);
+                    if ps.sel.is_some() {
+                        ps.sel = (s.2 > 0 && s.3 > 0).then_some(s);
+                    }
+                    rotated = Some(n);
+                }
             }
-        }
-        if ui.button("Outline").on_hover_text(format!("The chosen shade round what's drawn in {what} (anything not shade 0)")).clicked() {
-            act(&|n| paint::outline(n, area, target, ps.pen));
-        }
-        let l = ui.label("Replace shade").id;
-        let mut k = ps.replace_from as usize;
-        ComboBox::from_id_salt(("replace", &id)).selected_text(crate::script_ui::PENS[k]).show_index(ui, &mut k, 4, |i| crate::script_ui::PENS[i]).labelled_by(l);
-        ps.replace_from = k as u8;
-        let whole = (0, 0, pens.w as i64, pens.h as i64);
-        let every = kind == Kind::Sprite && ps.every_frame && ps.sel.is_none();
-        if ui.button("with the chosen one").on_hover_text(format!("In {}", if every { "every frame" } else { what })).clicked() {
-            let (from, to) = (ps.replace_from, ps.pen);
-            if every {
-                act(&|n| paint::replace(n, whole, whole, from, to));
-            } else {
-                act(&|n| paint::replace(n, area, target, from, to));
+            if ui.button("Outline").on_hover_text(format!("The chosen shade round what's drawn in {what} (anything not shade 0)")).clicked() {
+                act(&|n| paint::outline(n, area, target, ps.pen));
             }
-        }
-        if kind == Kind::Sprite && ps.sel.is_none() {
-            ui.checkbox(&mut ps.every_frame, "in every frame");
-        }
+            ui.separator();
+            // Buttons, not a drop-down: its list would lie outside the menu, which closes then.
+            ui.horizontal(|ui| {
+                ui.label("Replace shade");
+                for (k, colour) in (0..4u8).map(crate::images::shade).enumerate() {
+                    let (r, resp) = ui.allocate_exact_size(vec2(20.0, 18.0), Sense::click());
+                    let name = format!("Replace shade {k}");
+                    let on = ps.replace_from == k as u8;
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
+                    ui.painter().rect_filled(r, 3.0, colour);
+                    if on {
+                        ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, crate::theme::palette(ui).accent), StrokeKind::Outside);
+                    }
+                    if resp.on_hover_text(crate::script_ui::PENS[k]).clicked() {
+                        ps.replace_from = k as u8;
+                    }
+                }
+            });
+            let whole = (0, 0, pens.w as i64, pens.h as i64);
+            let every = kind == Kind::Sprite && ps.every_frame && ps.sel.is_none();
+            if ui.button("with the chosen one").on_hover_text(format!("In {}", if every { "every frame" } else { what })).clicked() {
+                let (from, to) = (ps.replace_from, ps.pen);
+                if every {
+                    act(&|n| paint::replace(n, whole, whole, from, to));
+                } else {
+                    act(&|n| paint::replace(n, area, target, from, to));
+                }
+            }
+            if kind == Kind::Sprite && ps.sel.is_none() {
+                ui.checkbox(&mut ps.every_frame, "in every frame");
+            }
+        });
+        m.0.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Transform"));
+        crate::theme::hint(m.0, "Flip, shift, turn, outline and replace shades: of the selection, or everything");
         if let Some(s) = ps.sel {
             if ui.button("Clear").on_hover_text("Shade 0 in the selection").clicked() {
                 act(&|n| paint::clear(n, area, target, 0));
@@ -441,13 +470,20 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             if ui.button("Copy").on_hover_text("Ctrl+C; paste it into any frame, sprite or background with Ctrl+V").clicked() {
                 clip_act = Some(ClipAct::Copy);
             }
-            if ui.button("Deselect").clicked() {
+            if ui.button("Deselect").on_hover_text("Esc").clicked() {
                 ps.sel = None;
             }
         }
         if ui.ctx().data(|d| d.get_temp::<Pens>(egui::Id::unique(CLIP_ID)).is_some()) && ui.button("Paste").on_hover_text("Ctrl+V: what was copied, at the top-left (or the selection's), selected to drag into place").clicked() {
             clip_act = Some(ClipAct::Paste);
         }
+        // The view, at the right (on a row of its own when there's no room).
+        if ui.available_size_before_wrap().x < VIEW_BAR {
+            ui.end_row();
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            view_bar(ui, ps, kind, area, !onions.is_empty());
+        });
     });
     if let Some(n) = changed.or(rotated)
         && !locked
@@ -484,93 +520,198 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         }
         _ => {}
     }
-    if !stamps.is_empty() || matches!(ps.tool, Tool::Stamp | Tool::Pattern) {
-        ui.horizontal_wrapped(|ui| {
-            let l = ui.label("Stamp").id;
-            let shown = ps.stamp.as_ref().and_then(|s| stamps.iter().find(|t| &t.path == s)).map_or("None chosen".to_owned(), |t| t.name.clone());
-            ComboBox::from_id_salt(("stamp", &id))
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for t in &stamps {
-                        if ui.selectable_label(ps.stamp.as_deref() == Some(t.path.as_str()), format!("{} ({}x{})", t.name, t.pens.w, t.pens.h)).clicked() {
-                            ps.stamp = Some(t.path.clone());
-                        }
-                    }
-                })
-                .response
-                .labelled_by(l);
-            if let Some(st) = &stamp {
-                let t = images.texture(ui.ctx(), &format!("stamp:{}", ps.stamp.as_deref().unwrap_or("")), crate::images::hash_pens(st), || pens_image(st, (0, 0, st.w as i64, st.h as i64), false));
-                let z = (24.0 / st.w.max(st.h) as f32).clamp(1.0, 4.0);
-                ui.image((t.id(), vec2(st.w as f32 * z, st.h as f32 * z)));
-            }
-            // Its name, renamed when typed (as the field is left or Enter pressed).
-            if let Some(path) = ps.stamp.clone() {
-                let shown = stamps.iter().find(|t| t.path == path).map_or(String::new(), |t| t.name.clone());
-                if ps.stamp_name.as_ref().is_none_or(|(p, _)| p != &path) {
-                    ps.stamp_name = Some((path.clone(), shown.clone()));
-                }
-                let l = ui.label("Stamp name").id;
-                let text = &mut ps.stamp_name.as_mut().unwrap().1;
-                let r = ui.add(egui::TextEdit::singleline(text).desired_width(110.0)).labelled_by(l);
-                if r.lost_focus() && *text != shown {
-                    match assets::rename_stamp(&p, &path, text) {
-                        Ok((np, new)) => {
-                            h.apply(np, None);
-                            ps.stamp = Some(new);
-                            ps.problem = None;
-                        }
-                        Err(e) => {
-                            ps.problem = Some(e);
-                            ps.stamp_name = None;
-                        }
-                    }
-                }
-            }
-            if let Some(path) = ps.stamp.clone()
-                && crate::theme::danger(ui, "Delete stamp").clicked()
-            {
-                h.apply(p.with_file(&path, None), None);
-                ps.stamp = None;
-            }
-            if stamps.is_empty() {
-                ui.weak("Select part of the picture, then Make a stamp.");
-            }
-        });
+    if let Some(m) = &ps.problem {
+        crate::theme::message(ui, crate::theme::Tone::Error, m.clone());
     }
+
+    // The tools and shades at the left, the picture beside them.
+    ui.horizontal_top(|ui| {
+        tool_palette(ui, ps);
+        ui.add_space(4.0);
+        ui.vertical(|ui| canvas(ui, h, images, ps, kind, &id, &pens, area, onions, locked, stamp.as_ref()));
+    });
+}
+
+/// The room the view's buttons take (`view_bar`), with some to spare.
+const VIEW_BAR: f32 = 260.0;
+
+/// The zoom as the bar shows it: whole numbers plainly, others to a place or two.
+fn zoom_text(z: f32) -> String {
+    if z >= 1.0 && (z - z.round()).abs() < 0.05 {
+        format!("{:.0}x", z.round())
+    } else if z >= 1.0 {
+        format!("{z:.1}x")
+    } else {
+        format!("{z:.2}x")
+    }
+}
+
+/// The second shade, for dithering: the one kept for X, unless it's the chosen one.
+fn second_shade(ps: &PaintUi) -> u8 {
+    if ps.alt != ps.pen {
+        ps.alt
+    } else if ps.pen == 0 {
+        3
+    } else {
+        0
+    }
+}
+
+/// The tools, as icons in a column with their keys, and the four shades under them (a click
+/// chooses a shade, a right-click makes it the second shade; X swaps the two).
+fn tool_palette(ui: &mut Ui, ps: &mut PaintUi) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for (t, name, key, glyph) in TOOLS {
+            if t == Tool::Origin && ps.origin.is_none() {
+                continue;
+            }
+            let r = ui.add(egui::Button::selectable(ps.tool == t, crate::theme::icon(glyph).size(crate::theme::size::ICON)).min_size(vec2(30.0, 28.0)));
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.tool == t, name));
+            let tip = format!("{name} ({})", key.name());
+            if crate::theme::hint(r, &tip).on_hover_text(&tip).clicked() {
+                ps.tool = t;
+            }
+        }
+        ui.add_space(6.0);
+        let accent = crate::theme::palette(ui).accent;
+        let weak = crate::theme::palette(ui).weak;
+        for (k, colour) in (0..4u8).map(crate::images::shade).enumerate() {
+            let (r, resp) = ui.allocate_exact_size(vec2(30.0, 22.0), Sense::click());
+            let name = format!("Shade {k}");
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.pen == k as u8, &name));
+            let r = r.shrink2(vec2(3.0, 0.0));
+            ui.painter().rect_filled(r, 3.0, colour);
+            if ps.pen == k as u8 {
+                ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, accent), StrokeKind::Outside);
+            } else if ps.alt == k as u8 {
+                ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, weak), StrokeKind::Outside);
+            }
+            let tip = format!("{} (key {}; right-click: the second shade)", crate::script_ui::PENS[k], k + 1);
+            let resp = crate::theme::hint(resp, &tip).on_hover_text(&tip);
+            if resp.clicked() {
+                ps.pen = k as u8;
+            }
+            if resp.secondary_clicked() {
+                ps.alt = k as u8;
+            }
+        }
+        let r = ui.add(egui::Button::new(crate::theme::icon(crate::icons::SWAP).size(crate::theme::size::ICON)).frame_when_inactive(false).min_size(vec2(30.0, 24.0)));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Swap the shades"));
+        if crate::theme::hint(r, "Swap the chosen shade and the second shade (X)").on_hover_text("Swap the chosen shade and the second shade (X)").clicked() {
+            std::mem::swap(&mut ps.pen, &mut ps.alt);
+        }
+    });
+}
+
+/// The zoom (out, the zoom shown, in, fit), the pixel grid, and the rest of the view in a
+/// menu. Laid out right to left.
+fn view_bar(ui: &mut Ui, ps: &mut PaintUi, kind: Kind, area: Area, onions: bool) {
+    let stay = egui::containers::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let m = egui::containers::menu::MenuButton::new(crate::theme::icon(crate::icons::DOTS).size(crate::theme::size::ICON)).config(stay).ui(ui, |ui| {
+        let mut lcd = !crate::images::greys();
+        if ui.checkbox(&mut lcd, "LCD colours").on_hover_text("Show the shades in the green of the console's screen, or untick for greys (every picture in the editor)").changed() {
+            crate::images::set_greys(!lcd);
+        }
+        ui.horizontal(|ui| {
+            let l = ui.label("Tile grid every").id;
+            ui.add(DragValue::new(&mut ps.tiles).range(0..=64).suffix(" px")).labelled_by(l);
+        });
+        if kind == Kind::Background && (area.2 > 200 || area.3 > 160) {
+            ui.checkbox(&mut ps.screens, "Screens").on_hover_text("Lines where one screen (200x160) ends and the next starts");
+        }
+        if onions {
+            ui.checkbox(&mut ps.onion, "Onion skin (the frames before and after)");
+        }
+    });
+    m.0.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "View options"));
+    crate::theme::hint(m.0, "View options: LCD colours, the tile grid, onion skin");
+    let r = ui.add(egui::Button::selectable(ps.grid, crate::theme::icon(crate::icons::GRID).size(crate::theme::size::ICON)));
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, ps.grid, "Pixel grid"));
+    if crate::theme::hint(r, "Pixel grid (zoomed in far enough)").on_hover_text("Pixel grid").clicked() {
+        ps.grid = !ps.grid;
+    }
+    ui.add_space(6.0);
+    if crate::theme::icon_button(ui, crate::icons::FIT, "Fit to the window (Ctrl+0)").clicked() {
+        ps.zoom_step(0);
+    }
+    if crate::theme::icon_button(ui, crate::icons::ZOOM_IN, "Zoom in (Ctrl+=, or Ctrl and the wheel)").clicked() {
+        ps.zoom_step(1);
+    }
+    let z = if ps.zoom > 0.0 { Some(ps.zoom) } else { ps.canvas.map(|c| c.1) };
+    let shown = z.map_or("Fit".to_owned(), zoom_text);
+    let r = ui.add_sized(vec2(38.0, ui.spacing().interact_size.y), egui::Label::new(egui::RichText::new(shown.clone()).color(crate::theme::palette(ui).weak)));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Zoom {shown}")));
+    if crate::theme::icon_button(ui, crate::icons::ZOOM_OUT, "Zoom out (Ctrl+-)").clicked() {
+        ps.zoom_step(-1);
+    }
+}
+
+/// The stamp chosen, its picture and name (renamed as typed), and Delete stamp.
+#[allow(clippy::too_many_arguments)]
+fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project, id: &str, stamps: &[assets::Stamp], stamp: Option<&Pens>) {
+    let l = ui.label("Stamp").id;
+    let shown = ps.stamp.as_ref().and_then(|s| stamps.iter().find(|t| &t.path == s)).map_or("None chosen".to_owned(), |t| t.name.clone());
+    ComboBox::from_id_salt(("stamp", &id))
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for t in stamps {
+                if ui.selectable_label(ps.stamp.as_deref() == Some(t.path.as_str()), format!("{} ({}x{})", t.name, t.pens.w, t.pens.h)).clicked() {
+                    ps.stamp = Some(t.path.clone());
+                }
+            }
+        })
+        .response
+        .labelled_by(l);
+    if let Some(st) = stamp {
+        let t = images.texture(ui.ctx(), &format!("stamp:{}", ps.stamp.as_deref().unwrap_or("")), crate::images::hash_pens(st), || pens_image(st, (0, 0, st.w as i64, st.h as i64), false));
+        let z = (24.0 / st.w.max(st.h) as f32).clamp(1.0, 4.0);
+        ui.image((t.id(), vec2(st.w as f32 * z, st.h as f32 * z)));
+    }
+    // Its name, renamed when typed (as the field is left or Enter pressed).
+    if let Some(path) = ps.stamp.clone() {
+        let shown = stamps.iter().find(|t| t.path == path).map_or(String::new(), |t| t.name.clone());
+        if ps.stamp_name.as_ref().is_none_or(|(p, _)| p != &path) {
+            ps.stamp_name = Some((path.clone(), shown.clone()));
+        }
+        let l = ui.label("Stamp name").id;
+        let text = &mut ps.stamp_name.as_mut().unwrap().1;
+        let r = ui.add(egui::TextEdit::singleline(text).desired_width(110.0)).labelled_by(l);
+        if r.lost_focus() && *text != shown {
+            match assets::rename_stamp(p, &path, text) {
+                Ok((np, new)) => {
+                    h.apply(np, None);
+                    ps.stamp = Some(new);
+                    ps.problem = None;
+                }
+                Err(e) => {
+                    ps.problem = Some(e);
+                    ps.stamp_name = None;
+                }
+            }
+        }
+    }
+    if let Some(path) = ps.stamp.clone()
+        && crate::theme::danger(ui, "Delete stamp").clicked()
+    {
+        h.apply(p.with_file(&path, None), None);
+        ps.stamp = None;
+    }
+    if stamps.is_empty() {
+        ui.weak("Select part of the picture, then Make a stamp.");
+    }
+}
+
+/// The view, and the picture in it: zoomed, panned, drawn on.
+#[allow(clippy::too_many_arguments)]
+fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, kind: Kind, id: &str, pens: &Pens, area: Area, onions: &[Onion], locked: bool, stamp: Option<&Pens>) {
+    let id = id.to_owned();
+    let pens = pens.clone();
     let fit = |ui: &Ui, ps: &PaintUi| {
         let max_h = if ps.max_h > 0.0 { ps.max_h } else { 420.0 };
         let f = ((ui.available_width() - 24.0) / area.2.max(1) as f32).min(max_h / area.3.max(1) as f32);
         if f >= 1.0 { f.floor().min(24.0) } else { f.max(0.1) }
     };
-    ui.horizontal_wrapped(|ui| {
-        let mut z = if ps.zoom > 0.0 { ps.zoom } else { fit(ui, ps) };
-        let l = ui.label("Zoom").id;
-        if ui.add(DragValue::new(&mut z).range(0.25..=32.0).speed(0.1).max_decimals(2)).labelled_by(l).changed() {
-            ps.zoom = if z >= 1.0 { z.round() } else { z };
-        }
-        if ps.zoom > 0.0 && ui.button("Fit").clicked() {
-            ps.zoom = 0.0;
-            ps.pan = Vec2::ZERO;
-        }
-        ui.checkbox(&mut ps.grid, "Pixel grid");
-        let mut lcd = !crate::images::greys();
-        if ui.checkbox(&mut lcd, "LCD colours").on_hover_text("Show the shades in the green of the console's screen, or untick for greys (every picture in the editor)").changed() {
-            crate::images::set_greys(!lcd);
-        }
-        let l = ui.label("Tile grid every").id;
-        ui.add(DragValue::new(&mut ps.tiles).range(0..=64).suffix(" px")).labelled_by(l);
-        if kind == Kind::Background && (area.2 > 200 || area.3 > 160) {
-            ui.checkbox(&mut ps.screens, "Screens").on_hover_text("Lines where one screen (200x160) ends and the next starts");
-        }
-        if !onions.is_empty() {
-            ui.checkbox(&mut ps.onion, "Onion skin (the frames before and after)");
-        }
-    });
-    if let Some(m) = &ps.problem {
-        ui.colored_label(ui.visuals().error_fg_color, m);
-    }
-
     // The view, and the picture in it.
     let mut z = if ps.zoom > 0.0 { ps.zoom } else { fit(ui, ps) };
     let max_h = if ps.max_h > 0.0 { ps.max_h } else { 420.0 };
@@ -982,5 +1123,10 @@ mod tests {
         }
         ps.zoom_step(0);
         assert_eq!(ps.zoom, 0.0, "fit");
+    }
+
+    #[test]
+    fn the_zoom_shows_rounded() {
+        assert_eq!([zoom_text(4.0), zoom_text(4.4), zoom_text(3.21547), zoom_text(0.5), zoom_text(0.333)], ["4x", "4.4x", "3.2x", "0.50x", "0.33x"]);
     }
 }

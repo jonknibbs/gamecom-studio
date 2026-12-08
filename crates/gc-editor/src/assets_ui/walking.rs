@@ -12,7 +12,6 @@ pub(super) fn facing_name(dir: u8) -> &'static str {
 /// background's edges, the screen following it. And a button to walk it on the console.
 pub(super) fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi) {
     use crate::walk::{self, Over};
-    ui.label(RichText::new("WALKING IN A SCENE").small().weak());
     let name_of = |v: &Value| v["name"].as_str().unwrap_or("?").to_owned();
     let backgrounds: Vec<(String, String)> = assets::all(p, Kind::Background).iter().map(|b| (b.id().to_owned(), name_of(&b.v))).collect();
     let scenes: Vec<(String, String)> = crate::model::scenes(p).iter().map(|sc| (sc.id().to_owned(), name_of(&sc.scene))).collect();

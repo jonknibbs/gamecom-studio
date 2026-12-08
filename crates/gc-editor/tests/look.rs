@@ -314,3 +314,63 @@ fn a_scene_at_150_percent_dark() {
 fn a_scene_at_150_percent_light() {
     scene_small(Choice::Light, "light");
 }
+
+/// The drawing views (phase 14 milestone 7): a sprite's frame in Draw, with the tool palette
+/// and the Transform menu open, and a background.
+fn drawing(choice: Choice, name: &str) {
+    {
+        let mut h = app(choice);
+        h.get_all_by_label("Hero").next().unwrap().click();
+        h.run();
+        h.get_by_label("Draw").click();
+        h.run();
+        h.snapshot(format!("sprite-draw-{name}"));
+        h.get_by_label("Transform").click();
+        h.run();
+        h.snapshot(format!("transform-{name}"));
+        h.key_press(egui::Key::Escape);
+        h.run();
+        h.get_all_by_label("Garden").last().unwrap().click(); // the background
+        h.run();
+        h.snapshot(format!("background-{name}"));
+    }
+}
+
+#[test]
+fn the_drawing_views_dark() {
+    drawing(Choice::Dark, "dark");
+}
+
+#[test]
+fn the_drawing_views_light() {
+    drawing(Choice::Light, "light");
+}
+
+/// A sprite's frame in Draw at 1280 by 720 and 150%.
+fn drawing_small(choice: Choice, name: &str) {
+    {
+        let dir = example();
+        let mut h = Harness::builder().with_size((1280.0 / 1.5, 720.0 / 1.5)).with_pixels_per_point(1.5).with_max_steps(16).wgpu().build_eframe(move |_| {
+            let mut a = App::new(Some(dir));
+            a.without_speakers();
+            a.set_look(choice, 1.0);
+            a
+        });
+        built(&mut h);
+        h.get_all_by_label("Hero").next().unwrap().click();
+        h.run();
+        h.get_by_label("Draw").click();
+        h.run();
+        h.snapshot(format!("sprite-draw-150-{name}"));
+    }
+}
+
+#[test]
+fn drawing_at_150_percent_dark() {
+    drawing_small(Choice::Dark, "dark");
+}
+
+#[test]
+fn drawing_at_150_percent_light() {
+    drawing_small(Choice::Light, "light");
+}

@@ -62,7 +62,8 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
     if st.walls_of.as_ref().is_some_and(|w| !users.iter().any(|s| s.id() == w)) {
         st.walls_of = None;
     }
-    egui::Panel::right(("bg-inspector", &st.id)).resizable(false).exact_size(300.0).show(ui, |ui| {
+    let wide = (ui.available_width() * 0.3).clamp(240.0, 300.0);
+    egui::Panel::right(("bg-inspector", &st.id)).resizable(false).exact_size(wide).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.heading("Background");
             common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import, &mut st.open_outside);

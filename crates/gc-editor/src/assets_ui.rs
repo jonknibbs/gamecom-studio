@@ -375,12 +375,32 @@ pub fn sprite(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Sprite
     st.fix(&s);
     let pic = images.picture(&p, s["source"].as_str().unwrap_or(""), &s);
     let mut closed = None;
-    egui::Panel::right("sprite-inspector").resizable(true).default_size(340.0).min_size(280.0).show(ui, |ui| {
+    // The inspector takes about a third of the room, between 260 and 340 points wide.
+    let wide = (ui.available_width() * 0.33).clamp(260.0, 340.0);
+    egui::Panel::right("sprite-inspector").resizable(true).default_size(wide).min_size(260.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             closed = inspector(ui, h, &p, images, &s, &pic, st);
         });
     });
     egui::CentralPanel::default().show(ui, |ui| {
+        // The frames, along the bottom: always in sight, whatever the picture's size. Drawn
+        // from the sprite as the inspector left it this frame.
+        let p = h.present.clone();
+        let Some(s) = assets::find(&p, Kind::Sprite, &st.sprite).map(|a| a.v) else { return };
+        if let Ok(pic) = pic.as_ref() {
+            let fr = assets::frames(&s, &st.anim, &st.set);
+            if !s["animations"][&st.anim].is_null() && !fr.is_empty() {
+                egui::Panel::bottom("sprite-frames").resizable(false).show(ui, |ui| {
+                    ui.add_space(4.0);
+                    timeline(ui, h, &p, images, &s, pic, st, &fr);
+                });
+            }
+        }
+        // The strip may have changed the frames: the rest is drawn from the sprite as it is now.
+        let p = h.present.clone();
+        let Some(s) = assets::find(&p, Kind::Sprite, &st.sprite).map(|a| a.v) else { return };
+        st.fix(&s);
+        let pic = images.picture(&p, s["source"].as_str().unwrap_or(""), &s);
         egui::ScrollArea::vertical().id_salt("sprite-main").show(ui, |ui| match pic.as_ref() {
             Ok(pic) => main(ui, h, &p, images, &s, pic, st, su),
             Err(e) => {
@@ -509,7 +529,7 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
 
     let sets = assets::sets_of(&anim);
     let drawable = crate::paint::can_draw(s["source"].as_str().unwrap_or(""));
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for set in &sets {
             if ui.selectable_label(&st.set == set, set_label(set, left)).clicked() {
                 st.set = set.clone();
@@ -600,16 +620,25 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
         let o = (area.0 + ox, area.1 + oy);
         st.paint.origin = Some(o);
         st.paint.hitbox = Some((o.0 + hx, o.1 + hy, hw, hh));
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_max_width((ui.available_width() - 200.0).max(300.0));
-                crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Sprite, s, area, &onions);
+        // The preview beside the picture, or under it when there's no room.
+        if ui.available_width() < NARROW {
+            crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Sprite, s, area, &onions);
+            preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
+        } else {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width((ui.available_width() - 200.0).max(300.0));
+                    crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Sprite, s, area, &onions);
+                });
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
+                });
             });
-            ui.add_space(12.0);
-            ui.vertical(|ui| {
-                preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
-            });
-        });
+        }
+    } else if ui.available_width() < NARROW {
+        frame_view(ui, h, p, images, s, pic, st, &fr);
+        preview(ui, p, images, s, pic, st, &fr, &mode, layout, left);
     } else {
         ui.horizontal_top(|ui| {
             frame_view(ui, h, p, images, s, pic, st, &fr);
@@ -637,8 +666,6 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
             h.apply(assets::update(p, Kind::Sprite, &sid, |s| s["hitbox"] = v.clone()), Some(&format!("hitbox:{sid}:drag:{}", st.paint.strokes())));
         }
     }
-    ui.add_space(4.0);
-    timeline(ui, h, p, images, s, pic, st, &fr);
     // The picture to pick frames from, unless the editor lays it out (its frames are the
     // timeline's). A frame just added shows next time.
     if !crate::sprites::is_owned(s) && st.frame < fr.len() {
@@ -646,6 +673,9 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
         sheet(ui, h, p, images, s, pic, st, &fr);
     }
 }
+
+/// Narrower than this, a sprite's preview goes under the picture instead of beside it.
+const NARROW: f32 = 560.0;
 
 /// Each frame's (width, height) in this set, and the largest reach around the origin
 /// (left, up, right, down), so frames of different sizes line up on their origins.
@@ -749,39 +779,42 @@ fn frame_view(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s:
 /// The animation at true speed, actual size and three times it.
 #[allow(clippy::too_many_arguments)]
 fn preview(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, pic: &Picture, st: &mut SpriteUi, fr: &[Value], mode: &str, layout: Layout, left: bool) {
-    let durations: Vec<u8> = fr.iter().map(|f| f["duration"].as_u64().unwrap_or(1).clamp(1, 255) as u8).collect();
-    let i = if st.playing {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
-        assets::frame_at(&durations, mode, (ui.input(|i| i.time) * 60.0) as u64)
-    } else {
-        st.frame
-    };
-    let mirror = st.mirror && st.set == "side" && layout != Layout::All && !left;
-    let (l, u, r, d) = reach(fr, pic);
-    let (l, r) = if mirror { (r, l) } else { (l, r) };
-    let f = &fr[i];
-    let (t, rc) = frame_texture(ui, images, p, s, pic, f, mirror);
-    let (ox, oy) = origin(f);
-    ui.horizontal_top(|ui| {
-        for z in [1.0f32, 3.0] {
-            let (area, _) = ui.allocate_exact_size(vec2((l + r + 4) as f32 * z, (u + d + 4) as f32 * z), Sense::hover());
-            ui.painter().rect_filled(area, 0.0, crate::images::shade(0));
-            let o = area.min + vec2((l + 2) as f32 * z, (u + 2) as f32 * z);
-            // A mirrored frame is reflected about the origin, as the cart draws it.
-            let x0 = if mirror { ox - rc.2 as i64 } else { -ox };
-            let at = Rect::from_min_size(o + vec2(x0 as f32 * z, -oy as f32 * z), vec2(rc.2 as f32 * z, rc.3 as f32 * z));
-            ui.painter().image(t.id(), at, uv(), Color32::WHITE);
+    // Folded away, it neither plays nor asks for frames.
+    crate::theme::section_with_id(ui, egui::Id::unique(("sprite-preview", &st.sprite)), "Preview", true, |ui| {
+        let durations: Vec<u8> = fr.iter().map(|f| f["duration"].as_u64().unwrap_or(1).clamp(1, 255) as u8).collect();
+        let i = if st.playing {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+            assets::frame_at(&durations, mode, (ui.input(|i| i.time) * 60.0) as u64)
+        } else {
+            st.frame
+        };
+        let mirror = st.mirror && st.set == "side" && layout != Layout::All && !left;
+        let (l, u, r, d) = reach(fr, pic);
+        let (l, r) = if mirror { (r, l) } else { (l, r) };
+        let f = &fr[i];
+        let (t, rc) = frame_texture(ui, images, p, s, pic, f, mirror);
+        let (ox, oy) = origin(f);
+        ui.horizontal_top(|ui| {
+            for z in [1.0f32, 3.0] {
+                let (area, _) = ui.allocate_exact_size(vec2((l + r + 4) as f32 * z, (u + d + 4) as f32 * z), Sense::hover());
+                ui.painter().rect_filled(area, 0.0, crate::images::shade(0));
+                let o = area.min + vec2((l + 2) as f32 * z, (u + 2) as f32 * z);
+                // A mirrored frame is reflected about the origin, as the cart draws it.
+                let x0 = if mirror { ox - rc.2 as i64 } else { -ox };
+                let at = Rect::from_min_size(o + vec2(x0 as f32 * z, -oy as f32 * z), vec2(rc.2 as f32 * z, rc.3 as f32 * z));
+                ui.painter().image(t.id(), at, uv(), Color32::WHITE);
+            }
+        });
+        let d = durations[i] as i64;
+        ui.weak(format!("Frame {} of {}: {d} ticks ({} ms)", i + 1, fr.len(), assets::ms_from_ticks(d)));
+        ui.checkbox(&mut st.playing, "Play");
+        ui.checkbox(&mut st.onion, "Onion skin (the frame before, faintly)");
+        if st.set == "side" && layout != Layout::All && !left {
+            ui.checkbox(&mut st.mirror, "Show it facing left (mirrored)");
         }
     });
-    let d = durations[i] as i64;
-    ui.weak(format!("Frame {} of {}: {d} ticks ({} ms)", i + 1, fr.len(), assets::ms_from_ticks(d)));
-    ui.checkbox(&mut st.playing, "Play");
-    ui.checkbox(&mut st.onion, "Onion skin (the frame before, faintly)");
-    if st.set == "side" && layout != Layout::All && !left {
-        ui.checkbox(&mut st.mirror, "Show it facing left (mirrored)");
-    }
-    ui.add_space(8.0);
-    walking(ui, p, images, s, pic, st);
+    let id = egui::Id::unique(("sprite-walking", &st.sprite));
+    crate::theme::section_with_id(ui, id, "Walking in a scene", true, |ui| walking(ui, p, images, s, pic, st));
 }
 
 

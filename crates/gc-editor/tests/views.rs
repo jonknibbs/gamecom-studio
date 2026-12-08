@@ -324,3 +324,133 @@ fn the_filter_never_hides_things_out_of_sight() {
     assert!(h.query_by_label("Filter the list").is_some(), "the box stays, to clear it");
     let _ = made;
 }
+
+/// The hero's frame, open to draw.
+fn draw_hero(h: &mut Harness<App>) {
+    h.get_all_by_label("Hero").next().unwrap().click();
+    h.run();
+    h.get_by_label("Draw").click();
+    h.run();
+    assert!(h.state().sprite_ui().unwrap().paint.on);
+}
+
+fn paint<'a>(h: &'a Harness<'_, App>) -> &'a gc_editor::paint_ui::PaintUi {
+    &h.state().sprite_ui().unwrap().paint
+}
+
+/// The drawing tools' letters (phase 14 milestone 7): U picks the rectangle and then the
+/// ellipse, G fills, M selects, X swaps the shade and the second shade (right-click sets it),
+/// Shift+M mirrors; and the palette's buttons pick the same tools.
+#[test]
+fn the_drawing_tools_have_the_usual_letters() {
+    use gc_editor::paint::Tool;
+    let mut h = harness();
+    draw_hero(&mut h);
+    for (key, t) in [(Key::U, Tool::Rect), (Key::U, Tool::Ellipse), (Key::U, Tool::Rect), (Key::G, Tool::Fill), (Key::M, Tool::Select), (Key::I, Tool::Pick), (Key::E, Tool::Eraser), (Key::L, Tool::Line), (Key::B, Tool::Pencil)] {
+        h.key_press(key);
+        h.run();
+        assert_eq!(paint(&h).tool, t, "{key:?}");
+    }
+    h.get_by_label("Ellipse").click();
+    h.run();
+    assert_eq!(paint(&h).tool, Tool::Ellipse);
+    assert!(h.query_by_label("Filled").is_some(), "a shape's options");
+    assert!(h.query_by_label("Pixel-perfect").is_none(), "and not the pencil's");
+    // A held key's repeats don't go back and forth.
+    let key = |pressed, repeat| Event::Key { key: Key::U, physical_key: None, pressed, repeat, modifiers: Modifiers::NONE };
+    h.event(key(true, false)); // held down
+    h.run();
+    assert_eq!(paint(&h).tool, Tool::Rect);
+    for _ in 0..3 {
+        h.event(key(true, true));
+        h.run();
+    }
+    h.event(key(false, false));
+    h.run();
+    assert_eq!(paint(&h).tool, Tool::Rect, "a repeat isn't a press");
+    h.get_by_label("Ellipse").click();
+    h.run();
+    // The second shade: a right-click sets it, X swaps.
+    let shade1 = h.get_by_label("Shade 1").rect().center();
+    h.event(Event::PointerMoved(shade1));
+    h.event(Event::PointerButton { pos: shade1, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton { pos: shade1, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    assert_eq!((paint(&h).pen, paint(&h).alt), (3, 1));
+    h.key_press(Key::X);
+    h.run();
+    assert_eq!((paint(&h).pen, paint(&h).alt), (1, 3));
+    h.get_by_label("Swap the shades").click();
+    h.run();
+    assert_eq!((paint(&h).pen, paint(&h).alt), (3, 1));
+    // Dither starts with the second shade; Shift+M mirrors (M alone is Select).
+    h.key_press(Key::D);
+    h.run();
+    assert_eq!(paint(&h).dither, Some(1));
+    h.key_press_modifiers(Modifiers::SHIFT, Key::M);
+    h.run();
+    assert!(paint(&h).mirror.0);
+    assert_eq!(paint(&h).tool, Tool::Ellipse, "Shift+M isn't Select");
+}
+
+/// The Transform menu stays open for several steps; the view's menu holds the grid and LCD
+/// options; the zoom buttons step.
+#[test]
+fn the_transform_and_view_menus() {
+    let mut h = harness();
+    draw_hero(&mut h);
+    h.get_by_label("Transform").click();
+    h.run();
+    h.get_by_label("Shift right").click();
+    h.run();
+    let right = h.state().project().files["sprites/hero.png"].clone();
+    h.get_by_label("Shift left").click();
+    h.run();
+    h.get_by_label("Shift right").click();
+    h.run();
+    assert_eq!(h.state().project().files["sprites/hero.png"], right, "right, left and right: as after the first, the menu open throughout");
+    // The shade to replace, picked in the menu, which stays open.
+    h.get_by_label("Replace shade 2").click();
+    h.run();
+    assert_eq!(paint(&h).replace_from, 2);
+    assert!(h.query_by_label("with the chosen one").is_some(), "the menu is still open");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("View options").click();
+    h.run();
+    assert!(h.query_by_label("LCD colours").is_some() && h.query_by_label("Tile grid every").is_some());
+    h.key_press(Key::Escape);
+    h.run();
+    let z = paint(&h).canvas.unwrap().1;
+    h.get_by_label("Zoom in (Ctrl+=, or Ctrl and the wheel)").click();
+    h.run();
+    assert_eq!(paint(&h).canvas.unwrap().1, z.round() + 1.0);
+    h.get_by_label("Fit to the window (Ctrl+0)").click();
+    h.run();
+    assert_eq!(paint(&h).canvas.unwrap().1, z);
+}
+
+/// The frames stay in sight at the bottom, however far the view above them scrolls.
+#[test]
+fn the_frame_strip_is_always_in_sight() {
+    let mut h = harness();
+    draw_hero(&mut h);
+    let window = h.ctx.content_rect();
+    let strip = h.get_by_label("Frame 1").rect();
+    assert!(window.contains_rect(strip), "{strip:?} in {window:?}");
+    // Scrolled to the bottom of the view above it, it's in the same place.
+    let mid = h.get_by_label("Walking in a scene").rect().center();
+    h.event(Event::PointerMoved(mid));
+    for _ in 0..10 {
+        h.event(Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, -5.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+        h.step();
+    }
+    h.run_steps(4);
+    assert_eq!(h.get_by_label("Frame 1").rect(), strip);
+    // The preview folds away.
+    // (Play is also the toolbar's.)
+    let plays = h.query_all_by_label("Play").count();
+    h.get_by_label("Preview").click();
+    h.run_steps(4);
+    assert_eq!(h.query_all_by_label("Play").count(), plays - 1, "folded");
+}

@@ -33,18 +33,18 @@ pub enum Tool {
 }
 
 /// Each tool, its name and its key.
-pub const TOOLS: [(Tool, &str, egui::Key); 11] = [
-    (Tool::Pencil, "Pencil", crate::keys::paint::PENCIL),
-    (Tool::Eraser, "Eraser", crate::keys::paint::ERASER),
-    (Tool::Line, "Line", crate::keys::paint::LINE),
-    (Tool::Rect, "Rectangle", crate::keys::paint::RECT),
-    (Tool::Ellipse, "Ellipse", crate::keys::paint::ELLIPSE),
-    (Tool::Fill, "Fill", crate::keys::paint::FILL),
-    (Tool::Pick, "Pick a shade", crate::keys::paint::PICK),
-    (Tool::Select, "Select", crate::keys::paint::SELECT),
-    (Tool::Stamp, "Stamp", crate::keys::paint::STAMP),
-    (Tool::Pattern, "Pattern fill", crate::keys::paint::PATTERN),
-    (Tool::Origin, "Origin and hitbox", crate::keys::paint::ORIGIN),
+pub const TOOLS: [(Tool, &str, egui::Key, &str); 11] = [
+    (Tool::Pencil, "Pencil", crate::keys::paint::PENCIL, crate::icons::PENCIL),
+    (Tool::Eraser, "Eraser", crate::keys::paint::ERASER, crate::icons::ERASER),
+    (Tool::Line, "Line", crate::keys::paint::LINE, crate::icons::LINE),
+    (Tool::Rect, "Rectangle", crate::keys::paint::RECT, crate::icons::SQUARE),
+    (Tool::Ellipse, "Ellipse", crate::keys::paint::ELLIPSE, crate::icons::CIRCLE),
+    (Tool::Fill, "Fill", crate::keys::paint::FILL, crate::icons::FILL),
+    (Tool::Pick, "Pick a shade", crate::keys::paint::PICK, crate::icons::EYEDROPPER),
+    (Tool::Select, "Select", crate::keys::paint::SELECT, crate::icons::SELECTION),
+    (Tool::Stamp, "Stamp", crate::keys::paint::STAMP, crate::icons::STAMP),
+    (Tool::Pattern, "Pattern fill", crate::keys::paint::PATTERN, crate::icons::CHECKERBOARD),
+    (Tool::Origin, "Origin and hitbox", crate::keys::paint::ORIGIN, crate::icons::CROSSHAIR),
 ];
 
 fn inside(p: &Pens, area: Area, x: i64, y: i64) -> bool {

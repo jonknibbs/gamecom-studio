@@ -818,6 +818,8 @@ fn draws_on_a_frame_and_a_background() {
     shot(&mut h, "41-paint-select");
 
     // Flip and shift act on the selection.
+    h.get_by_label("Transform").click();
+    h.run();
     h.get_by_label("Flip left-right").click();
     h.run();
     h.get_by_label("Shift down").click();

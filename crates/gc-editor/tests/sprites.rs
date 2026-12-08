@@ -422,10 +422,14 @@ fn the_canvas_shows_greys_or_the_lcds_colours() {
     };
     let lcd = gc_editor::images::LCD[0].to_array();
     assert_eq!(colour(&mut h), [lcd[0], lcd[1], lcd[2]], "the LCD's colours at first");
+    click(&mut h, "View options");
     click(&mut h, "LCD colours");
     assert!(gc_editor::images::greys());
     let grey = colour(&mut h);
     shot(&mut h, "8-greys");
+    if h.query_by_label("LCD colours").is_none() {
+        click(&mut h, "View options");
+    }
     click(&mut h, "LCD colours");
     assert!(!gc_editor::images::greys());
     assert_eq!(grey, [255, 255, 255], "shade 0 in greys");

@@ -134,16 +134,20 @@ pub mod paint {
     pub const PENCIL: Key = Key::B;
     pub const ERASER: Key = Key::E;
     pub const LINE: Key = Key::L;
-    pub const RECT: Key = Key::R;
-    pub const ELLIPSE: Key = Key::O;
-    pub const FILL: Key = Key::F;
+    /// Rectangle, and again for the ellipse.
+    pub const RECT: Key = Key::U;
+    pub const ELLIPSE: Key = Key::U;
+    pub const FILL: Key = Key::G;
     pub const PICK: Key = Key::I;
-    pub const SELECT: Key = Key::S;
+    pub const SELECT: Key = Key::M;
     pub const STAMP: Key = Key::T;
     pub const PATTERN: Key = Key::P;
     pub const ORIGIN: Key = Key::H;
     pub const DITHER: Key = Key::D;
+    /// With Shift (M alone is Select).
     pub const MIRROR: Key = Key::M;
+    /// The chosen shade and the second shade change places.
+    pub const SWAP: Key = Key::X;
 }
 
 /// The keys that belong to one view, for the sheet: the view, then the keys and what they do.
@@ -154,16 +158,18 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("B", "Pencil"),
             ("E", "Eraser"),
             ("L", "Line"),
-            ("R / O", "Rectangle / ellipse"),
-            ("F", "Fill"),
+            ("U", "Rectangle, again for the ellipse"),
+            ("G", "Fill"),
             ("I", "Pick a shade"),
-            ("S", "Select"),
+            ("M", "Select"),
             ("T / P", "Stamp / pattern fill"),
             ("H", "Origin and hitbox (sprites)"),
-            ("1 to 4", "The shades"),
+            ("1 to 4", "The shades (right-click one: the second shade)"),
+            ("X", "Swap the shade and the second shade"),
             ("[ and ]", "Brush size"),
             ("D", "Dither on or off"),
-            ("M", "Mirror left-right on or off"),
+            ("Shift+M", "Mirror left-right on or off"),
+            ("Ctrl and the wheel", "Zoom about the pointer"),
             ("Ctrl+C, X, V", "Copy, cut, paste the selection"),
             ("Esc", "Deselect"),
             ("Space and drag", "Pan"),

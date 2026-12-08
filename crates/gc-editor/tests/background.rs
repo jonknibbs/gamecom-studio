@@ -59,6 +59,16 @@ fn drag(h: &mut Harness<App>, a: (i64, i64), b: (i64, i64)) {
     h.run();
 }
 
+/// A command in the Transform menu (opened if it isn't).
+fn transform(h: &mut Harness<App>, name: &str) {
+    if h.query_by_label(name).is_none() {
+        h.get_by_label("Transform").click();
+        h.run();
+    }
+    h.get_by_label(name).click();
+    h.run();
+}
+
 fn click(h: &mut Harness<App>, x: i64, y: i64) {
     let p = on(h, x, y);
     h.event(Event::PointerMoved(p));
@@ -152,7 +162,7 @@ fn a_new_background_is_drawn_and_shows_in_play() {
         h.step();
     }
     assert!(on(&h, 50, 50).y < before.y, "the wheel moved the picture up");
-    h.get_by_label("Fit").click();
+    h.get_by_label("Fit to the window (Ctrl+0)").click();
     h.run();
 
     // Use it in the Room (the start scene), then show the Room's walls over it.
@@ -298,10 +308,10 @@ fn the_new_tools_draw_in_the_window() {
     assert!((10..18).all(|x| p.at(x, 12) == 0 && p.at(x, 13) == 0));
     assert_eq!((p.at(12, 11), p.at(12, 14)), (3, 3));
 
-    // The pencil (key B), 1 pixel, dithered (key D) and mirrored (key M) about the middle.
+    // The pencil (key B), 1 pixel, dithered (key D) and mirrored (Shift+M) about the middle.
     h.key_press(egui::Key::B);
     h.key_press(egui::Key::D);
-    h.key_press(egui::Key::M);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::M);
     h.run();
     h.get_by_label("Brush size 1").click();
     h.run();
@@ -316,7 +326,7 @@ fn the_new_tools_draw_in_the_window() {
     assert_eq!((p.at(20, 40), p.at(179, 40), p.at(178, 40)), (3, 0, 3), "the mirror drew too");
     shot(&mut h, "8-tools");
     h.key_press(egui::Key::D);
-    h.key_press(egui::Key::M);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::M);
     h.run();
     assert_eq!((paint(&h).dither, paint(&h).mirror_x), (None, false));
 
@@ -330,7 +340,7 @@ fn the_new_tools_draw_in_the_window() {
     h.get_by_label("Select").click();
     h.run();
     drag(&mut h, (60, 100), (62, 100));
-    h.get_by_label("Rotate right").click();
+    transform(&mut h, "Rotate right");
     h.run();
     let p = pens(&h);
     assert_eq!((p.at(61, 99), p.at(61, 100), p.at(61, 101), p.at(60, 100), p.at(62, 100)), (1, 3, 3, 0, 0));
@@ -340,13 +350,13 @@ fn the_new_tools_draw_in_the_window() {
     drag(&mut h, (58, 96), (64, 104));
     h.get_by_label("Shade 2").click();
     h.run();
-    h.get_by_label("Outline").click();
+    transform(&mut h, "Outline");
     h.run();
     let p = pens(&h);
     assert_eq!((p.at(61, 98), p.at(60, 99), p.at(62, 101), p.at(61, 102), p.at(60, 98)), (2, 2, 2, 2, 0));
     h.get_by_label("Shade 1").click();
     h.run();
-    h.get_by_label("with the chosen one").click();
+    transform(&mut h, "with the chosen one");
     h.run();
     let p = pens(&h);
     assert_eq!((p.at(58, 96), p.at(64, 104), p.at(61, 98), p.at(61, 100)), (1, 1, 2, 3));
