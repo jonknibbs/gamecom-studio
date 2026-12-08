@@ -31,7 +31,7 @@ from the actor's own scripts.
 
 ## Parameters
 
-A script made with **+ Script** can have up to 4 **parameters** (**+ Parameter**). **Call a
+A script from the **Scripts** list can have up to 4 **parameters** (**+ Parameter**). **Call a
 script** passes a number for each; inside the script, each parameter is a variable.
 
 ## Expressions

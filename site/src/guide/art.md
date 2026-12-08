@@ -6,7 +6,7 @@ look beside the picture as you drew it.
 
 ## Backgrounds
 
-**+ Background** makes a new background to draw: give it a name, how many screens across
+The plus beside **Backgrounds** in the list at the left makes a new background to draw: give it a name, how many screens across
 and down (one screen is 200 by 160; more makes a scene that scrolls) and the shade to fill
 it with. It opens ready to draw (see [Drawing](#drawing)).
 
@@ -44,7 +44,7 @@ drawn: the background shows through it.
 ## Sprites
 
 A **sprite** is the picture of an actor: every frame of every animation it has.
-**+ Sprite** makes a new sprite to draw. Give it a name, a size and a kind:
+The plus beside **Sprites** at the left makes a new sprite to draw. Give it a name, a size and a kind:
 
 - **Character**: `idle` and `walk`, facing down, up and right (left is right, mirrored).
   Tick **Start from a figure to draw over** for a plain figure in a light shade, already

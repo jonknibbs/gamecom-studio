@@ -169,7 +169,21 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("Space and drag", "Pan"),
         ],
     ),
-    ("A scene", &[("Del or Backspace", "Remove the selection"), ("Ctrl+D", "Duplicate the actor selected"), ("F2", "Rename the selection, or the scene")]),
+    (
+        "A scene",
+        &[
+            ("V", "Select"),
+            ("W", "Walls"),
+            ("D", "Door / trigger"),
+            ("T", "Touch"),
+            ("P", "Play here"),
+            ("Del or Backspace", "Remove the selection"),
+            ("Ctrl+D", "Duplicate the actor selected"),
+            ("F2", "Rename the selection, or the scene"),
+            ("Space and drag", "Pan"),
+            ("Ctrl and the wheel", "Zoom"),
+        ],
+    ),
     (
         "The score",
         &[

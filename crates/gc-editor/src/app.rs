@@ -28,6 +28,7 @@ mod feedback;
 mod look;
 mod panels;
 mod shell;
+mod sidebar;
 pub use shell::ICON_PNG;
 mod work;
 use panels::live_watch;
@@ -200,6 +201,8 @@ pub struct App {
     rename: Option<egui::Id>,
     /// The keyboard is moving the focus (Tab): the focus ring shows.
     tabbing: bool,
+    /// The sidebar's filter and renaming (`app/sidebar.rs`).
+    sidebar: sidebar::Sidebar,
     dialog: Option<Dialog>,
     /// The import window, while it's open.
     import: Option<ImportUi>,
@@ -278,6 +281,7 @@ impl App {
             cycling: None,
             rename: None,
             tabbing: false,
+            sidebar: Default::default(),
             dialog: None,
             import: None,
         };
@@ -568,6 +572,20 @@ impl App {
         self.scene_ui.as_mut()
     }
 
+    /// The scripts' state: the forms open, the clipboard (tests).
+    pub fn script_ui(&self) -> &ScriptUi {
+        &self.scripts
+    }
+
+    pub fn script_ui_mut(&mut self) -> &mut ScriptUi {
+        &mut self.scripts
+    }
+
+    /// Make `p` the game, as one undo step (tests, and tools that change the project).
+    pub fn apply(&mut self, p: Project) {
+        self.history.apply(p, None);
+    }
+
     pub fn console(&self) -> Option<&Console> {
         self.console.as_ref()
     }
@@ -620,6 +638,7 @@ impl App {
         self.import = None;
         self.scripts = ScriptUi::default();
         self.views = vec![View::World];
+        self.sidebar = sidebar::Sidebar::default();
         self.cycling = None;
         self.console = None;
         self.stop_preview();
@@ -929,114 +948,6 @@ impl App {
         ui.memory_mut(|m| m.stop_text_input());
     }
 
-    fn nav(&mut self, ui: &mut Ui) {
-        let mut go = None;
-        if ui.selectable_label(self.view == View::Settings, "Game settings").clicked() {
-            go = Some(View::Settings);
-        }
-        if ui.selectable_label(self.view == View::World, "World").clicked() {
-            go = Some(View::World);
-        }
-        if ui.selectable_label(self.view == View::Variables, "Variables").clicked() {
-            go = Some(View::Variables);
-        }
-        ui.add_space(8.0);
-        ui.label(RichText::new("SCENES").small().weak());
-        let start = model::project_json(self.project())["start"]["scene"].as_str().unwrap_or("").to_owned();
-        let mut scenes = model::scenes(self.project());
-        scenes.sort_by_key(|s| s.id() != start); // the start first, the rest as they are
-        // While the game plays, the list marks the scene it is in rather than the one edited.
-        let playing = self.playing_scene();
-        for s in scenes {
-            let v = View::Scene(s.id().to_owned());
-            let here = self.console.is_some() && playing.as_deref() == Some(s.id());
-            let r = if self.console.is_some() {
-                let r = ui.selectable_label(here, if here { format!("{} (playing)", s.name()) } else { s.name().to_owned() });
-                if here { r.on_hover_text("The game is in this scene. Click to edit it.") } else { r }
-            } else {
-                ui.selectable_label(self.view == v, s.name())
-            };
-            let r = if s.id() == start && !here { r.on_hover_text("The game starts in this scene") } else { r };
-            if r.clicked() {
-                go = Some(v);
-            }
-        }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("SCRIPTS").small().weak());
-            if ui.small_button("+ Script").on_hover_text("A script any other script can call").clicked() {
-                let n = model::custom_scripts(self.project()).len() + 1;
-                self.dialog = Some(Dialog::NewScript(format!("Script {n}")));
-            }
-        });
-        for s in model::custom_scripts(self.project()) {
-            let v = View::Script(s.id().to_owned());
-            if ui.selectable_label(self.view == v, s.name()).clicked() {
-                go = Some(v);
-            }
-        }
-        for (is_music, title, button, hint) in [
-            (true, "MUSIC", "+ Music", "A tune: rows of notes on up to three channels"),
-            (false, "SOUNDS", "+ Sound", "A sound effect: notes on one channel, or a recording"),
-        ] {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(title).small().weak());
-                if ui.small_button(button).on_hover_text(hint).clicked() {
-                    let n = music::all(self.project(), is_music).len() + 1;
-                    let name = if is_music { format!("Music {n}") } else { format!("Sound {n}") };
-                    self.dialog = Some(Dialog::NewSound(is_music, name, 0));
-                }
-            });
-            for s in music::all(self.project(), is_music) {
-                let v = View::Music(s.id().to_owned());
-                if ui.selectable_label(self.view == v, s.name()).clicked() {
-                    go = Some(v);
-                }
-            }
-        }
-        for (kind, title, button, hint) in [
-            (Kind::Sprite, "SPRITES", "+ Sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file"),
-            (Kind::Background, "BACKGROUNDS", "+ Background", "A new background to draw, or import a picture"),
-        ] {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(title).small().weak());
-                if ui.small_button(button).on_hover_text(hint).clicked() {
-                    match kind {
-                        Kind::Sprite => {
-                            let n = assets::all(self.project(), Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v)).count() + 1;
-                            self.dialog = Some(Dialog::NewSprite(NewSprite::new(&format!("Sprite {n}"))));
-                        }
-                        Kind::Background => {
-                            let n = assets::all(self.project(), Kind::Background).len() + 1;
-                            self.dialog = Some(Dialog::NewBackground(format!("Background {n}"), 1, 1, 0));
-                        }
-                    }
-                }
-            });
-            // Animated areas are listed under their background, not with the sprites.
-            for a in assets::all(self.project(), kind).into_iter().filter(|a| !crate::areas::is_area(&a.v)) {
-                let v = match kind {
-                    Kind::Sprite => View::Sprite(a.id().to_owned()),
-                    Kind::Background => View::Background(a.id().to_owned()),
-                };
-                if ui.selectable_label(self.view == v, a.name()).clicked() {
-                    go = Some(v);
-                }
-            }
-        }
-        ui.add_space(8.0);
-        ui.collapsing("Files", |ui| {
-            for f in self.project().files.keys() {
-                ui.label(RichText::new(f).small().weak());
-            }
-        });
-        if let Some(v) = go {
-            self.go(v);
-        }
-    }
-
     fn go(&mut self, v: View) {
         self.console = None;
         if self.view != v {
@@ -1205,7 +1116,7 @@ impl eframe::App for App {
         if self.problems_open {
             egui::Panel::bottom("problems").resizable(true).default_size(150.0).min_size(70.0).max_size(400.0).show(ui, |ui| self.problems_panel(ui));
         }
-        egui::Panel::left("nav").resizable(false).exact_size(200.0).show(ui, |ui| self.nav(ui));
+        egui::Panel::left("nav").resizable(true).default_size(210.0).min_size(160.0).max_size(360.0).show(ui, |ui| self.nav(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             if self.console.is_some() {
                 self.play_view(ui);
@@ -1287,6 +1198,7 @@ impl eframe::App for App {
         self.keep_recovery(ui);
         self.keep_title(ui);
         self.focus_ring(ui);
+        crate::script_ui::end_drag(ui.ctx());
         // A deleted scene or script (or one gone after undo) sends the view back to the world.
         if !self.exists(&self.view.clone()) {
             self.view = View::World;

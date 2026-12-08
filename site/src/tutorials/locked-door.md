@@ -7,7 +7,7 @@ something, and an **If** that does one thing or another.
 
 ## 1. The keeper
 
-Open the **Start** scene and click **+ Actor**. In the actor's settings on the right, change
+Open the **Start** scene and click **New actor** (the figure) above it. In the actor's settings on the right, change
 its **Name** to *Keeper*.
 
 Further down, under **Scripts**, **When talked to** is already chosen. This is where you

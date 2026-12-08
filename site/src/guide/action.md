@@ -58,10 +58,10 @@ rides along; one in its way is pushed out of it.
 
 ### Pits and checkpoints
 
-In a platformer's inspector, **+ Pit** adds a trigger along the bottom of the scene. Falling
+In a platformer, **Pit** in **Add to the scene** adds a trigger along the bottom of the scene. Falling
 into it puts the player back where they came into the scene, or at the last checkpoint they
 went through, and in a game with [lives](scenes.md#lives) takes one. Leave gaps in the floor
-above it. **+ Checkpoint** adds a trigger (drag it into place): going into it makes that the
+above it. **Checkpoint** adds a trigger (drag it into place): going into it makes that the
 place the player comes back to. Both use the game's **respawn_x** and **respawn_y**
 variables, which **On entering the scene** sets to where the player starts.
 

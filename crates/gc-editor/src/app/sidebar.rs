@@ -1,0 +1,339 @@
+//! The sidebar (`docs/polish-plan.md` §6): the game's views and everything in it as one tree
+//! with an icon for each kind. Each kind folds, and its + sits at the same place on its
+//! header. A double-click (or Rename in its right-click menu) renames an item where it is;
+//! the menu also opens, deletes (with Undo) and shows the item's file. A filter box comes
+//! once a game has many things.
+
+use std::path::Path;
+
+use super::*;
+use crate::icons;
+use crate::theme;
+
+/// What the sidebar keeps between frames: the filter typed, and the item being renamed (its
+/// view and the name as typed).
+#[derive(Default)]
+pub struct Sidebar {
+    filter: String,
+    renaming: Option<(View, String)>,
+    /// The rename field is new: give it the keyboard, the name selected.
+    focus: bool,
+}
+
+/// Things in a game before the filter box shows.
+const FILTER_FROM: usize = 16;
+
+/// A row of the tree.
+struct Item {
+    view: View,
+    name: String,
+    /// Its file, for Show in Explorer.
+    path: String,
+    /// A mark at the row's end: its icon and what it says.
+    mark: Option<(&'static str, &'static str)>,
+}
+
+/// One kind: its title, icon, its + (accessible name, tooltip) and its rows.
+struct Kind_ {
+    title: &'static str,
+    glyph: &'static str,
+    add: (&'static str, &'static str),
+    items: Vec<Item>,
+}
+
+/// What a click in the sidebar asked for.
+enum Ask {
+    Go(View),
+    New(&'static str),
+    Rename(View, String),
+    StartRename(View, String),
+    Delete(View),
+    Show(String),
+}
+
+impl App {
+    fn kinds(&self) -> Vec<Kind_> {
+        let p = self.project();
+        let start = model::project_json(p)["start"]["scene"].as_str().unwrap_or("").to_owned();
+        let playing = self.playing_scene();
+        let mut scenes: Vec<Item> = model::scenes(p)
+            .into_iter()
+            .map(|s| {
+                let mark = if self.console.is_some() && playing.as_deref() == Some(s.id()) {
+                    Some((icons::PLAY, "The game is in this scene. Click to edit it."))
+                } else if s.id() == start {
+                    Some((icons::FLAG, "The game starts in this scene"))
+                } else {
+                    None
+                };
+                Item { view: View::Scene(s.id().into()), name: s.name().into(), path: s.path.clone(), mark }
+            })
+            .collect();
+        scenes.sort_by_key(|s| !matches!(&s.view, View::Scene(id) if *id == start)); // the start first
+        let scripts = model::custom_scripts(p).into_iter().map(|s| Item { view: View::Script(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: None }).collect();
+        let sounds = |music: bool| music::all(p, music).into_iter().map(|s| Item { view: View::Music(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: None }).collect::<Vec<_>>();
+        let pictures = |kind: Kind| {
+            assets::all(p, kind)
+                .into_iter()
+                .filter(|a| !crate::areas::is_area(&a.v)) // animated areas are listed under their background
+                .map(|a| Item {
+                    view: if kind == Kind::Sprite { View::Sprite(a.id().into()) } else { View::Background(a.id().into()) },
+                    name: a.name().into(),
+                    path: a.path.clone(),
+                    mark: None,
+                })
+                .collect::<Vec<_>>()
+        };
+        vec![
+            Kind_ { title: "Scenes", glyph: icons::SCENE, add: ("New scene", "A new room, title card, intermission card or menu screen"), items: scenes },
+            Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: ("New script", "A script any other script can call"), items: scripts },
+            Kind_ { title: "Music", glyph: icons::MUSIC, add: ("New music", "A tune: rows of notes on up to three channels"), items: sounds(true) },
+            Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: ("New sound", "A sound effect: notes on one channel, or a recording"), items: sounds(false) },
+            Kind_ { title: "Sprites", glyph: icons::SPRITE, add: ("New sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file"), items: pictures(Kind::Sprite) },
+            Kind_ { title: "Backgrounds", glyph: icons::IMAGE, add: ("New background", "A new background to draw, or import a picture"), items: pictures(Kind::Background) },
+        ]
+    }
+
+    /// The sidebar.
+    pub(super) fn nav(&mut self, ui: &mut Ui) {
+        let pal = theme::palette(ui);
+        let mut ask = None;
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            for (v, name, glyph) in [(View::Settings, "Game settings", icons::SLIDERS), (View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES)] {
+                let on = self.view == v && self.console.is_none();
+                if row(ui, glyph, name, name, on, None).clicked() {
+                    ask = Some(Ask::Go(v));
+                }
+            }
+            let kinds = self.kinds();
+            let total: usize = kinds.iter().map(|k| k.items.len()).sum();
+            // The box stays while a filter is typed, so it can always be cleared.
+            if total >= FILTER_FROM || !self.sidebar.filter.is_empty() {
+                ui.add_space(theme::space::S);
+                ui.horizontal(|ui| {
+                    ui.label(theme::icon(icons::FUNNEL).color(pal.weak));
+                    let r = ui.add(egui::TextEdit::singleline(&mut self.sidebar.filter).hint_text("Filter").desired_width(f32::INFINITY));
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Filter the list"));
+                });
+            }
+            let filter = self.sidebar.filter.trim().to_lowercase();
+            for k in kinds {
+                ui.add_space(theme::space::S);
+                let items: Vec<&Item> = k.items.iter().filter(|i| filter.is_empty() || i.name.to_lowercase().contains(&filter)).collect();
+                if !filter.is_empty() && items.is_empty() {
+                    continue;
+                }
+                let id = ui.make_persistent_id(("sidebar", k.title));
+                let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+                let (_, _, body) = state
+                    .show_header(ui, |ui| {
+                        ui.label(theme::icon(k.glyph).color(pal.weak));
+                        theme::group_label(ui, k.title);
+                        ui.label(RichText::new(k.items.len().to_string()).size(theme::size::SMALL).color(pal.weak));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if theme::icon_button(ui, icons::PLUS, k.add.0).on_hover_text(k.add.1).clicked() {
+                                ask = Some(Ask::New(k.add.0));
+                            }
+                        });
+                    })
+                    .body(|ui| {
+                        if items.is_empty() {
+                            ui.label(RichText::new("None yet").size(theme::size::SMALL).color(pal.weak));
+                        }
+                        for it in items {
+                            if let Some(a) = self.item(ui, k.glyph, it) {
+                                ask = Some(a);
+                            }
+                        }
+                    });
+                let _ = body;
+            }
+            ui.add_space(theme::space::S);
+            ui.collapsing(RichText::new("Files").size(theme::size::SMALL).color(pal.weak), |ui| {
+                for f in self.project().files.keys() {
+                    ui.label(RichText::new(f).small().weak());
+                }
+            });
+        });
+        match ask {
+            Some(Ask::Go(v)) => self.go(v),
+            Some(Ask::New(what)) => self.new_thing(what),
+            Some(Ask::StartRename(v, name)) => {
+                self.sidebar.renaming = Some((v, name));
+                self.sidebar.focus = true;
+            }
+            Some(Ask::Rename(v, name)) => self.rename_thing(&v, &name),
+            Some(Ask::Delete(v)) => self.delete_thing(&v),
+            Some(Ask::Show(path)) => {
+                if let Some(d) = &self.dir {
+                    let folder = d.join(&path).parent().map(Path::to_path_buf).unwrap_or_else(|| d.clone());
+                    if let Err(e) = (self.launcher)(&crate::outside::Launch { program: None, file: folder }) {
+                        self.say_error(format!("Couldn't show the folder: {e}"));
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// An item's row, or its rename field; its right-click menu.
+    fn item(&mut self, ui: &mut Ui, glyph: &str, it: &Item) -> Option<Ask> {
+        if let Some((v, text)) = &mut self.sidebar.renaming
+            && *v == it.view
+        {
+            let r = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "New name"));
+            if std::mem::take(&mut self.sidebar.focus) {
+                r.request_focus();
+                let mut s = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
+                s.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+                s.store(ui.ctx(), r.id);
+            }
+            // Taken, so the view behind doesn't see them too (Escape closes forms there).
+            let (enter, escape) = ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+            if escape {
+                self.sidebar.renaming = None;
+            } else if r.lost_focus() || enter {
+                let name = text.trim().to_owned();
+                let v = v.clone();
+                self.sidebar.renaming = None;
+                if !name.is_empty() && name != it.name {
+                    return Some(Ask::Rename(v, name));
+                }
+            }
+            return None;
+        }
+        let on = self.view == it.view && self.console.is_none();
+        let playing = it.mark.is_some_and(|m| m.0 == icons::PLAY);
+        let label = if playing { format!("{} (playing)", it.name) } else { it.name.clone() };
+        let r = row(ui, glyph, &it.name, &label, on || playing, it.mark);
+        let r = theme::hint(r, "Click to open; double-click to rename; right-click for more");
+        let mut ask = None;
+        if r.double_clicked() {
+            ask = Some(Ask::StartRename(it.view.clone(), it.name.clone()));
+        } else if r.clicked() {
+            ask = Some(Ask::Go(it.view.clone()));
+        }
+        r.context_menu(|ui| {
+            if ui.button("Open").clicked() {
+                ask = Some(Ask::Go(it.view.clone()));
+            }
+            if theme::menu_item(ui, "Rename", "", true).clicked() {
+                ask = Some(Ask::StartRename(it.view.clone(), it.name.clone()));
+            }
+            let saved = self.dir.is_some();
+            let tip = if saved { "Open the folder its file is in" } else { "Save the game first: then it has a folder" };
+            if theme::menu_item(ui, "Show in Explorer", "", saved).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+                ask = Some(Ask::Show(it.path.clone()));
+            }
+            ui.separator();
+            if theme::danger(ui, "Delete").clicked() {
+                ask = Some(Ask::Delete(it.view.clone()));
+            }
+        });
+        ask
+    }
+
+    /// The + of a kind: its New dialog.
+    fn new_thing(&mut self, what: &str) {
+        let p = self.project();
+        self.dialog = Some(match what {
+            "New scene" => Dialog::NewScene(format!("Scene {}", model::scenes(p).len() + 1), None, template::Card::Room, true),
+            "New script" => Dialog::NewScript(format!("Script {}", model::custom_scripts(p).len() + 1)),
+            "New music" => Dialog::NewSound(true, format!("Music {}", music::all(p, true).len() + 1), 0),
+            "New sound" => Dialog::NewSound(false, format!("Sound {}", music::all(p, false).len() + 1), 0),
+            "New sprite" => {
+                let n = assets::all(p, Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v)).count() + 1;
+                Dialog::NewSprite(NewSprite::new(&format!("Sprite {n}")))
+            }
+            _ => Dialog::NewBackground(format!("Background {}", assets::all(p, Kind::Background).len() + 1), 1, 1, 0),
+        });
+    }
+
+    /// Give what view `v` shows the name `name`.
+    fn rename_thing(&mut self, v: &View, name: &str) {
+        let p = self.project();
+        let n = name.to_owned();
+        let q = match v {
+            View::Scene(id) => model::update_scene(p, id, |s| s["name"] = n.into()),
+            View::Script(id) => model::update_custom_script(p, id, |s| s["name"] = n.into()),
+            View::Music(id) => music::update(p, id, |s| s["name"] = n.into()),
+            View::Sprite(id) => assets::update(p, Kind::Sprite, id, |s| s["name"] = n.into()),
+            View::Background(id) => assets::update(p, Kind::Background, id, |s| s["name"] = n.into()),
+            _ => return,
+        };
+        self.history.apply(q, None);
+    }
+
+    /// Delete what view `v` shows, saying so with Undo (or why it can't be).
+    fn delete_thing(&mut self, v: &View) {
+        let p = self.project();
+        let done = match v {
+            View::Scene(id) => model::delete_scene(p, id),
+            View::Script(id) => Ok(model::delete_custom_script(p, id)),
+            View::Music(id) => music::delete(p, id),
+            View::Sprite(id) => assets::delete(p, Kind::Sprite, id),
+            View::Background(id) => assets::delete(p, Kind::Background, id),
+            _ => return,
+        };
+        match done {
+            Ok(q) => {
+                self.history.apply(q, None);
+                self.deleted(v);
+            }
+            Err(e) => self.say_error(format!("Couldn't delete it: {e}")),
+        }
+    }
+}
+
+/// A row: its icon, its name, a mark at its end, chosen or not. `label` is its accessible name.
+fn row(ui: &mut Ui, glyph: &str, name: &str, label: &str, on: bool, mark: Option<(&'static str, &'static str)>) -> egui::Response {
+    let pal = theme::palette(ui);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+    if on {
+        ui.painter().rect_filled(rect, theme::RADIUS, pal.selection);
+    } else if r.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS, pal.hover);
+    }
+    let text = if on { pal.on_selection } else { pal.text };
+    let left = rect.left_center() + egui::vec2(theme::space::XS + 2.0, 0.0);
+    let icon_font = egui::FontId::new(theme::size::BODY + 1.0, egui::FontFamily::Name(theme::ICONS.into()));
+    ui.painter().text(left, egui::Align2::LEFT_CENTER, glyph, icon_font.clone(), if on { text } else { pal.weak });
+    let room = rect.width() - 24.0 - if mark.is_some() { 22.0 } else { 6.0 };
+    let shown = fit_end(ui, name, room);
+    ui.painter().text(left + egui::vec2(20.0, 0.0), egui::Align2::LEFT_CENTER, shown, egui::FontId::proportional(theme::size::BODY), text);
+    let mut r = r;
+    if let Some((g, tip)) = mark {
+        let colour = if g == icons::PLAY { pal.success } else { pal.weak };
+        ui.painter().text(rect.right_center() - egui::vec2(theme::space::S, 0.0), egui::Align2::RIGHT_CENTER, g, icon_font, colour);
+        r = r.on_hover_text(tip);
+    }
+    if name.len() > shown_len(ui, name, room) {
+        r = r.on_hover_text(name);
+    }
+    r
+}
+
+/// How many bytes of `name` fit in `width` (all of it when it fits).
+fn shown_len(ui: &Ui, name: &str, width: f32) -> usize {
+    fit_end(ui, name, width).trim_end_matches('…').len()
+}
+
+/// `name` cut with "…" to fit in `width` pixels.
+fn fit_end(ui: &Ui, name: &str, width: f32) -> String {
+    let font = egui::FontId::proportional(theme::size::BODY);
+    let w = |t: &str| ui.fonts_mut(|f| f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x);
+    if w(name) <= width {
+        return name.to_owned();
+    }
+    let chars: Vec<char> = name.chars().collect();
+    for n in (1..chars.len()).rev() {
+        let t: String = chars[..n].iter().chain(['…'].iter()).collect();
+        if w(&t) <= width {
+            return t;
+        }
+    }
+    "…".into()
+}

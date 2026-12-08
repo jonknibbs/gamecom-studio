@@ -154,7 +154,7 @@ fn a_new_user_makes_a_two_room_game() {
     shot(&mut h, "08-arrival");
 
     // Someone there who talks: placed clear of the arrival point, then dragged beside it.
-    h.get_by_label("+ Actor").click();
+    h.get_by_label("New actor").click();
     h.run();
     let room = scene_by_id(h.state().project(), &second).unwrap().scene;
     let (id, a) = room["actors"].as_object().unwrap().iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();

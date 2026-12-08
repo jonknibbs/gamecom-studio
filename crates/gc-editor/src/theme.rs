@@ -339,6 +339,12 @@ fn hint_id() -> egui::Id {
     egui::Id::unique("status-hint")
 }
 
+/// Whether a view may take plain keys (a tool's letter, Escape): nothing is being typed, no
+/// menu or popup is open and no dialog is up (as of the last frame).
+pub fn keys_free(ctx: &egui::Context) -> bool {
+    !ctx.egui_wants_keyboard_input() && !egui::Popup::is_any_open(ctx) && ctx.memory(|m| m.top_modal_layer()).is_none()
+}
+
 /// Put `text` in the status bar while the pointer is on `r` (shown from the next frame).
 pub fn hint(r: Response, text: &str) -> Response {
     if r.hovered() {

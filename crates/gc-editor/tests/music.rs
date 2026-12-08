@@ -76,7 +76,7 @@ fn drag(h: &mut Harness<App>, label: &str, points: &[(f32, f32)]) {
 fn rows_are_typed_into_the_tracker_and_checked() {
     let mut h = harness();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     tracker(&mut h);
     assert_eq!(h.state().view(), "music:mu_1");
     assert!(h.state().project().files.contains_key("music/music_1.json"));
@@ -131,7 +131,7 @@ fn rows_are_typed_into_the_tracker_and_checked() {
 fn instruments_are_drawn_with_the_mouse() {
     let mut h = harness();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     let before = music::wave(&file(&h, "mu_1"), "lead");
 
     // A stroke along the bottom of the waveform: every step it crosses goes to -8.
@@ -200,7 +200,7 @@ fn a_file_the_build_refuses_still_opens() {
 fn a_sound_effect_takes_a_channel() {
     let mut h = harness();
     h.run();
-    create(&mut h, "+ Sound");
+    create(&mut h, "New sound");
     tracker(&mut h);
     assert_eq!(h.state().view(), "sound:sf_1");
     assert!(h.query_by_label("Tone 1 row 0").is_some(), "one channel: the effect's");
@@ -226,7 +226,7 @@ fn a_sound_effect_takes_a_channel() {
 fn preview_from_a_row_shows_the_playhead() {
     let mut h = harness();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     tracker(&mut h);
     h.get_by_label(" 08").click_secondary();
     h.run();
@@ -266,7 +266,7 @@ fn the_piano_sounds_at_once_and_mute_and_solo_shape_preview() {
     let mut h = harness();
     h.state_mut().without_speakers(); // what's made is checked, not heard
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     assert_eq!(h.state().music_ui().unwrap().inst.as_deref(), Some("lead"));
     assert!(h.query_by_label_contains("Plays lead").is_some());
     let key = |h: &Harness<App>, m: u8| h.state().music_ui().unwrap().keys.iter().find(|k| k.0 == m).unwrap().1.center();
@@ -399,7 +399,7 @@ fn a_tune_is_entered_moved_and_lengthened_in_the_piano_roll() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     h.get_by_label("Piano roll").click();
     h.run();
     assert!(h.query_by_label("Notes (the piano roll)").is_some());
@@ -460,7 +460,7 @@ fn notes_snap_to_beats_move_together_and_the_roll_zooms() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     h.get_by_label("Piano roll").click();
     h.run();
     h.get_by_label("Snap to").click();
@@ -522,7 +522,7 @@ fn every_examples_music_draws_on_the_score() {
         let mut h = Harness::builder().with_size((1300.0, 860.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir)));
         h.run();
         if ex == "demo" {
-            create(&mut h, "+ Music");
+            create(&mut h, "New music");
         } else {
             h.get_by_label(name).click();
             h.run();
@@ -623,7 +623,7 @@ fn a_melody_and_bass_are_written_on_the_score_by_keyboard_and_preview_plays_them
     use gc_editor::score::{Clef, position};
     let mut h = harness();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     assert_eq!(h.state().music_ui().unwrap().view, gc_editor::music_ui::View::Score, "the score comes first");
     click_score(&mut h, 0, 0, 4, Modifiers::NONE);
     press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::G]);
@@ -717,7 +717,7 @@ fn notes_are_cut_copied_and_pasted_on_the_score() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     click_score(&mut h, 0, 0, 4, Modifiers::NONE);
     press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::Escape]);
     click_score(&mut h, 0, 4, position(62, Clef::Treble).0, Modifiers::NONE);
@@ -773,7 +773,7 @@ fn a_bar_is_duplicated_on_the_score() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     click_score(&mut h, 0, 0, 4, Modifiers::NONE);
     press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::G, Key::Escape]);
     let before = file(&h, "mu_1");
@@ -823,7 +823,7 @@ fn the_selection_changes_instrument() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     click_score(&mut h, 0, 0, 4, Modifiers::NONE);
     press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::Escape]);
     assert!(egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Plays")).is_disabled(), "nothing selected");
@@ -858,7 +858,7 @@ fn the_meter_and_key_are_the_files() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     h.get_by_label("Meter").click();
     h.run();
     h.get_by_label("3/4").click();
@@ -927,7 +927,7 @@ fn notes_are_dragged_on_the_score() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     click_score(&mut h, 0, 0, 4, Modifiers::NONE);
     press(&mut h, Modifiers::NONE, &[Key::N, Key::Num3, Key::C, Key::D, Key::E, Key::F, Key::Escape]);
     let lead = |h: &Harness<App>| gc_editor::roll::channel_notes(&file(h, "mu_1"), 0).into_iter().map(|n| (n.start, n.len, n.midi)).collect::<Vec<_>>();
@@ -957,7 +957,7 @@ fn the_metronome_clicks_while_preview_plays() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     h.get_by_label("Metronome").click();
     h.get_by_label("Preview").click();
     let mut clicks: Vec<(usize, bool)> = vec![];
@@ -992,7 +992,7 @@ fn loop_plays_the_selection_over_and_over() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     click_score(&mut h, 0, 4, position(67, Clef::Treble).0, Modifiers::NONE);
     click_score(&mut h, 0, 6, position(64, Clef::Treble).0, Modifiers::SHIFT);
     assert_eq!(h.state().music_ui().unwrap().score_sel, [(0, 4), (0, 6)]);
@@ -1083,7 +1083,7 @@ fn loop_plays_the_selection_in_the_piano_roll() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     h.get_by_label("Piano roll").click();
     h.run();
     roll_click(&mut h, 4, 67);
@@ -1136,7 +1136,7 @@ fn the_keyboard_plays_the_piano_and_writes_on_the_score() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     let period = |n: &str| gc_studio::sound::period(n).unwrap();
     let sounding = |h: &Harness<App>| {
         let v = &h.state().audition().synth.voices[0];
@@ -1209,7 +1209,7 @@ fn a_midi_keyboard_records_in_time() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     let before = file(&h, "mu_1");
     let tx = h.state_mut().midi().sender();
     h.get_by_label("Record").click();
@@ -1272,7 +1272,7 @@ fn a_midi_keyboard_plays_the_piano_and_writes_on_the_score() {
     let mut h = harness();
     h.state_mut().without_speakers();
     h.run();
-    create(&mut h, "+ Music");
+    create(&mut h, "New music");
     assert!(h.query_by_label("MIDI keyboard").is_some());
     let tx = h.state_mut().midi().sender();
     let period = |n: &str| gc_studio::sound::period(n).unwrap();
@@ -1411,7 +1411,7 @@ fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
     h.run();
     assert_eq!(h.state().note(), "Couldn't import notes.txt: it isn't a MIDI file.");
 
-    h.get_by_label("+ Sound").click();
+    h.get_by_label("New sound").click();
     h.run();
     h.get_by_label("Explosion").click();
     h.run();

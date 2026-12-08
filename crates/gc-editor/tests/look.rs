@@ -260,3 +260,57 @@ fn the_keyboard_dark() {
 fn the_keyboard_light() {
     keyboard(Choice::Light, "light");
 }
+
+/// The scene view (phase 14 milestone 6): its Add to the scene menu and an actor's inspector.
+fn scene_view(choice: Choice, name: &str) {
+    {
+        let mut h = app(choice);
+        h.get_all_by_label("Room").next().unwrap().click();
+        h.run();
+        h.get_by_label("Add to the scene").click();
+        h.run();
+        h.snapshot(format!("kits-{name}"));
+        h.key_press(egui::Key::Escape);
+        h.run();
+        h.state_mut().scene_ui_mut().unwrap().sel = Some(gc_editor::scene::Sel::Actor("a_old_man".into()));
+        h.run();
+        h.snapshot(format!("actor-{name}"));
+    }
+}
+
+/// A scene at 1280 by 720 and 150%, the smallest the editor is meant for.
+fn scene_small(choice: Choice, name: &str) {
+    {
+        let dir = example();
+        let mut h = Harness::builder().with_size((1280.0 / 1.5, 720.0 / 1.5)).with_pixels_per_point(1.5).with_max_steps(16).wgpu().build_eframe(move |_| {
+            let mut a = App::new(Some(dir));
+            a.without_speakers();
+            a.set_look(choice, 1.0);
+            a
+        });
+        built(&mut h);
+        h.get_all_by_label("Room").next().unwrap().click();
+        h.run();
+        h.snapshot(format!("scene-150-{name}"));
+    }
+}
+
+#[test]
+fn the_scene_view_dark() {
+    scene_view(Choice::Dark, "dark");
+}
+
+#[test]
+fn the_scene_view_light() {
+    scene_view(Choice::Light, "light");
+}
+
+#[test]
+fn a_scene_at_150_percent_dark() {
+    scene_small(Choice::Dark, "dark");
+}
+
+#[test]
+fn a_scene_at_150_percent_light() {
+    scene_small(Choice::Light, "light");
+}

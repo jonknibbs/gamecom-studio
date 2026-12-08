@@ -45,20 +45,29 @@ Platformers and shoot-'em-ups have a page of their own:
 
 ## The tools
 
-Above the scene are its tools:
+Above the scene are its tools, as icons. The pointer on one shows its name, its key and what it
+does, and while the pointer is over the scene the status bar at the bottom says what the tool
+does there:
 
-- **Select**: click an actor, trigger or marker to select it, drag to move it. Drag a
+- **Select** (V): click an actor, trigger or marker to select it, drag to move it. Drag a
   trigger's corner to resize it. **Delete** removes what's selected.
-- **Walls**: click or drag to paint walls (red) that the player and other characters can't go
+- **Walls** (W): click or drag to paint walls (red) that the player and other characters can't go
   through. Clicking a wall rubs it out. Walls are painted in cells of 8 by 8 pixels.
-- **Door / trigger**: drag out a rectangle for a new door or trigger.
-- **Touch**: drag over the cells of the touch grid for a new touch region.
-- **+ Actor**: adds a character (see [Characters](actors.md)).
-- **+ Area**: plays any sprite's animation in a spot of this scene, over and over (water,
+- **Door / trigger** (D): drag out a rectangle for a new door or trigger.
+- **Touch** (T): drag over the cells of the touch grid for a new touch region.
+- **New actor** (the figure, after the tools): adds a character (see [Characters](actors.md)).
+- **New area** (the film strip): plays any sprite's animation in a spot of this scene, over and over (water,
   a flag, a fire): pick the sprite and its animation, and drag it into place. It isn't
   solid, and takes one of the scene's actor slots.
-- **Play here**: plays the game from this scene, with the player where you click.
-- **Zoom**: **Fit** fills the space, or pick a size.
+- **Play here** (P): plays the game from this scene, with the player where you click.
+
+In a platformer, **Walls** also shows its three kinds of cell, **Wall**, **One-way** and
+**Ladder**, to pick from (see [Action](action.md)).
+
+At the right are the view's buttons: the grid shows or hides the walls, and the magnifiers
+zoom out and in, with the zoom between them; the last button fits the scene to the space
+again. Ctrl and the mouse wheel zoom too, and holding Space while dragging moves round a
+scene bigger than the space.
 
 ## Triggers and doors
 
@@ -85,7 +94,8 @@ at the **Start** marker. Drag the marker to move it. The start scene is listed f
 
 ## A pause menu
 
-In a scene with a player, **+ Pause menu** (under the scene's scripts) adds a pause menu to
+In a scene with a player, **Pause menu** in **Add to the scene** (at the top of the scene's
+inspector, with nothing selected) adds a pause menu to
 **On entering the scene**: the Pause button opens a menu over the scene, and everything else
 holds still until it closes: the player, the characters, their animations and the other
 scripts. Its options are **Resume** (Pause and B pick it too), **Restart level** (in a game
@@ -95,7 +105,7 @@ scene. The canvas doesn't show it, since it appears only when the game is paused
 
 ## Lives
 
-In a scene with a player, **+ Lives** (beside **+ Pause menu**) gives the player lives:
+In a scene with a player, **Lives** in **Add to the scene** gives the player lives:
 
 - The game gets a **lives** variable, 3 at the start, unless it has one.
 - **On entering the scene** prints LIVES and the number at the top left.
@@ -108,15 +118,15 @@ In a scene with a player, **+ Lives** (beside **+ Pause menu**) gives the player
   starts, so a new game always has them all.
 
 What hits the player is set by **The player's "When the player is hit" runs when it is
-touched by**, in the same inspector, and each character's **Its group (for what it hits)**. Add lives to
+touched by**, in the same inspector, and each character's **Group**. Add lives to
 each level's scene; they all share the one variable and the one script. To take a life
 another way, add a **Call a script** event for **Lose a life** to that script. A [pit](action.md#pits-and-checkpoints)
 does that itself.
 
 ## Coins
 
-**+ Coin** adds a coin (an 8 by 8 sprite, **Coin**, made the first time) in a free spot.
-Click it again for another, or select one and **Duplicate** it, and drag each where you want
+**Coin**, in **Add to the scene**, adds a coin (an 8 by 8 sprite, **Coin**, made the first time) in a free spot.
+Add it again for another, or select one and **Duplicate** it, and drag each where you want
 it. Touching a coin calls the custom script **Collect a coin**, which adds one to the game's
 **coins** variable and prints COINS and the number at the top right; in a game with lives,
 every 100 coins is a life. The scene prints the count as it starts, and a start with no
@@ -126,20 +136,20 @@ player puts it back to 0. Change the sprite and the script as you like.
 
 A walk-around scene has its own pieces, under the same **Add to the scene**:
 
-- **+ Sword**: B swings a sword. The custom script **Swing the sword** sends a slash (the
+- **Sword**: B swings a sword. The custom script **Swing the sword** sends a slash (the
   **Sword** sprite) the way the player faces, fast and for a moment. The player is then hurt
   by enemies only (group 2 in "When the player is hit" runs when it is touched by), never by
   its own slash.
-- **+ Enemy**: a **Slime** that wanders, with its own **health** variable (3). Each slash
+- **Enemy**: a **Slime** that wanders, with its own **health** variable (3). Each slash
   takes one and flashes it, and at none it goes. Its touch takes a life: the scene gets
   lives if it has none.
-- **+ Key**: a key to pick up. It adds one to the game's **keys** variable and prints KEYS
+- **Key**: a key to pick up. It adds one to the game's **keys** variable and prints KEYS
   and the number on the second row.
-- **+ Locked door**: a door that blocks the way. Walking into it with a key uses the key and
+- **Locked door**: a door that blocks the way. Walking into it with a key uses the key and
   opens it; without one, it says it's locked.
-- **+ Heart**: gives back a life, up to as many as the game starts with.
+- **Heart**: gives back a life, up to as many as the game starts with.
 
-Each is made once (its sprite, its script, its variable) and then reused, so click again for
+Each is made once (its sprite, its script, its variable) and then reused, so add it again for
 another, or **Duplicate** one, and drag each where you want it. Change the sprites, the
 numbers and the scripts as you like: they are ordinary actors and events.
 

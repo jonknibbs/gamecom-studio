@@ -171,7 +171,7 @@ fn first_game(h: &mut Harness<App>, shots: bool) -> String {
     assert_eq!((arrival.x, arrival.y), (32, 86), "inside the garden's doorway, as the tutorial says");
     shot(h, "first-06-arrival");
 
-    h.get_by_label("+ Actor").click();
+    h.get_by_label("New actor").click();
     h.run();
     let room = scene_by_id(h.state().project(), &garden).unwrap().scene;
     let (id, a) = room["actors"].as_object().unwrap().iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();
@@ -275,7 +275,7 @@ fn tutorial_2_a_locked_door() {
     // A keeper in the first room, who asks a question.
     h.get_by_label("Start").click();
     h.run();
-    h.get_by_label("+ Actor").click();
+    h.get_by_label("New actor").click();
     h.run();
     let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;
     let keeper_id = room["actors"].as_object().unwrap().keys().next().unwrap().clone();
@@ -314,7 +314,7 @@ fn tutorial_2_a_locked_door() {
     add_event(&mut h, 1, "Text", "Show text");
     retype(&mut h, "Text (a blank line starts a new box)", "The door is locked.");
     add_event(&mut h, 1, "Control", "Stop this script");
-    click_label(&mut h, "...", 2); // the If's: Go to, If, Show text, Stop
+    click_label(&mut h, "Event menu", 2); // the If's: Go to, If, Show text, Stop
     click_label(&mut h, "Move up", 0);
     shot(&mut h, "locked-03-door");
     let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;

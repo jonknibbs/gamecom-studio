@@ -10,7 +10,7 @@ my-game/
   scenes/*.json       one per scene: background, walls, actors, triggers, scripts
   sprites/*.json      one per sprite, beside its .png or .aseprite picture
   backgrounds/*.json  one per background, beside its .png
-  scripts/*.json      scripts made with + Script
+  scripts/*.json      the Scripts list
   music/*.json        tunes
   sounds/*.json       sound effects (and their .wav recordings)
   build/              what Export makes

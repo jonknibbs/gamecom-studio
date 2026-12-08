@@ -157,7 +157,9 @@ impl App {
         };
         let undo = feedback::Act::Undo(self.project().clone());
         self.tell(crate::theme::Tone::Info, text, Some(undo));
-        self.go(View::World);
+        if self.view == *was {
+            self.go(View::World);
+        }
     }
 
 }

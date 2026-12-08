@@ -72,9 +72,9 @@ fn click(h: &mut Harness<App>, x: i64, y: i64) {
 fn a_new_background_is_drawn_and_shows_in_play() {
     let mut h = harness();
     h.run();
-    h.get_by_label("+ Background").click();
+    h.get_by_label("New background").click();
     h.run();
-    assert!(h.query_by_label("New background").is_some());
+    assert!(h.query_by_label("Screens across").is_some(), "the New background dialog");
     shot(&mut h, "1-new");
     h.get_by_label("Create").click();
     h.run();
@@ -240,7 +240,7 @@ fn a_photo_is_turned_into_shades_before_drawing() {
 fn a_scrolling_background_is_drawn_in_blocks() {
     let mut h = harness();
     h.run();
-    h.get_by_label("+ Background").click();
+    h.get_by_label("New background").click();
     h.run();
     // Each value is typed, then kept by clicking the next field.
     for (label, n) in [("Screens across", "3"), ("down", "2")] {
@@ -268,7 +268,7 @@ fn a_scrolling_background_is_drawn_in_blocks() {
 fn the_new_tools_draw_in_the_window() {
     let mut h = harness();
     h.run();
-    h.get_by_label("+ Background").click();
+    h.get_by_label("New background").click();
     h.run();
     h.get_by_label("Create").click();
     h.run();

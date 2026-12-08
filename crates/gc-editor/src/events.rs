@@ -482,6 +482,17 @@ pub fn shift(p: &Project, file: &str, id: &str, by: i64) -> Project {
     })
 }
 
+/// Move event `id` to place `to` in its list (counted without it): dragged there.
+pub fn move_to(p: &Project, file: &str, id: &str, to: usize) -> Project {
+    update_file(p, file, |root| {
+        let Some((list, i)) = find(root, id).as_deref().and_then(parent).map(|(l, i)| (l.to_owned(), i)) else { return };
+        if let Some(l) = root.pointer_mut(&list).and_then(|l| l.as_array_mut()) {
+            let e = l.remove(i);
+            l.insert(to.min(l.len()), e);
+        }
+    })
+}
+
 /// A copy of `e` (and every event inside it) with ids no file uses.
 pub fn fresh(p: &Project, e: &Value) -> Value {
     let text: String = p.files.iter().filter(|(k, _)| k.ends_with(".json")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).collect();
@@ -782,6 +793,10 @@ mod tests {
         let q = shift(&p, ROOM, "e_m2", -1);
         assert_eq!(list(&q, ROOM, TALK)[..2], ["e_m2", "e_m1"]);
         assert!(shift(&q, ROOM, "e_m2", -1).files[ROOM] == q.files[ROOM], "already first");
+        // Dragged: the first to third, the last to first, and past the end.
+        assert_eq!(list(&move_to(&p, ROOM, "e_m1", 2), ROOM, TALK), ["e_m2", "e_m3", "e_m1", "e_m4", "e_m11"]);
+        assert_eq!(list(&move_to(&p, ROOM, "e_m11", 0), ROOM, TALK), ["e_m11", "e_m1", "e_m2", "e_m3", "e_m4"]);
+        assert_eq!(list(&move_to(&p, ROOM, "e_m1", 99), ROOM, TALK), ["e_m2", "e_m3", "e_m4", "e_m11", "e_m1"]);
         let q = duplicate(&p, ROOM, "e_m4");
         let ids = list(&q, ROOM, TALK);
         assert_eq!(ids.len(), 6);

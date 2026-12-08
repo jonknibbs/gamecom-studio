@@ -78,7 +78,7 @@ fn an_actor_is_set_to_patrol_and_be_hit() {
     h.get_by_label("group 2").click();
     h.run();
     assert_eq!(man(&h)["hitBy"], json!(["player", "2"]));
-    h.get_by_label("Its group (for what it hits)").click();
+    h.get_by_label("Group").click();
     h.run();
     h.get_all_by_label("group 3").next().unwrap().click(); // the dropdown's, not the checkbox
     h.run();
@@ -1245,6 +1245,35 @@ fn a_title_card_and_levels_are_made_placed_and_drawn() {
     assert!(b.warnings.is_empty(), "{:?}", b.warnings);
 }
 
+/// Picks a ready-made piece from the scene's "Add to the scene" menu; one the scene already
+/// has is greyed, and the menu is then closed with Escape.
+fn kit(h: &mut Harness<App>, name: &str) {
+    h.get_by_label("Add to the scene").scroll_to_me();
+    h.run_steps(10);
+    h.get_by_label("Add to the scene").click();
+    h.run_steps(10);
+    // The menu's row is the last of that name (a sprite in the list may share it).
+    h.get_all_by_label(name).last().unwrap().click();
+    h.run_steps(10);
+    if egui::Popup::is_any_open(&h.ctx) {
+        h.key_press(Key::Escape);
+        h.run_steps(10);
+    }
+}
+
+/// Whether the scene's "Add to the scene" menu offers a piece.
+fn has_kit(h: &mut Harness<App>, name: &str) -> bool {
+    let before = h.query_all_by_label(name).count();
+    h.get_by_label("Add to the scene").scroll_to_me();
+    h.run_steps(10);
+    h.get_by_label("Add to the scene").click();
+    h.run_steps(10);
+    let has = h.query_all_by_label(name).count() > before;
+    h.key_press(Key::Escape);
+    h.run_steps(10);
+    has
+}
+
 #[test]
 fn a_pause_menu_is_added_to_a_scene() {
     let mut h = harness();
@@ -1254,10 +1283,7 @@ fn a_pause_menu_is_added_to_a_scene() {
     // Where the menu would print: row 4, "> Quit to title" centred (columns 9-23).
     let strip = (54.0, 48.0, 90.0, 8.0);
     let before = dark_on_canvas(&mut h, strip);
-    h.get_by_label("+ Pause menu").scroll_to_me();
-    h.run_steps(10);
-    h.get_by_label("+ Pause menu").click();
-    h.run_steps(10);
+    kit(&mut h, "Pause menu");
     assert_eq!(dark_on_canvas(&mut h, strip), before, "a pause menu shows only while paused, not on the canvas");
     let init = scene_by_id(h.state().project(), "sc_room").unwrap().scene["scripts"]["init"].clone();
     let attach = init.as_array().unwrap().last().unwrap().clone();
@@ -1267,8 +1293,7 @@ fn a_pause_menu_is_added_to_a_scene() {
     let quit = &attach["script"][1]["then"][0];
     assert_eq!((quit["scene"].as_str(), quit["x"].as_i64(), quit["y"].as_i64()), (Some("sc_room"), Some(45), Some(86)), "to the start, where the game starts");
     assert!(h.query_by_label("When pause is pressed, from now on:").is_some(), "in On entering the scene");
-    h.get_by_label("+ Pause menu").click();
-    h.run_steps(10);
+    kit(&mut h, "Pause menu");
     assert_eq!(scene_by_id(h.state().project(), "sc_room").unwrap().scene["scripts"]["init"], init, "one is enough: the button is off");
     shot(&mut h, "26-pause-menu");
     let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
@@ -1282,10 +1307,7 @@ fn lives_are_added_to_a_scene() {
     h.run();
     h.get_all_by_label("Room").next().unwrap().click();
     h.run();
-    h.get_by_label("+ Lives").scroll_to_me();
-    h.run_steps(10);
-    h.get_by_label("+ Lives").click();
-    h.run_steps(10);
+    kit(&mut h, "Lives");
     let p = h.state().project().clone();
     let pj = gc_editor::model::project_json(&p);
     let (id, lives) = pj["variables"].as_object().unwrap().iter().find(|(_, v)| v["name"] == "lives").expect("a lives variable");
@@ -1299,10 +1321,7 @@ fn lives_are_added_to_a_scene() {
     let over = gc_editor::model::scenes(&p).into_iter().find(|s| s.name() == "Game over").expect("a Game over card");
     assert!(lose.value["script"].to_string().contains(&format!("\"scene\":\"{}\"", over.id())), "at none: the card");
     // Once is enough: the button is off.
-    h.get_by_label("+ Lives").scroll_to_me();
-    h.run_steps(10);
-    h.get_by_label("+ Lives").click();
-    h.run_steps(10);
+    kit(&mut h, "Lives");
     assert_eq!(scene_by_id(h.state().project(), "sc_room").unwrap().scene, room);
     shot(&mut h, "27-lives");
     // The Game over card is in the scene list, and the game builds without warnings.
@@ -1328,12 +1347,9 @@ fn a_walk_around_scene_gets_a_sword_enemies_keys_doors_and_hearts() {
         n.sort();
         n
     };
-    assert!(h.query_by_label("+ Pit").is_none() && h.query_by_label("+ Sword").is_some(), "a walk-around scene's pieces");
-    for b in ["+ Sword", "+ Enemy", "+ Enemy", "+ Key", "+ Locked door", "+ Heart"] {
-        h.get_by_label(b).scroll_to_me();
-        h.run_steps(10);
-        h.get_by_label(b).click();
-        h.run_steps(10);
+    assert!(!has_kit(&mut h, "Pit") && has_kit(&mut h, "Sword"), "a walk-around scene's pieces");
+    for b in ["Sword", "Enemy", "Enemy", "Key", "Locked door", "Heart"] {
+        kit(&mut h, b);
     }
     let names = actors(&h);
     for n in ["Enemy", "Enemy 2", "Key", "Locked door", "Heart"] {
@@ -1344,10 +1360,7 @@ fn a_walk_around_scene_gets_a_sword_enemies_keys_doors_and_hearts() {
     assert!(init.contains("input.attach") && init.contains("LIVES") && init.contains("KEYS"), "{init}");
     // One sword is enough: the button is off.
     let before = room(&h);
-    h.get_by_label("+ Sword").scroll_to_me();
-    h.run_steps(10);
-    h.get_by_label("+ Sword").click();
-    h.run_steps(10);
+    kit(&mut h, "Sword");
     assert_eq!(room(&h)["scripts"], before["scripts"]);
     shot(&mut h, "topdown-kit");
     assert!(gc_studio::build(&h.state().project().mem_files()).is_ok(), "it builds");
@@ -1365,16 +1378,13 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
         n.sort();
         n
     };
-    assert!(h.query_by_label("+ Pit").is_none(), "only a platformer has a pit");
+    assert!(!has_kit(&mut h, "Pit"), "only a platformer has a pit");
     h.get_by_label("Kind").click();
     h.run();
     h.get_by_label("Platformer: the player runs, jumps with A and climbs").click();
     h.run();
-    for b in ["+ Pit", "+ Checkpoint", "+ Coin", "+ Coin"] {
-        h.get_by_label(b).scroll_to_me();
-        h.run_steps(10);
-        h.get_by_label(b).click();
-        h.run_steps(10);
+    for b in ["Pit", "Checkpoint", "Coin", "Coin"] {
+        kit(&mut h, b);
     }
     assert_eq!(names(&h, "triggers"), ["Checkpoint", "Door to the garden", "Pit"]);
     assert!(names(&h, "actors").contains(&"Coin".to_owned()) && names(&h, "actors").contains(&"Coin 2".to_owned()));
@@ -1383,10 +1393,7 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
     assert_eq!(init.matches("\"prop\":\"x\"").count(), 1, "the respawn point set once, for the pit and checkpoint both");
     // One pit is enough: the button is off.
     let before = room(&h);
-    h.get_by_label("+ Pit").scroll_to_me();
-    h.run_steps(10);
-    h.get_by_label("+ Pit").click();
-    h.run_steps(10);
+    kit(&mut h, "Pit");
     assert_eq!(room(&h)["triggers"], before["triggers"]);
     shot(&mut h, "platformer-kit");
 

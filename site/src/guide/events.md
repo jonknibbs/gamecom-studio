@@ -1,14 +1,16 @@
 # Events
 
 A **script** is a list of events, run one after another. Every actor, trigger, touch region
-and scene has places for scripts in its inspector, and **+ Script** on the left makes ones
+and scene has places for scripts in its inspector, and the plus beside **Scripts** in the list at the left makes ones
 that any other script can call.
 
 ## Working with events
 
-- **+ Event** opens a menu of events, in groups. The new event goes at the end of the list.
-- Each event shows as one line that sums it up. Click the line to open or close its form.
-- **...** beside an event moves it up or down, duplicates, copies, pastes after, disables or
+- **+ Event** opens a menu of events, in groups. Type in its search box to find an event by
+  name; Enter adds the first one found. The new event goes at the end of the list.
+- Each event shows as a card with one line that sums it up. Click the line to open or close
+  its form; Escape closes it. Drag the handle at the card's left to move it in the list.
+- **...** beside an event (or a right-click on it) moves it up or down, duplicates, copies, pastes after, disables or
   deletes it. A disabled event stays in the script but doesn't run. **Paste**, at the end
   of a list, pastes the copied event there.
 - **If**, **Repeat** and similar events have lists of their own, indented under them, each
@@ -45,7 +47,7 @@ printed text under it is hidden; it comes back when the box closes.
 | Repeat while | Runs its events again and again while its condition is true |
 | Wait | Waits a number of ticks (60 is about a second) |
 | Wait until | Waits until its condition is true |
-| Call a script | Runs a script made with **+ Script**, passing it up to 4 numbers, then carries on |
+| Call a script | Runs a script from the **Scripts** list, passing it up to 4 numbers, then carries on |
 | Stop this script | Ends the script there |
 
 ## Variables

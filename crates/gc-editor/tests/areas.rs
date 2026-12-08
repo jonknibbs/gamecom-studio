@@ -198,7 +198,7 @@ fn a_sprites_animation_is_placed_as_a_scenes_area() {
     h.run();
     h.get_all_by_label("Room").next().unwrap().click(); // the scene
     h.run();
-    click(&mut h, "+ Area");
+    click(&mut h, "New area");
     let area = |h: &Harness<App>| {
         let sc = gc_editor::model::scene_by_id(h.state().project(), "sc_room").unwrap().scene;
         sc["animatedAreas"].as_object().and_then(|o| o.iter().next().map(|(k, v)| (k.clone(), v.clone())))

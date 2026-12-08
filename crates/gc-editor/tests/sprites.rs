@@ -77,8 +77,8 @@ fn key(h: &mut Harness<App>, k: Key, pressed: bool) {
 fn a_new_character_is_drawn_and_walks_in_play() {
     let mut h = harness();
     h.run();
-    click(&mut h, "+ Sprite");
-    assert!(h.query_by_label("New sprite").is_some());
+    click(&mut h, "New sprite");
+    assert!(h.query_by_label("16x24").is_some(), "the New sprite dialog");
     click(&mut h, "16x24");
     shot(&mut h, "1-new");
     click(&mut h, "Create");
@@ -206,7 +206,7 @@ fn a_four_frame_walk_is_made_by_dragging() {
     let mut h = harness();
     h.run();
     // A Projectile: two 8x8 frames of 6 ticks, made the walk.
-    click(&mut h, "+ Sprite");
+    click(&mut h, "New sprite");
     click(&mut h, "Projectile");
     click(&mut h, "8x8");
     click(&mut h, "Create");
@@ -281,7 +281,7 @@ fn a_sprite_walks_in_the_preview_and_on_the_console() {
     use gc_editor::walk;
     let mut h = harness();
     h.run();
-    click(&mut h, "+ Sprite");
+    click(&mut h, "New sprite");
     click(&mut h, "Create");
     let walker = |h: &Harness<App>| h.state().sprite_ui().unwrap().walk.expect("the walking preview");
     let w0 = walker(&h);
@@ -359,7 +359,7 @@ fn pixels_are_copied_and_pasted_between_frames_and_sprites() {
     let mut h = harness();
     h.run();
     let new_projectile = |h: &mut Harness<App>| {
-        click(h, "+ Sprite");
+        click(h, "New sprite");
         click(h, "Projectile");
         click(h, "8x8");
         click(h, "Create");
@@ -409,7 +409,7 @@ fn pixels_are_copied_and_pasted_between_frames_and_sprites() {
 fn the_canvas_shows_greys_or_the_lcds_colours() {
     let mut h = harness();
     h.run();
-    click(&mut h, "+ Sprite");
+    click(&mut h, "New sprite");
     click(&mut h, "Projectile");
     click(&mut h, "8x8");
     click(&mut h, "Create");
@@ -438,7 +438,7 @@ fn the_canvas_shows_greys_or_the_lcds_colours() {
 fn the_hitbox_is_dragged_in_animate() {
     let mut h = harness();
     h.run();
-    click(&mut h, "+ Sprite");
+    click(&mut h, "New sprite");
     click(&mut h, "16x24");
     click(&mut h, "Create");
     click(&mut h, "Animate");

@@ -3,7 +3,7 @@
 Anything in a scene that isn't part of the background is an **actor**: people, monsters,
 chests, signs, bullets. The player is an actor too, in every scene.
 
-**+ Actor**, in a scene's tools, adds one in a free spot. Select it to see its inspector.
+**New actor** (the figure), in a scene's tools, adds one in a free spot. Select it to see its inspector.
 **Duplicate**, beside **Delete actor**, adds a copy 16 pixels to its right, with its scripts
 and its own variables (renamed, `steps_2` for `steps`), and selects it.
 

@@ -5,7 +5,7 @@ effect takes one of them over while it plays.
 
 ## Music
 
-**+ Music** makes a new tune: a lead over a bass line, 16 rows long. It opens on the
+The plus beside **Music** in the list at the left makes a new tune: a lead over a bass line, 16 rows long. It opens on the
 **score** (see [The score](#the-score) below); the **Piano roll** and **Tracker** tabs show the
 same music other ways. Underneath it all, music is rows: a row for each step, read from top
 to bottom, and a column for each channel: **Tone 1**, **Tone 2**, and **Noise** if you add it
@@ -54,7 +54,7 @@ row uses it.
 
 ## Sound effects
 
-**+ Sound** makes a sound effect: a short tune on one channel, which it takes from the music
+The plus beside **Sounds** at the left makes a sound effect: a short tune on one channel, which it takes from the music
 while it plays. Start from a preset: **Blip**, **Jump**, **Coin**, **Hit**, **Explosion** or
 **Menu** (Hit and Explosion use the noise channel). A sound effect opens in the piano roll.
 

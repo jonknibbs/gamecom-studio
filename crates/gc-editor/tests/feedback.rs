@@ -158,7 +158,7 @@ fn dialogs_answer_enter_and_escape_and_say_whats_wrong_first() {
     h.run();
     h.key_press(Key::Escape);
     h.run();
-    assert!(h.query_by_label("New scene").is_none(), "Escape closes it");
+    assert!(h.query_by_label("Its picture:").is_none(), "Escape closes it");
     assert_eq!(scenes(&h), before);
 
     // A name in use, or none: said in the dialog, Create greyed out, Enter does nothing.

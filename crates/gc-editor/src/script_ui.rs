@@ -240,8 +240,35 @@ pub fn editor(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, file: &str, list:
     let root = p.read_json(file).unwrap_or(Value::Null);
     let events = root.pointer(list).and_then(|l| l.as_array()).cloned().unwrap_or_default();
     let scope = Scope::new(&p, at);
+    // Escape closes the events' forms (not while a field, a menu or a dialog has it).
+    if !su.open.is_empty()
+        && crate::theme::keys_free(ui.ctx())
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        su.open.clear();
+    }
     let mut cx = Cx { h, su, p: &p, file, scope: &scope, at };
     ui.push_id(list, |ui| cx.list(ui, list, &events));
+}
+
+/// An event being dragged by its grip: its list, where it was, and its id.
+#[derive(Clone)]
+struct Dragging {
+    list: String,
+    from: usize,
+    id: String,
+}
+
+fn drag_id() -> egui::Id {
+    egui::Id::unique("event-drag")
+}
+
+/// Forget an event drag once no button is down (called at the end of each frame): one whose
+/// list wasn't drawn, or that had nowhere to drop, never moves an event later.
+pub fn end_drag(ctx: &egui::Context) {
+    if !ctx.input(|i| i.pointer.any_down()) {
+        ctx.data_mut(|d| d.remove::<Dragging>(drag_id()));
+    }
 }
 
 struct Cx<'a> {
@@ -266,27 +293,14 @@ impl Cx<'_> {
     }
 
     fn list(&mut self, ui: &mut Ui, ptr: &str, list: &[Value]) {
+        let mut cards = vec![];
         for (i, e) in list.iter().enumerate() {
             let id = e["id"].as_str().unwrap_or("").to_owned();
-            ui.push_id(&id, |ui| self.event(ui, &format!("{ptr}/{i}"), e, i, list.len()));
+            cards.push(ui.push_id(&id, |ui| self.event(ui, &format!("{ptr}/{i}"), e, i, list.len())).inner);
         }
+        self.drop_here(ui, ptr, list, &cards);
         ui.horizontal(|ui| {
-            ui.menu_button("+ Event", |ui| {
-                for g in GROUPS {
-                    ui.menu_button(g, |ui| {
-                        for k in KINDS.iter().filter(|k| k.group == g) {
-                            if ui.button(k.label).clicked() {
-                                let e = events::new_event(&self.h.present, k.ty, self.scope);
-                                let id = e["id"].as_str().unwrap_or("").to_owned();
-                                let file = self.file.to_owned();
-                                self.apply(|p| events::insert(p, &file, ptr, None, e), None);
-                                self.su.open.insert(id);
-                                ui.close();
-                            }
-                        }
-                    });
-                }
-            });
+            self.add_menu(ui, ptr);
             if let Some(c) = self.su.clipboard.clone()
                 && ui.button("Paste").on_hover_text("The copied event, at the end").clicked()
             {
@@ -296,7 +310,93 @@ impl Cx<'_> {
         });
     }
 
-    fn event(&mut self, ui: &mut Ui, ptr: &str, e: &Value, i: usize, n: usize) {
+    /// + Event: a search box over the events, and the events by group while it's empty.
+    fn add_menu(&mut self, ui: &mut Ui, ptr: &str) {
+        let key = egui::Id::unique(("event-search", ptr));
+        let mut picked = None;
+        let shown = ui.menu_button("+ Event", |ui| {
+            let mut q: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+            let t = ui.add(TextEdit::singleline(&mut q).hint_text("Search, or pick below").desired_width(220.0));
+            t.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Search events"));
+            crate::theme::first_focus(&t);
+            ui.data_mut(|d| d.insert_temp(key, q.clone()));
+            let words: Vec<String> = q.to_lowercase().split_whitespace().map(str::to_owned).collect();
+            if words.is_empty() {
+                for g in GROUPS {
+                    ui.menu_button(g, |ui| {
+                        for k in KINDS.iter().filter(|k| k.group == g) {
+                            if ui.button(k.label).clicked() {
+                                picked = Some(k.ty);
+                            }
+                        }
+                    });
+                }
+                return;
+            }
+            let hits: Vec<_> = KINDS.iter().filter(|k| words.iter().all(|w| format!("{} {}", k.label, k.group).to_lowercase().contains(w.as_str()))).collect();
+            if hits.is_empty() {
+                ui.weak("No event called that.");
+            }
+            // Enter in the field (which gives up the keyboard as it's pressed) picks the first.
+            if let Some(k) = hits.first()
+                && (t.has_focus() || t.lost_focus())
+                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            {
+                picked = Some(k.ty);
+            }
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for k in hits {
+                    if ui.add(egui::Button::new(k.label).shortcut_text(RichText::new(k.group).weak())).clicked() {
+                        picked = Some(k.ty);
+                    }
+                }
+            });
+        });
+        if shown.inner.is_none() {
+            ui.data_mut(|d| d.remove::<String>(key)); // a fresh search next time
+        }
+        if let Some(ty) = picked {
+            let e = events::new_event(&self.h.present, ty, self.scope);
+            let id = e["id"].as_str().unwrap_or("").to_owned();
+            let file = self.file.to_owned();
+            self.apply(|p| events::insert(p, &file, ptr, None, e), None);
+            self.su.open.insert(id);
+            ui.data_mut(|d| d.remove::<String>(key));
+            egui::Popup::close_all(ui.ctx());
+        }
+    }
+
+    /// While an event of this list is dragged by its grip: where it would go, and on letting go,
+    /// it goes there.
+    fn drop_here(&mut self, ui: &mut Ui, ptr: &str, list: &[Value], cards: &[egui::Rect]) {
+        // A drag left over (its list gone, or nowhere to drop) ends with the button: `end_drag`.
+        let Some(d) = ui.data(|d| d.get_temp::<Dragging>(drag_id())).filter(|d| d.list == ptr) else { return };
+        let Some(at) = ui.input(|i| i.pointer.interact_pos()) else { return };
+        let others: Vec<egui::Rect> = cards.iter().enumerate().filter(|(k, _)| *k != d.from).map(|(_, r)| *r).collect();
+        let (Some(first), Some(last)) = (others.first(), others.last()) else { return };
+        // Only over the list (or just past its ends) is a drop; let go anywhere else to cancel.
+        let over = cards.iter().fold(egui::Rect::NOTHING, |a, r| a.union(*r)).expand2(egui::vec2(8.0, 24.0));
+        if !over.contains(at) {
+            return;
+        }
+        let y = at.y;
+        let to = others.iter().filter(|r| r.center().y < y).count();
+        let line = if to < others.len() { others[to].top() - 2.0 } else { last.bottom() + 2.0 };
+        let accent = crate::theme::palette(ui).accent;
+        ui.painter().hline(first.x_range(), line, egui::Stroke::new(2.0, accent));
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if !ui.input(|i| i.pointer.any_down()) {
+            ui.data_mut(|m| m.remove::<Dragging>(drag_id()));
+            if to != d.from && list.get(d.from).and_then(|e| e["id"].as_str()) == Some(d.id.as_str()) {
+                let file = self.file.to_owned();
+                self.apply(|p| events::move_to(p, &file, &d.id, to), None);
+            }
+        }
+    }
+
+    /// An event: its card (the grip to drag it, its summary to open it, its menu), its form when
+    /// open, and the events inside it. Returns the card's rectangle.
+    fn event(&mut self, ui: &mut Ui, ptr: &str, e: &Value, i: usize, n: usize) -> egui::Rect {
         let id = e["id"].as_str().unwrap_or("").to_owned();
         let ty = e["type"].as_str().unwrap_or("").to_owned();
         let disabled = e["disabled"] == true;
@@ -308,65 +408,41 @@ impl Cx<'_> {
         if disabled {
             text = text.strikethrough().weak();
         }
-        let file = self.file.to_owned();
-        ui.horizontal(|ui| {
-            let r = ui.selectable_label(open, text).on_hover_text("Click to change it");
-            if self.su.reveal.as_ref() == Some(&id) {
-                r.scroll_to_me(Some(egui::Align::Center));
-                self.su.reveal = None;
-            }
-            if r.clicked() {
-                if open {
-                    self.su.open.remove(&id);
-                } else {
-                    self.su.open.insert(id.clone());
+        let pal = crate::theme::palette(ui);
+        let stroke = egui::Stroke::new(1.0, if open { pal.accent } else { pal.border });
+        let card = egui::Frame::new().fill(pal.raised).stroke(stroke).corner_radius(crate::theme::RADIUS).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let grip = ui.add(egui::Label::new(crate::theme::icon(crate::icons::GRIP).color(pal.weak)).sense(egui::Sense::drag()));
+                grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Drag to move"));
+                let grip = crate::theme::hint(grip.on_hover_cursor(egui::CursorIcon::Grab), "Drag to move the event up or down");
+                if grip.drag_started() {
+                    let (list, _) = ptr.rsplit_once('/').unwrap_or((ptr, ""));
+                    ui.data_mut(|d| d.insert_temp(drag_id(), Dragging { list: list.to_owned(), from: i, id: id.clone() }));
                 }
-            }
-            ui.menu_button("...", |ui| {
-                if ui.add_enabled(i > 0, egui::Button::new("Move up")).clicked() {
-                    self.apply(|p| events::shift(p, &file, &id, -1), None);
-                    ui.close();
+                let r = ui.add(egui::Button::selectable(open, text).frame_when_inactive(false));
+                let r = crate::theme::hint(r, if open { "Click to close it (or Escape)" } else { "Click to change it" });
+                if self.su.reveal.as_ref() == Some(&id) {
+                    r.scroll_to_me(Some(egui::Align::Center));
+                    self.su.reveal = None;
                 }
-                if ui.add_enabled(i + 1 < n, egui::Button::new("Move down")).clicked() {
-                    self.apply(|p| events::shift(p, &file, &id, 1), None);
-                    ui.close();
+                if r.clicked() {
+                    if open {
+                        self.su.open.remove(&id);
+                    } else {
+                        self.su.open.insert(id.clone());
+                    }
                 }
-                if ui.button("Duplicate").clicked() {
-                    self.apply(|p| events::duplicate(p, &file, &id), None);
-                    ui.close();
-                }
-                if ui.button("Copy").clicked() {
-                    self.su.clipboard = Some(e.clone());
-                    ui.close();
-                }
-                if let Some(c) = self.su.clipboard.clone()
-                    && ui.button("Paste after").clicked()
-                {
-                    let (list, _) = ptr.rsplit_once('/').unwrap();
-                    self.apply(|p| events::insert(p, &file, list, Some(i + 1), events::fresh(p, &c)), None);
-                    ui.close();
-                }
-                if ui.button(if disabled { "Enable" } else { "Disable" }).on_hover_text("A disabled event stays in the script but isn't run").clicked() {
-                    self.apply(
-                        |p| {
-                            events::update(p, &file, &id, |e| {
-                                if disabled {
-                                    e.as_object_mut().unwrap().remove("disabled");
-                                } else {
-                                    e["disabled"] = true.into();
-                                }
-                            })
-                        },
-                        None,
-                    );
-                    ui.close();
-                }
-                if crate::theme::danger(ui, "Delete").clicked() {
-                    self.apply(|p| events::remove(p, &file, &id), None);
-                    ui.close();
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let m = ui.menu_button(crate::theme::icon(crate::icons::DOTS), |ui| self.event_menu(ui, ptr, e, &id, i, n, disabled));
+                    m.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Event menu"));
+                    crate::theme::hint(m.response, "Move, copy, disable or delete it");
+                });
             });
         });
+        let rect = card.response.rect;
+        card.response.container_context_menu(|ui| self.event_menu(ui, ptr, e, &id, i, n, disabled));
         if open {
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -394,6 +470,55 @@ impl Cx<'_> {
         }
         if events::kind(&ty).is_none() && !ty.is_empty() {
             ui.colored_label(ui.visuals().warn_fg_color, "The engine can't run this event yet; the build says when.");
+        }
+        rect
+    }
+
+    /// The event's menu (its card's menu button, or a right-click on it).
+    #[allow(clippy::too_many_arguments)]
+    fn event_menu(&mut self, ui: &mut Ui, ptr: &str, e: &Value, id: &str, i: usize, n: usize, disabled: bool) {
+        let file = self.file.to_owned();
+        if ui.add_enabled(i > 0, egui::Button::new("Move up")).clicked() {
+            self.apply(|p| events::shift(p, &file, id, -1), None);
+            ui.close();
+        }
+        if ui.add_enabled(i + 1 < n, egui::Button::new("Move down")).clicked() {
+            self.apply(|p| events::shift(p, &file, id, 1), None);
+            ui.close();
+        }
+        if ui.button("Duplicate").clicked() {
+            self.apply(|p| events::duplicate(p, &file, id), None);
+            ui.close();
+        }
+        if ui.button("Copy").clicked() {
+            self.su.clipboard = Some(e.clone());
+            ui.close();
+        }
+        if let Some(c) = self.su.clipboard.clone()
+            && ui.button("Paste after").clicked()
+        {
+            let (list, _) = ptr.rsplit_once('/').unwrap();
+            self.apply(|p| events::insert(p, &file, list, Some(i + 1), events::fresh(p, &c)), None);
+            ui.close();
+        }
+        if ui.button(if disabled { "Enable" } else { "Disable" }).on_hover_text("A disabled event stays in the script but isn't run").clicked() {
+            self.apply(
+                |p| {
+                    events::update(p, &file, id, |e| {
+                        if disabled {
+                            e.as_object_mut().unwrap().remove("disabled");
+                        } else {
+                            e["disabled"] = true.into();
+                        }
+                    })
+                },
+                None,
+            );
+            ui.close();
+        }
+        if crate::theme::danger(ui, "Delete").clicked() {
+            self.apply(|p| events::remove(p, &file, id), None);
+            ui.close();
         }
     }
 

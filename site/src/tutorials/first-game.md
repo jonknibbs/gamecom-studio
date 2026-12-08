@@ -58,7 +58,7 @@ in by it. To bring them in somewhere else, drag it there.
 
 ## 5. Someone to talk to
 
-Still in the garden, click **+ Actor**. An actor is any character or object in a scene. The
+Still in the garden, click **New actor** (the figure) above the scene. An actor is any character or object in a scene. The
 new one appears in a free spot, as an old man.
 
 On the right, find **When the player talks to it (A), it says:** and type something, such as
