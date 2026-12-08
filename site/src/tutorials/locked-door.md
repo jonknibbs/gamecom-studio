@@ -65,8 +65,9 @@ check for the key.
 2. Under its **Then**: **+ Event**, **Text**, **Show text**, and type *The door is locked.*
 3. Under **Then** again: **+ Event**, **Control**, **Stop this script**. This ends the script
    there, so the player doesn't go on to the garden.
-4. The If is below **Go to Garden**, so it would run too late. Click the **...** next to the
-   If and choose **Move up**.
+4. The If is below **Go to Garden**, so it would run too late. Right-click the If's card (or
+   click the three dots at its right end) and choose **Move up**. You can also drag a card by
+   the dots at its left end.
 
 ![The door's script: the If, then Go to Garden](../images/locked-03-door.png)
 
@@ -94,7 +95,8 @@ for trying out the end of a game without playing all of it.
 - **Ask a question** puts the answer in a **variable**. **Set a flag** remembers a yes or no.
 - **If** runs the events under **Then** only when its condition is true. **+ Else** adds
   events for when it's false.
-- **Stop this script** ends a script early. **...** moves, copies and deletes events.
+- **Stop this script** ends a script early. An event's menu (right-click its card) moves,
+  copies and deletes it.
 
 The [Events](../guide/events.md) page lists every event, and
 [Variables and expressions](../guide/variables.md) covers what conditions can say.
