@@ -1425,7 +1425,13 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
 
 #[test]
 fn the_script_trace_lists_events_as_they_start() {
-    let mut h = harness();
+    // Under the open BIOS, where the game starts in Play's first frame: the trace must be on
+    // by then, or a restart misses the room's On entering.
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(|_| {
+        let mut a = App::new(Some(example()));
+        a.without_dumps();
+        a
+    });
     h.run();
     h.get_by_label("Play").click();
     for _ in 0..40 {

@@ -186,6 +186,8 @@ pub struct App {
     midi: crate::midi_in::MidiIn,
     /// Whether sound goes to the speakers (tests turn it off).
     speakers: bool,
+    /// Play uses the open BIOS even when dumps are found (tests whose pictures show the BIOS).
+    no_dumps: bool,
     /// Play's toolbar: the game's sound off, and lines between the screen's pixels.
     pub play_muted: bool,
     pub play_lcd: bool,
@@ -285,6 +287,7 @@ impl App {
             audio: None,
             audition: Default::default(),
             speakers: true,
+            no_dumps: false,
             play_muted: false,
             play_lcd: false,
             played: None,
@@ -393,6 +396,12 @@ impl App {
         self.midi.off = true; // nor MIDI keyboards: tests send their keys with `midi()`
     }
 
+    /// Use the open BIOS even where dumps are found, so the toolbar and Play look the same on
+    /// every machine (tests that compare pictures).
+    pub fn without_dumps(&mut self) {
+        self.no_dumps = true;
+    }
+
     /// The MIDI keyboard (tests send keys with its `sender()`).
     pub fn midi(&mut self) -> &mut crate::midi_in::MidiIn {
         &mut self.midi
@@ -447,8 +456,8 @@ impl App {
         pv.metronome = self.music_ui.as_ref().is_some_and(|s| s.metronome && s.id == pv.id);
         // Edits (and mutes) are heard as they're made.
         if let Some(st) = self.music_ui.as_ref().filter(|s| s.id == pv.id) {
-            let config = &self.config;
-            pv.update(|| BiosChoice::find(config.bios_dir.clone()), &self.history.present, st.muted());
+            let (config, no_dumps) = (&self.config, self.no_dumps);
+            pv.update(|| if no_dumps { BiosChoice::Open } else { BiosChoice::find(config.bios_dir.clone()) }, &self.history.present, st.muted());
         }
         let dt = ui.input(|i| i.stable_dt) as f64;
         pv.advance(dt, None);
@@ -954,6 +963,9 @@ impl App {
     /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
     /// the studio's open BIOS.
     pub fn bios(&self) -> BiosChoice {
+        if self.no_dumps {
+            return BiosChoice::Open;
+        }
         BiosChoice::find(self.config.bios_dir.clone())
     }
 
@@ -1082,6 +1094,9 @@ impl App {
         }
         // (Restart may have failed to build: then it's the old console, still running.)
         let Some(c) = &mut self.console else { return };
+        // The panel before the frame: it turns the script trace on, so a new Play's first
+        // frames are traced too (under the open BIOS the game starts in the first frame).
+        egui::Panel::right("live-watch").resizable(true).default_size(240.0).min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         c.advance(dt, buttons);
         // The game's sound, to the speakers unless muted (taken either way, so none piles up).
         let sound = c.sound();
@@ -1092,7 +1107,6 @@ impl App {
             o.push(&sound);
             self.play_sounding = true;
         }
-        egui::Panel::right("live-watch").resizable(true).default_size(240.0).min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         let image = c.image();
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
