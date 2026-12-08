@@ -84,6 +84,22 @@ pub struct PaintUi {
 }
 
 impl PaintUi {
+    /// Zoom in (1) or out (-1) a step from the zoom shown, or (0) back to fitting the space.
+    pub fn zoom_step(&mut self, by: i32) {
+        if by == 0 {
+            self.zoom = 0.0;
+            self.pan = Vec2::ZERO;
+            return;
+        }
+        let z = if self.zoom > 0.0 { self.zoom } else { self.canvas.map_or(4.0, |c| c.1) };
+        self.zoom = match (by > 0, z >= 1.0) {
+            (true, true) => (z.round() + 1.0).min(32.0),
+            (true, false) => (z * 2.0).min(1.0),
+            (false, true) if z > 1.0 => (z.ceil() - 1.0).max(1.0),
+            (false, _) => (z / 2.0).max(0.25),
+        };
+    }
+
     /// How many drags have started on the canvas: undo tags that count them keep each drag
     /// one step.
     pub fn strokes(&self) -> u32 {
@@ -281,10 +297,10 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 }
             }
             if i.modifiers.is_none() {
-                if i.key_pressed(egui::Key::D) {
+                if i.key_pressed(crate::keys::paint::DITHER) {
                     ps.dither = if ps.dither.is_some() { None } else { Some(if ps.pen == 0 { 3 } else { 0 }) };
                 }
-                if i.key_pressed(egui::Key::M) {
+                if i.key_pressed(crate::keys::paint::MIRROR) {
                     ps.mirror.0 = !ps.mirror.0;
                 }
                 if i.key_pressed(egui::Key::OpenBracket) {
@@ -949,5 +965,22 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     }
     if !down && released {
         finish(h, ps);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_steps_go_by_whole_numbers_and_halves() {
+        let mut ps = PaintUi::default();
+        for (from, by, to) in [(4.0, 1, 5.0), (4.0, -1, 3.0), (1.3, -1, 1.0), (1.0, -1, 0.5), (0.5, 1, 1.0), (1.3, 1, 2.0), (0.25, -1, 0.25)] {
+            ps.zoom = from;
+            ps.zoom_step(by);
+            assert_eq!(ps.zoom, to, "{from} by {by}");
+        }
+        ps.zoom_step(0);
+        assert_eq!(ps.zoom, 0.0, "fit");
     }
 }

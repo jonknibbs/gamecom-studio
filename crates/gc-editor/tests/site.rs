@@ -159,6 +159,17 @@ fn the_events_page_names_every_event() {
     }
 }
 
+/// The editor page's Keys table has every command of `keys::TABLE`, with every one of its keys.
+#[test]
+fn the_editor_page_lists_every_shortcut() {
+    let md = fs::read_to_string(src().join("guide/editor.md")).unwrap();
+    for b in gc_editor::keys::TABLE {
+        let keys: Vec<String> = b.keys.iter().map(gc_editor::keys::text).collect();
+        let row = format!("| {} |", keys.join(" or "));
+        assert!(md.contains(&row), "guide/editor.md has no row \"{row}\" ({})", b.name);
+    }
+}
+
 #[test]
 fn anchors_are_made_as_mdbook_makes_them() {
     assert_eq!(anchor(" Do I need the Game.com's BIOS?"), "do-i-need-the-gamecoms-bios");

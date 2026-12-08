@@ -34,17 +34,17 @@ pub enum Tool {
 
 /// Each tool, its name and its key.
 pub const TOOLS: [(Tool, &str, egui::Key); 11] = [
-    (Tool::Pencil, "Pencil", egui::Key::B),
-    (Tool::Eraser, "Eraser", egui::Key::E),
-    (Tool::Line, "Line", egui::Key::L),
-    (Tool::Rect, "Rectangle", egui::Key::R),
-    (Tool::Ellipse, "Ellipse", egui::Key::O),
-    (Tool::Fill, "Fill", egui::Key::F),
-    (Tool::Pick, "Pick a shade", egui::Key::I),
-    (Tool::Select, "Select", egui::Key::S),
-    (Tool::Stamp, "Stamp", egui::Key::T),
-    (Tool::Pattern, "Pattern fill", egui::Key::P),
-    (Tool::Origin, "Origin and hitbox", egui::Key::H),
+    (Tool::Pencil, "Pencil", crate::keys::paint::PENCIL),
+    (Tool::Eraser, "Eraser", crate::keys::paint::ERASER),
+    (Tool::Line, "Line", crate::keys::paint::LINE),
+    (Tool::Rect, "Rectangle", crate::keys::paint::RECT),
+    (Tool::Ellipse, "Ellipse", crate::keys::paint::ELLIPSE),
+    (Tool::Fill, "Fill", crate::keys::paint::FILL),
+    (Tool::Pick, "Pick a shade", crate::keys::paint::PICK),
+    (Tool::Select, "Select", crate::keys::paint::SELECT),
+    (Tool::Stamp, "Stamp", crate::keys::paint::STAMP),
+    (Tool::Pattern, "Pattern fill", crate::keys::paint::PATTERN),
+    (Tool::Origin, "Origin and hitbox", crate::keys::paint::ORIGIN),
 ];
 
 fn inside(p: &Pens, area: Area, x: i64, y: i64) -> bool {

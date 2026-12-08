@@ -178,6 +178,8 @@ pub fn install(ctx: &egui::Context) {
     fonts.families.insert(FontFamily::Name(SEMIBOLD.into()), semibold);
     fonts.families.insert(FontFamily::Name(ICONS.into()), vec!["phosphor".into(), "inter".into()]);
     ctx.set_fonts(fonts);
+    // Ctrl+plus and Ctrl+minus zoom the canvas (`keys.rs`); the UI's size is in View, Size.
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
     for (theme, p, dark) in [(Theme::Dark, &DARK, true), (Theme::Light, &LIGHT, false)] {
         // Motion stays as the host set it (tests turn animation and blinking off).
         let old = ctx.style_of(theme);
@@ -419,6 +421,16 @@ pub fn dialog_buttons(ui: &mut Ui, primary: &str, ready: Result<(), String>, oth
         }
     }
     pressed
+}
+
+/// Give a dialog's first field the keyboard unless something in the dialog has it: as the
+/// dialog opens (even from a field behind it), and after a click elsewhere in it, but not
+/// while Tab has moved on to another of its controls.
+pub fn first_focus(r: &Response) {
+    let inside = r.ctx.memory(|m| m.focused()).and_then(|id| r.ctx.read_response(id)).is_some_and(|f| f.layer_id == r.layer_id);
+    if !inside {
+        r.request_focus();
+    }
 }
 
 /// Whether `name` is fit for something new among `taken` (names in use): not empty, and

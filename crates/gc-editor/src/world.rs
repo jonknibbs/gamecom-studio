@@ -126,6 +126,8 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
         // Dragging and clicking the tiles.
         for (id, r) in &tiles {
             let tile = ui.interact(*r, ui.scope_id().with(("world-tile", id)), Sense::click_and_drag());
+            let name = all.iter().find(|s| s.id() == id).map_or(id.clone(), |s| format!("Scene {} (click to open, drag to move)", s.name()));
+            tile.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             if tile.drag_started() {
                 st.strokes += 1;
                 st.drag = Some((id.clone(), Vec2::ZERO, st.strokes));

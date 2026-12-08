@@ -7,8 +7,11 @@ use crate::theme::Pressed;
 
 impl App {
     pub(super) fn dialogs(&mut self, ui: &mut Ui) {
-        if self.dialog.is_none() {
-            return;
+        match self.dialog {
+            None => return,
+            Some(Dialog::Palette(_)) => return self.palette_ui(ui),
+            Some(Dialog::Shortcuts) => return self.shortcuts_ui(ui),
+            _ => {}
         }
         let logo = self.logo(ui);
         let Some(d) = &mut self.dialog else { return };
@@ -31,7 +34,7 @@ impl App {
                     ui.heading("New game");
                     let l = ui.label("What's your game called?").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
-                    r.request_focus();
+                    crate::theme::first_focus(&r);
                     let ready = crate::theme::check_name(name, "game", []);
                     match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
                         Pressed::Primary => {
@@ -73,7 +76,7 @@ impl App {
                     ui.add_space(6.0);
                     let l = ui.label("Its name:").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
-                    r.request_focus();
+                    crate::theme::first_focus(&r);
                     let mut choices = model::new_scene_backgrounds(&self.history.present);
                     if *card != template::Card::Room && choices.len() > 1 {
                         choices.retain(|(id, _)| id != model::ROOM_LEFT);
@@ -114,7 +117,7 @@ impl App {
                     ui.heading("New script");
                     let l = ui.label("Its name:").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
-                    r.request_focus();
+                    crate::theme::first_focus(&r);
                     let taken = names(model::custom_scripts(present), |s| s.name());
                     let ready = crate::theme::check_name(name, "script", taken.iter().map(String::as_str));
                     match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
@@ -134,7 +137,7 @@ impl App {
                     ui.heading(if *is_music { "New music" } else { "New sound effect" });
                     let l = ui.label("Its name:").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
-                    r.request_focus();
+                    crate::theme::first_focus(&r);
                     if !*is_music {
                         ui.label("Start from:");
                         ui.horizontal_wrapped(|ui| {
@@ -305,7 +308,8 @@ impl App {
                 Dialog::NewBackground(name, across, down, fill) => {
                     ui.heading("New background");
                     let l = ui.label("Its name:").id;
-                    ui.text_edit_singleline(name).labelled_by(l);
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    crate::theme::first_focus(&r);
                     ui.horizontal(|ui| {
                         let la = ui.label("Screens across").id;
                         ui.add(egui::DragValue::new(across).range(1..=assets::MAX_SCREENS.0)).labelled_by(la);
@@ -362,7 +366,8 @@ impl App {
                 Dialog::NewSprite(f) => {
                     ui.heading("New sprite");
                     let l = ui.label("Its name:").id;
-                    ui.text_edit_singleline(&mut f.name).labelled_by(l);
+                    let r = ui.text_edit_singleline(&mut f.name).labelled_by(l);
+                    crate::theme::first_focus(&r);
                     ui.horizontal_wrapped(|ui| {
                         ui.label("Size");
                         for (k, (w, h)) in crate::sprites::SIZES.iter().enumerate() {
@@ -463,6 +468,7 @@ impl App {
                         Pressed::Nothing => {}
                     }
                 }
+                Dialog::Palette(_) | Dialog::Shortcuts => {}
                 Dialog::Recover(f) => {
                     ui.heading("Recovered work");
                     let when = crate::recovery::ago(f.saved_at, crate::recovery::now());

@@ -233,3 +233,30 @@ fn the_view_menu_changes_the_theme_and_the_size() {
     assert!(h.state().view().starts_with("scene:"));
     assert!(model::scene_by_id(h.state().project(), "sc_room").is_some());
 }
+
+/// The command palette with a few letters typed, and the Keyboard shortcuts sheet.
+fn keyboard(choice: Choice, name: &str) {
+    {
+        let mut h = app(choice);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+        h.run();
+        h.event(egui::Event::Text("ro".into()));
+        h.run();
+        h.snapshot(format!("palette-{name}"));
+        h.key_press(egui::Key::Escape);
+        h.run();
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Slash);
+        h.run();
+        h.snapshot(format!("shortcuts-{name}"));
+    }
+}
+
+#[test]
+fn the_keyboard_dark() {
+    keyboard(Choice::Dark, "dark");
+}
+
+#[test]
+fn the_keyboard_light() {
+    keyboard(Choice::Light, "light");
+}

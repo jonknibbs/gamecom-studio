@@ -490,6 +490,7 @@ impl ImportUi {
         let (sw, sh) = (self.src.w as f32, self.src.h as f32);
         let z = (PANEL.x / sw).min(PANEL.y / sh).min(4.0);
         let (r, resp) = ui.allocate_exact_size(PANEL, Sense::drag());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The picture (drag the crop)"));
         let at = Rect::from_center_size(r.center(), vec2(sw * z, sh * z));
         self.source_view = Some((at, z));
         let src = self.src.clone();
@@ -834,6 +835,7 @@ impl ImportUi {
     fn levels_widget(&mut self, ui: &mut Ui, hist: &[u32; 256], levels: [u8; 3]) -> Option<[u8; 3]> {
         let size = vec2(384.0, 72.0);
         let (r, resp) = ui.allocate_exact_size(size, Sense::drag());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "The shades' levels"));
         let resp = resp.on_hover_text("The picture's pixels by brightness, dark on the left. The marks are where one shade ends and the next starts.");
         let painter = ui.painter_at(r);
         let x_of = |v: f32| r.min.x + v / 255.0 * r.width();

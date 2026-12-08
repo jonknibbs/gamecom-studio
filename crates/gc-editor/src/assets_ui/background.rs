@@ -321,6 +321,8 @@ fn area_timeline(ui: &mut Ui, h: &mut History, images: &mut Images, sprite: &Val
                     let d = f["duration"].as_i64().unwrap_or(1);
                     let w = (d as f32 * 3.0).clamp(56.0, 180.0);
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, 70.0), Sense::click_and_drag());
+                    let label = format!("Area frame {}", i + 1);
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == st.frame, &label));
                     tiles.push(rect);
                     if resp.drag_started() {
                         st.area_drag = Some(i);

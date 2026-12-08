@@ -308,7 +308,7 @@ pub fn custom(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str) -> bool
         let key = format!("script-name:{id}");
         let l = ui.label("Name").id;
         let (r, changed) = buffered(ui, su, &key, s.name(), |t| TextEdit::singleline(t).char_limit(64).desired_width(200.0));
-        r.labelled_by(l);
+        crate::keys::rename_target(&r.labelled_by(l), 0);
         if let Some(t) = changed.filter(|t| !t.trim().is_empty()) {
             h.apply(model::update_custom_script(&h.present, id, |v| v["name"] = t.into()), Some(&key));
         }

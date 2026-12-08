@@ -157,6 +157,7 @@ crates/gc-editor
 | 34 | The design system (phase 14, milestone 2; `polish-plan.md` §5): `theme.rs` with a dark and a light palette (their text pairs AA-contrast, tested), Inter for text, Phosphor for icons in a family of its own, type sizes and spacing; button kinds (primary for Play and each dialog's action, danger for every Delete, quiet and icon buttons with accessible names); shared widgets (folding section, labelled property row, segmented control, empty state, message with its tone); drop-down lists tall enough not to scroll; the gear menu (Like the system, Dark, Light; 80-150%, which Ctrl+plus and minus follow), kept in the config. Chrome colours from the palette (the note, the budget bar, the timeline, the world's arrows). `tests/look.rs`: snapshots in `tests/snapshots` of the world, a scene, a sprite, Game settings and a dialog, and the widgets, in both themes | Done (2026-12-07) |
 | 35 | The shell (phase 14, milestone 3; `polish-plan.md` §3): a menu bar (File, Edit, View, Game, Help, each item with its key) and a slim toolbar (Save, Undo, Redo, Play or Stop, Export, BIOS); the gear's Theme and Size moved to View. A start screen instead of opening the last game: New game, Open, Recent (10, newest first, a lost folder marked "Not found" and removable, Clear the list) and links into the book. Close game (Ctrl+W) asks about unsaved work and goes back to it. The window's size, place and maximised state kept; the title "name • — Game.com Studio" (• with unsaved work); the program's icon (`assets/make_icon.py` draws it; `build.rs` puts it and the version into the exe with windres or rc, and gives About the commit in release builds); About with the version, the licences and the trademark sentence. `tests/shell.rs`; `tests/look.rs` snapshots of the start screen, the File menu and About | Done (2026-12-07) |
 | 36 | Feedback (phase 14, milestone 4; `polish-plan.md` §7): notices at the bottom right in place of the one-line note (`App::tell`, `say`, `say_done`, `say_error`); the status bar with the build's state, the problems' count, the hint for what's under the pointer (`theme::hint`) and the budget meters; the problems panel; the build on a thread of its own, waking the window when done; `theme::dialog_buttons` for every dialog and the import window (Windows' order, Enter and Escape, a name empty or taken said in the dialog: `theme::check_name`). `tests/feedback.rs`; the problems snapshots in `tests/look.rs` | Done (2026-12-07) |
+| 37 | The keyboard (phase 14, milestone 5; `polish-plan.md` §8): one table of commands and keys (`keys.rs`) feeding the key handler, the menus (each item's shortcut and greyed state), **Go to anything** (Ctrl+K: commands, scenes, scripts, music, sounds, sprites, backgrounds, the theme and size, matched by word starts) and the **Keyboard shortcuts** sheet (Ctrl+/, with the drawing tools', the score's and Play's keys); Duplicate (Ctrl+D), Delete, Rename (F2: the selection's name field, else the open thing's, selected to type over), zoom (Ctrl+=, Ctrl+-, Ctrl+0) for the scene, the picture being drawn and the piano roll, Ctrl+Tab and Ctrl+Shift+Tab through the views opened lately, F1 for the book. Keys without Ctrl are a text field's while it is typed in. Tab and Shift+Tab move through a dialog (its first field takes the keyboard only when nothing has it), with a ring round the control the keyboard is on until the next click. The scene, the world's tiles, the console's screen, the import window's picture and levels and an area's frames have names for screen readers. File dialogs go through `App::asker` (tests answer them) | done |
 
 Left from the plan's asset sections for later: re-importing a source file when it is saved
 outside the editor (until then, **Replace picture...**) and the image bank map in Settings.
@@ -693,13 +694,21 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 
 ## Tests
 
+- `tests/keys.rs`: every key of every command in `keys::TABLE` pressed in an editor set up
+  for it, and what the command did (a dialog, a file dialog asked, a save, a cart, undo and
+  redo, an actor duplicated and deleted, a scene renamed by typing, Play and Stop, zoom,
+  Ctrl+Tab); Delete left to a text field being typed in; Ctrl held through Ctrl+Tab going
+  further back; Go to anything finding by name and by words, running a command, Escape; the
+  sheet listing every command and key; Tab through the New game dialog; the canvases' names.
+  `tests/site.rs` checks the book's Keys table has every command's keys.
 - `tests/feedback.rs`: the build under way off the UI thread, then Ready and the meters;
   the problems counted, their panel opened and closed, and Export with a problem (the panel
   opens, an error that stays until closed); done notices passing in time and with a change;
   a dialog's Escape, a name taken or empty said with Create greyed out, and Enter; the
   status bar's hint.
 - `tests/look.rs`: snapshots (egui_kittest's, in `tests/snapshots`) of the main views and
-  of `theme.rs`'s widgets, the start screen, the File menu, About, the problems panel in the dark and light
+  of `theme.rs`'s widgets, the start screen, the File menu, About, the problems panel, Go to
+  anything and the Keyboard shortcuts sheet in the dark and light
   themes (the start screen's Recent list from a config of the test's own, with no one's
   folders in it). A change that moves pixels fails
   until accepted with `UPDATE_SNAPSHOTS=1`; look at the new pictures before committing them.

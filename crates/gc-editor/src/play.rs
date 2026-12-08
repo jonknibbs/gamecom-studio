@@ -5,7 +5,6 @@
 
 use std::path::PathBuf;
 
-use gc_core::button;
 
 /// Frames from power-on until the BIOS menu takes a tap, how long the tap is held, and the
 /// frames until the launched cart runs (the tests use the same numbers).
@@ -23,17 +22,7 @@ const CART_ICON: (u32, u32) = (30, 40);
 pub const FPS: f64 = 59.73;
 
 /// Keys for the console's buttons: arrows, Z (A), X (B), C, V (D), Enter (Pause).
-pub const KEYS: [(egui::Key, u16); 9] = [
-    (egui::Key::ArrowUp, button::UP),
-    (egui::Key::ArrowDown, button::DOWN),
-    (egui::Key::ArrowLeft, button::LEFT),
-    (egui::Key::ArrowRight, button::RIGHT),
-    (egui::Key::Z, button::A),
-    (egui::Key::X, button::B),
-    (egui::Key::C, button::C),
-    (egui::Key::V, button::D),
-    (egui::Key::Enter, button::PAUSE),
-];
+pub const KEYS: [(egui::Key, u16); 9] = crate::keys::CONSOLE;
 
 /// The folder holding the user's BIOS dumps; where to look first.
 pub fn default_bios_dir() -> Option<PathBuf> {

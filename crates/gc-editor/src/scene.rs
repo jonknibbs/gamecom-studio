@@ -87,6 +87,26 @@ impl SceneUi {
             start_with: Default::default(),
         }
     }
+
+    /// The canvas's zoom: a whole number, or None to fit the space.
+    pub fn zoom(&self) -> Option<f32> {
+        self.zoom
+    }
+
+    /// Zoom in (1) or out (-1) a step from the zoom shown, or (0) back to fitting the space.
+    pub fn zoom_step(&mut self, by: i32) {
+        if by == 0 {
+            self.zoom = None;
+            return;
+        }
+        let now = self.zoom.or(self.canvas.map(|c| c.1)).unwrap_or(2.0);
+        self.zoom = Some((now + by as f32).clamp(1.0, 6.0));
+    }
+
+    /// Whether something that Delete removes is selected.
+    pub fn can_remove(&self) -> bool {
+        matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_)))
+    }
 }
 
 /// A box in scene pixels: x, y, w, h.
@@ -249,7 +269,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
             let shown = st.zoom.map_or("Fit".to_owned(), |z| format!("{z}x"));
             let _ = ComboBox::from_id_salt("zoom").width(50.0).selected_text(shown).show_ui(ui, |ui| {
                 ui.selectable_value(&mut st.zoom, None, "Fit");
-                for z in [1.0, 2.0, 3.0, 4.0, 5.0] {
+                for z in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
                     ui.selectable_value(&mut st.zoom, Some(z), format!("{z}x"));
                 }
             }).response.labelled_by(lc1);
@@ -269,12 +289,6 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         }
         let _ = &mut closing;
     });
-    // Delete removes the selection, unless a text field has the keyboard.
-    if !ui.ctx().egui_wants_keyboard_input()
-        && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
-    {
-        remove_selected(h, st);
-    }
     closed.or(closing)
 }
 
@@ -308,7 +322,8 @@ fn help(t: Tool) -> &'static str {
     }
 }
 
-fn remove_selected(h: &mut History, st: &mut SceneUi) {
+/// Remove the selection (Delete, `keys::Cmd::Delete`).
+pub fn remove_selected(h: &mut History, st: &mut SceneUi) {
     let p = h.present.clone();
     match st.sel.take() {
         Some(Sel::Actor(id)) => h.apply(model::remove(&p, &st.scene, "actors", &id), None),
@@ -337,6 +352,7 @@ fn canvas(
     let (cols, rows) = (sw / 8, sh / 8);
     let (area, _) = ui.allocate_exact_size(vec2(sw as f32 * z, sh as f32 * z), Sense::hover());
     let resp = ui.interact(area, egui::Id::unique(("scene-canvas", &st.scene)), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "The scene"));
     let painter = ui.painter_at(area);
     let o = resp.rect.min;
     st.canvas = Some((resp.rect, z));
@@ -802,7 +818,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             });
             let mut name = a["name"].as_str().unwrap_or("").to_owned();
             let ln = ui.label("Name").id;
-            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+            let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
+            crate::keys::rename_target(&nr, 1);
+            if nr.changed() {
                 set(h, "name", &|a| a["name"] = name.clone().into());
             }
             let lc2 = ui.label("Sprite").id;
@@ -994,7 +1012,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             });
             let mut name = t["name"].as_str().unwrap_or("").to_owned();
             let ln = ui.label("Name").id;
-            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+            let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
+            crate::keys::rename_target(&nr, 1);
+            if nr.changed() {
                 set(h, "name", &|t| t["name"] = name.clone().into());
             }
             let g = |k: &str| t["rect"][k].as_i64().unwrap_or(0);
@@ -1068,7 +1088,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.heading("Touch region");
             let mut name = t["name"].as_str().unwrap_or("").to_owned();
             let ln = ui.label("Name").id;
-            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+            let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
+            crate::keys::rename_target(&nr, 1);
+            if nr.changed() {
                 set(h, "name", &|t| t["name"] = name.clone().into());
             }
             let (c, r, cs, rs) = model::touch_cells(t);
@@ -1105,7 +1127,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.heading("Animated area");
             let mut name = a["name"].as_str().unwrap_or("").to_owned();
             let ln = ui.label("Name").id;
-            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+            let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
+            crate::keys::rename_target(&nr, 1);
+            if nr.changed() {
                 set(h, "name", &|a| a["name"] = name.clone().into());
             }
             let sprite = a["sprite"].as_str().unwrap_or("").to_owned();
@@ -1232,7 +1256,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             ui.heading("Scene");
             let mut name = scene["name"].as_str().unwrap_or("").to_owned();
             let ln = ui.label("Name").id;
-            if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+            let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
+            crate::keys::rename_target(&nr, 0);
+            if nr.changed() {
                 h.apply(model::update_scene(p, &sid, |s| s["name"] = name.clone().into()), Some(&format!("scene:{sid}:name")));
             }
             let lc6 = ui.label("Background").id;

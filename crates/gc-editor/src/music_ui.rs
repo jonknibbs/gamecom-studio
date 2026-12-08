@@ -270,6 +270,15 @@ const ROLL_H: f32 = 8.0;
 const ROLL_GUTTER: f32 = 34.0;
 
 impl MusicUi {
+    /// Zoom the piano roll in (1) or out (-1) a step, or (0) back to 100%.
+    pub fn zoom_roll(&mut self, by: i32) {
+        self.roll_zoom = match by {
+            0 => 1.0,
+            b if b > 0 => (self.roll_zoom * 1.5).min(ROLL_ZOOM.1),
+            _ => (self.roll_zoom / 1.5).max(ROLL_ZOOM.0),
+        };
+    }
+
     /// With Loop selection on, the rows Preview repeats, `from` to `to` (not included): from the first
     /// note selected (on the score or in the roll) to the end of the last, or, with none selected, the bar the
     /// cursor is in.
@@ -404,7 +413,9 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     ui.horizontal(|ui| {
         let ln = ui.label("Name").id;
         let mut name = s.name().to_owned();
-        if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+        let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
+        crate::keys::rename_target(&nr, 0);
+        if nr.changed() {
             edit(h, &id, Some(&format!("music:{id}:name")), |v| v["name"] = name.clone().into());
         }
         match preview {

@@ -1,5 +1,6 @@
-//! The look the person chose: the theme and the UI's size (`theme.rs`), from the View menu
-//! or egui's own Ctrl+plus and Ctrl+minus, kept in the config.
+//! The look the person chose: the theme and the UI's size (`theme.rs`), from View › Theme and
+//! View › Size or Go to anything, kept in the config. (Ctrl+plus and Ctrl+minus zoom the
+//! canvas: `keys.rs`.)
 
 use super::*;
 use crate::theme::{self, Choice};

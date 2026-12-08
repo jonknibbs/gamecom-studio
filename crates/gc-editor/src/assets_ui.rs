@@ -80,7 +80,9 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
     let id = v["id"].as_str().unwrap_or("").to_owned();
     let ln = ui.label("Name").id;
     let mut name = v["name"].as_str().unwrap_or("").to_owned();
-    if ui.text_edit_singleline(&mut name).labelled_by(ln).changed() {
+    let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
+    crate::keys::rename_target(&nr, 0);
+    if nr.changed() {
         h.apply(assets::update(p, kind, &id, |v| v["name"] = name.clone().into()), Some(&format!("asset:{id}:name")));
     }
     ui.horizontal_wrapped(|ui| {

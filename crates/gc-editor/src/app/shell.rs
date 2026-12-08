@@ -7,6 +7,7 @@ use std::path::Path;
 use super::*;
 use crate::config::{Config, Window};
 use crate::icons;
+use crate::keys::{self, Cmd};
 use crate::theme::{self, Choice};
 
 /// The icon, as drawn by `assets/make_icon.py`.
@@ -94,7 +95,7 @@ impl App {
     }
 
     /// Open a page of the book in the browser.
-    fn open_book(&mut self, page: &str) {
+    pub(super) fn open_book(&mut self, page: &str) {
         let Some(index) = Self::book() else {
             self.say_error("The book isn't here: build it with mdbook (site/README.md).");
             return;
@@ -139,22 +140,22 @@ impl App {
             self.export();
         }
         if self.console.is_some() {
-            if theme::icon_text(ui, icons::STOP, "Stop").on_hover_text("Back to editing (Shift+F5)").clicked() {
+            if theme::icon_text(ui, icons::STOP, "Stop").on_hover_text(keys::tip(Cmd::Stop)).clicked() {
                 self.console = None;
             }
-        } else if theme::primary_icon(ui, icons::PLAY, "Play").on_hover_text("Play the game from its start (F5)").clicked() {
+        } else if theme::primary_icon(ui, icons::PLAY, "Play").on_hover_text(keys::tip(Cmd::Play)).clicked() {
             self.play();
         }
         ui.separator();
         let redo = ui.add_enabled_ui(!self.history.future.is_empty(), |ui| theme::icon_button(ui, icons::REDO, "Redo")).inner;
-        if redo.on_hover_text("Ctrl+Y").clicked() {
+        if redo.on_hover_text(keys::tip(Cmd::Redo)).clicked() {
             self.step(ui, true);
         }
         let undo = ui.add_enabled_ui(!self.history.past.is_empty(), |ui| theme::icon_button(ui, icons::UNDO, "Undo")).inner;
-        if undo.on_hover_text("Ctrl+Z").clicked() {
+        if undo.on_hover_text(keys::tip(Cmd::Undo)).clicked() {
             self.step(ui, false);
         }
-        if theme::icon_button(ui, icons::FLOPPY_DISK, "Save").on_hover_text("Ctrl+S").clicked() {
+        if theme::icon_button(ui, icons::FLOPPY_DISK, "Save").on_hover_text(keys::tip(Cmd::Save)).clicked() {
             self.save();
         }
     }
@@ -162,12 +163,8 @@ impl App {
     fn menus(&mut self, ui: &mut Ui) {
         let open = !self.home;
         ui.menu_button("File", |ui| {
-            if theme::menu_item(ui, "New game...", "Ctrl+N", true).clicked() {
-                self.dialog = Some(Dialog::NewProject("My game".into()));
-            }
-            if theme::menu_item(ui, "Open...", "Ctrl+O", true).clicked() {
-                self.open();
-            }
+            self.command_item(ui, Cmd::NewGame);
+            self.command_item(ui, Cmd::Open);
             ui.add_enabled_ui(!self.config.recent.is_empty(), |ui| {
                 ui.menu_button("Open recent", |ui| {
                     for r in self.config.recent.clone() {
@@ -183,36 +180,28 @@ impl App {
                 });
             });
             ui.separator();
-            if theme::menu_item(ui, "Save", "Ctrl+S", open).clicked() {
-                self.save();
-            }
-            if theme::menu_item(ui, "Save as...", "Ctrl+Shift+S", open).clicked() {
-                self.save_as();
-            }
+            self.command_item(ui, Cmd::Save);
+            self.command_item(ui, Cmd::SaveAs);
             if theme::menu_item(ui, "Show in Explorer", "", open && self.dir.is_some()).on_hover_text("Open the game's folder").clicked()
                 && let Some(d) = self.dir.clone()
             {
                 let _ = (self.launcher)(&crate::outside::Launch { program: None, file: d });
             }
             ui.separator();
-            if theme::menu_item(ui, "Export cart", "Ctrl+E", open).clicked() {
-                self.export();
-            }
+            self.command_item(ui, Cmd::Export);
             ui.separator();
-            if theme::menu_item(ui, "Close game", "Ctrl+W", open).clicked() {
-                self.close_game();
-            }
+            self.command_item(ui, Cmd::CloseGame);
             if theme::menu_item(ui, "Exit", "Alt+F4", true).clicked() {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
         });
         ui.menu_button("Edit", |ui| {
-            if theme::menu_item(ui, "Undo", "Ctrl+Z", open && !self.history.past.is_empty()).clicked() {
-                self.step(ui, false);
-            }
-            if theme::menu_item(ui, "Redo", "Ctrl+Y", open && !self.history.future.is_empty()).clicked() {
-                self.step(ui, true);
-            }
+            self.command_item(ui, Cmd::Undo);
+            self.command_item(ui, Cmd::Redo);
+            ui.separator();
+            self.command_item(ui, Cmd::Duplicate);
+            self.command_item(ui, Cmd::Delete);
+            self.command_item(ui, Cmd::Rename);
         });
         ui.menu_button("View", |ui| {
             for (v, name) in [(View::World, "World"), (View::Variables, "Variables"), (View::Settings, "Game settings")] {
@@ -220,29 +209,33 @@ impl App {
                     self.go(v);
                 }
             }
+            self.command_item(ui, Cmd::LastView);
+            ui.separator();
+            self.command_item(ui, Cmd::ZoomIn);
+            self.command_item(ui, Cmd::ZoomOut);
+            self.command_item(ui, Cmd::ZoomFit);
             ui.separator();
             self.look_menus(ui);
         });
         ui.menu_button("Game", |ui| {
             if self.console.is_some() {
-                if theme::menu_item(ui, "Stop", "Shift+F5", true).clicked() {
-                    self.console = None;
-                }
-            } else if theme::menu_item(ui, "Play", "F5", open).clicked() {
-                self.play();
+                self.command_item(ui, Cmd::Stop);
+            } else {
+                self.command_item(ui, Cmd::Play);
             }
-            if theme::menu_item(ui, "Export cart", "Ctrl+E", open).clicked() {
-                self.export();
-            }
+            self.command_item(ui, Cmd::Export);
             ui.separator();
             if theme::menu_item(ui, "BIOS...", "", true).on_hover_text("Choose the folder with your console's BIOS dumps").clicked() {
                 self.choose_bios();
             }
         });
         ui.menu_button("Help", |ui| {
+            self.command_item(ui, Cmd::Palette);
+            self.command_item(ui, Cmd::Shortcuts);
+            ui.separator();
             let book = Self::book().is_some();
             let tip = if book { "Open the editor's book in your browser" } else { "Build the book with mdbook first (site/README.md)" };
-            if theme::menu_item(ui, "The book", "", book).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+            if theme::menu_item(ui, "The book", &keys::shortcut(Cmd::Book), book).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 self.open_book("index.html");
             }
             if theme::menu_item(ui, "Tutorial: your first game", "", book).clicked() {
@@ -271,8 +264,6 @@ impl App {
                     new_scale = s;
                 }
             }
-            ui.separator();
-            ui.weak("Ctrl+plus and Ctrl+minus too; Ctrl+0 puts it back.");
         });
         if choice != self.look.0 || new_scale != scale {
             self.set_look(choice, new_scale);

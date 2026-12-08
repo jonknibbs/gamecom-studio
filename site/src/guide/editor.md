@@ -63,20 +63,37 @@ with **Undo** to bring it back.
 
 ## Keys
 
+**Help › Keyboard shortcuts** (Ctrl+/) lists every key, those of the drawing tools and the
+score too. **Help › Go to anything** (Ctrl+K) finds a command, scene, sprite, script, tune,
+background or setting as you type its name: Up and Down choose, Enter goes there.
+
 | Key | What |
 |---|---|
-| Ctrl+N | A new game |
-| Ctrl+O | Open a game |
-| Ctrl+W | Close the game, back to the start screen |
+| Ctrl+N | New game: a new game |
+| Ctrl+O | Open: open a game |
 | Ctrl+S | Save |
-| Ctrl+Shift+S | Save as |
+| Ctrl+Shift+S | Save as: into another folder |
+| Ctrl+W | Close game: back to the start screen |
+| Ctrl+E | Export cart: make the cartridge |
 | Ctrl+Z | Undo |
 | Ctrl+Y or Ctrl+Shift+Z | Redo |
+| Ctrl+D | Duplicate: a copy of the actor selected |
+| Del or Backspace | Delete: remove the actor, trigger, touch region or area selected |
+| F2 | Rename: type a new name for the selection, or what is open |
 | F5 | Play |
-| Shift+F5 | Stop playing |
-| Ctrl+E | Export the cartridge |
-| Ctrl+plus, Ctrl+minus, Ctrl+0 | Make everything bigger, smaller, or back to normal |
-| Delete | Delete the selected actor, trigger or touch region |
+| Shift+F5 | Stop: back to editing |
+| Ctrl+= or Ctrl+Plus | Zoom in: the scene, the picture being drawn or the piano roll |
+| Ctrl+- | Zoom out |
+| Ctrl+0 | Zoom to fit |
+| Ctrl+Tab | Last view: the view before this one; hold Ctrl and press Tab again to go further back |
+| Ctrl+Shift+Tab | Last view, the other way |
+| Ctrl+K or Ctrl+P | Go to anything |
+| Ctrl+/ | Keyboard shortcuts |
+| F1 | The book |
+
+The size of everything (the editor's text and buttons) is in **View › Size**, or type *size*
+in Go to anything. Tab moves from one control to the next, with a green ring round the one
+the keyboard is on; Enter or Space presses it.
 
 Each drag, stroke or typed field is one undo step.
 

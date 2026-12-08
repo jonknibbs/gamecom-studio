@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use egui::{Key, KeyboardShortcut, Modifiers, RichText, TextureOptions, Ui};
+use egui::{RichText, TextureOptions, Ui};
 
 use crate::assets::Kind;
 use crate::assets_ui::{BackgroundUi, SpriteUi};
@@ -21,6 +21,8 @@ use crate::script_ui::ScriptUi;
 use crate::world::WorldUi;
 use crate::{assets, assets_ui, model, music, music_ui, scene, settings, template, variables, world};
 
+mod commands;
+pub use commands::{Ask, AskKind, Asker};
 mod dialogs;
 mod feedback;
 mod look;
@@ -82,6 +84,10 @@ enum Dialog {
     Recover(Box<crate::recovery::Found>),
     /// About Game.com Studio: the version, the licences.
     About,
+    /// The command palette (Ctrl+K).
+    Palette(Box<commands::Palette>),
+    /// The Keyboard shortcuts sheet.
+    Shortcuts,
 }
 
 /// What waits on the Unsaved changes dialog.
@@ -183,6 +189,17 @@ pub struct App {
     watching: Option<Project>,
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
+    /// Answers file dialogs: the OS's, or a test's (`commands.rs`).
+    pub asker: Asker,
+    /// The commands run, for tests.
+    ran: Vec<crate::keys::Cmd>,
+    /// The views shown lately, the latest first (Ctrl+Tab), and where Ctrl+Tab has got to.
+    views: Vec<View>,
+    cycling: Option<usize>,
+    /// The name field F2 focuses, as the view registered it in the last frame.
+    rename: Option<egui::Id>,
+    /// The keyboard is moving the focus (Tab): the focus ring shows.
+    tabbing: bool,
     dialog: Option<Dialog>,
     /// The import window, while it's open.
     import: Option<ImportUi>,
@@ -255,6 +272,12 @@ impl App {
             watch: Default::default(),
             watching: None,
             launcher: Box::new(crate::outside::launch),
+            asker: Box::new(commands::ask_with_rfd),
+            ran: vec![],
+            views: vec![View::World],
+            cycling: None,
+            rename: None,
+            tabbing: false,
             dialog: None,
             import: None,
         };
@@ -540,6 +563,11 @@ impl App {
         self.scene_ui.as_ref()
     }
 
+    /// The scene view's state, to select things in it (tests).
+    pub fn scene_ui_mut(&mut self) -> Option<&mut SceneUi> {
+        self.scene_ui.as_mut()
+    }
+
     pub fn console(&self) -> Option<&Console> {
         self.console.as_ref()
     }
@@ -591,6 +619,8 @@ impl App {
         self.music_ui = None;
         self.import = None;
         self.scripts = ScriptUi::default();
+        self.views = vec![View::World];
+        self.cycling = None;
         self.console = None;
         self.stop_preview();
         self.build = None;
@@ -611,7 +641,7 @@ impl App {
     }
 
     fn open(&mut self) {
-        let Some(dir) = rfd::FileDialog::new().set_title("Open a project folder").pick_folder() else { return };
+        let Some(dir) = self.ask(AskKind::Folder, "Open a project folder", None, None) else { return };
         match read_folder(&dir) {
             Ok(p) => self.replace(p, Some(dir)),
             Err(e) => self.say_error(e),
@@ -629,7 +659,7 @@ impl App {
     /// Save a copy in another folder, which the project then lives in.
     pub fn save_as(&mut self) {
         let title = if self.dir.is_some() { "Save the project in another folder" } else { "Save the project in a folder" };
-        let Some(chosen) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
+        let Some(chosen) = self.ask(AskKind::Folder, title, None, None) else { return };
         match crate::project::target_folder(&chosen, &self.project().name) {
             Ok(d) => self.save_into(d, true),
             Err(e) => self.say_error(e),
@@ -802,7 +832,7 @@ impl App {
             match crate::outside::find_aseprite(self.config.aseprite.as_deref()) {
                 Some(a) => Some(a),
                 None => {
-                    let Some(a) = rfd::FileDialog::new().set_title("Where is Aseprite?").pick_file() else {
+                    let Some(a) = self.ask(AskKind::OpenFile, "Where is Aseprite?", None, None) else {
                         self.say_error("Aseprite wasn't found: choose where it is to open the picture in it.");
                         return;
                     };
@@ -852,7 +882,7 @@ impl App {
         let path = match &self.dir {
             Some(dir) => dir.join("build").join(&file),
             None => {
-                let Some(path) = rfd::FileDialog::new().set_file_name(&file).add_filter("Game.com cart", &["tgc"]).save_file() else {
+                let Some(path) = self.ask(AskKind::SaveFile, "Export the cart", Some(file.clone()), Some(("Game.com cart", &["tgc"]))) else {
                     return;
                 };
                 path
@@ -877,7 +907,7 @@ impl App {
     }
 
     fn choose_bios(&mut self) {
-        let Some(dir) = rfd::FileDialog::new().set_title("The folder with your BIOS dumps").pick_folder() else { return };
+        let Some(dir) = self.ask(AskKind::Folder, "The folder with your BIOS dumps", None, None) else { return };
         match gc_core::Bios::find_paths_in_dir(&dir) {
             Ok(_) => {
                 self.config.bios_dir = Some(dir);
@@ -897,47 +927,6 @@ impl App {
         }
         self.scripts.edits.clear();
         ui.memory_mut(|m| m.stop_text_input());
-    }
-
-    fn shortcuts(&mut self, ui: &mut Ui) {
-        let sc = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
-        let pressed = |ui: &mut Ui, s: KeyboardShortcut| ui.input_mut(|i| i.consume_shortcut(&s));
-        if pressed(ui, sc(Key::N)) {
-            self.dialog = Some(Dialog::NewProject("My game".into()));
-        }
-        if pressed(ui, sc(Key::O)) {
-            self.open();
-        }
-        if self.home {
-            return;
-        }
-        // With Shift first: the plain shortcut would match it too.
-        if pressed(ui, KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
-            self.step(ui, true);
-        }
-        if pressed(ui, sc(Key::Z)) {
-            self.step(ui, false);
-        }
-        if pressed(ui, sc(Key::Y)) {
-            self.step(ui, true);
-        }
-        if pressed(ui, KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
-            self.save_as();
-        }
-        if pressed(ui, sc(Key::S)) {
-            self.save();
-        }
-        if pressed(ui, sc(Key::E)) {
-            self.export();
-        }
-        if pressed(ui, sc(Key::W)) {
-            self.close_game();
-        }
-        if pressed(ui, KeyboardShortcut::new(Modifiers::SHIFT, Key::F5)) {
-            self.console = None;
-        } else if pressed(ui, KeyboardShortcut::new(Modifiers::NONE, Key::F5)) && self.console.is_none() {
-            self.play();
-        }
     }
 
     fn nav(&mut self, ui: &mut Ui) {
@@ -1084,7 +1073,21 @@ impl App {
         {
             self.background_ui = Some(BackgroundUi::new(id));
         }
+        self.note_view(&v);
         self.view = v;
+    }
+
+    /// Whether what view `v` shows is (still) in the project.
+    fn exists(&self, v: &View) -> bool {
+        let p = self.project();
+        match v {
+            View::Scene(id) => model::scene_by_id(p, id).is_some(),
+            View::Script(id) => model::custom_scripts(p).iter().any(|s| s.id() == id),
+            View::Sprite(id) => assets::find(p, Kind::Sprite, id).is_some(),
+            View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
+            View::Music(id) => music::find(p, id).is_some(),
+            View::Settings | View::World | View::Variables => true,
+        }
     }
 
     /// Opens where a build problem is: its scene or script, what owns the script, the
@@ -1131,6 +1134,7 @@ impl App {
             let scale = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0)).floor().clamp(1.0, 4.0);
             let tex = self.screen.as_ref().unwrap();
             let resp = ui.add(egui::Image::new((tex.id(), egui::vec2(200.0 * scale, 160.0 * scale))).sense(egui::Sense::drag()));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The console's screen (the mouse is the stylus)"));
             self.screen_rect = Some((resp.rect, scale));
             // The mouse is the stylus.
             if let Some(c) = &mut self.console {
@@ -1167,6 +1171,7 @@ impl eframe::App for App {
         self.keep_look(ui);
         self.now = ui.input(|i| i.time);
         self.check_close(ui);
+        self.rename = crate::keys::take_rename_target(ui.ctx());
         if self.dialog.is_none() && self.import.is_none() {
             self.shortcuts(ui);
             if !self.home {
@@ -1193,6 +1198,7 @@ impl eframe::App for App {
             self.dialogs(ui);
             self.notices_ui(ui);
             self.keep_title(ui);
+            self.focus_ring(ui);
             return;
         }
         egui::Panel::bottom("status").exact_size(26.0).show(ui, |ui| self.status_bar(ui));
@@ -1280,16 +1286,9 @@ impl eframe::App for App {
         self.notices_ui(ui);
         self.keep_recovery(ui);
         self.keep_title(ui);
+        self.focus_ring(ui);
         // A deleted scene or script (or one gone after undo) sends the view back to the world.
-        let gone = match &self.view {
-            View::Scene(id) => model::scene_by_id(self.project(), id).is_none(),
-            View::Script(id) => !model::custom_scripts(self.project()).iter().any(|s| s.id() == id),
-            View::Sprite(id) => assets::find(self.project(), Kind::Sprite, id).is_none(),
-            View::Background(id) => assets::find(self.project(), Kind::Background, id).is_none(),
-            View::Music(id) => music::find(self.project(), id).is_none(),
-            _ => false,
-        };
-        if gone {
+        if !self.exists(&self.view.clone()) {
             self.view = View::World;
             self.stop_preview(); // it may be of what's gone
         }
