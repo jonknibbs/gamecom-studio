@@ -110,11 +110,13 @@ pub fn read_folder(dir: &Path) -> Result<Project, String> {
         }
         Ok(())
     }
-    let mut files = BTreeMap::new();
-    walk(dir, "", &mut files)?;
-    if !files.contains_key("project.json") {
+    // Looked for first: a folder that isn't a project (Documents, dropped by mistake) is never
+    // read through.
+    if !dir.join("project.json").is_file() {
         return Err(format!("{} has no project.json: pick a project's folder", dir.display()));
     }
+    let mut files = BTreeMap::new();
+    walk(dir, "", &mut files)?;
     let name = dir.file_name().map_or("project".into(), |n| n.to_string_lossy().into_owned());
     Ok(Project { name, files: Arc::new(files) })
 }

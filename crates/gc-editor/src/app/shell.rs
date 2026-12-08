@@ -1,6 +1,6 @@
 //! The application's shell (`docs/polish-plan.md` §3): the menu bar and the toolbar beside
 //! it, the start screen with the projects opened lately, the window's title, its place and
-//! size kept between runs, Close game, and Help (the book, About).
+//! size kept between runs, Close game, and Help (the book, What's new, About).
 
 use std::path::Path;
 
@@ -12,6 +12,26 @@ use crate::theme::{self, Choice};
 
 /// The icon, as drawn by `assets/make_icon.py`.
 pub const ICON_PNG: &[u8] = include_bytes!("../../assets/icon.png");
+
+/// The changes, version by version (`CHANGELOG.md`), for What's new.
+pub const CHANGELOG: &str = include_str!("../../../../CHANGELOG.md");
+
+/// What changed in `version`: its section of `changelog` (`## VERSION ...` up to the next
+/// `## `), without its heading.
+pub fn whats_new<'a>(changelog: &'a str, version: &str) -> Option<&'a str> {
+    let mut at = 0;
+    let mut start = None;
+    for line in changelog.split_inclusive('\n') {
+        let heading = line.strip_prefix("## ");
+        match (start, heading) {
+            (None, Some(h)) if h.split_whitespace().next() == Some(version) => start = Some(at + line.len()),
+            (Some(s), Some(_)) => return Some(changelog[s..at].trim()),
+            _ => {}
+        }
+        at += line.len();
+    }
+    start.map(|s| changelog[s..].trim())
+}
 
 impl App {
     /// Whether the start screen shows (no game open).
@@ -27,6 +47,34 @@ impl App {
     /// Read and write the config in `file` in place of the user's (tests).
     pub fn use_config(&mut self, file: PathBuf) {
         self.config = Config::read(&file);
+        self.check_version();
+    }
+
+    /// What's new, once after an update: due when the config last saw another version (not
+    /// on a first run, with nothing to compare, nor for a version with nothing written down).
+    /// It waits for other dialogs (recovered work comes first), and the version counts as
+    /// seen only once it shows.
+    pub(super) fn check_version(&mut self) {
+        let now = env!("CARGO_PKG_VERSION");
+        match self.config.seen.as_deref() {
+            Some(v) if v == now => {}
+            Some(_) if whats_new(CHANGELOG, now).is_some() => self.whats_new_due = true,
+            _ => self.see_version(),
+        }
+    }
+
+    fn see_version(&mut self) {
+        self.config.seen = Some(env!("CARGO_PKG_VERSION").to_owned());
+        self.config.save();
+    }
+
+    /// Show What's new when it's due and nothing else is up.
+    pub(super) fn show_whats_new(&mut self) {
+        if self.whats_new_due && self.dialog.is_none() && self.import.is_none() && !self.closing {
+            self.whats_new_due = false;
+            self.dialog = Some(Dialog::WhatsNew);
+            self.see_version();
+        }
     }
 
     /// The Recent list (tests).
@@ -51,10 +99,7 @@ impl App {
 
     /// Open the project in `dir` from the Recent list (or say why it can't be).
     pub fn open_recent(&mut self, dir: &Path) {
-        match read_folder(dir) {
-            Ok(p) => self.replace(p, Some(dir.to_owned())),
-            Err(e) => self.say_error(e),
-        }
+        self.open_dir(dir);
     }
 
     /// Send the window's title when it changes: the game's name, a dot when it has unsaved
@@ -242,6 +287,9 @@ impl App {
                 self.open_book("tutorials/first-game.html");
             }
             ui.separator();
+            if theme::menu_item(ui, "What's new", "", true).on_hover_text("What changed in this version").clicked() {
+                self.dialog = Some(Dialog::WhatsNew);
+            }
             if theme::menu_item(ui, "About Game.com Studio", "", true).clicked() {
                 self.dialog = Some(Dialog::About);
             }
@@ -400,3 +448,50 @@ fn fit_middle(ui: &Ui, text: &str, size: f32, width: f32) -> String {
     }
     "…".into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A version's section, up to the next; a version not written down: none.
+    #[test]
+    fn whats_new_is_the_versions_section() {
+        let log = "# Changes
+
+Intro.
+
+## 0.2.0 (2027-01-01)
+
+- New thing.
+
+## 0.1.0 (2026-12-08)
+
+The first.
+";
+        assert_eq!(whats_new(log, "0.2.0"), Some("- New thing."));
+        assert_eq!(whats_new(log, "0.1.0"), Some("The first."));
+        assert_eq!(whats_new(log, "0.1"), None);
+        assert_eq!(whats_new(log, "0.3.0"), None);
+        assert!(whats_new(CHANGELOG, env!("CARGO_PKG_VERSION")).is_some(), "this version is in CHANGELOG.md");
+    }
+
+    /// After an update, What's new waits while another dialog (recovered work) is up, and the
+    /// version counts as seen only once it has shown.
+    #[test]
+    fn whats_new_waits_for_another_dialog() {
+        let file = std::env::temp_dir().join(format!("gcstudio-seen-{}.json", std::process::id()));
+        std::fs::write(&file, r#"{ "seenVersion": "0.0.1" }"#).unwrap();
+        let mut app = App::new(None);
+        app.dialog = Some(Dialog::About);
+        app.use_config(file.clone());
+        app.show_whats_new();
+        assert!(matches!(app.dialog, Some(Dialog::About)), "the other dialog stays");
+        assert_eq!(Config::read(&file).seen.as_deref(), Some("0.0.1"), "not seen yet");
+        app.dialog = None;
+        app.show_whats_new();
+        assert!(matches!(app.dialog, Some(Dialog::WhatsNew)));
+        assert_eq!(Config::read(&file).seen.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        let _ = std::fs::remove_file(&file);
+    }
+}
+

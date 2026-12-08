@@ -1,7 +1,7 @@
 //! The editor window: projects (new, open, save, undo), the views, Play, Export and build
 //! problems.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{RichText, TextureOptions, Ui};
 
@@ -21,6 +21,8 @@ use crate::script_ui::ScriptUi;
 use crate::world::WorldUi;
 use crate::{assets, assets_ui, model, music, music_ui, scene, settings, template, variables, world};
 
+mod arrive;
+pub use arrive::{Arrival, arrival, project_dir};
 mod commands;
 pub use commands::{Ask, AskKind, Asker};
 mod dialogs;
@@ -89,6 +91,11 @@ enum Dialog {
     Palette(Box<commands::Palette>),
     /// The Keyboard shortcuts sheet.
     Shortcuts,
+    /// A picture dropped on the window: import it as a sprite or a background (the likelier
+    /// first).
+    ImportAs(String, Vec<u8>, Kind),
+    /// What's new in this version (once after an update; Help).
+    WhatsNew,
 }
 
 /// What waits on the Unsaved changes dialog.
@@ -213,6 +220,10 @@ pub struct App {
     dialog: Option<Dialog>,
     /// The import window, while it's open.
     import: Option<ImportUi>,
+    /// This window's entry among the editor's windows (one window a project).
+    instance: Option<crate::instance::Instance>,
+    /// What's new waits to be shown (after an update), once no other dialog is up.
+    whats_new_due: bool,
 }
 
 impl App {
@@ -295,8 +306,11 @@ impl App {
             sidebar: Default::default(),
             dialog: None,
             import: None,
+            instance: None,
+            whats_new_due: false,
         };
-        match open {
+        // A folder, or its project.json (Windows' Open with).
+        match open.map(|o| project_dir(&o)) {
             Some(dir) => match read_folder(&dir) {
                 Ok(p) => app.load(p, Some(dir)),
                 Err(e) => {
@@ -672,10 +686,7 @@ impl App {
 
     fn open(&mut self) {
         let Some(dir) = self.ask(AskKind::Folder, "Open a project folder", None, None) else { return };
-        match read_folder(&dir) {
-            Ok(p) => self.replace(p, Some(dir)),
-            Err(e) => self.say_error(e),
-        }
+        self.open_dir(&dir);
     }
 
     /// Save: into the project's folder, or (never saved) a folder the person picks.
@@ -1249,6 +1260,9 @@ impl eframe::App for App {
                 self.paste_picture(ui);
             }
         }
+        self.drops(ui);
+        self.tell_instance();
+        self.show_whats_new();
         self.age_notices();
         let hint = crate::theme::take_hint(ui.ctx());
         if hint != self.hint {

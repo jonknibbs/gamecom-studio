@@ -2,9 +2,19 @@
 
 ## Getting the editor
 
-There are no ready-made downloads yet. For now Game.com Studio is built from its source,
-which needs [Rust](https://rustup.rs) and the companion Game.com emulator, whose folder must
-sit next to the studio's:
+Game.com Studio for Windows comes as a zip, `gamecom-studio-VERSION-windows.zip`. There's
+nothing to install: unzip it anywhere, open the folder and run **gcstudio.exe**. Keep the
+folder together, because the editor reads this book from it (F1). To remove it, delete the
+folder.
+
+The program isn't signed, so the first time Windows may say it protected your PC. Click
+**More info**, then **Run anyway**.
+
+### From the source
+
+Game.com Studio can also be built from its source, which needs
+[Rust](https://rustup.rs) and the companion Game.com emulator, whose folder must sit next to
+the studio's:
 
 ```text
 Game.com Recomp/emulator         the emulator
@@ -17,10 +27,10 @@ Then, in the studio's folder:
 cargo run --release -p gc-editor
 ```
 
-The first build takes a few minutes. After that the editor, **gcstudio**, opens in a moment.
-It opens the last game you worked on, or a new one the first time.
+The first build takes a few minutes. After that the editor, **gcstudio**, opens in a moment,
+on the start screen.
 
-To open a particular game folder, give it on the command line:
+To open a particular game, give its folder (or its `project.json`) on the command line:
 
 ```text
 cargo run --release -p gc-editor -- examples/demo
@@ -28,7 +38,7 @@ cargo run --release -p gc-editor -- examples/demo
 
 ## The example games
 
-The `examples` folder has a game of each kind to open, play and take apart:
+The `examples` folder (in the zip, and in the source) has a game of each kind to open, play and take apart:
 
 | Folder | What |
 |---|---|

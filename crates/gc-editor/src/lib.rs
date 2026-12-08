@@ -14,6 +14,7 @@ pub mod expr;
 pub mod history;
 pub mod icons;
 pub mod images;
+pub mod instance;
 pub mod keys;
 pub mod import_ui;
 pub mod midi;

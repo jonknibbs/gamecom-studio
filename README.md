@@ -42,7 +42,11 @@ schemas are in [`schemas/`](schemas/).
 ```
 cargo build --release
 cargo test
+cargo run -p xtask -- dist     # the portable zip: target/zip/gamecom-studio-VERSION-windows.zip
 ```
+
+The zip holds the editor, `gcs`, the book, the examples and the licences; it needs mdBook
+for the book. [`docs/release.md`](docs/release.md) says how a release is made.
 
 Building needs the companion emulator crate, `gc-core`, at `../Game.com Recomp/emulator`. It is
 not yet published, so for now this repository builds only next to it. Tests that need

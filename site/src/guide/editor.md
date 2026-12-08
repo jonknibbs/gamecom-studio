@@ -14,7 +14,8 @@ With a game open, the window has four parts:
   - **View**: the World, Variables and Game settings, then **Theme** (a dark or light look,
     or your system's) and **Size** (how big everything is).
   - **Game**: Play (or Stop), Export cart and **BIOS...**.
-  - **Help**: this book, the first tutorial, and **About**.
+  - **Help**: this book, the first tutorial, **What's new** (what changed in this version;
+    it also shows once after an update) and **About**.
 
   The toolbar on the right has Save, Undo, Redo, **Play** and **Export**. "(unsaved)" after
   the game's name means there are changes to save, and the window's title shows a dot. Hover
@@ -48,6 +49,21 @@ A game is a folder of PNG pictures and JSON text files, so you can change them i
 programs while the editor is open. When another program saves one, the editor loads it again
 (Undo takes that back). A JSON file it can't read, perhaps saved half-finished, is left as it
 was until it's saved again.
+
+## Opening games and files
+
+Besides **File › Open**, you can:
+
+- **Drop a game's folder** (or its `project.json`) on the window to open it.
+- **Drop a picture** (PNG, JPEG or Aseprite) on a game to import it. In a sprite's view it
+  becomes a sprite and in a background's view a background; elsewhere the editor asks which,
+  suggesting a background for a picture about a screen or bigger.
+- **Drop a MIDI file** on a game to import it as music.
+- In Explorer, right-click a game's `project.json`, choose **Open with**, and pick
+  `gcstudio.exe`.
+
+A game opens in one window only. Opening a game that's already open in another window brings
+that window to the front instead.
 
 ## Not losing work
 

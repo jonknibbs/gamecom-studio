@@ -18,6 +18,7 @@ impl App {
             self.config.remember(&dir, crate::recovery::now()); // the game opened before this
         }
         self.config.save();
+        self.check_version();
         self.look = (self.config.theme, self.config.ui_scale);
         self.restyle = true;
     }

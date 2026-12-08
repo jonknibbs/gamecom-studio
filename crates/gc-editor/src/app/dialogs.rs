@@ -469,6 +469,48 @@ impl App {
                     }
                 }
                 Dialog::Palette(_) | Dialog::Shortcuts => {}
+                Dialog::ImportAs(name, data, likely) => {
+                    ui.heading(format!("Import {name}"));
+                    ui.label("As a sprite (a character or thing that moves), or a background (a scene's picture)?");
+                    let other = if *likely == Kind::Sprite { Kind::Background } else { Kind::Sprite };
+                    let word = |k: Kind| if k == Kind::Sprite { "Sprite" } else { "Background" };
+                    let pick = match crate::theme::dialog_buttons(ui, word(*likely), Ok(()), &[word(other)], Some("Cancel")) {
+                        Pressed::Primary => Some(*likely),
+                        Pressed::Other(_) => Some(other),
+                        Pressed::Cancel => {
+                            close = true;
+                            None
+                        }
+                        Pressed::Nothing => None,
+                    };
+                    if let Some(kind) = pick {
+                        let (name, data) = (name.clone(), std::mem::take(data));
+                        action = Some(Box::new(move |app: &mut App| app.import(kind, &name, data)));
+                    }
+                }
+                Dialog::WhatsNew => {
+                    ui.set_width(460.0);
+                    let version = env!("CARGO_PKG_VERSION");
+                    ui.heading(format!("What's new in {version}"));
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        for line in shell::whats_new(shell::CHANGELOG, version).unwrap_or("Nothing written down for this version.").lines() {
+                            let line = line.trim_end();
+                            if let Some(h) = line.strip_prefix("### ") {
+                                ui.add_space(4.0);
+                                crate::theme::group_label(ui, h);
+                            } else if let Some(item) = line.strip_prefix("- ") {
+                                ui.label(format!("•  {item}"));
+                            } else if let Some(more) = line.strip_prefix("  ") {
+                                ui.label(format!("    {}", more.trim()));
+                            } else if !line.is_empty() {
+                                ui.label(line);
+                            }
+                        }
+                    });
+                    if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
+                        close = true;
+                    }
+                }
                 Dialog::Recover(f) => {
                     ui.heading("Recovered work");
                     let when = crate::recovery::ago(f.saved_at, crate::recovery::now());

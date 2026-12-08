@@ -1,0 +1,31 @@
+# Changes
+
+The editor's Help, What's new shows the section for its version, once after an update. Each
+version is a `## VERSION (date)` heading; keep the newest first.
+
+## 0.1.0 (unreleased)
+
+The first version.
+
+### Making games
+- Scenes for walking around, platformers, shoot-'em-ups and point-and-click, with walls,
+  doors, characters that talk, move and fight, and kits to add common things in one go.
+- Scripts made of events, with variables, flags, saves and passwords.
+- A pixel editor for sprites and backgrounds, with animation, and import from PNG, JPEG and
+  Aseprite.
+- Music and sound effects on a score, a piano roll or a tracker; MIDI import and export, and
+  a MIDI keyboard to play and record.
+
+### Trying them
+- Play runs the game beside the editor, with its sound, a live watch of its variables, a
+  script trace, pause and a frame at a time.
+- The studio's own open BIOS: no Game.com BIOS needed.
+- Export makes a cart (.tgc) for emulators and flash carts.
+
+### The editor
+- Dark and light themes, sizes from 80% to 150%, keyboard shortcuts for every command and
+  Go to anything (Ctrl+K).
+- Recovery of unsaved work after a crash.
+- Drop a project, a picture or a MIDI file on the window to open or import it. Opening a
+  project that's already open in another window brings that window forward.
+- A portable zip: unzip it anywhere and run gcstudio.exe.
