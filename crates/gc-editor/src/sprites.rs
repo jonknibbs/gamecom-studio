@@ -1,4 +1,4 @@
-//! Making sprites in the editor (`ux-plan.md` §3.4 and §3.5): New sprite (a size, a kind and
+//! Making sprites in the editor: New sprite (a size, a kind and
 //! a template to draw over), and pictures whose layout the editor owns. A sprite with
 //! `"layout": "frames"` keeps a grid of cells, a row per animation and facing and a frame
 //! per cell, written again whenever its frames change, so people think about frames and the

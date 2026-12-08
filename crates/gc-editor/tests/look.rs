@@ -1,4 +1,4 @@
-//! The design system (docs/polish-plan.md §5, phase 14 milestone 2): the main views and the
+//! The design system (phase 14 milestone 2): the main views and the
 //! shared widgets in the dark and light themes, kept as snapshots in tests/snapshots so a
 //! change that moves pixels is seen (`UPDATE_SNAPSHOTS=1` accepts it); and the View menu
 //! changing the theme and the size.

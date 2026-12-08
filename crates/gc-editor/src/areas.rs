@@ -1,4 +1,4 @@
-//! Animated areas (`ux-plan.md` §4.4): spots of a background that animate, such as water
+//! Animated areas: spots of a background that animate, such as water
 //! and torches. Each is a sprite of kind `area` whose frames are drawn over the background,
 //! placed by an `animatedAreas` entry: on the background, so every scene using it plays it,
 //! or in one scene. The compiler adds a background's areas to each scene using it; the engine

@@ -1,5 +1,5 @@
 //! Recovery copies: unsaved work kept outside the project folder, so a crash or a power cut
-//! loses a few seconds, not everything since the last Save (`docs/polish-plan.md` §4).
+//! loses a few seconds, not everything since the last Save.
 //!
 //! Each project has a folder under the root (`%APPDATA%\gcstudio\recovery`), named from its
 //! own folder's path, or `new` for a game never saved. It holds `meta.json` (the project's

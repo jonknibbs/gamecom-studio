@@ -75,8 +75,7 @@ interactively.
   The DMA reads 16 KiB *image banks*: DMBR *n* is cart banks 2*n* and 2*n*+1 (bank `$24` is
   DMBR `$12`).
 
-For the details, see the emulator repo's `docs/hardware.md` and `docs/bios-map.md`, and
-`docs/CONTEXT.md` in this repo.
+For the details, see the emulator repo's `docs/hardware.md` and `docs/bios-map.md`.
 
 ## The assembler
 
@@ -329,7 +328,7 @@ The conditions (`cc`), for `br` and `jmp`:
 ## The BIOS contract
 
 The BIOS keeps running underneath a cart: its clock interrupt, its battery RAM and its
-system calls. A cart deals with it in four ways (`docs/CONTEXT.md` has the evidence):
+system calls. A cart deals with it in four ways:
 
 1. **The entry point.** The BIOS maps the header's bank at MMU2 and calls `4020` with a
    message in r2. **3** (init) comes at power-on and again at launch, and **0** (run) comes

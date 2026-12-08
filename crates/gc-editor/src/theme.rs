@@ -1,4 +1,4 @@
-//! The design system (`docs/polish-plan.md` §5): the editor's colours, type, spacing and
+//! The design system: the editor's colours, type, spacing and
 //! shared widgets, in one place. Views take their colours from `palette(ui)` and their
 //! buttons and section headers from the helpers here, not from numbers of their own, so a
 //! change here changes the whole editor, in the dark theme and the light one alike.

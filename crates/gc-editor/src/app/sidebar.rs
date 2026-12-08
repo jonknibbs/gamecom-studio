@@ -1,4 +1,4 @@
-//! The sidebar (`docs/polish-plan.md` §6): the game's views and everything in it as one tree
+//! The sidebar: the game's views and everything in it as one tree
 //! with an icon for each kind. Each kind folds, and its + sits at the same place on its
 //! header. A double-click (or Rename in its right-click menu) renames an item where it is;
 //! the menu also opens, deletes (with Undo) and shows the item's file. A filter box comes

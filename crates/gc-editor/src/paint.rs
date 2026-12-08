@@ -1,4 +1,4 @@
-//! The pixel editor (editor-plan.md §5.3): drawing on a picture's pens, and saving them
+//! The pixel editor: drawing on a picture's pens, and saving them
 //! back into the project's PNG so other tools still open it.
 //!
 //! Every operation works inside an area of the picture (a sprite frame's rectangle, or a

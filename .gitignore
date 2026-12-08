@@ -10,3 +10,14 @@ build/
 *.old.png
 # A local override of the emulator dependency (README.md, Building)
 /.cargo/config.toml
+# Working notes and AI tooling, kept on the owner's machine only
+/CLAUDE.md
+/.claude/
+/docs/CONTEXT.md
+/docs/release-readiness.md
+/docs/polish-plan.md
+/docs/ux-plan.md
+/docs/editor-plan.md
+/docs/architecture-review.md
+/docs/TOOLING-RESEARCH.md
+/docs/cate.md

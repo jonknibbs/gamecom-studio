@@ -1,4 +1,4 @@
-//! The import window (`docs/ux-plan.md` §4.2): a picture's size, crop and adjustments, with
+//! The import window: a picture's size, crop and adjustments, with
 //! how the cart will show it beside the picture as they change, before anything goes into
 //! the project. Also opened from a picture's view to adjust it again or to replace it.
 //!

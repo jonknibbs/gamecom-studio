@@ -1,4 +1,4 @@
-//! The keyboard (`docs/polish-plan.md` §8): the commands of `keys::TABLE` run from their
+//! The keyboard: the commands of `keys::TABLE` run from their
 //! shortcuts and from the menus, the command palette (Ctrl+K), the Keyboard shortcuts sheet,
 //! the focus ring while moving with Tab, and the hook the OS's file dialogs go through (so
 //! tests can press every shortcut without one opening).

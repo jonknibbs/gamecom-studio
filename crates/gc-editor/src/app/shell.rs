@@ -1,4 +1,4 @@
-//! The application's shell (`docs/polish-plan.md` §3): the menu bar and the toolbar beside
+//! The application's shell: the menu bar and the toolbar beside
 //! it, the start screen with the projects opened lately, the window's title, its place and
 //! size kept between runs, Close game, and Help (the book, What's new, About).
 

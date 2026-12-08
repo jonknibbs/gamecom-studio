@@ -34,7 +34,7 @@ The user guide, with tutorials, is the book in [`site/`](site/README.md) (an mdB
 `mdbook build site --open` builds it and opens `site/book/index.html` from disk).
 
 The plan, including the editor, the engine and the project file formats, is in
-[`docs/plan.md`](docs/plan.md) and [`docs/editor-plan.md`](docs/editor-plan.md). Project file
+[`docs/plan.md`](docs/plan.md). Project file
 schemas are in [`schemas/`](schemas/).
 
 ## Building

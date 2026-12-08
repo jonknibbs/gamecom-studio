@@ -1,4 +1,4 @@
-//! The keyboard (docs/polish-plan.md §8, phase 14 milestone 5): every shortcut in
+//! The keyboard (phase 14 milestone 5): every shortcut in
 //! `keys::TABLE` pressed and its command seen to run; the command palette; the Keyboard
 //! shortcuts sheet; Tab moving through a dialog; the canvases named for screen readers.
 

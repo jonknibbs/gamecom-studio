@@ -1,7 +1,7 @@
 # Engine v0 (phase 3)
 
 The runtime every studio game shares, in SM8521 assembly (`engine/*.s`), assembled by gc-asm.
-It implements `plan.md` §3.3 with the data model fixed in `editor-plan.md` §3-§6. Phase 3 is
+It implements `plan.md` §3.3 with the data model of the project files (`schemas/`). Phase 3 is
 done when a hand-written bytecode demo (walk, talk to an NPC, change room) passes a scenario
 check.
 
@@ -16,7 +16,7 @@ check.
 
 ## Boot and the BIOS
 
-The BIOS calls `4020` with a message in r2 (`CONTEXT.md`): the engine returns for everything
+The BIOS calls `4020` with a message in r2: the engine returns for everything
 except 0 (run), and never returns from run. From the BIOS it keeps only:
 
 - **Timer1** through the BIOS stub. The vector is `@$0102`, with the handler's bank in `$A6`.
@@ -29,7 +29,7 @@ except 0 (run), and never returns from run. From the BIOS it keeps only:
 
 ## Timing
 
-Logic runs on a **60 Hz tick from Timer1** (decided in `editor-plan.md` §6.4): selection 1,
+Logic runs on a **60 Hz tick from Timer1**: selection 1,
 TM1D=81, which gives 60.3 Hz in the emulator's clock model. Phase 2 will correct it for
 hardware. The handler only counts ticks. The main loop runs the logic once per tick that
 passed (up to 4, so a slow frame doesn't change game speed), draws once, then flips pages at

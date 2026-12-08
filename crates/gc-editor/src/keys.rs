@@ -1,4 +1,4 @@
-//! The keyboard (`docs/polish-plan.md` §8): one table of the editor's commands with their
+//! The keyboard: one table of the editor's commands with their
 //! shortcuts. The app's key handler, the menus, the command palette and the Keyboard
 //! shortcuts sheet all read it, so a key is changed in one place. The keys that belong to one
 //! view (the paint tools, the score, the console's buttons) are listed here too, by view, for

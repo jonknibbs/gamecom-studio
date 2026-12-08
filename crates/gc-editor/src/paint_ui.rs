@@ -1,4 +1,4 @@
-//! The pixel editor's canvas and tools (`ux-plan.md` §3.6 and §4.3), for a sprite's frame
+//! The pixel editor's canvas and tools, for a sprite's frame
 //! or a background: zoom about the pointer, panning (the middle button, or Space and drag,
 //! or the wheel when the picture is bigger than the view), textures in blocks so a large
 //! background stays quick, stamps and pattern fills, and a scene's walls and the screens'

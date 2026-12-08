@@ -1,4 +1,4 @@
-//! The per-view passes (docs/polish-plan.md §6, phase 14 milestones 6-8): the sidebar's
+//! The per-view passes (phase 14 milestones 6-8): the sidebar's
 //! tree (rename where it is, its right-click menu, the filter), event cards (search, drag to
 //! move, Escape), the scene's toolbar (tool keys, the zoom buttons, Ctrl and the wheel, Space
 //! and drag), the drawing tools, music's toolbar, Play's toolbar, Game settings and Variables.

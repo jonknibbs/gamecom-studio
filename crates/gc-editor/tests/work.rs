@@ -1,4 +1,4 @@
-//! Not losing work (docs/polish-plan.md §4, phase 14 milestone 1): closing the window or
+//! Not losing work (phase 14 milestone 1): closing the window or
 //! replacing the project with unsaved work asks Save, Don't save or Cancel; recovery copies
 //! are written while working and offered back after a crash; a deletion's toast undoes it.
 

@@ -1,4 +1,4 @@
-//! Feedback (phase 14, milestone 4; `docs/polish-plan.md` §7): notices at the bottom right
+//! Feedback (phase 14, milestone 4): notices at the bottom right
 //! in place of the one-line note, the status bar (what is going on, the hint for what is
 //! under the pointer, the budget meters), the problems panel, and building off the UI thread.
 

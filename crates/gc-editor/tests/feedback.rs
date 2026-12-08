@@ -1,4 +1,4 @@
-//! Feedback (docs/polish-plan.md §7, phase 14 milestone 4): notices in place of the one-line
+//! Feedback (phase 14 milestone 4): notices in place of the one-line
 //! note, the status bar and its problems panel, building off the UI thread, and dialogs that
 //! answer Enter and Escape and say what's wrong before Create is pressed.
 

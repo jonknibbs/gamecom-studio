@@ -38,7 +38,7 @@ files the editor writes for a new project. Every schema's `$id` is
 - **Expressions** are trees (`{"op": "+", "args": [...]}`), not text. The editor shows them as
   text and parses what the user types.
 - **Text** can include `{$id}` to print a variable's value.
-- **Ticks** are 1/60 s (Timer1-driven game logic; see editor-plan.md §6.4).
+- **Ticks** are 1/60 s (Timer1-driven game logic).
 - Discovery: the compiler reads every `*.json` in `scenes/`, `sprites/`, `backgrounds/`,
   `scripts/`, `music/` and `sounds/`. `project.json` doesn't list them.
 

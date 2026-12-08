@@ -1,4 +1,4 @@
-//! The application's shell (docs/polish-plan.md §3, phase 14 milestone 3): the start screen
+//! The application's shell (phase 14 milestone 3): the start screen
 //! and its Recent list, the menus, Close game, About, the book, the window's title.
 
 use std::path::{Path, PathBuf};

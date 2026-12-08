@@ -1,4 +1,4 @@
-//! Not losing work (`docs/polish-plan.md` §4): asking before the window closes with unsaved
+//! Not losing work: asking before the window closes with unsaved
 //! work, recovery copies written while working and offered back, and the toast that undoes a
 //! deletion.
 
