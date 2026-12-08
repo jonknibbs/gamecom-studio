@@ -13,11 +13,11 @@ The program isn't signed, so the first time Windows may say it protected your PC
 ### From the source
 
 Game.com Studio can also be built from its source, which needs
-[Rust](https://rustup.rs) and the companion Game.com emulator, whose folder must sit next to
+[Rust](https://rustup.rs) and the companion Game.com emulator, COMplete, whose folder must sit next to
 the studio's:
 
 ```text
-Game.com Recomp/emulator         the emulator
+Game.com Recomp/emulator         COMplete, the emulator
 Game.com development tooling     Game.com Studio
 ```
 
