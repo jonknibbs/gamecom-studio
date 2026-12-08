@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in the editor, gcs, a built game or the docs doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug.
+
+        **Don't attach, link to or paste ROMs, BIOS dumps, Tiger SDK files or disassembly of
+        commercial games or the BIOS.** They're copyrighted and will be deleted. Describe what
+        you saw instead. Your own studio project (zipped), your own cart and screenshots are fine.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: In the editor, Help, About. For a build from source, the commit.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: bios
+    attributes:
+      label: Which BIOS was Play using?
+      description: The button at the top right of the editor says which.
+      options:
+        - The open BIOS (the studio's own)
+        - My BIOS dumps
+        - Not relevant / not sure
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open examples/demo
+        2. ...
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, project, error messages
+      description: Drag in screenshots or a zipped project folder of your own. Paste any error text here.
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: No copyrighted files
+      options:
+        - label: This report contains no ROMs, BIOS dumps, SDK files or disassembly of commercial games or the BIOS.
+          required: true

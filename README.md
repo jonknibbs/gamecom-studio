@@ -4,7 +4,13 @@ Open tools for making homebrew games for the Tiger Game.com handheld. The goal i
 "GB Studio for the Game.com": draw scenes, place actors, wire up events, press Play, and export
 a cartridge image that runs in emulators and, through a flash cart, on real hardware.
 
-Early days. What works today:
+**Status:** version 0.1.0, the first release, is being prepared. It's pre-1.0, so the project
+file format may still change between versions. Developed and tested on Windows; other platforms
+are untested.
+
+![The editor: a room with two characters, and the script that runs when the player talks to one](site/src/images/locked-02-if.png)
+
+What's here:
 
 - **`gc-pack`**: reads, writes and verifies the cartridge header, including both security
   checks the console makes.
@@ -12,9 +18,11 @@ Early days. What works today:
   and requiring identical bytes.
 - **`gc-studio`**: the compiler. It turns a project (scenes, sprites, backgrounds and
   event scripts as JSON, art as PNG) into a cartridge image for the engine in `engine/`.
-- **`gcstudio`** (`crates/gc-editor`): the editor, early. Scenes, actors, doors, event
-  scripts and variables, sprite and background import, Play in the built-in emulator with a
-  live view of the game's variables, Export. Play needs no BIOS dumps: it uses the studio's own
+- **`gcstudio`** (`crates/gc-editor`): the editor. Scenes for walking around, platformers,
+  shoot-'em-ups and point-and-click; actors, doors and event scripts with variables, saves and
+  passwords; a pixel editor for sprites and backgrounds; music and sound effects on a score,
+  piano roll or tracker; Play in the built-in emulator with a live view of the game's variables,
+  and Export. Play needs no BIOS dumps: it uses the studio's own
   open BIOS (`bios/`, [`docs/bios.md`](docs/bios.md)), or your dumps if it finds them.
 - **`gcs`**: the command line.
 
@@ -38,6 +46,8 @@ The plan, including the editor, the engine and the project file formats, is in
 schemas are in [`schemas/`](schemas/).
 
 ## Building
+
+Building needs [Rust](https://rustup.rs) 1.89 or newer.
 
 ```
 cargo build --release
@@ -64,6 +74,11 @@ gc-host = { path = "../Game.com Recomp/emulator/crates/gc-host" }
 
 With it, Cargo writes those two crates into `Cargo.lock` without their `source` lines; don't
 commit that change. To move to a new emulator release, change the `tag` in `Cargo.toml`.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). Never attach ROMs, BIOS dumps or SDK files to an
+issue or pull request.
 
 ## Clean-room policy
 
