@@ -227,7 +227,8 @@ pub fn default_arrival(p: &Project, from: &str, trigger: &str, to: &str) -> (i64
 }
 
 /// Where a new actor goes in `scene`: the floor spot nearest the middle that is clear of
-/// walls and at least 20 pixels from the start, the arrival points and the other actors.
+/// walls and at least 28 pixels from the start, the arrival points and the other actors (room
+/// for a 16-pixel sprite and the start's tag between them).
 pub fn free_spot(p: &Project, scene: &str) -> (i64, i64) {
     let Some(sf) = scene_by_id(p, scene) else { return (100, 80) };
     let s = &sf.scene;
@@ -244,6 +245,6 @@ pub fn free_spot(p: &Project, scene: &str) -> (i64, i64) {
     spots.sort_by_key(|&(x, y)| ((x - 100).pow(2) + (y - 80).pow(2), x, y));
     spots
         .into_iter()
-        .find(|&(x, y)| floor(x, y) && taken.iter().all(|&(tx, ty)| (tx - x).abs().max((ty - y).abs()) >= 20))
+        .find(|&(x, y)| floor(x, y) && taken.iter().all(|&(tx, ty)| (tx - x).abs().max((ty - y).abs()) >= 28))
         .unwrap_or((100, 80))
 }

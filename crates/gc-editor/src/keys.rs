@@ -208,7 +208,7 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("The piano (music)", &[("A row of letter keys", "Play notes, when the keyboard is the piano"), ("Z / X", "Octave down / up")]),
     (
         "While a game plays",
-        &[("Arrows", "The D-pad"), ("Z, X, C, V", "A, B, C, D"), ("Enter", "Pause"), ("The mouse", "The stylus: click to tap")],
+        &[("Arrows", "The D-pad"), ("Z, X, C, V", "A, B, C, D"), ("Enter", "The console's Pause button"), ("The mouse", "The stylus: click to tap")],
     ),
 ];
 

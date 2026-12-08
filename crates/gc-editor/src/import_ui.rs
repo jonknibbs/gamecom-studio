@@ -623,7 +623,8 @@ impl ImportUi {
             let n = assets::colours(&self.reframed()).len();
             let see = if self.kind == Kind::Sprite { " The lightest is see-through in sprites." } else { "" };
             ui.weak(format!(
-                "The picture has {n} colour(s), and each becomes one shade (change which in the picture's view).{see} The shade and dithering settings are for pictures of more colours."
+                "The picture has {}, and each becomes one shade (change which in the picture's view).{see} The shade and dithering settings are for pictures of more colours.",
+                crate::model::count(n, "colour", "colours")
             ));
             return;
         }

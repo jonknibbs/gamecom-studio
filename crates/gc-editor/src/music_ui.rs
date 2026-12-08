@@ -399,6 +399,9 @@ fn pick_wav() -> Option<Result<(String, Vec<u8>), String>> {
     Some(std::fs::read(&path).map(|d| (name, d)).map_err(|e| format!("Couldn't read {}: {e}", path.display())))
 }
 
+/// The width of Preview, and of Stop in its place.
+const TRANSPORT_WIDTH: f32 = 92.0;
+
 /// The view of one music or sound effect file.
 pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewState, midi: &mut MidiIn) -> Option<Action> {
     let p = h.present.clone();
@@ -418,25 +421,26 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         if nr.changed() {
             edit(h, &id, Some(&format!("music:{id}:name")), |v| v["name"] = name.clone().into());
         }
+        // Preview and Stop: one width, so the buttons after them stay where they are.
+        let transport = |ui: &mut Ui, glyph: &str, text: &str| crate::theme::icon_text_wide(ui, glyph, text, TRANSPORT_WIDTH);
         match preview {
             PreviewState::Off => {
                 let tip = if is_music { "Hear it as the game will play it (it loops)" } else { "Hear it as the game will play it" };
-                if crate::theme::hint(crate::theme::icon_text(ui, crate::icons::PLAY, "Preview"), tip).on_hover_text(tip).clicked() {
+                if crate::theme::hint(transport(ui, crate::icons::PLAY, "Preview"), tip).on_hover_text(tip).clicked() {
                     action = Some(match st.loop_range(&v).filter(|_| is_music) {
                         Some((a, b)) => Action::Preview(a, Some(b)),
                         None => Action::Preview(0, None),
                     });
                 }
             }
-            PreviewState::Starting(f) => {
-                if crate::theme::icon_text(ui, crate::icons::STOP, "Stop").clicked() {
+            PreviewState::Starting(_) => {
+                if transport(ui, crate::icons::STOP, "Stop").clicked() {
                     action = Some(Action::Stop);
                 }
-                ui.add(egui::ProgressBar::new(f).text("Starting the console...").desired_width(160.0));
             }
             PreviewState::Playing(_) => {
                 let tip = "Playing: your changes are heard as you make them";
-                if crate::theme::hint(crate::theme::icon_text(ui, crate::icons::STOP, "Stop"), tip).on_hover_text(tip).clicked() {
+                if crate::theme::hint(transport(ui, crate::icons::STOP, "Stop"), tip).on_hover_text(tip).clicked() {
                     action = Some(Action::Stop);
                 }
             }
@@ -473,7 +477,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         {
             st.problem = Some(format!("Couldn't write {}: {e}", path.display()));
         }
-        if ui.button(if is_music { "Delete music" } else { "Delete sound" }).clicked() {
+        if crate::theme::danger(ui, if is_music { "Delete music" } else { "Delete sound" }).clicked() {
             match music::delete(&h.present, &id) {
                 Ok(next) => {
                     h.apply(next, None);
@@ -481,6 +485,10 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 }
                 Err(e) => st.problem = Some(e),
             }
+        }
+        // Starting the console: at the end of the row, so nothing before it moves.
+        if let PreviewState::Starting(f) = preview {
+            ui.add(egui::ProgressBar::new(f).text("Starting the console...").desired_width(160.0));
         }
     });
     if let Some(e) = &st.problem {
@@ -569,7 +577,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
             ui.separator();
             for (c, n) in CHANNEL_NAMES.iter().enumerate().take(music::channels(&v).len().min(3)) {
                 ui.label(*n);
-                let m = crate::theme::icon_toggle(ui, st.mute[c], crate::icons::MUTE, &format!("Mute {n}"), &format!("Mute {n}: Preview leaves this channel silent"));
+                let m = crate::theme::icon_toggle(ui, st.mute[c], if st.mute[c] { crate::icons::MUTE } else { crate::icons::SPEAKER }, &format!("Mute {n}"), &format!("Mute {n}: Preview leaves this channel silent"));
                 if m.clicked() {
                     st.mute[c] = !st.mute[c];
                 }
@@ -648,6 +656,7 @@ fn settings(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
                 .labelled_by(l)
                 .on_hover_text("The beats in a bar and how long a beat is (a row is a sixteenth): the score's bars, the piano roll's lines and the metronome follow it");
             let key = crate::score::key_of(v);
+            crate::theme::keep_together(ui, 330.0);
             let l = ui.label("Key").id;
             egui::ComboBox::from_id_salt(("music-key", id))
                 .width(200.0)
@@ -1336,11 +1345,11 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             .on_hover_text("Where notes start and end when you add, move or lengthen them");
         ui.separator();
         ui.horizontal(|ui| {
-            if crate::theme::icon_button(ui, crate::icons::ZOOM_OUT, "Zoom out").on_hover_text("Narrower (Ctrl and the mouse wheel)").clicked() {
+            if crate::theme::icon_button_tip(ui, crate::icons::ZOOM_OUT, "Zoom out", "Zoom out: narrower (Ctrl and the mouse wheel)").clicked() {
                 st.roll_zoom = (st.roll_zoom / 1.5).max(ROLL_ZOOM.0);
             }
             ui.weak(format!("{:.0}%", st.roll_zoom * 100.0));
-            if crate::theme::icon_button(ui, crate::icons::ZOOM_IN, "Zoom in").on_hover_text("Wider (Ctrl and the mouse wheel)").clicked() {
+            if crate::theme::icon_button_tip(ui, crate::icons::ZOOM_IN, "Zoom in", "Zoom in: wider (Ctrl and the mouse wheel)").clicked() {
                 st.roll_zoom = (st.roll_zoom * 1.5).min(ROLL_ZOOM.1);
             }
         });

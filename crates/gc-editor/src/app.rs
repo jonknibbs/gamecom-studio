@@ -1131,7 +1131,7 @@ impl App {
                 }
             }
             if launched {
-                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: Pause, click: tap");
+                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
             } else {
                 ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(200.0 * scale));
             }
@@ -1178,7 +1178,7 @@ enum PlayAct {
 /// Play's toolbar: pause, a frame at a time, start again, a screenshot, the sound and the LCD
 /// grid.
 fn play_tools(ui: &mut Ui, c: &mut Console, launched: bool, muted: &mut bool, lcd: &mut bool) -> Option<PlayAct> {
-    use crate::theme::{icon_button, icon_toggle};
+    use crate::theme::{icon_button, icon_button_tip, icon_toggle};
     // The game's keys (Enter is its Pause) mustn't press a button clicked before: none keeps
     // the keyboard.
     let done = |r: egui::Response| {
@@ -1190,16 +1190,22 @@ fn play_tools(ui: &mut Ui, c: &mut Console, launched: bool, muted: &mut bool, lc
     let mut act = None;
     let paused = c.paused && launched;
     ui.add_enabled_ui(launched, |ui| {
-        if done(icon_toggle(ui, paused, crate::icons::PAUSE, "Pause", "Pause: hold the game still, to look at it or step it a frame at a time")) {
+        // Paused, the button says how to go on.
+        let r = if paused {
+            icon_toggle(ui, true, crate::icons::PLAY, "Resume", "Resume: play on from this frame")
+        } else {
+            icon_toggle(ui, false, crate::icons::PAUSE, "Pause", "Pause: hold the game still, to look at it or step it a frame at a time")
+        };
+        if done(r) {
             c.paused = !paused;
         }
     });
     ui.add_enabled_ui(paused, |ui| {
-        if done(icon_button(ui, crate::icons::STEP, "Step a frame").on_disabled_hover_text("Pause first")) {
+        if done(icon_button_tip(ui, crate::icons::STEP, "Step a frame", "Step a frame: play one frame and hold still again").on_disabled_hover_text("Step a frame: pause first")) {
             act = Some(PlayAct::Step);
         }
     });
-    if done(icon_button(ui, crate::icons::RESTART, "Restart").on_hover_text("Restart: build the game again and start it from the beginning")) {
+    if done(icon_button_tip(ui, crate::icons::RESTART, "Restart", "Restart: build the game again and start it from the beginning")) {
         act = Some(PlayAct::Restart);
     }
     ui.separator();
@@ -1208,7 +1214,7 @@ fn play_tools(ui: &mut Ui, c: &mut Console, launched: bool, muted: &mut bool, lc
             act = Some(PlayAct::Screenshot);
         }
     });
-    if done(icon_toggle(ui, *muted, crate::icons::MUTE, "Mute", "Mute: the game plays without sound")) {
+    if done(icon_toggle(ui, *muted, if *muted { crate::icons::MUTE } else { crate::icons::SPEAKER }, "Mute", if *muted { "Muted: click to hear the game again" } else { "Mute: the game plays without sound" })) {
         *muted = !*muted;
         if *muted {
             act = Some(PlayAct::Muted);

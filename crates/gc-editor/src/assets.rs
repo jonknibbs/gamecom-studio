@@ -1047,7 +1047,7 @@ mod tests {
         assert_eq!(f[2], json!({ "rect": { "x": 16, "y": 0, "w": 8, "h": 12 }, "origin": { "x": 4, "y": 12 }, "duration": 8 }));
         assert_eq!(s.v["hitbox"], json!({ "x": -2, "y": -4, "w": 5, "h": 4 }));
         let (p, _) = model::add_actor(&p, "sc_start", &id, 60, 60);
-        assert_eq!(sprite_uses(&p, &id), ["Start: Actor 1"]);
+        assert_eq!(sprite_uses(&p, &id), ["Start: Bat"], "named after its sprite");
         build(&p);
         let (pic, _) = gc_studio::source_pens("bat.png", &sheet(3), &Import::default()).unwrap();
         assert_eq!(sprite_cost(&s.v, &pic, None), 3 * (6 * 10 / 4));

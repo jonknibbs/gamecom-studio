@@ -451,11 +451,50 @@ fn insert(scene: &mut Value, key: &str, id: &str, v: Value) {
     scene[key][id] = v;
 }
 
+/// The name a new actor of `sprite` gets: its sprite's ("Actor" for none).
+fn actor_base(p: &Project, sprite: &str) -> String {
+    sprites(p).into_iter().find(|s| s["id"] == sprite).and_then(|s| s["name"].as_str().map(str::to_owned)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Actor".to_owned())
+}
+
+/// A name for an actor of `sprite` in `scene`: the sprite's, numbered after the first ("Old
+/// man", "Old man 2"), and not one another actor there (other than `skip`) has.
+fn actor_name(p: &Project, scene: &str, sprite: &str, skip: Option<&str>) -> String {
+    let base = actor_base(p, sprite);
+    let taken: Vec<String> = scene_by_id(p, scene).map_or(vec![], |s| {
+        s.scene["actors"].as_object().into_iter().flatten().filter(|(k, _)| Some(k.as_str()) != skip).filter_map(|(_, a)| a["name"].as_str().map(str::to_owned)).collect()
+    });
+    (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") }).find(|n| !taken.contains(n)).unwrap()
+}
+
+/// Whether `name` is one an actor of `sprite` was given (its sprite's name, maybe numbered),
+/// or the editor's old "Actor 1": not one chosen by hand.
+fn default_actor_name(p: &Project, sprite: &str, name: &str) -> bool {
+    ["Actor".to_owned(), actor_base(p, sprite)].iter().any(|base| {
+        name == base || name.strip_prefix(base.as_str()).and_then(|r| r.strip_prefix(' ')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+/// Give an actor another sprite. A name it was given for its old sprite follows the new one;
+/// a name chosen by hand stays.
+pub fn set_actor_sprite(p: &Project, scene: &str, actor: &str, sprite: &str) -> Project {
+    let Some(a) = scene_by_id(p, scene).map(|s| s.scene["actors"][actor].clone()).filter(|a| a.is_object()) else { return p.clone() };
+    let rename = default_actor_name(p, a["sprite"].as_str().unwrap_or(""), a["name"].as_str().unwrap_or(""));
+    let name = rename.then(|| actor_name(p, scene, sprite, Some(actor)));
+    update_scene(p, scene, |s| {
+        s["actors"][actor]["sprite"] = sprite.into();
+        if let Some(n) = &name {
+            s["actors"][actor]["name"] = n.clone().into();
+        }
+    })
+}
+
+/// A new actor of `sprite` at x, y, named after its sprite ("Old man", then "Old man 2" in
+/// the same scene), so searching for the sprite's name finds it too.
 pub fn add_actor(p: &Project, scene: &str, sprite: &str, x: i64, y: i64) -> (Project, String) {
     let id = new_id(p, "a");
-    let n = scene_by_id(p, scene).map_or(0, |s| s.scene["actors"].as_object().map_or(0, |o| o.len())) + 1;
+    let name = actor_name(p, scene, sprite, None);
     let p = update_scene(p, scene, |s| {
-        insert(s, "actors", &id, json!({ "name": format!("Actor {n}"), "sprite": sprite, "x": x, "y": y, "direction": "down" }))
+        insert(s, "actors", &id, json!({ "name": name, "sprite": sprite, "x": x, "y": y, "direction": "down" }))
     });
     (p, id)
 }
@@ -813,15 +852,15 @@ mod tests {
         assert!(arrivals(&p, "sc_start").is_empty());
         // Clear of the arrival point, then of the first actor too; never on a wall.
         let a = free_spot(&p, &second);
-        assert!((a.0 - 100).abs().max((a.1 - 80).abs()) >= 20, "{a:?}");
+        assert!((a.0 - 100).abs().max((a.1 - 80).abs()) >= 28, "{a:?}");
         let (p, _) = add_actor(&p, &second, "sp_hero", a.0, a.1);
         let b = free_spot(&p, &second);
-        assert!((b.0 - a.0).abs().max((b.1 - a.1).abs()) >= 20, "{a:?} {b:?}");
+        assert!((b.0 - a.0).abs().max((b.1 - a.1).abs()) >= 28, "{a:?} {b:?}");
         let s = scene_by_id(&p, &second).unwrap().scene;
         assert!(!is_solid(&s, b.0 as usize / 8, (b.1 - 1) as usize / 8));
         // The start counts in the start scene.
         let c = free_spot(&p, "sc_start");
-        assert!((c.0 - 100).abs().max((c.1 - 90).abs()) >= 20, "{c:?}");
+        assert!((c.0 - 100).abs().max((c.1 - 90).abs()) >= 28, "{c:?}");
     }
 
     #[test]
@@ -961,6 +1000,26 @@ mod tests {
         assert_eq!(door_of(&trig(&r)), Door::To { scene: "sc_garden".into(), x: 50, y: 60 });
         assert_eq!(door_of(&trig(&set_door(&r, "sc_room", &t, None))), Door::None);
         let (s, a) = add_actor(&p, "sc_room", "sp_old_man", 50, 50);
+        // Named after its sprite, numbered after one of that name in the scene.
+        let name = |p: &Project, scene: &str, a: &str| scene_by_id(p, scene).unwrap().scene["actors"][a]["name"].clone();
+        assert_eq!(room["actors"]["a_old_man"]["name"], "Old man");
+        assert_eq!(name(&s, "sc_room", &a), "Old man 2");
+        let (g, b) = add_actor(&p, "sc_garden", "sp_old_man", 50, 50);
+        assert_eq!(name(&g, "sc_garden", &b), "Old man", "the first in its scene");
+        let (g, b) = add_actor(&g, "sc_garden", "sp_missing", 50, 50);
+        assert_eq!(name(&g, "sc_garden", &b), "Actor", "no sprite of that id");
+        // Another sprite: a given name follows it, one chosen by hand stays.
+        let q = set_actor_sprite(&s, "sc_room", &a, "sp_hero");
+        assert_eq!(name(&q, "sc_room", &a), "Hero");
+        assert_eq!(scene_by_id(&q, "sc_room").unwrap().scene["actors"][&a]["sprite"], "sp_hero");
+        let q = set_actor_sprite(&q, "sc_room", &a, "sp_old_man");
+        assert_eq!(name(&q, "sc_room", &a), "Old man 2", "the other Old man keeps its name");
+        let q = set_actor_sprite(&g, "sc_garden", &b, "sp_hero");
+        assert_eq!(name(&q, "sc_garden", &b), "Hero", "the old Actor too");
+        let q = set_actor_sprite(&p, "sc_room", "a_old_man", "sp_hero");
+        assert_eq!(name(&q, "sc_room", "a_old_man"), "Hero", "Old man was its sprite's name");
+        let hand = update_scene(&s, "sc_room", |sc| sc["actors"][&a]["name"] = "Shopkeeper".into());
+        assert_eq!(name(&set_actor_sprite(&hand, "sc_room", &a, "sp_hero"), "sc_room", &a), "Shopkeeper");
         let t2 = set_speech(&s, "sc_room", &a, "Hello!\n\nSecond box.");
         let actor = |p: &Project| scene_by_id(p, "sc_room").unwrap().scene["actors"][&a].clone();
         assert_eq!(actor(&t2)["scripts"]["interact"][0]["pages"], json!(["Hello!", "Second box."]));

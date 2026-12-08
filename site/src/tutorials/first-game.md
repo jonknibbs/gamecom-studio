@@ -77,8 +77,8 @@ Press **Play**. The game starts in the first room.
 ![Playing the game in the editor](../images/first-08-playing.png)
 
 On your keyboard, the arrow keys are the Game.com's D-pad and **Z** is its **A** button
-(**X** is B, **C** is C, **V** is D, and **Enter** is Pause). Clicking the game's screen
-taps it, like the console's stylus.
+(**X** is B, **C** is C, **V** is D, and **Enter** is the console's Pause button). Clicking
+the game's screen taps it, like the console's stylus.
 
 Walk up level with the doorway, then right through it. You arrive in the garden where you
 put the marker. Walk up to the old man, face him and press **Z**.

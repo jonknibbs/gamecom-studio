@@ -125,6 +125,8 @@ fn a_new_user_makes_a_two_room_game() {
     h.get_all_by_label("Scene 2").last().unwrap().click(); // the menu's, not the list's
     h.run();
     shot(&mut h, "07-door");
+    // Leading somewhere, it's a door: so the inspector calls it.
+    assert!(h.query_by_label("Delete door").is_some() && h.query_by_label("Delete trigger").is_none());
     let room = scene_by_id(h.state().project(), "sc_start").unwrap().scene;
     let door = room["triggers"].as_object().unwrap().values().next().unwrap().clone();
     assert_eq!(door["scripts"]["enter"][0]["scene"], second.as_str(), "{door}");

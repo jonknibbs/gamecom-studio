@@ -297,6 +297,13 @@ pub fn icon_text(ui: &mut Ui, glyph: &str, text: &str) -> Response {
     hint(named(r, text), text)
 }
 
+/// `icon_text` at least `width` wide, for a button whose text changes (Preview and Stop) and
+/// mustn't move the ones after it.
+pub fn icon_text_wide(ui: &mut Ui, glyph: &str, text: &str, width: f32) -> Response {
+    let r = ui.add(egui::Button::new((icon(glyph), text)).min_size(vec2(width, 0.0)));
+    hint(named(r, text), text)
+}
+
 /// Give a button the accessible name `text` (for screen readers and tests), in place of its
 /// visible text with an icon in it.
 fn named(r: Response, text: &str) -> Response {
@@ -326,10 +333,16 @@ pub fn quiet(ui: &mut Ui, text: impl Into<String>) -> Response {
 /// An icon-only button, quiet, with its name (and shortcut) as its tooltip and its
 /// accessible label.
 pub fn icon_button(ui: &mut Ui, glyph: &str, name: &str) -> Response {
+    icon_button_tip(ui, glyph, name, name)
+}
+
+/// An icon-only button, quiet: `name` for screen readers, `tip` (one tooltip, the longer
+/// text) in a tooltip and the status bar.
+pub fn icon_button_tip(ui: &mut Ui, glyph: &str, name: &str, tip: &str) -> Response {
     let r = ui.add(egui::Button::new(icon(glyph).size(size::ICON)).frame_when_inactive(false));
     let enabled = ui.is_enabled();
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    hint(r, name).on_hover_text(name)
+    hint(r, tip).on_hover_text(tip)
 }
 
 /// A toolbar button that shows only its icon and stays lit while `on`: `name` for screen
@@ -510,6 +523,14 @@ pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> Response) -> R
         add(ui).labelled_by(l.inner.id)
     })
     .inner
+}
+
+/// In a wrapped row: start a new line unless `width` fits on this one, so that a label and
+/// the control it names (added next, by the caller) are never split across lines.
+pub fn keep_together(ui: &mut Ui, width: f32) {
+    if ui.available_size_before_wrap().x < width && ui.cursor().min.x > ui.max_rect().min.x + 1.0 {
+        ui.end_row();
+    }
 }
 
 /// A segmented control: one of a few options, side by side in one frame, each `(value,

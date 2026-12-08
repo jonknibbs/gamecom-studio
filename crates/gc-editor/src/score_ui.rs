@@ -561,6 +561,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         }
         // The selection's instrument: the one its notes play (Mixed if not all the same).
         // Always there (greyed with nothing selected), so the score doesn't jump.
+        crate::theme::keep_together(ui, 130.0); // the separator, Plays and its menu
         ui.separator();
         let mut now: Vec<Option<String>> = by_stave(&st.score_sel)
             .iter()

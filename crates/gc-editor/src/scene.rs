@@ -248,7 +248,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
             ui.add_space(6.0);
             let actor = crate::theme::icon_toggle(ui, false, crate::icons::PERSON, "New actor", "New actor: a character or thing in the scene; pick its sprite and what it does beside");
             if actor.clicked() {
-                let sprite = sprites.iter().map(|s| s["id"].as_str().unwrap_or("")).find(|s| *s != player).or(Some(player.as_str()));
+                let sprite = sprites.iter().filter(|s| !crate::areas::is_area(s)).map(|s| s["id"].as_str().unwrap_or("")).find(|s| *s != player).or(Some(player.as_str()));
                 match sprite.filter(|s| !s.is_empty()) {
                     Some(sprite) => {
                         let (x, y) = model::free_spot(&p, &sid);
@@ -308,7 +308,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                     st.zoom_step(-1);
                 }
                 ui.add_space(6.0);
-                let r = ui.add(egui::Button::selectable(st.show_walls, crate::theme::icon(crate::icons::GRID).size(crate::theme::size::ICON)).frame_when_inactive(false));
+                let r = ui.add(egui::Button::selectable(st.show_walls, crate::theme::icon(crate::icons::EYE).size(crate::theme::size::ICON)).frame_when_inactive(false));
                 r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, st.show_walls, "Show walls"));
                 if crate::theme::hint(r, "Show walls").on_hover_text("Show walls").clicked() {
                     st.show_walls = !st.show_walls;
@@ -342,7 +342,7 @@ pub const TOOLS: [(Tool, &str, &str, egui::Key); 5] = [
     (Tool::Walls, "Walls", crate::icons::WALL, egui::Key::W),
     (Tool::Trigger, "Door / trigger", crate::icons::DOOR, egui::Key::D),
     (Tool::Touch, "Touch", crate::icons::HAND_TAP, egui::Key::T),
-    (Tool::PlayHere, "Play here", crate::icons::PLAY_CIRCLE, egui::Key::P),
+    (Tool::PlayHere, "Play here", crate::icons::MAP_PIN, egui::Key::P),
 ];
 
 /// The Walls tool's cells in a platformer scene.
@@ -528,6 +528,17 @@ fn canvas(
         painter.rect_stroke(rect(b), 0.0, if selected { white } else { Stroke::new(1.0, Color32::from_rgb(40, 110, 230)) }, StrokeKind::Inside);
         if selected {
             painter.rect_filled(rect((b.0 + b.2 - 3, b.1 + b.3 - 3, 3, 3)), 0.0, Color32::WHITE);
+        }
+        // A door says where it leads, inside the scene: over it (under it, along the top
+        // wall), from its left edge, or (in the right half) back from its right edge.
+        if let Door::To { scene: to, .. } = model::door_of(t) {
+            let name = model::scene_by_id(p, &to).map_or(to.clone(), |s| s.name().to_owned());
+            let text = format!("\u{2192} {name}");
+            let (sw, _) = model::scene_size(p, scene);
+            let above = b.1 >= 12;
+            let y = if above { b.1 } else { b.1 + b.3 };
+            let at = if b.0 + b.2 / 2 > sw as i64 / 2 { to_screen(b.0 + b.2, y) - vec2(tag_width(&labels, &text), 0.0) } else { to_screen(b.0, y) };
+            tag(&labels, at, above, &text, Color32::WHITE);
         }
         hits.push((Sel::Trigger(id.clone()), b));
     }
@@ -851,6 +862,11 @@ fn canvas(
     }
 }
 
+/// How wide `tag` draws `text`.
+fn tag_width(painter: &egui::Painter, text: &str) -> f32 {
+    painter.layout_no_wrap(text.to_owned(), FontId::proportional(11.0), Color32::WHITE).size().x + 6.0
+}
+
 /// A label on the canvas, on a dark backing so it reads over any background: `above` puts it
 /// over `at` (its bottom left there), otherwise under it.
 fn tag(painter: &egui::Painter, at: Pos2, above: bool, text: &str, colour: Color32) {
@@ -933,7 +949,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         for s in sprites.iter().filter(|s| !crate::areas::is_area(s)) {
                             let sid2 = s["id"].as_str().unwrap_or("").to_owned();
                             if ui.selectable_label(sid2 == cur, s["name"].as_str().unwrap_or(&sid2)).clicked() {
-                                set(h, "sprite", &|a| a["sprite"] = sid2.clone().into());
+                                h.apply(model::set_actor_sprite(p, &sid, &id, &sid2), None);
                             }
                         }
                     }).response
@@ -1108,15 +1124,18 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             let set = |h: &mut History, field: &str, f: &dyn Fn(&mut Value)| {
                 h.apply(model::update_scene(p, &sid, |s| f(&mut s["triggers"][&id])), Some(&format!("trigger:{id}:{field}")));
             };
+            // A trigger that leads somewhere is a door, and says so.
+            let what = if matches!(model::door_of(t), Door::To { .. }) { "Door" } else { "Trigger" };
             ui.horizontal(|ui| {
-                ui.heading("Trigger");
+                ui.heading(what);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::theme::danger(ui, "Delete trigger").clicked() {
+                    if crate::theme::danger(ui, format!("Delete {}", what.to_lowercase())).clicked() {
                         remove_selected(h, st);
                     }
                 });
             });
-            crate::theme::section(ui, "Trigger", true, |ui| {
+            // One id whether it's titled Door or Trigger, so it stays folded or open.
+            crate::theme::section_with_id(ui, egui::Id::unique("trigger-section"), what, true, |ui| {
                 let mut name = t["name"].as_str().unwrap_or("").to_owned();
                 let nr = crate::theme::row(ui, "Name", |ui| ui.add(TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
                 crate::keys::rename_target(&nr, 1);
@@ -1139,7 +1158,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     }
                 });
             });
-            crate::theme::section(ui, "Door", true, |ui| {
+            crate::theme::section(ui, "Where it leads", true, |ui| {
                 match model::door_of(t) {
                     Door::Script(n) => {
                         ui.weak(format!("Stepping in runs a script of {n} events: \"On entering\", below."));
@@ -1418,12 +1437,17 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         .response
                 });
                 let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
-                ui.weak(format!(
-                    "{}, {}, {}. Select one on the scene to change it.",
-                    model::count(count("actors"), "actor", "actors"),
-                    model::count(count("triggers"), "trigger", "triggers"),
-                    model::count(count("touchRegions"), "touch region", "touch regions")
-                ));
+                // In words a newcomer has: doors apart from other triggers, touch regions only
+                // where there are any (or the scene is point and click).
+                let doors = scene["triggers"].as_object().map_or(0, |o| o.values().filter(|t| matches!(model::door_of(t), Door::To { .. })).count());
+                let mut parts = vec![model::count(count("actors"), "actor", "actors"), model::count(doors, "door", "doors")];
+                if count("triggers") > doors {
+                    parts.push(model::count(count("triggers") - doors, "other trigger", "other triggers"));
+                }
+                if count("touchRegions") > 0 || scene["type"] == "pointclick" {
+                    parts.push(model::count(count("touchRegions"), "touch region", "touch regions"));
+                }
+                ui.weak(format!("{}. Select one on the scene to change it.", parts.join(", ")));
                 // The engine's actor slots: the player (its slot is kept in every scene), the
                 // actors and the animated areas.
                 let areas = crate::areas::of_scene(p, scene).len();

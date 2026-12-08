@@ -267,7 +267,10 @@ impl App {
         ui.horizontal_centered(|ui| {
             // What is going on.
             if let Some(c) = &self.console {
-                if c.launched() {
+                if c.launched() && c.paused {
+                    ui.label(theme::icon(icons::PAUSE).color(p.weak));
+                    ui.label("Paused");
+                } else if c.launched() {
                     ui.label(theme::icon(icons::PLAY).color(p.success));
                     ui.label("Playing");
                 } else {

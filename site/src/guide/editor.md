@@ -126,7 +126,7 @@ While the game plays, the list on the left marks the scene the game is in with *
 | X | B |
 | C | C |
 | V | D |
-| Enter | Pause |
+| Enter | The console's Pause button |
 | Mouse click on the screen | A tap of the stylus |
 
 ## Playing
@@ -141,7 +141,7 @@ Above the screen, Play's toolbar has:
 
 | Button | What |
 |---|---|
-| Pause | Holds the game still (once it has started). Click it again to go on |
+| Pause | Holds the game still (once it has started). It becomes **Resume**, which goes on |
 | Step a frame | While paused, runs the game one frame (a sixtieth of a second), with the keys you're holding |
 | Restart | Builds the game again and starts it from the beginning (or from the same place, after **Play here**) |
 | Save a screenshot | Saves the screen as a 200 by 160 PNG picture |

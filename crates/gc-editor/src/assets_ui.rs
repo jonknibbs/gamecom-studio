@@ -78,70 +78,77 @@ fn exts(kind: Kind) -> &'static [&'static str] {
 #[allow(clippy::too_many_arguments)]
 fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: Kind, v: &Value, problem: &mut Option<String>, open: &mut Option<Request>, outside: &mut bool) {
     let id = v["id"].as_str().unwrap_or("").to_owned();
-    let ln = ui.label("Name").id;
-    let mut name = v["name"].as_str().unwrap_or("").to_owned();
-    let nr = ui.text_edit_singleline(&mut name).labelled_by(ln);
-    crate::keys::rename_target(&nr, 0);
-    if nr.changed() {
-        h.apply(assets::update(p, kind, &id, |v| v["name"] = name.clone().into()), Some(&format!("asset:{id}:name")));
-    }
-    ui.horizontal_wrapped(|ui| {
-        ui.weak(format!("Picture: {}", v["source"].as_str().unwrap_or("?")));
-        let hint = match kind {
-            Kind::Sprite => "Pick a new version of the picture; the frames and settings stay",
-            Kind::Background => "Pick a new picture; you can crop and adjust it before it replaces this one",
-        };
-        if ui.button("Replace picture...").on_hover_text(hint).clicked()
-            && let Some(file) = pick_file("A new picture", exts(kind))
-        {
-            match (kind, file) {
-                (Kind::Background, Ok(f)) => *open = Some(Request { kind, target: Target::Replace(id.clone()), file: Some(f) }),
-                (_, file) => match file.and_then(|(name, data)| assets::replace_source(p, kind, &id, &name, &data)) {
-                    Ok(np) => {
-                        h.apply(np, None);
-                        *problem = None;
-                    }
-                    Err(e) => *problem = Some(e),
-                },
-            }
+    let title = match kind {
+        Kind::Sprite => "Sprite",
+        Kind::Background => "Background",
+    };
+    crate::theme::section(ui, title, true, |ui| {
+        let mut name = v["name"].as_str().unwrap_or("").to_owned();
+        let nr = crate::theme::row(ui, "Name", |ui| ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
+        crate::keys::rename_target(&nr, 0);
+        if nr.changed() {
+            h.apply(assets::update(p, kind, &id, |v| v["name"] = name.clone().into()), Some(&format!("asset:{id}:name")));
         }
-    });
-    let source = v["source"].as_str().unwrap_or("");
-    ui.horizontal_wrapped(|ui| {
-        if assets::is_aseprite(source) {
-            if ui.button("Open in Aseprite").on_hover_text("Draw it in Aseprite: it reloads here each time Aseprite saves it").clicked() {
-                *outside = true;
-            }
-            if kind == Kind::Sprite
-                && ui
-                    .button("Make it a studio sprite")
-                    .on_hover_text("Draw it here from now on: its frames go into a PNG the editor lays out, and the animations stay. The Aseprite file is kept, unused")
-                    .clicked()
+        ui.horizontal_wrapped(|ui| {
+            ui.weak(format!("Picture: {}", v["source"].as_str().unwrap_or("?")));
+            let hint = match kind {
+                Kind::Sprite => "Pick a new version of the picture; the frames and settings stay",
+                Kind::Background => "Pick a new picture; you can crop and adjust it before it replaces this one",
+            };
+            if ui.button("Replace picture...").on_hover_text(hint).clicked()
+                && let Some(file) = pick_file("A new picture", exts(kind))
             {
-                match crate::sprites::from_aseprite(p, &id) {
-                    Ok(np) => {
-                        h.apply(np, None);
-                        *problem = None;
-                    }
-                    Err(e) => *problem = Some(e),
+                match (kind, file) {
+                    (Kind::Background, Ok(f)) => *open = Some(Request { kind, target: Target::Replace(id.clone()), file: Some(f) }),
+                    (_, file) => match file.and_then(|(name, data)| assets::replace_source(p, kind, &id, &name, &data)) {
+                        Ok(np) => {
+                            h.apply(np, None);
+                            *problem = None;
+                        }
+                        Err(e) => *problem = Some(e),
+                    },
                 }
             }
-        } else if ui.button("Open in another program").on_hover_text("Open the picture with the program your computer opens PNGs with: it reloads here each time that program saves it").clicked() {
-            *outside = true;
+        });
+        let source = v["source"].as_str().unwrap_or("");
+        ui.horizontal_wrapped(|ui| {
+            if assets::is_aseprite(source) {
+                if ui.button("Open in Aseprite").on_hover_text("Draw it in Aseprite: it reloads here each time Aseprite saves it").clicked() {
+                    *outside = true;
+                }
+                if kind == Kind::Sprite
+                    && ui
+                        .button("Make it a studio sprite")
+                        .on_hover_text("Draw it here from now on: its frames go into a PNG the editor lays out, and the animations stay. The Aseprite file is kept, unused")
+                        .clicked()
+                {
+                    match crate::sprites::from_aseprite(p, &id) {
+                        Ok(np) => {
+                            h.apply(np, None);
+                            *problem = None;
+                        }
+                        Err(e) => *problem = Some(e),
+                    }
+                }
+            } else if ui.button("Open in another program").on_hover_text("Open the picture with the program your computer opens PNGs with: it reloads here each time that program saves it").clicked() {
+                *outside = true;
+            }
+        });
+    });
+    crate::theme::section(ui, "Shades", true, |ui| {
+        import_settings(ui, h, p, images, kind, v);
+        if !assets::is_aseprite(v["source"].as_str().unwrap_or(""))
+            && ui
+                .button("Adjust the picture...")
+                .on_hover_text(match kind {
+                    Kind::Background => "Its size and crop, and how its colours become the four shades, with a preview",
+                    Kind::Sprite => "How its colours become the four shades, with a preview",
+                })
+                .clicked()
+        {
+            *open = Some(Request { kind, target: Target::Adjust(id), file: None });
         }
     });
-    import_settings(ui, h, p, images, kind, v);
-    if !assets::is_aseprite(v["source"].as_str().unwrap_or(""))
-        && ui
-            .button("Adjust the picture...")
-            .on_hover_text(match kind {
-                Kind::Background => "Its size and crop, and how its colours become the four shades, with a preview",
-                Kind::Sprite => "How its colours become the four shades, with a preview",
-            })
-            .clicked()
-    {
-        *open = Some(Request { kind, target: Target::Adjust(id), file: None });
-    }
 }
 
 /// How the picture becomes shades: a shade per colour for pictures of up to 4 colours, else
@@ -168,11 +175,9 @@ fn import_settings(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Image
         )
     };
     let colours = assets::colours(orig);
-    ui.add_space(4.0);
-    ui.strong("Shades");
     if colours.len() <= 4 {
         let see = if kind == Kind::Sprite { " The lightest is see-through in sprites." } else { "" };
-        ui.weak(format!("The picture has {} colour(s), and each becomes one shade.{see}", colours.len()));
+        ui.weak(format!("The picture has {}, and each becomes one shade.{see}", crate::model::count(colours.len(), "colour", "colours")));
         // Each colour's pen, read from the converted picture.
         let pens = pic.as_ref().as_ref().ok().map(|x| &x.pens);
         let pen_of = |c: [u8; 3]| {
@@ -470,6 +475,7 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
             })
             .response
             .labelled_by(lp);
+        crate::theme::keep_together(ui, 290.0);
         let lf = ui.label("Facing").id;
         let shown = assets::LAYOUTS.iter().find(|l| l.0 == layout).map_or("", |l| l.1);
         let _ = ComboBox::from_id_salt("anim-layout")
@@ -627,7 +633,7 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
         } else {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_max_width((ui.available_width() - 200.0).max(300.0));
+                    ui.set_max_width((ui.available_width() - PREVIEW_COLUMN).max(300.0));
                     crate::paint_ui::editor(ui, h, images, &mut st.paint, Kind::Sprite, s, area, &onions);
                 });
                 ui.add_space(12.0);
@@ -673,6 +679,10 @@ fn main(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Valu
         sheet(ui, h, p, images, s, pic, st, &fr);
     }
 }
+
+/// The room the preview column takes beside the picture: the walking view (200 points), the
+/// section's indent and the gap before it.
+const PREVIEW_COLUMN: f32 = 248.0;
 
 /// Narrower than this, a sprite's preview goes under the picture instead of beside it.
 const NARROW: f32 = 560.0;
@@ -914,47 +924,55 @@ fn sheet(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Val
 /// The sprite's settings, and the selected frame's.
 fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: &Value, pic: &Arc<Result<Picture, String>>, st: &mut SpriteUi) -> Option<String> {
     let sid = st.sprite.clone();
-    ui.heading("Sprite");
-    common(ui, h, p, images, Kind::Sprite, s, &mut st.problem, &mut st.open_import, &mut st.open_outside);
-    ui.separator();
-    ui.strong("Hitbox");
-    ui.weak("Where it bumps into things, measured from its origin (the red cross, usually the feet). The same for every frame.");
-    let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0);
-    for row in [[("x", -128, 127), ("y", -128, 127)], [("w", 1, 255), ("h", 1, 255)]] {
-        ui.horizontal(|ui| {
-            for (k, lo, hi) in row {
-                if let Some(v) = drag_num(ui, k, g(k), lo..=hi) {
-                    h.apply(assets::update(p, Kind::Sprite, &sid, |s| s["hitbox"][k] = v.into()), Some(&format!("hitbox:{sid}:{k}")));
+    // As the scene's inspectors: the heading with Delete at its right, then folding sections.
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.heading("Sprite");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::theme::danger(ui, "Delete sprite").clicked() {
+                match assets::delete(p, Kind::Sprite, &sid) {
+                    Ok(np) => {
+                        h.apply(np, None);
+                        out = Some("Sprite deleted.".into());
+                    }
+                    Err(e) => st.problem = Some(e),
                 }
             }
         });
+    });
+    if out.is_some() {
+        return out;
     }
-    ui.separator();
-    if let Ok(pic) = pic.as_ref() {
-        ui.weak(format!("About {} bytes of ROM.", assets::sprite_cost(s, &pic.pens, pic.frame)));
-    }
-    if !crate::sprites::is_owned(s)
-        && crate::paint::can_draw(s["source"].as_str().unwrap_or(""))
-        && ui.button("Tidy the picture").on_hover_text("Lay the picture out as a row for each animation and facing, a frame in each cell, and keep it that way as frames change. Every frame looks the same.").clicked()
-    {
-        match crate::sprites::relayout(p, &sid) {
-            Ok(np) => h.apply(np, None),
-            Err(e) => st.problem = Some(e),
+    common(ui, h, p, images, Kind::Sprite, s, &mut st.problem, &mut st.open_import, &mut st.open_outside);
+    crate::theme::section(ui, "Hitbox", true, |ui| {
+        ui.weak("Where it bumps into things, measured from its origin (the red cross, usually the feet). The same for every frame.");
+        let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0);
+        for row in [[("x", -128, 127), ("y", -128, 127)], [("w", 1, 255), ("h", 1, 255)]] {
+            ui.horizontal(|ui| {
+                for (k, lo, hi) in row {
+                    if let Some(v) = drag_num(ui, k, g(k), lo..=hi) {
+                        h.apply(assets::update(p, Kind::Sprite, &sid, |s| s["hitbox"][k] = v.into()), Some(&format!("hitbox:{sid}:{k}")));
+                    }
+                }
+            });
         }
-    }
-    let uses = assets::sprite_uses(p, &sid);
-    ui.weak(if uses.is_empty() { "Not used yet: give it to an actor in a scene.".into() } else { format!("Used by: {}", uses.join(", ")) });
-    let mut out = None;
-    if crate::theme::danger(ui, "Delete sprite").clicked() {
-        match assets::delete(p, Kind::Sprite, &sid) {
-            Ok(np) => {
-                h.apply(np, None);
-                out = Some("Sprite deleted.".into());
+    });
+    crate::theme::section(ui, "In the game", true, |ui| {
+        if let Ok(pic) = pic.as_ref() {
+            ui.weak(format!("About {} bytes of ROM.", assets::sprite_cost(s, &pic.pens, pic.frame)));
+        }
+        let uses = assets::sprite_uses(p, &sid);
+        ui.weak(if uses.is_empty() { "Not used yet: give it to an actor in a scene.".into() } else { format!("Used by: {}", uses.join(", ")) });
+        if !crate::sprites::is_owned(s)
+            && crate::paint::can_draw(s["source"].as_str().unwrap_or(""))
+            && ui.button("Tidy the picture").on_hover_text("Lay the picture out as a row for each animation and facing, a frame in each cell, and keep it that way as frames change. Every frame looks the same.").clicked()
+        {
+            match crate::sprites::relayout(p, &sid) {
+                Ok(np) => h.apply(np, None),
+                Err(e) => st.problem = Some(e),
             }
-            Err(e) => st.problem = Some(e),
         }
-    }
-    ui.separator();
+    });
     let fr = assets::frames(s, &st.anim, &st.set);
     let Some(f) = fr.get(st.frame) else { return out };
     let i = st.frame;
@@ -967,97 +985,99 @@ fn inspector(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, s: 
         h.apply(crate::sprites::edit_frames(p, &sid, &an, &set, |v| g(v)), None);
     };
     let owned = crate::sprites::is_owned(s);
-    ui.strong(format!("Frame {} of {}", i + 1, fr.len()));
-    let tag = |k: &str| Some(format!("frame:{sid}:{an}:{set}:{i}:{k}"));
-    let d = f["duration"].as_i64().unwrap_or(1);
-    ui.horizontal(|ui| {
-        if let Some(v) = drag_num(ui, "Lasts (ticks)", d, 1..=255) {
-            edit(h, tag("duration"), &|fr| fr[i]["duration"] = v.into());
-        }
-        ui.weak(format!("{} ms", assets::ms_from_ticks(d)));
-    });
-    let (ox, oy) = origin(f);
-    ui.horizontal(|ui| {
-        ui.label("Origin");
-        if let Some(v) = drag_num(ui, "x", ox, -64..=255) {
-            edit(h, tag("ox"), &|fr| fr[i]["origin"]["x"] = v.into());
-        }
-        if let Some(v) = drag_num(ui, "y", oy, -64..=255) {
-            edit(h, tag("oy"), &|fr| fr[i]["origin"]["y"] = v.into());
-        }
-    });
-    if ui.button("Same origin for every frame").on_hover_text("Give this origin to every frame of the sprite").clicked() {
-        h.apply(assets::set_all_origins(p, &sid, ox, oy), None);
-    }
-    if let Some(j) = crate::sprites::links_of(&fr).get(i).copied().flatten() {
-        ui.horizontal_wrapped(|ui| {
-            ui.weak(format!("Linked to frame {}: the same picture, so drawing on one draws on both.", j + 1));
-            if owned && ui.button("Unlink").on_hover_text("Give it a copy of the picture of its own").clicked() {
-                match crate::sprites::unlink(p, &sid, &an, &set, i) {
-                    Ok(np) => h.apply(np, None),
-                    Err(e) => st.problem = Some(e),
-                }
+    // One id whatever its title, so it stays folded from frame to frame.
+    crate::theme::section_with_id(ui, egui::Id::unique(("sprite-frame", &sid)), &format!("Frame {} of {}", i + 1, fr.len()), true, |ui| {
+        let tag = |k: &str| Some(format!("frame:{sid}:{an}:{set}:{i}:{k}"));
+        let d = f["duration"].as_i64().unwrap_or(1);
+        ui.horizontal(|ui| {
+            if let Some(v) = drag_num(ui, "Lasts (ticks)", d, 1..=255) {
+                edit(h, tag("duration"), &|fr| fr[i]["duration"] = v.into());
+            }
+            ui.weak(format!("{} ms", assets::ms_from_ticks(d)));
+        });
+        let (ox, oy) = origin(f);
+        ui.horizontal(|ui| {
+            ui.label("Origin");
+            if let Some(v) = drag_num(ui, "x", ox, -64..=255) {
+                edit(h, tag("ox"), &|fr| fr[i]["origin"]["x"] = v.into());
+            }
+            if let Some(v) = drag_num(ui, "y", oy, -64..=255) {
+                edit(h, tag("oy"), &|fr| fr[i]["origin"]["y"] = v.into());
             }
         });
-    }
-    if owned {
-        ui.weak("The editor lays out its picture: a row for each animation and facing.");
-    } else if f["rect"].is_object() {
-        let r = |k: &str| f["rect"][k].as_i64().unwrap_or(0);
-        ui.label("Where it is in the picture");
-        for row in [["x", "y"], ["w", "h"]] {
-            ui.horizontal(|ui| {
-                for k in row {
-                    let lo = if k == "w" || k == "h" { 1 } else { 0 };
-                    if let Some(v) = drag_num(ui, k, r(k), lo..=1024) {
-                        edit(h, tag(&format!("rect{k}")), &|fr| fr[i]["rect"][k] = v.into());
+        if ui.button("Same origin for every frame").on_hover_text("Give this origin to every frame of the sprite").clicked() {
+            h.apply(assets::set_all_origins(p, &sid, ox, oy), None);
+        }
+        if let Some(j) = crate::sprites::links_of(&fr).get(i).copied().flatten() {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(format!("Linked to frame {}: the same picture, so drawing on one draws on both.", j + 1));
+                if owned && ui.button("Unlink").on_hover_text("Give it a copy of the picture of its own").clicked() {
+                    match crate::sprites::unlink(p, &sid, &an, &set, i) {
+                        Ok(np) => h.apply(np, None),
+                        Err(e) => st.problem = Some(e),
                     }
                 }
             });
         }
-    } else if let Ok(pic) = pic.as_ref() {
-        let count = pic.frame.map_or(1, |(w, _)| pic.pens.w / w.max(1)) as i64;
-        if let Some(v) = drag_num(ui, "Aseprite frame", f["sourceFrame"].as_i64().unwrap_or(0), 0..=count - 1) {
-            edit(h, tag("source"), &|fr| fr[i]["sourceFrame"] = v.into());
-        }
-    }
-    frame_events(ui, h, p, f, &|h: &mut History, tag: Option<String>, g: &dyn Fn(&mut Value)| {
-        edit(h, tag, &|fr| g(&mut fr[i]))
-    }, &tag("events").unwrap());
-    ui.horizontal_wrapped(|ui| {
-        if ui.add_enabled(i > 0, egui::Button::new("Move earlier")).clicked() {
-            reorder(h, &|fr| fr.swap(i, i - 1));
-            st.frame = i - 1;
-        }
-        if ui.add_enabled(i + 1 < fr.len(), egui::Button::new("Move later")).clicked() {
-            reorder(h, &|fr| fr.swap(i, i + 1));
-            st.frame = i + 1;
-        }
-        let room = fr.len() < assets::MAX_FRAMES;
-        let hint = if owned { "A copy of this frame after it, to draw on" } else { "This frame again after it (the same place in the picture)" };
-        if ui.add_enabled(room, egui::Button::new("Duplicate")).on_hover_text(hint).clicked() {
-            match crate::sprites::add_frame(p, &sid, &an, &set, i, true) {
-                Ok(np) => {
-                    h.apply(np, None);
-                    st.frame = i + 1;
-                }
-                Err(e) => st.problem = Some(e),
+        if owned {
+            ui.weak("The editor lays out its picture: a row for each animation and facing.");
+        } else if f["rect"].is_object() {
+            let r = |k: &str| f["rect"][k].as_i64().unwrap_or(0);
+            ui.label("Where it is in the picture");
+            for row in [["x", "y"], ["w", "h"]] {
+                ui.horizontal(|ui| {
+                    for k in row {
+                        let lo = if k == "w" || k == "h" { 1 } else { 0 };
+                        if let Some(v) = drag_num(ui, k, r(k), lo..=1024) {
+                            edit(h, tag(&format!("rect{k}")), &|fr| fr[i]["rect"][k] = v.into());
+                        }
+                    }
+                });
+            }
+        } else if let Ok(pic) = pic.as_ref() {
+            let count = pic.frame.map_or(1, |(w, _)| pic.pens.w / w.max(1)) as i64;
+            if let Some(v) = drag_num(ui, "Aseprite frame", f["sourceFrame"].as_i64().unwrap_or(0), 0..=count - 1) {
+                edit(h, tag("source"), &|fr| fr[i]["sourceFrame"] = v.into());
             }
         }
-        if owned && ui.add_enabled(room, egui::Button::new("+ Frame")).on_hover_text("A blank frame after this one").clicked() {
-            match crate::sprites::add_frame(p, &sid, &an, &set, i, false) {
-                Ok(np) => {
-                    h.apply(np, None);
-                    st.frame = i + 1;
-                }
-                Err(e) => st.problem = Some(e),
+        frame_events(ui, h, p, f, &|h: &mut History, tag: Option<String>, g: &dyn Fn(&mut Value)| {
+            edit(h, tag, &|fr| g(&mut fr[i]))
+        }, &tag("events").unwrap());
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(i > 0, egui::Button::new("Move earlier")).clicked() {
+                reorder(h, &|fr| fr.swap(i, i - 1));
+                st.frame = i - 1;
             }
-        }
-        if ui.add_enabled(fr.len() > 1, egui::Button::new("Delete frame")).clicked() {
-            reorder(h, &|fr| {
-                fr.remove(i);
-            });
-        }
+            if ui.add_enabled(i + 1 < fr.len(), egui::Button::new("Move later")).clicked() {
+                reorder(h, &|fr| fr.swap(i, i + 1));
+                st.frame = i + 1;
+            }
+            let room = fr.len() < assets::MAX_FRAMES;
+            let hint = if owned { "A copy of this frame after it, to draw on" } else { "This frame again after it (the same place in the picture)" };
+            if ui.add_enabled(room, egui::Button::new("Duplicate")).on_hover_text(hint).clicked() {
+                match crate::sprites::add_frame(p, &sid, &an, &set, i, true) {
+                    Ok(np) => {
+                        h.apply(np, None);
+                        st.frame = i + 1;
+                    }
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+            if owned && ui.add_enabled(room, egui::Button::new("+ Frame")).on_hover_text("A blank frame after this one").clicked() {
+                match crate::sprites::add_frame(p, &sid, &an, &set, i, false) {
+                    Ok(np) => {
+                        h.apply(np, None);
+                        st.frame = i + 1;
+                    }
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+            if ui.add_enabled(fr.len() > 1, egui::Button::new("Delete frame")).clicked() {
+                reorder(h, &|fr| {
+                    fr.remove(i);
+                });
+            }
+        });
     });
     out
 }

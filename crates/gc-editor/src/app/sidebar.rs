@@ -132,7 +132,7 @@ impl App {
                         theme::group_label(ui, k.title);
                         ui.label(RichText::new(k.items.len().to_string()).size(theme::size::SMALL).color(pal.weak));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if theme::icon_button(ui, icons::PLUS, k.add.0).on_hover_text(k.add.1).clicked() {
+                            if theme::icon_button_tip(ui, icons::PLUS, k.add.0, k.add.1).clicked() {
                                 ask = Some(Ask::New(k.add.0));
                             }
                         });

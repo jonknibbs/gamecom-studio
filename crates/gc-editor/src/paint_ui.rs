@@ -557,51 +557,64 @@ fn second_shade(ps: &PaintUi) -> u8 {
     }
 }
 
-/// The tools, as icons in a column with their keys, and the four shades under them (a click
-/// chooses a shade, a right-click makes it the second shade; X swaps the two).
+/// The tools, as icons two to a row with their keys, and the four shades under them, two to
+/// a row (a click chooses a shade, a right-click makes it the second shade; X swaps the two).
+/// Two to a row keeps the column shorter than the canvas, so every shade is in sight.
 fn tool_palette(ui: &mut Ui, ps: &mut PaintUi) {
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        for (t, name, key, glyph) in TOOLS {
-            if t == Tool::Origin && ps.origin.is_none() {
-                continue;
-            }
-            let r = ui.add(egui::Button::selectable(ps.tool == t, crate::theme::icon(glyph).size(crate::theme::size::ICON)).min_size(vec2(30.0, 28.0)));
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.tool == t, name));
-            let tip = format!("{name} ({})", key.name());
-            if crate::theme::hint(r, &tip).on_hover_text(&tip).clicked() {
-                ps.tool = t;
-            }
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+        let tools: Vec<_> = TOOLS.iter().filter(|t| t.0 != Tool::Origin || ps.origin.is_some()).collect();
+        for pair in tools.chunks(2) {
+            ui.horizontal(|ui| {
+                for &&(t, name, key, glyph) in pair {
+                    let r = ui.add(egui::Button::selectable(ps.tool == t, crate::theme::icon(glyph).size(crate::theme::size::ICON)).min_size(vec2(30.0, 28.0)));
+                    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.tool == t, name));
+                    let tip = format!("{name} ({})", key.name());
+                    if crate::theme::hint(r, &tip).on_hover_text(&tip).clicked() {
+                        ps.tool = t;
+                    }
+                }
+            });
         }
         ui.add_space(6.0);
         let accent = crate::theme::palette(ui).accent;
         let weak = crate::theme::palette(ui).weak;
-        for (k, colour) in (0..4u8).map(crate::images::shade).enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(30.0, 22.0), Sense::click());
-            let name = format!("Shade {k}");
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.pen == k as u8, &name));
-            let r = r.shrink2(vec2(3.0, 0.0));
-            ui.painter().rect_filled(r, 3.0, colour);
-            if ps.pen == k as u8 {
-                ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, accent), StrokeKind::Outside);
-            } else if ps.alt == k as u8 {
-                ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, weak), StrokeKind::Outside);
-            }
-            let tip = format!("{} (key {}; right-click: the second shade)", crate::script_ui::PENS[k], k + 1);
-            let resp = crate::theme::hint(resp, &tip).on_hover_text(&tip);
-            if resp.clicked() {
-                ps.pen = k as u8;
-            }
-            if resp.secondary_clicked() {
-                ps.alt = k as u8;
-            }
+        for row in [[0u8, 1], [2, 3]] {
+            ui.horizontal(|ui| {
+                for k in row {
+                    let (r, resp) = ui.allocate_exact_size(vec2(30.0, 22.0), Sense::click());
+                    let name = format!("Shade {k}");
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.pen == k, &name));
+                    let r = r.shrink(2.0);
+                    ui.painter().rect_filled(r, 3.0, crate::images::shade(k));
+                    if ps.pen == k {
+                        ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, accent), StrokeKind::Outside);
+                    } else if ps.alt == k {
+                        ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, weak), StrokeKind::Outside);
+                    }
+                    let tip = format!("{} (key {}). Right-click: the shade to dither with and to swap with (X)", pen_name(k), k + 1);
+                    let resp = crate::theme::hint(resp, &tip).on_hover_text(&tip);
+                    if resp.clicked() {
+                        ps.pen = k;
+                    }
+                    if resp.secondary_clicked() {
+                        ps.alt = k;
+                    }
+                }
+            });
         }
-        let r = ui.add(egui::Button::new(crate::theme::icon(crate::icons::SWAP).size(crate::theme::size::ICON)).frame_when_inactive(false).min_size(vec2(30.0, 24.0)));
+        let r = ui.add(egui::Button::new(crate::theme::icon(crate::icons::SWAP).size(crate::theme::size::ICON)).frame_when_inactive(false).min_size(vec2(62.0, 24.0)));
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Swap the shades"));
         if crate::theme::hint(r, "Swap the chosen shade and the second shade (X)").on_hover_text("Swap the chosen shade and the second shade (X)").clicked() {
             std::mem::swap(&mut ps.pen, &mut ps.alt);
         }
     });
+}
+
+/// A pen's name for its tooltip: "Pen 0, the lightest".
+fn pen_name(k: u8) -> String {
+    let what = ["the lightest", "light", "dark", "the darkest"][k as usize & 3];
+    format!("Pen {k}, {what}")
 }
 
 /// The zoom (out, the zoom shown, in, fit), the pixel grid, and the rest of the view in a

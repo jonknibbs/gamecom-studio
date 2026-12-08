@@ -171,7 +171,7 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut Ui) {
         let (label, tip) = match self.bios() {
-            BiosChoice::Dumps(_) => ("BIOS: yours", "Play uses your console's BIOS dumps. Click to choose another folder."),
+            BiosChoice::Dumps(_) => ("BIOS: your dumps", "Play uses your console's BIOS dumps. Click to choose another folder."),
             BiosChoice::Open => (
                 "BIOS: open",
                 "Play uses the studio's open BIOS, which starts games at once. Click to choose your console's BIOS dumps, to play as on the console, menu and all.",
@@ -192,15 +192,15 @@ impl App {
             self.play();
         }
         ui.separator();
-        let redo = ui.add_enabled_ui(!self.history.future.is_empty(), |ui| theme::icon_button(ui, icons::REDO, "Redo")).inner;
-        if redo.on_hover_text(keys::tip(Cmd::Redo)).clicked() {
+        let redo = ui.add_enabled_ui(!self.history.future.is_empty(), |ui| theme::icon_button_tip(ui, icons::REDO, "Redo", &keys::tip(Cmd::Redo))).inner;
+        if redo.clicked() {
             self.step(ui, true);
         }
-        let undo = ui.add_enabled_ui(!self.history.past.is_empty(), |ui| theme::icon_button(ui, icons::UNDO, "Undo")).inner;
-        if undo.on_hover_text(keys::tip(Cmd::Undo)).clicked() {
+        let undo = ui.add_enabled_ui(!self.history.past.is_empty(), |ui| theme::icon_button_tip(ui, icons::UNDO, "Undo", &keys::tip(Cmd::Undo))).inner;
+        if undo.clicked() {
             self.step(ui, false);
         }
-        if theme::icon_button(ui, icons::FLOPPY_DISK, "Save").on_hover_text(keys::tip(Cmd::Save)).clicked() {
+        if theme::icon_button_tip(ui, icons::FLOPPY_DISK, "Save", &keys::tip(Cmd::Save)).clicked() {
             self.save();
         }
     }
@@ -283,7 +283,7 @@ impl App {
             if theme::menu_item(ui, "The book", &keys::shortcut(Cmd::Book), book).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 self.open_book("index.html");
             }
-            if theme::menu_item(ui, "Tutorial: your first game", "", book).clicked() {
+            if theme::menu_item(ui, "Tutorial: make your first game", "", book).clicked() {
                 self.open_book("tutorials/first-game.html");
             }
             ui.separator();

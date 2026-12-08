@@ -56,7 +56,7 @@ Play. The button at the top right says **BIOS: open**.
 
 If you have copies (dumps) of your own console's BIOS, click that button and choose the
 folder they're in. Play then starts your game the way the console does, from its menu, and
-the button says **BIOS: yours**. That's worth doing now and then, because it's what players
+the button says **BIOS: your dumps**. That's worth doing now and then, because it's what players
 of your game will see, but you never need to.
 
 ## Next

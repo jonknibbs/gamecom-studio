@@ -468,6 +468,8 @@ fn the_music_toolbar() {
         h.state().music_ui().unwrap()
     }
     assert_eq!(st(&h).view, gc_editor::music_ui::View::Score);
+    // Preview is as wide as Stop will be, so the buttons after it don't move.
+    assert!(h.get_by_label("Preview").rect().width() >= 92.0);
     h.get_by_label("Piano roll").click();
     h.run();
     assert_eq!(st(&h).view, gc_editor::music_ui::View::Roll);
@@ -520,10 +522,12 @@ fn the_play_toolbar() {
     h.run_steps(10);
     assert_eq!(frames(&h), at, "paused");
     assert!(h.query_by_label_contains("Paused at frame").is_some());
+    assert!(h.query_by_label("Paused").is_some(), "the status bar says so too");
+    assert!(h.query_by_label("Pause").is_none(), "the button says how to go on");
     h.get_by_label("Step a frame").click();
     h.step();
     assert_eq!(frames(&h), at + 1, "a step");
-    h.get_by_label("Pause").click();
+    h.get_by_label("Resume").click();
     h.run_steps(10);
     assert!(frames(&h) > at + 1, "going again");
 
@@ -590,4 +594,34 @@ fn settings_and_variables_are_sections_of_rows() {
     h.get_by_label("+ Constant").click();
     h.run();
     assert_eq!(h.query_all_by_label("Name").count(), n + 1);
+}
+
+/// At the smallest window (1200x800), nothing is drawn over something else or cut off (the
+/// polish review): every shade and the Swap button above the frame strip, the preview's text
+/// inside its column, and the score's Plays clear of the Instruments panel.
+#[test]
+fn nothing_is_cut_off_at_the_smallest_size() {
+    let mut h = harness();
+    draw_hero(&mut h);
+    let strip = h.get_by_label("Frame 1").rect();
+    for name in ["Shade 0", "Shade 3", "Swap the shades"] {
+        let r = h.get_by_label(name).rect();
+        assert!(r.max.y <= strip.min.y, "{name} at {r:?}, the strip at {strip:?}");
+    }
+    let inspector = h.get_all_by_label("Sprite").map(|n| n.rect()).find(|r| r.min.x > 600.0).expect("the inspector's heading");
+    let walk = h.get_by_label_contains("Standing, facing down").rect();
+    assert!(walk.max.x < inspector.min.x, "{walk:?} past the inspector at {inspector:?}");
+
+    h.get_by_label("New music").click();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    let panel = h.get_by_label("Instruments").rect();
+    for name in ["Plays", "Duplicate bar"] {
+        let r = h.get_by_label(name).rect();
+        assert!(r.max.x < panel.min.x, "{name} at {r:?}, the panel at {panel:?}");
+    }
+    // A label and its control are on one line.
+    let ys: Vec<f32> = h.get_all_by_label("Key").map(|n| n.rect().center().y).collect();
+    assert!(ys.iter().all(|y| (y - ys[0]).abs() < 4.0), "{ys:?}");
 }

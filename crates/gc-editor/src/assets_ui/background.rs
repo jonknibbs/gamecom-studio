@@ -65,69 +65,79 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
     let wide = (ui.available_width() * 0.3).clamp(240.0, 300.0);
     egui::Panel::right(("bg-inspector", &st.id)).resizable(false).exact_size(wide).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Background");
-            common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import, &mut st.open_outside);
-            let (bw, bh) = crate::model::background_size(&p, &st.id);
-            ui.add_space(6.0);
-            ui.weak(format!("{bw}x{bh} pixels; {} bytes of ROM (2 bits a pixel).", bw * bh / 4));
-            ui.weak(if users.is_empty() {
-                "No scene uses it yet: pick it in a scene's inspector.".into()
-            } else {
-                format!("Used by: {}", users.iter().map(|s| s.name()).collect::<Vec<_>>().join(", "))
-            });
-            if !users.is_empty() {
-                ui.add_space(6.0);
-                ui.strong("Walls");
-                let l = ui.label("Show the walls of").id;
-                let shown = st.walls_of.as_ref().and_then(|w| users.iter().find(|s| s.id() == w)).map_or("No scene".to_owned(), |s| s.name().to_owned());
-                ComboBox::from_id_salt(("walls-of", &st.id))
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut st.walls_of, None, "No scene");
-                        for s in &users {
-                            ui.selectable_value(&mut st.walls_of, Some(s.id().to_owned()), s.name());
+            // As the scene's inspectors: the heading with Delete at its right, then folding
+            // sections.
+            ui.horizontal(|ui| {
+                ui.heading("Background");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::theme::danger(ui, "Delete background").clicked() {
+                        match assets::delete(&p, Kind::Background, &st.id) {
+                            Ok(np) => {
+                                h.apply(np, None);
+                                out = Some("Background deleted.".into());
+                            }
+                            Err(e) => st.problem = Some(e),
                         }
-                    })
-                    .response
-                    .labelled_by(l);
-                if let Some(sid) = st.walls_of.clone() {
-                    ui.horizontal(|ui| {
-                        let l = ui.label("Where it's").id;
-                        ComboBox::from_id_salt(("wall-shade", &st.id))
-                            .selected_text(SHADES[st.wall_shade as usize & 3])
-                            .show_ui(ui, |ui| {
-                                for (k, n) in SHADES.iter().enumerate() {
-                                    ui.selectable_value(&mut st.wall_shade, k as u8, *n);
-                                }
-                            })
-                            .response
-                            .labelled_by(l);
-                    });
-                    if ui
-                        .button("Walls from the picture")
-                        .on_hover_text("Make each 8x8 cell that's at least half this shade a wall, and the rest open, in the scene shown")
-                        .clicked()
-                        && let Ok(pens) = crate::images::convert_pens(&p, &a.v)
-                    {
-                        let rows = crate::paint::walls_from_picture(&pens, st.wall_shade);
-                        h.apply(crate::model::update_scene(&p, &sid, |s| s["collision"] = serde_json::json!(rows)), None);
                     }
-                }
+                });
+            });
+            if out.is_some() {
+                return;
             }
-            areas_section(ui, h, &p, &users, st);
-            ui.add_space(8.0);
-            if crate::theme::danger(ui, "Delete background").clicked() {
-                match assets::delete(&p, Kind::Background, &st.id) {
-                    Ok(np) => {
-                        h.apply(np, None);
-                        out = Some("Background deleted.".into());
-                    }
-                    Err(e) => st.problem = Some(e),
-                }
-            }
+            // Under the heading, by Delete: a delete refused is said where it was clicked.
             if let Some(m) = &st.problem {
                 ui.colored_label(ui.visuals().error_fg_color, m);
             }
+            common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import, &mut st.open_outside);
+            let (bw, bh) = crate::model::background_size(&p, &st.id);
+            crate::theme::section(ui, "In the game", true, |ui| {
+                ui.weak(format!("{bw}x{bh} pixels; {} bytes of ROM (2 bits a pixel).", bw * bh / 4));
+                ui.weak(if users.is_empty() {
+                    "No scene uses it yet: pick it in a scene's inspector.".into()
+                } else {
+                    format!("Used by: {}", users.iter().map(|s| s.name()).collect::<Vec<_>>().join(", "))
+                });
+            });
+            if !users.is_empty() {
+                crate::theme::section(ui, "Walls", true, |ui| {
+                    let l = ui.label("Show the walls of").id;
+                    let shown = st.walls_of.as_ref().and_then(|w| users.iter().find(|s| s.id() == w)).map_or("No scene".to_owned(), |s| s.name().to_owned());
+                    ComboBox::from_id_salt(("walls-of", &st.id))
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut st.walls_of, None, "No scene");
+                            for s in &users {
+                                ui.selectable_value(&mut st.walls_of, Some(s.id().to_owned()), s.name());
+                            }
+                        })
+                        .response
+                        .labelled_by(l);
+                    if let Some(sid) = st.walls_of.clone() {
+                        ui.horizontal(|ui| {
+                            let l = ui.label("Where it's").id;
+                            ComboBox::from_id_salt(("wall-shade", &st.id))
+                                .selected_text(SHADES[st.wall_shade as usize & 3])
+                                .show_ui(ui, |ui| {
+                                    for (k, n) in SHADES.iter().enumerate() {
+                                        ui.selectable_value(&mut st.wall_shade, k as u8, *n);
+                                    }
+                                })
+                                .response
+                                .labelled_by(l);
+                        });
+                        if ui
+                            .button("Walls from the picture")
+                            .on_hover_text("Make each 8x8 cell that's at least half this shade a wall, and the rest open, in the scene shown")
+                            .clicked()
+                            && let Ok(pens) = crate::images::convert_pens(&p, &a.v)
+                        {
+                            let rows = crate::paint::walls_from_picture(&pens, st.wall_shade);
+                            h.apply(crate::model::update_scene(&p, &sid, |s| s["collision"] = serde_json::json!(rows)), None);
+                        }
+                    }
+                });
+            }
+            areas_section(ui, h, &p, &users, st);
         });
     });
     if out.is_some() {
@@ -189,68 +199,68 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
 /// costs.
 fn areas_section(ui: &mut Ui, h: &mut History, p: &Project, users: &[crate::model::SceneFile], st: &mut BackgroundUi) {
     use crate::areas;
-    ui.add_space(6.0);
-    ui.strong("Animated areas");
-    let list = areas::of_background(p, &st.id);
-    if list.is_empty() {
-        ui.weak("Select part of the picture, then Animate this area: water, torches, anything that moves.");
-    }
-    for a in &list {
-        let where_ = match &a.scene {
-            None => "every scene".to_owned(),
-            Some(s) => crate::model::scene_by_id(p, s).map_or(s.clone(), |s| s.name().to_owned()),
-        };
-        let on = st.area.as_deref() == Some(a.id.as_str());
-        let r = ui.selectable_label(on, &a.name).on_hover_text(format!("At {}, {}; plays in {where_}. Click to draw its frames.", a.x, a.y));
-        if r.clicked() {
-            st.area = if on { None } else { Some(a.id.clone()) };
-            st.frame = 0;
+    crate::theme::section(ui, "Animated areas", true, |ui| {
+        let list = areas::of_background(p, &st.id);
+        if list.is_empty() {
+            ui.weak("Select part of the picture, then Animate this area: water, torches, anything that moves.");
         }
-    }
-    let Some(a) = st.area.as_ref().and_then(|id| list.iter().find(|a| &a.id == id)).cloned() else { return };
-    let Some(sp) = assets::find(p, Kind::Sprite, &a.sprite) else { return };
-    ui.add_space(4.0);
-    let l = ui.label("Area name").id;
-    let mut name = a.name.clone();
-    if ui.text_edit_singleline(&mut name).labelled_by(l).changed() && !name.trim().is_empty() {
-        h.apply(areas::rename(p, &st.id, &a.id, name.trim()), Some(&format!("area-name:{}", a.id)));
-    }
-    let l = ui.label("Plays in").id;
-    let shown = match &a.scene {
-        None => "Every scene using the background".to_owned(),
-        Some(s) => users.iter().find(|u| u.id() == s).map_or(s.clone(), |u| format!("Only {}", u.name())),
-    };
-    let mut place = a.scene.clone();
-    ComboBox::from_id_salt(("area-place", &a.id))
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(&mut place, None, "Every scene using the background");
-            for u in users {
-                ui.selectable_value(&mut place, Some(u.id().to_owned()), format!("Only {}", u.name()));
+        for a in &list {
+            let where_ = match &a.scene {
+                None => "every scene".to_owned(),
+                Some(s) => crate::model::scene_by_id(p, s).map_or(s.clone(), |s| s.name().to_owned()),
+            };
+            let on = st.area.as_deref() == Some(a.id.as_str());
+            let r = ui.selectable_label(on, &a.name).on_hover_text(format!("At {}, {}; plays in {where_}. Click to draw its frames.", a.x, a.y));
+            if r.clicked() {
+                st.area = if on { None } else { Some(a.id.clone()) };
+                st.frame = 0;
             }
-        })
-        .response
-        .labelled_by(l);
-    if place != a.scene {
-        h.apply(areas::set_place(p, &st.id, &a.id, place.as_deref()), None);
-    }
-    let fr = areas::frames(&sp.v);
-    let (_, _, w, hh) = fr.first().map_or((0, 0, 0, 0), |f| assets::frame_rect(f, None));
-    let (bytes, rate) = areas::dma_cost(&sp.v);
-    ui.weak(format!(
-        "{w}x{hh} pixels, {} frame{}. It takes one of a scene's 16 actor slots. {}",
-        fr.len(),
-        if fr.len() == 1 { "" } else { "s" },
-        if rate > 0.0 { format!("Each change of frame moves about {bytes} bytes by DMA, {rate:.1} times a second.") } else { "With one frame it doesn't change: add frames below.".to_owned() }
-    ));
-    ui.horizontal(|ui| {
-        if ui.button("Back to the background").clicked() {
-            st.area = None;
         }
-        if crate::theme::danger(ui, "Delete area").clicked() {
-            h.apply(areas::delete(p, &st.id, &a.id), None);
-            st.area = None;
+        let Some(a) = st.area.as_ref().and_then(|id| list.iter().find(|a| &a.id == id)).cloned() else { return };
+        let Some(sp) = assets::find(p, Kind::Sprite, &a.sprite) else { return };
+        ui.add_space(4.0);
+        let l = ui.label("Area name").id;
+        let mut name = a.name.clone();
+        if ui.text_edit_singleline(&mut name).labelled_by(l).changed() && !name.trim().is_empty() {
+            h.apply(areas::rename(p, &st.id, &a.id, name.trim()), Some(&format!("area-name:{}", a.id)));
         }
+        let l = ui.label("Plays in").id;
+        let shown = match &a.scene {
+            None => "Every scene using the background".to_owned(),
+            Some(s) => users.iter().find(|u| u.id() == s).map_or(s.clone(), |u| format!("Only {}", u.name())),
+        };
+        let mut place = a.scene.clone();
+        ComboBox::from_id_salt(("area-place", &a.id))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut place, None, "Every scene using the background");
+                for u in users {
+                    ui.selectable_value(&mut place, Some(u.id().to_owned()), format!("Only {}", u.name()));
+                }
+            })
+            .response
+            .labelled_by(l);
+        if place != a.scene {
+            h.apply(areas::set_place(p, &st.id, &a.id, place.as_deref()), None);
+        }
+        let fr = areas::frames(&sp.v);
+        let (_, _, w, hh) = fr.first().map_or((0, 0, 0, 0), |f| assets::frame_rect(f, None));
+        let (bytes, rate) = areas::dma_cost(&sp.v);
+        ui.weak(format!(
+            "{w}x{hh} pixels, {} frame{}. It takes one of a scene's 16 actor slots. {}",
+            fr.len(),
+            if fr.len() == 1 { "" } else { "s" },
+            if rate > 0.0 { format!("Each change of frame moves about {bytes} bytes by DMA, {rate:.1} times a second.") } else { "With one frame it doesn't change: add frames below.".to_owned() }
+        ));
+        ui.horizontal(|ui| {
+            if ui.button("Back to the background").clicked() {
+                st.area = None;
+            }
+            if crate::theme::danger(ui, "Delete area").clicked() {
+                h.apply(areas::delete(p, &st.id, &a.id), None);
+                st.area = None;
+            }
+        });
     });
 }
 
