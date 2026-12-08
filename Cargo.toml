@@ -9,9 +9,10 @@ publish = false
 license = "MIT"
 
 [workspace.dependencies]
-# The emulator lives in the sibling repo; a path dependency keeps both in step.
-gc-core = { path = "../Game.com Recomp/emulator/crates/gc-core" }
-gc-host = { path = "../Game.com Recomp/emulator/crates/gc-host" }
+# The emulator, COMplete, pinned to a release. To build against a local checkout instead, see
+# README.md, Building.
+gc-core = { git = "https://github.com/jonknibbs/COMplete", tag = "v0.1.0" }
+gc-host = { git = "https://github.com/jonknibbs/COMplete", tag = "v0.1.0" }
 gc-pack = { path = "crates/gc-pack" }
 gc-asm = { path = "crates/gc-asm" }
 gc-studio = { path = "crates/gc-studio" }

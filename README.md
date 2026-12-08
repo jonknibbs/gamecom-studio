@@ -48,10 +48,22 @@ cargo run -p xtask -- dist     # the portable zip: target/zip/gamecom-studio-VER
 The zip holds the editor, `gcs`, the book, the examples and the licences; it needs mdBook
 for the book. [`docs/release.md`](docs/release.md) says how a release is made.
 
-Building needs `gc-core`, a crate of the companion emulator COMplete, at `../Game.com Recomp/emulator`. It is
-not yet published, so for now this repository builds only next to it. Tests that need
-commercial cartridge images or BIOS dumps skip when they aren't present. None are included here,
-and none will be.
+The emulator crates, `gc-core` and `gc-host`, come from
+[COMplete](https://github.com/jonknibbs/COMplete), pinned to its `v0.1.0` tag; Cargo downloads
+them on the first build. Tests that need commercial cartridge images or BIOS dumps skip when
+they aren't present. None are included here, and none will be.
+
+To build against a local checkout of COMplete instead, so emulator changes show up at once, add
+a `.cargo/config.toml` (it's gitignored):
+
+```toml
+[patch."https://github.com/jonknibbs/COMplete"]
+gc-core = { path = "../Game.com Recomp/emulator/crates/gc-core" }
+gc-host = { path = "../Game.com Recomp/emulator/crates/gc-host" }
+```
+
+With it, Cargo writes those two crates into `Cargo.lock` without their `source` lines; don't
+commit that change. To move to a new emulator release, change the `tag` in `Cargo.toml`.
 
 ## Clean-room policy
 

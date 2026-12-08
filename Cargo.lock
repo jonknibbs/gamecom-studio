@@ -1544,6 +1544,7 @@ dependencies = [
 [[package]]
 name = "gc-core"
 version = "0.1.0"
+source = "git+https://github.com/jonknibbs/COMplete?tag=v0.1.0#b0603facf0f13ba1b1eb934fbc11a51177bcc8b0"
 
 [[package]]
 name = "gc-editor"
@@ -1566,6 +1567,7 @@ dependencies = [
 [[package]]
 name = "gc-host"
 version = "0.1.0"
+source = "git+https://github.com/jonknibbs/COMplete?tag=v0.1.0#b0603facf0f13ba1b1eb934fbc11a51177bcc8b0"
 dependencies = [
  "gc-core",
  "toml_edit",

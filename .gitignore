@@ -8,3 +8,5 @@ build/
 *.diff.png
 *.new.png
 *.old.png
+# A local override of the emulator dependency (README.md, Building)
+/.cargo/config.toml
