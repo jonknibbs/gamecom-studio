@@ -36,7 +36,8 @@ gcs studio build DIR      compile a studio project, such as examples/demo
 
 To write a game in assembly without the engine, read
 [`docs/assembly.md`](docs/assembly.md): a guide built around a complete example game,
-[`examples/asm/starfall`](examples/asm/starfall/starfall.s).
+[`examples/asm/starfall`](examples/asm/starfall/starfall.s). For a game in Cate, a C-like
+language, see [`examples/cate`](examples/cate/README.md).
 
 The user guide, with tutorials, is the book in [`site/`](site/README.md) (an mdBook:
 `mdbook build site --open` builds it and opens `site/book/index.html` from disk).

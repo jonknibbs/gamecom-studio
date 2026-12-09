@@ -2,6 +2,8 @@
 /out
 *.tgc
 *.bin
+# the Cate example's compiled game, our own code: the cart builds from it without Cate
+!/examples/cate/game.bin
 build/
 /.vscode
 # egui_kittest writes these beside a snapshot that differs

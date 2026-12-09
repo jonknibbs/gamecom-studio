@@ -616,6 +616,13 @@ Tests that need the BIOS are skipped when `../Game.com Recomp/Roms` is missing. 
 without the dumps, `gcs bios` writes the studio's open BIOS (`docs/bios.md`), which runs
 carts written to this contract with no menu.
 
+## Other languages
+
+[`examples/cate`](../examples/cate/README.md) is a small game written in inufuto's Cate, a
+C-like language whose compiler targets this CPU. A gc-asm file gives the compiled code what
+this guide describes: the header, the launch message, a Timer1 tick, and routines for the
+screen and the pad, called the way Cate calls functions.
+
 ## Rules
 
 - **Clean-room only.** Never copy Tiger code, graphics or fonts, or output from the leaked SDK.
