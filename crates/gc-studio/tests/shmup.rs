@@ -286,9 +286,7 @@ fn the_example_plays() {
 fn the_example_plays_with_its_score_printed() {
     let mut f = example();
     // (Its line ends as checked out: CRLF where Git converts them.)
-    let scene = String::from_utf8(f.0["scenes/space.json"].clone()).unwrap().replace("
-", "
-");
+    let scene = String::from_utf8(f.0["scenes/space.json"].clone()).unwrap().replace("\r\n", "\n");
     // After the intro text, which waits for A, a loop at the end of the scene's init.
     let intro = r#""Arrows fly the ship. A fires. Saucers 10, darts 25!"
         ]
