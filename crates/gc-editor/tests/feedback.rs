@@ -84,6 +84,10 @@ fn the_build_runs_off_the_ui_thread_and_the_status_bar_says_so() {
     for meter in ["Code", "Banks", "Numbers", "Flags", "Save data"] {
         assert!(h.query_by_label(meter).is_some(), "the {meter} meter");
     }
+    // Each says how full it is as a number too: Flags, from the build's own figures.
+    let u = *h.state().usage().unwrap();
+    let flags = format!("{}%", (u.flags as f32 / u.flag_limit.max(1) as f32 * 100.0).round() as i32);
+    assert!(h.query_all_by_label(&flags).next().is_some(), "{flags} beside the Flags meter");
     // A change builds again.
     h.get_by_label("Variables").click();
     h.run();

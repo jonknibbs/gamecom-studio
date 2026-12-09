@@ -394,7 +394,7 @@ pub fn import_sprite(p: &Project, file: &str, data: &[u8], frame: (usize, usize)
             if cells.is_empty() {
                 return Err("Nothing is drawn in it: every pixel is see-through or the lightest shade, which sprites don't draw.".into());
             }
-            let duration = if cells.len() == 1 { 255 } else { 8 };
+            let duration = if cells.len() == 1 { 255 } else { FRAME_TICKS };
             let frames: Vec<Value> = cells.iter().take(MAX_FRAMES).map(|&(x, y)| rect_frame(x, y, fw, fh, duration)).collect();
             (json!({ "idle": { "facings": { "all": frames } } }), frame)
         }
@@ -819,14 +819,24 @@ pub fn frames(sprite: &Value, anim: &str, set: &str) -> Vec<Value> {
     sprite["animations"][anim]["facings"][set].as_array().cloned().unwrap_or_default()
 }
 
+/// How long a frame lasts when the animation has others: 8 ticks, about 133 ms.
+pub const FRAME_TICKS: u8 = 8;
+
 /// Change a set's frames. A set can't be left empty or longer than `MAX_FRAMES`: such a
-/// change is ignored.
+/// change is ignored. A still picture (one frame, held for the longest a frame can last)
+/// that gains frames is animated: its 255 ticks become `FRAME_TICKS`.
 pub fn update_frames(p: &Project, sprite: &str, anim: &str, set: &str, f: impl FnOnce(&mut Vec<Value>)) -> Project {
     let Some(s) = find(p, Kind::Sprite, sprite) else { return p.clone() };
     let mut fr = frames(&s.v, anim, set);
+    let still = fr.len() == 1;
     f(&mut fr);
     if fr.is_empty() || fr.len() > MAX_FRAMES {
         return p.clone();
+    }
+    if still && fr.len() > 1 {
+        for x in fr.iter_mut().filter(|x| x["duration"] == 255) {
+            x["duration"] = FRAME_TICKS.into();
+        }
     }
     update(p, Kind::Sprite, sprite, |s| s["animations"][anim]["facings"][set] = Value::Array(fr))
 }
@@ -1113,9 +1123,12 @@ mod tests {
         let p = set_layout(&p, "sp_hero", "wave", Layout::All, false);
         assert_eq!(sets_of(&hero(&p)["animations"]["wave"]), ["all"]);
 
-        // Frames: add, move, and never empty.
+        // Frames: add, move, and never empty. A still frame given a second is animated: its
+        // 255 ticks become 8, the copy's too.
+        let p = update_frames(&p, "sp_hero", "wave", "all", |f| f[0]["duration"] = 255.into());
+        assert_eq!(frames(&hero(&p), "wave", "all")[0]["duration"], 255, "one frame: as it was set");
         let p = update_frames(&p, "sp_hero", "wave", "all", |f| f.push(f[0].clone()));
-        assert_eq!(frames(&hero(&p), "wave", "all").len(), 2);
+        assert_eq!(frames(&hero(&p), "wave", "all").iter().map(|f| f["duration"].clone()).collect::<Vec<_>>(), [json!(8), json!(8)]);
         let same = update_frames(&p, "sp_hero", "wave", "all", |f| f.clear());
         assert!(same.same(&p));
         let p = set_all_origins(&p, "sp_hero", 7, 15);

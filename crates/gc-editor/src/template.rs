@@ -409,6 +409,32 @@ pub fn add_pit(p: &Project, id: &str) -> Project {
     })
 }
 
+/// A character in scene `id` at x, y who says hello when talked to: the first sprite that
+/// isn't the player's (or the player's, when it's the only one). None with no sprite.
+pub fn add_character(p: &Project, id: &str, x: i64, y: i64) -> Option<(Project, String)> {
+    let player = crate::model::project_json(p)["player"]["sprite"].as_str().unwrap_or("").to_owned();
+    let sprites: Vec<String> = crate::model::sprites(p).iter().filter(|s| !crate::areas::is_area(s)).filter_map(|s| s["id"].as_str().map(str::to_owned)).collect();
+    let sprite = sprites.iter().find(|s| **s != player).or(sprites.first())?;
+    let (q, aid) = crate::model::add_actor(p, id, sprite, x, y);
+    Some((crate::model::set_speech(&q, id, &aid, "Hello!"), aid))
+}
+
+/// A door in scene `id` at x, y (a 16x24 trigger) leading to the first other scene, the
+/// player arriving where a door there would put it; with no other scene, a door to nowhere
+/// yet, named Door, for its inspector to point somewhere. Returns the trigger's id.
+pub fn add_door(p: &Project, id: &str, x: i64, y: i64) -> (Project, String) {
+    let (q, tid) = crate::model::add_trigger(p, id, x, y, 16, 24);
+    let to = crate::model::scenes(&q).into_iter().find(|s| s.id() != id);
+    let q = match to {
+        Some(s) => {
+            let (ax, ay) = crate::model::default_arrival(&q, id, &tid, s.id());
+            crate::model::set_door(&q, id, &tid, Some((s.id(), ax, ay)))
+        }
+        None => crate::model::update_scene(&q, id, |s| s["triggers"][&tid]["name"] = "Door".into()),
+    };
+    (q, tid)
+}
+
 /// Whether the scene has a pit (`add_pit`'s trigger).
 pub fn has_pit(scene: &Value) -> bool {
     has_trigger(scene, "Pit")
@@ -1224,6 +1250,29 @@ mod tests {
         g.frames(5);
         assert_eq!(g.row(0), "LIVES 3", "no more than full");
         assert_eq!(g.actor_flags(2) & 1, 0, "the second heart went too");
+    }
+
+    /// The plain kits: a character who says hello, and a door to the first other scene (or to
+    /// nowhere yet, named Door, in a game of one scene).
+    #[test]
+    fn a_character_and_doors() {
+        let p = blank_project("T");
+        let (p, aid) = add_character(&p, "sc_start", 60, 60).unwrap();
+        let a = crate::model::scene_by_id(&p, "sc_start").unwrap().scene["actors"][&aid].clone();
+        assert_ne!(a["sprite"], crate::model::project_json(&p)["player"]["sprite"], "not the player's sprite");
+        assert!(matches!(crate::model::speech_of(&a), crate::model::Speech::Says(s) if s == "Hello!"));
+
+        let (p, alone) = add_door(&p, "sc_start", 100, 40);
+        let t = crate::model::scene_by_id(&p, "sc_start").unwrap().scene["triggers"][&alone].clone();
+        assert_eq!(t["name"], "Door");
+        assert!(t["scripts"]["enter"].is_null(), "nowhere to go yet");
+
+        let (p, cave) = crate::model::add_scene(&p, "Cave");
+        let (p, door) = add_door(&p, "sc_start", 120, 40);
+        let t = crate::model::scene_by_id(&p, "sc_start").unwrap().scene["triggers"][&door].clone();
+        assert_eq!(t["name"], "Door to Cave");
+        assert_eq!(t["scripts"]["enter"][0]["scene"], cave.as_str());
+        gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     }
 
     #[test]

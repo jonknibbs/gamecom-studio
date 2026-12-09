@@ -134,6 +134,11 @@ player puts it back to 0. Change the sprite and the script as you like.
 
 ## Swords, enemies, keys and hearts
 
+Two plain pieces come first in **Add to the scene** in walk-around scenes and platformers:
+**Character**, someone who says *Hello!* when the player walks up and presses A (change what
+they say and their sprite in the inspector), and **Door**, a way to the first other scene,
+arriving by a door there if it has one (pick another scene in the door's inspector).
+
 A walk-around scene has its own pieces, under the same **Add to the scene**:
 
 - **Sword**: B swings a sword. The custom script **Swing the sword** sends a slash (the

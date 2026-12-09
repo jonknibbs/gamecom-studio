@@ -1353,9 +1353,13 @@ fn a_walk_around_scene_gets_a_sword_enemies_keys_doors_and_hearts() {
         n
     };
     assert!(!has_kit(&mut h, "Pit") && has_kit(&mut h, "Sword"), "a walk-around scene's pieces");
-    for b in ["Sword", "Enemy", "Enemy", "Key", "Locked door", "Heart"] {
+    let before = actors(&h).len();
+    for b in ["Character", "Door", "Sword", "Enemy", "Enemy", "Key", "Locked door", "Heart"] {
         kit(&mut h, b);
     }
+    assert_eq!(actors(&h).len(), before + 6, "a character, two enemies, a key, a locked door and a heart");
+    let doors: Vec<String> = room(&h)["triggers"].as_object().unwrap().values().map(|t| t["name"].as_str().unwrap_or("").to_owned()).collect();
+    assert!(doors.contains(&"Door to Garden".to_owned()), "a plain door to the other scene: {doors:?}");
     let names = actors(&h);
     for n in ["Enemy", "Enemy 2", "Key", "Locked door", "Heart"] {
         assert!(names.contains(&n.to_owned()), "{n} in {names:?}");

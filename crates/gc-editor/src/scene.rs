@@ -1513,6 +1513,12 @@ fn kits(kind: &str) -> Vec<Kit> {
         Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted on the screen", about: "A coin to collect: touching it calls the script Collect a coin, which counts it and prints COINS n at the top right, with a life every 100 in a game with lives. Click again for another, or select one and Duplicate it; drag each where you want it." },
         Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit", about: "A trigger: entering it makes that the place the player comes back to after a pit. Drag it where you want it." },
     ];
+    if kind == "topdown" || kind == "platformer" {
+        out.splice(0..0, [
+            Kit { name: "Character", glyph: crate::icons::PERSON, line: "Someone who talks when the player talks to them", about: "A character with a sprite of the game's, who says Hello! when the player walks up and presses A. Change what they say, and their sprite, in the inspector. Drag them where you want them." },
+            Kit { name: "Door", glyph: crate::icons::DOOR, line: "A way to another scene", about: "A door: walking into it goes to another scene (the first other one; change it in the inspector), arriving by a door there if it has one. Drag it where you want it." },
+        ]);
+    }
     if kind == "topdown" {
         out.extend([
             Kit { name: "Sword", glyph: crate::icons::SWORD, line: "B swings a sword that hurts enemies", about: "B swings a sword: the script Swing the sword sends a slash the way the player faces. Enemies are hurt by it; the player is hurt by enemies only." },
@@ -1538,11 +1544,17 @@ fn kits_menu(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value
                 "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
                 "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
                 "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
+                "Character" => model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
                 _ => None,
             };
             if kit_row(ui, &k, has).clicked() {
                 let (x, y) = model::free_spot(p, sid);
                 let q = match k.name {
+                    "Character" => match crate::template::add_character(p, sid, x, y) {
+                        Some((q, _)) => q,
+                        None => p.clone(), // no sprite: greyed, so not reached
+                    },
+                    "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
                     "Pause menu" => crate::template::add_pause_menu(p, sid),
                     "Lives" => crate::template::add_lives(p, sid),
                     "Coin" => crate::template::add_coin(p, sid, x, y),

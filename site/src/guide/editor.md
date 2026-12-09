@@ -36,8 +36,8 @@ moment after each change, without stopping you working: **Building...**, then **
 something stops the game from building, such as a script that uses a variable you deleted,
 the status bar counts the problems instead: click the count to see them, each with where it
 is. Click that to go straight to the event. Hover over something to see what it does in the
-middle of the status bar. On the right, small meters show how full the cartridge is (see
-[Limits](limits.md)).
+middle of the status bar. On the right, small meters show how full the cartridge is, with
+the percentage beside each when the window is wide enough (see [Limits](limits.md)).
 
 Messages about what just happened (saved, exported, reloaded) appear at the bottom right and
 go by themselves after a few seconds, or with your next change. Messages about something

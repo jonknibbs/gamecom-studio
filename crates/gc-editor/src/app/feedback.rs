@@ -299,7 +299,9 @@ impl App {
             let hint = self.hint.clone();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(u) = &self.usage {
-                    meters(ui, u, matches!(self.build, Some(Err(_))));
+                    // Their percentages too when there's room, so the hint isn't squeezed out.
+                    let numbers = ui.available_width() >= 900.0;
+                    meters(ui, u, matches!(self.build, Some(Err(_))), numbers);
                 }
                 // Painted, not a label: it repeats a name the thing under the pointer has
                 // already (its tooltip, its accessible name).
@@ -376,7 +378,7 @@ impl App {
 
 /// How full each of the cart's limited spaces is, from the last build that worked: small
 /// bars, each with its figures and what it counts in its tooltip.
-fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
+fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
     let p = theme::palette(ui);
     let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
     // The engine is most of Code in every game: the colour warns by the game's own share.
@@ -422,6 +424,11 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
             p.selection
         };
         let tip = format!("{name}: {text}{}\n\n{about}", if stale { " (from the last build that worked)" } else { "" });
+        // How full, as a number too (right to left: it comes after the bar).
+        if numbers {
+            let pct = ui.label(RichText::new(format!("{}%", (full * 100.0).round() as i32)).color(p.weak).size(theme::size::SMALL));
+            theme::hint(pct.on_hover_text(&tip), &format!("{name}: {text}"));
+        }
         let bar = ui.add(egui::ProgressBar::new(full).fill(colour).desired_width(56.0).desired_height(8.0).corner_radius(4.0));
         let l = ui.label(RichText::new(name).color(p.weak).size(theme::size::SMALL));
         let bar = bar.labelled_by(l.id);
