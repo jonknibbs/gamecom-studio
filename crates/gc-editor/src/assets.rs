@@ -69,7 +69,7 @@ pub fn is_aseprite(path: &str) -> bool {
     l.ends_with(".aseprite") || l.ends_with(".ase")
 }
 
-fn extension(file: &str) -> String {
+pub(crate) fn extension(file: &str) -> String {
     file.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase())
 }
 
@@ -91,14 +91,14 @@ pub fn name_from_file(file: &str) -> String {
 }
 
 /// A file stem for the project: lower case letters, digits and _.
-fn stem_of(file: &str) -> String {
+pub(crate) fn stem_of(file: &str) -> String {
     let s: String = base(file).to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     let s = s.trim_matches('_');
     if s.is_empty() { "picture".into() } else { s.to_owned() }
 }
 
 /// `dir/stem.ext` and `dir/stem.json`, numbered until neither exists.
-fn free_paths(p: &Project, dir: &str, stem: &str, ext: &str) -> (String, String) {
+pub(crate) fn free_paths(p: &Project, dir: &str, stem: &str, ext: &str) -> (String, String) {
     (1..)
         .map(|n| if n == 1 { stem.to_owned() } else { format!("{stem}_{n}") })
         .map(|s| (format!("{dir}/{s}.{ext}"), format!("{dir}/{s}.json")))

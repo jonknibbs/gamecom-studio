@@ -110,6 +110,30 @@ fn the_sidebar_menu_deletes() {
     assert!(h.query_all_by_label_contains("Couldn't delete it").count() > 0, "a notice says why");
 }
 
+/// The right-click menu duplicates a scene or a sprite, opening the copy; Undo takes it away.
+#[test]
+fn the_sidebar_menu_duplicates() {
+    let mut h = harness();
+    h.get_all_by_label("Garden").next().unwrap().click_secondary();
+    h.run();
+    h.get_by_label("Duplicate").click();
+    h.run();
+    assert_eq!(scene_names(&h).len(), 3);
+    let copy = model::scenes(h.state().project()).into_iter().find(|s| s.name() == "Garden 2").expect("a copy called Garden 2");
+    assert_eq!(h.state().view(), format!("scene:{}", copy.id()), "the copy is opened");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(scene_names(&h).len(), 2, "Undo takes it away");
+
+    h.get_by_label("Old man").click_secondary();
+    h.run();
+    h.get_by_label("Duplicate").click();
+    h.run();
+    let sprites = gc_editor::assets::all(h.state().project(), gc_editor::assets::Kind::Sprite);
+    let copy = sprites.iter().find(|a| a.name() == "Old man 2").expect("a copy called Old man 2");
+    assert_eq!(h.state().view(), format!("sprite:{}", copy.id()));
+}
+
 /// With many things in the game, the filter box shows and keeps only the names that match.
 #[test]
 fn the_sidebar_filters_a_long_list() {

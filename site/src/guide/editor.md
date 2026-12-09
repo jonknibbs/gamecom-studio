@@ -24,8 +24,10 @@ With a game open, the window has four parts:
   everything in your game, by kind: scenes, scripts, sprites, backgrounds, music and sounds.
   Each kind has a **+** button to add one, and folds away with the arrow by its name. The
   start scene has a flag beside it. Double-click a name to rename it (Enter keeps the new
-  name, Escape doesn't), and right-click for **Open**, **Rename**, **Show in Explorer** and
-  **Delete**. With a lot in the game, a box at the top filters the list.
+  name, Escape doesn't), and right-click for **Open**, **Rename**, **Duplicate**, **Show in
+  Explorer** and **Delete**. A copy gets a name of its own ("Cave 2") and its own variables,
+  so it doesn't share them with the original. With a lot in the game, a box at the top
+  filters the list.
 - **The middle**: whatever you picked on the left. A scene, a sprite, a tune.
 - **The inspector on the right**: the settings of what's selected in the middle.
 

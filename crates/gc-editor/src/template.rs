@@ -129,7 +129,7 @@ fn ids(p: &Project, prefix: &str, n: usize) -> Vec<String> {
 }
 
 /// Events with an "id" of "" given fresh ids, in order, through any nested scripts.
-fn number(p: &Project, events: &mut Value) {
+pub(crate) fn number(p: &Project, events: &mut Value) {
     fn blanks(v: &Value) -> usize {
         match v {
             Value::Object(o) => (o.get("id").is_some_and(|i| i == "") as usize) + o.iter().filter(|(k, _)| *k != "id").map(|(_, x)| blanks(x)).sum::<usize>(),
@@ -727,7 +727,7 @@ pub fn duplicate_actor(p: &Project, id: &str, aid: &str) -> Option<(Project, Str
     let fresh = ids(p, "v", vars.len());
     let mut names: Vec<(String, String)> = vec![];
     for ((old, name), id2) in vars.iter().zip(&fresh) {
-        text = text.replace(&format!("\"{old}\""), &format!("\"{id2}\""));
+        text = text.replace(&format!("\"{old}\""), &format!("\"{id2}\"")).replace(&format!("{{${old}}}"), &format!("{{${id2}}}"));
         let base = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_');
         let base = if base.is_empty() { "v" } else { base };
         let named = (2..)
@@ -1231,7 +1231,8 @@ mod tests {
         let p = crate::model::update_scene(&blank_project("T"), "sc_start", |s| {
             s["actors"]["a_1"] = json!({ "name": "Guard 1", "sprite": "sp_old_man", "x": 40, "y": 40,
                 "variables": { "v_steps": { "name": "steps", "kind": "number", "initial": 0 } },
-                "scripts": { "interact": [{ "id": "e_1", "type": "var.add", "var": "v_steps", "value": 1 }] } });
+                "scripts": { "interact": [{ "id": "e_1", "type": "var.add", "var": "v_steps", "value": 1 },
+                    { "id": "e_2", "type": "text.print", "text": "STEPS {$v_steps}", "row": 5 }] } });
         });
         let (p, a2) = duplicate_actor(&p, "sc_start", "a_1").unwrap();
         let (p, a3) = duplicate_actor(&p, "sc_start", "a_1").unwrap();
@@ -1243,6 +1244,7 @@ mod tests {
         assert!(v2.0 != "v_steps" && v3.0 != "v_steps" && v2.0 != v3.0);
         assert_eq!((v2.1["name"].as_str(), v3.1["name"].as_str()), (Some("steps_2"), Some("steps_3")));
         assert_eq!(c2["scripts"]["interact"][0]["var"], v2.0.as_str(), "its script names its own");
+        assert_eq!(c2["scripts"]["interact"][1]["text"], format!("STEPS {{${}}}", v2.0), "and its text prints its own");
         assert!(c2["scripts"]["interact"][0]["id"] != "e_1" && c2["scripts"]["interact"][0]["id"] != c3["scripts"]["interact"][0]["id"]);
         assert!(crate::model::project_json(&p)["constants"].is_null(), "nothing added to the project");
         gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));

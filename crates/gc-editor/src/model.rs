@@ -221,7 +221,7 @@ fn with_left_room(p: &Project) -> Project {
     )
 }
 
-fn scene_path(p: &Project, name: &str) -> String {
+pub(crate) fn scene_path(p: &Project, name: &str) -> String {
     let stem: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     let stem = stem.trim_matches('_');
     let stem = if stem.is_empty() { "scene" } else { stem };
@@ -671,7 +671,7 @@ pub fn custom_scripts(p: &Project) -> Vec<ScriptFile> {
         .collect()
 }
 
-fn file_for(p: &Project, dir: &str, name: &str) -> String {
+pub(crate) fn file_for(p: &Project, dir: &str, name: &str) -> String {
     let stem: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     let stem = stem.trim_matches('_');
     let stem = if stem.is_empty() { dir.trim_end_matches('s') } else { stem };

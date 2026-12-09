@@ -70,7 +70,7 @@ pub fn update(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project {
     p.with_json(&s.path, &s.value)
 }
 
-fn file_for(p: &Project, dir: &str, name: &str) -> String {
+pub(crate) fn file_for(p: &Project, dir: &str, name: &str) -> String {
     let stem: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     let stem = stem.trim_matches('_');
     let stem = if stem.is_empty() { "sound" } else { stem };

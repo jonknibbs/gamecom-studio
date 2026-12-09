@@ -1,7 +1,8 @@
 //! The sidebar: the game's views and everything in it as one tree
 //! with an icon for each kind. Each kind folds, and its + sits at the same place on its
 //! header. A double-click (or Rename in its right-click menu) renames an item where it is;
-//! the menu also opens, deletes (with Undo) and shows the item's file. A filter box comes
+//! the menu also opens, duplicates (`duplicate.rs`), deletes (with Undo) and shows the item's
+//! file. A filter box comes
 //! once a game has many things.
 
 use std::path::Path;
@@ -47,6 +48,7 @@ enum Ask {
     New(&'static str),
     Rename(View, String),
     StartRename(View, String),
+    Duplicate(View),
     Delete(View),
     Show(String),
 }
@@ -164,6 +166,7 @@ impl App {
                 self.sidebar.focus = true;
             }
             Some(Ask::Rename(v, name)) => self.rename_thing(&v, &name),
+            Some(Ask::Duplicate(v)) => self.duplicate_thing(&v),
             Some(Ask::Delete(v)) => self.delete_thing(&v),
             Some(Ask::Show(path)) => {
                 if let Some(d) = &self.dir {
@@ -222,6 +225,9 @@ impl App {
             if theme::menu_item(ui, "Rename", "", true).clicked() {
                 ask = Some(Ask::StartRename(it.view.clone(), it.name.clone()));
             }
+            if theme::menu_item(ui, "Duplicate", "", true).on_hover_text("A copy with a name of its own, opened").clicked() {
+                ask = Some(Ask::Duplicate(it.view.clone()));
+            }
             let saved = self.dir.is_some();
             let tip = if saved { "Open the folder its file is in" } else { "Save the game first: then it has a folder" };
             if theme::menu_item(ui, "Show in Explorer", "", saved).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
@@ -264,6 +270,26 @@ impl App {
             _ => return,
         };
         self.history.apply(q, None);
+    }
+
+    /// A copy of what view `v` shows, opened.
+    fn duplicate_thing(&mut self, v: &View) {
+        let p = self.project();
+        let done = match v {
+            View::Scene(id) => crate::duplicate::scene(p, id).map(|(q, id)| (q, View::Scene(id))),
+            View::Script(id) => crate::duplicate::script(p, id).map(|(q, id)| (q, View::Script(id))),
+            View::Music(id) => crate::duplicate::sound(p, id).map(|(q, id)| (q, View::Music(id))),
+            View::Sprite(id) => crate::duplicate::picture(p, Kind::Sprite, id).map(|(q, id)| (q, View::Sprite(id))),
+            View::Background(id) => crate::duplicate::picture(p, Kind::Background, id).map(|(q, id)| (q, View::Background(id))),
+            _ => return,
+        };
+        match done {
+            Ok((q, new)) => {
+                self.history.apply(q, None);
+                self.go(new);
+            }
+            Err(e) => self.say_error(format!("Couldn't duplicate it: {e}")),
+        }
     }
 
     /// Delete what view `v` shows, saying so with Undo (or why it can't be).

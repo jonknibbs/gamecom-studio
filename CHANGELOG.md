@@ -26,6 +26,7 @@ The first version.
 - Dark and light themes, sizes from 80% to 150%, keyboard shortcuts for every command and
   Go to anything (Ctrl+K).
 - The window and its panels open as they were left.
+- Duplicate a scene, script, tune, sound, sprite or background from the list on the left.
 - Recovery of unsaved work after a crash.
 - Drop a project, a picture or a MIDI file on the window to open or import it. Opening a
   project that's already open in another window brings that window forward.
