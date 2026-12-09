@@ -86,7 +86,7 @@
       "type": "array",
       "items": { "$ref": "#/$defs/frame" },
       "minItems": 1,
-      "maxItems": 64
+      "maxItems": 255
     },
     "frame": {
       "type": "object",

@@ -222,7 +222,9 @@ effect's far pointer in the engine's banks (`far_at`) before they map the motion
 driver calls nothing in the engine and names no engine table (the same layout test checks
 it). The engine went from 9,402 bytes to 8,779, and the motion bank from 2,197 to 2,858.
 After phase 13's stomping and moving platforms (both in the motion bank, which reaches
-`thread_start` through `m_thread_start`) they are 8,797 and 3,462.
+`thread_start` through `m_thread_start`) they are 8,797 and 3,462. With sprites holding only
+their own animations and frame indices as words (2026-12-09) the engine is 8,831 bytes
+(`the_engine_stays_inside_its_budget`).
 
 Scripts, their strings, scene data, collision grids, and songs and effects are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is

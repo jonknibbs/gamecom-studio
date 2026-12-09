@@ -2,7 +2,8 @@
 
 ; A far pointer: a memory bank, then an address in the MMU4 window (8000-9FFF), where the
 ; engine reads scripts and scene data. Every script and scene is referred to by the address
-; of its far pointer, which stays in the engine's banks.
+; of its far pointer: in the engine's banks for scenes and custom scripts, and for a scene's
+; own scripts at the end of its data, in scene_ram while it runs.
         .macro farptr label
         .db bank(\label)
         .dw \label

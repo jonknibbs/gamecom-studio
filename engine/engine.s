@@ -734,7 +734,8 @@ text_deps_end:
 ; its background's 256x256 blocks across (byte) then their image banks row by row, collision
 ; grid (far pointer: width / 8 cells a row), init script (word, 0: none), triggers (count,
 ; then TRIG_SIZE bytes each), actors (count, then flags, sprite, x and y (words), facing and
-; talk script word each), then touch. The data is copied into scene_ram; the grid is read
+; talk script word each), then touch, then the far pointers of its own scripts, which those
+; script words point at once the data is in scene_ram. The data is copied there; the grid is read
 ; where it is, with its bank mapped at MMU4 for each tick's logic. Every script thread ends;
 ; the player is unlocked; both pages are drawn afresh.
 scene_start:
@@ -1766,7 +1767,7 @@ trig_mask:
 ; stands with, always the first entry, and 1 the one it walks with; the compiler numbers
 ; the rest. An animation the sprite has no entry for plays the first. An animation is: flags
 ; (AF_*), step count, the animation a once animation goes on to ($FF: back to idle), then
-; frame index (word) and duration in ticks for each step; with AF_EVENTS, then a byte per step: its
+; frame index (word, high byte first) and duration in ticks for each step; with AF_EVENTS, then a byte per step: its
 ; frame events (0: none, n: frame_events entry n - 1).
 AF_MIRROR = 1                   ; drawn mirrored
 AF_ONCE = 2                     ; play once, then go on (a script's) or stay (idle/walk)

@@ -406,15 +406,19 @@ fn frames_past_256_are_shown_and_drawn() {
 #[test]
 fn an_animation_has_at_most_255_steps() {
     let steps = |n: usize| vec![frame(3, 1, ""); n].join(", ");
-    let with = |n: usize| {
+    let with = |n: usize, mode: &str| {
         let mut f = project("[]");
         let sprite = String::from_utf8(f.0["sprites/hero.json"].clone()).unwrap();
         let idle = format!(r#""idle": {{ "facings": {{ "all": [{}] }} }}"#, frame(3, 255, ""));
         assert!(sprite.contains(&idle));
-        f.0.insert("sprites/hero.json".into(), sprite.replace(&idle, &format!(r#""idle": {{ "facings": {{ "all": [{}] }} }}"#, steps(n))).into_bytes());
+        f.0.insert("sprites/hero.json".into(), sprite.replace(&idle, &format!(r#""idle": {{ "loop": "{mode}", "facings": {{ "all": [{}] }} }}"#, steps(n))).into_bytes());
         f
     };
-    compiled(&with(255));
-    let e = errors_of(&with(256));
+    compiled(&with(255, "loop"));
+    let e = errors_of(&with(256, "loop"));
     assert!(e.contains("more than 255 steps"), "{e}");
+    // Ping-pong plays the middle frames again on the way back: 128 frames are 254 steps.
+    compiled(&with(128, "pingpong"));
+    let e = errors_of(&with(129, "pingpong"));
+    assert!(e.contains("more than 255 steps") && e.contains("ping-pong"), "{e}");
 }

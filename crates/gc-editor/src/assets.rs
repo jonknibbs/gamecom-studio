@@ -370,8 +370,9 @@ pub fn drawn_cells(pens: &Pens, fw: usize, fh: usize) -> Vec<(usize, usize)> {
     out
 }
 
-/// Frames in one animation set, at most.
-pub const MAX_FRAMES: usize = 64;
+/// Frames in one animation set, at most: the engine's steps in an animation (a ping-pong
+/// one plays its middle frames twice, so the compiler holds it to 128).
+pub const MAX_FRAMES: usize = 255;
 
 /// Add a sprite from a PNG sheet (cut into `frame`-sized cells: every drawn cell becomes a
 /// frame of "idle") or an Aseprite file (its tags become animations; see `anims_from_ase`).

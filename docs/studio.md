@@ -211,7 +211,7 @@ custom scripts, and for a scene's own scripts at the end of its data, which the 
 to RAM as the scene starts (so a scene costs the engine's banks three bytes, however many
 scripts it has). A script or a
 scene's data larger than 8 KiB, or a scene's data over 1024 bytes, is an error. What stays in
-the engine's 16 KiB is the engine (8,898 bytes, held to 10,240 by `tests/layout.rs`; the text box's code and font, saves and passwords,
+the engine's 16 KiB is the engine (8,831 bytes on 2026-12-09, held to 10,240 by `tests/layout.rs`; the text box's code and font, saves and passwords,
 and movement are in banks of their own, `docs/engine.md`, Banks) and the game's tables: sprites (each holds
 only the animations it has), animations, frames, frame events, the scenes' and custom scripts' far pointers, a far pointer per song and effect (their data is in data banks), and the variables' initial values.
 

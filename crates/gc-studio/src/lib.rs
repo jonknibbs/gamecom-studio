@@ -208,7 +208,8 @@ pub const AF_HOLD: u8 = 4;
 pub const AF_EVENTS: u8 = 8;
 /// Steps an animation record can hold (its step count is a byte).
 const MAX_STEPS: usize = 255;
-/// Named animations scripts can play (the engine's sprite records hold 32 in all).
+/// Named animations scripts can play. Set when the engine's sprite records held 32 in all;
+/// since 2026-12-09 they list only their own animations, each with its number.
 const MAX_NAMED_ANIMS: usize = 30;
 /// The animations a platformer's player plays by itself, besides idle and walk.
 pub const PLATFORM_ANIMS: [&str; 3] = ["jump", "fall", "climb"];
@@ -423,7 +424,8 @@ fn anim_records(
             steps.push((t.frame((img, dx, dy)), fr.duration, ev));
         }
         if steps.len() > MAX_STEPS {
-            return Err(format!("animation \"{}\" has more than {MAX_STEPS} steps", anim.name));
+            let why = if anim.mode == Loop::PingPong { " (ping-pong plays its middle frames twice, so 128 frames at most)" } else { "" };
+            return Err(format!("animation \"{}\" has more than {MAX_STEPS} steps{why}", anim.name));
         }
         let mut flags = if mirror { AF_MIRROR } else { 0 };
         flags |= match anim.mode {
