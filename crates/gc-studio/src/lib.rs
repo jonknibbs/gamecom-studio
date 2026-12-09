@@ -206,8 +206,8 @@ pub const AF_MIRROR: u8 = 1;
 pub const AF_ONCE: u8 = 2;
 pub const AF_HOLD: u8 = 4;
 pub const AF_EVENTS: u8 = 8;
-/// Steps an animation record can hold.
-const MAX_STEPS: usize = 126;
+/// Steps an animation record can hold (its step count is a byte).
+const MAX_STEPS: usize = 255;
 /// Named animations scripts can play (the engine's sprite records hold 32 in all).
 const MAX_NAMED_ANIMS: usize = 30;
 /// The animations a platformer's player plays by itself, besides idle and walk.

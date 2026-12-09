@@ -336,10 +336,11 @@ fn an_animation_the_sprite_lacks_plays_its_standing_one() {
 
 #[test]
 fn frames_past_256_are_shown_and_drawn() {
-    // The NPC's sprite has 378 distinct frames: three animations of 126 steps, each step a
-    // different size of frame D or a different origin. Its pose (hold) ends on the only one
-    // that is all of frame D with its origin at (3, 8), past frame 255: a byte would have
-    // taken it for another, a different size or place. (The hero's frames have origin (4, 8).)
+    // The NPC's sprite has 257 distinct frames, each a different size of frame D or a
+    // different origin: one for idle, one for walk and 255 steps of pose (the most an
+    // animation has). The pose (hold) ends on the only one that is all of frame D with its
+    // origin at (3, 8), past frame 255: a byte would have taken it for another, a different
+    // size or place. (The hero's frames have origin (4, 8).)
     let mut shapes = vec![];
     for w in 1..=8 {
         for h in 1..=8 {
@@ -356,9 +357,9 @@ fn frames_past_256_are_shown_and_drawn() {
         format!(r#"{{ "rect": {{ "x": 24, "y": 0, "w": {w}, "h": {h} }}, "origin": {{ "x": {ox}, "y": {oy} }}, "duration": 1 }}"#)
     };
     let steps = |r: std::ops::Range<usize>| r.map(|i| step(shapes[i])).collect::<Vec<_>>().join(", ");
-    // Its last step sends a signal: its frame events are past 3 + 3 x 126 bytes of the record.
+    // Its last step sends a signal: its frame events are past 3 + 3 x 255 bytes of the record.
     let last = step((8, 8, 3, 8)).replace(r#""duration": 1"#, r#""duration": 1, "events": [{ "type": "signal", "name": "posed" }]"#);
-    let pose = format!("{}, {last}", steps(252..377));
+    let pose = format!("{}, {last}", steps(2..256));
     let sprite = format!(
         r#"{{ "format": "gcs-sprite", "version": 1, "id": "sp_far", "name": "Far", "source": "sprites/hero.png",
   "hitbox": {{ "x": -4, "y": -4, "w": 8, "h": 4 }},
@@ -367,8 +368,8 @@ fn frames_past_256_are_shown_and_drawn() {
     "walk": {{ "facings": {{ "all": [{}] }} }},
     "pose": {{ "loop": "hold", "facings": {{ "all": [{pose}] }} }}
   }} }}"#,
-        steps(0..126),
-        steps(126..252),
+        steps(0..1),
+        steps(1..2),
     );
     let mut f = project(
         r#"[ { "id": "p1", "type": "actor.set_animation", "actor": "$self", "animation": "pose" },
@@ -400,4 +401,20 @@ fn frames_past_256_are_shown_and_drawn() {
     for (x, y) in [(36, 36), (45, 36), (40, 31), (40, 40)] {
         assert_eq!(run.pen(x, y), 0, "({x}, {y}) is outside it");
     }
+}
+
+#[test]
+fn an_animation_has_at_most_255_steps() {
+    let steps = |n: usize| vec![frame(3, 1, ""); n].join(", ");
+    let with = |n: usize| {
+        let mut f = project("[]");
+        let sprite = String::from_utf8(f.0["sprites/hero.json"].clone()).unwrap();
+        let idle = format!(r#""idle": {{ "facings": {{ "all": [{}] }} }}"#, frame(3, 255, ""));
+        assert!(sprite.contains(&idle));
+        f.0.insert("sprites/hero.json".into(), sprite.replace(&idle, &format!(r#""idle": {{ "facings": {{ "all": [{}] }} }}"#, steps(n))).into_bytes());
+        f
+    };
+    compiled(&with(255));
+    let e = errors_of(&with(256));
+    assert!(e.contains("more than 255 steps"), "{e}");
 }

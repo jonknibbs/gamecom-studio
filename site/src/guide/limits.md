@@ -31,7 +31,7 @@ green until your game fills most of what's left.
 | A scene's data: its triggers, actors and touch regions, and 3 bytes a script | 1024 bytes |
 | Different sprite frames | as many as fit in the code space above, 8 bytes each |
 | Animations that scripts play, by name, in the whole game | 30 |
-| Steps in one animation | 126 |
+| Steps in one animation | 255 |
 | Signals | 255 |
 | A recording | about 26 seconds |
 | A background | 2040 by 2040 pixels |

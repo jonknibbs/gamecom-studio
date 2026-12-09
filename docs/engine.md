@@ -273,7 +273,7 @@ draws, talks or steps on triggers as the player. When the player's hitbox comes 
   top-left; scripts place and read them by their origin (the opcodes ending in V, and AGET),
   using that offset. The demo's sprites have offset 0, 0.
 - **Animation:** flags (`AF_MIRROR` 1, `AF_ONCE` 2, `AF_HOLD` 4, `AF_EVENTS` 8), step count
-  (at most 126), the animation a once animation goes on to (`$FF`: none), then frame index
+  (at most 255), the animation a once animation goes on to (`$FF`: none), then frame index
   (word, high byte first) and duration in ticks per step; with `AF_EVENTS`, a byte per step after the steps: its
   frame events (0: none, *n*: entry *n* - 1 of the game's `frame_events` word table). A
   left-facing animation is the right-facing one with the mirror flag, drawn with DMC bit 4
