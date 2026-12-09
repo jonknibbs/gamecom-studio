@@ -260,10 +260,11 @@ draws, talks or steps on triggers as the player. When the player's hitbox comes 
   each, row by row, at most 8 KiB: 0 open, 1 solid, 2 one-way and 3 ladder (both open except
   to a platformer's player).
 - **Sprite:** hitbox width and height, the hitbox's offset from the actor's origin (x, y,
-  signed), animation count (at most 32), then for each animation four animation pointers:
-  down, up, right, left. Animation 0 is the one the actor stands with and 1 the one it walks
-  with; the compiler numbers the ones scripts play from 2, the same in every sprite (a sprite
-  without one points at its standing animation there). Actors are stored by their hitbox's
+  signed), entry count, then per entry an animation number and four animation pointers:
+  down, up, right, left. Animation 0 is the one the actor stands with, always the first
+  entry, and 1 the one it walks with; the compiler numbers the ones scripts play from 2, the
+  same in every sprite. An animation a sprite has no entry for plays its first, so the
+  compiler leaves out every entry that would be the same as the standing one. Actors are stored by their hitbox's
   top-left; scripts place and read them by their origin (the opcodes ending in V, and AGET),
   using that offset. The demo's sprites have offset 0, 0.
 - **Animation:** flags (`AF_MIRROR` 1, `AF_ONCE` 2, `AF_HOLD` 4, `AF_EVENTS` 8), step count

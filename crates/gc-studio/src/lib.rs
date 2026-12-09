@@ -187,8 +187,7 @@ struct Tables {
     /// Frame event lists, as assembly lines.
     fevents: Vec<Vec<String>>,
     fevent_ids: HashMap<Vec<String>, usize>,
-    /// hitbox w, h, its offset x, y; per animation (standing, walking, then the named ones
-    /// in `Names::anims` order) its records facing down, up, right and left
+    /// hitbox w, h, its offset x, y; its animations (see `SpriteRec`)
     sprites: Vec<SpriteRec>,
     sprite_ids: HashMap<(String, String), usize>,
 }
@@ -196,8 +195,11 @@ struct Tables {
 /// An animation record (engine.s): flags (AF_*), the next animation ($FF: none), and steps:
 /// frame, ticks, frame events (0: none, n: list n - 1).
 type AnimRec = (u8, u8, Vec<(usize, u8, usize)>);
-/// A sprite's hitbox (w, h, x, y) and its animations' records, as in `Names::sprites`.
-type SpriteRec = (i32, i32, i32, i32, Vec<[usize; 4]>);
+/// A sprite's hitbox (w, h, x, y) and its animations: each one's number (0 standing, 1
+/// walking, then `Names::anims`) and records facing down, up, right and left. The standing
+/// one comes first; the others only where they differ from it, as the engine plays the
+/// first for a number the sprite doesn't list.
+type SpriteRec = (i32, i32, i32, i32, Vec<(u8, [usize; 4])>);
 
 /// Animation record flags (engine.s), checked against the engine by tests/layout.rs.
 pub const AF_MIRROR: u8 = 1;
@@ -331,8 +333,15 @@ fn sprite_variant(
     let find = |name: &str| s.anims.iter().find(|a| a.name == name);
     let idle_anim = find(idle).ok_or_else(|| format!("sprite \"{}\" has no animation \"{idle}\"", s.id))?;
     let walk_anim = find("walk").unwrap_or(idle_anim);
-    let mut slots = vec![anim_records(t, sheets, s, idle_anim, names)?, anim_records(t, sheets, s, walk_anim, names)?];
-    for name in names.anims.keys() {
+    let idle_recs = anim_records(t, sheets, s, idle_anim, names)?;
+    let mut slots = vec![(0, idle_recs)];
+    let mut add = |n: u8, recs: [usize; 4]| {
+        if recs != idle_recs {
+            slots.push((n, recs));
+        }
+    };
+    add(1, anim_records(t, sheets, s, walk_anim, names)?);
+    for (name, &n) in &names.anims {
         // A platformer's player without a fall animation falls with its jump one, and one
         // without a run animation runs with its walk one.
         let anim = find(name)
@@ -342,7 +351,7 @@ fn sprite_variant(
                 _ => None,
             })
             .unwrap_or(idle_anim);
-        slots.push(anim_records(t, sheets, s, anim, names)?);
+        add(n, anim_records(t, sheets, s, anim, names)?);
     }
     t.sprites.push((hw, hh, hx, hy, slots));
     t.sprite_ids.insert(key, t.sprites.len() - 1);

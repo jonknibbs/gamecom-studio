@@ -270,3 +270,61 @@ fn animation_mistakes_are_errors() {
     let e = errors_of(&f);
     assert!(e.contains("only a once animation goes on to another"), "{e}");
 }
+
+/// Each sprite record's entries (gc-studio's generated source): their animation numbers.
+fn sprite_entries(b: &Build) -> Vec<Vec<u8>> {
+    let lines: Vec<&str> = b.source.lines().collect();
+    let mut out = vec![];
+    for (i, l) in lines.iter().enumerate() {
+        let Some(rest) = l.strip_prefix("g_spr_").and_then(|r| r.split_once(": .db ")).map(|(_, r)| r) else {
+            continue;
+        };
+        let n: usize = rest.rsplit(", ").next().unwrap().trim().parse().unwrap();
+        // Then per entry: `.db number`, `.dw` four pointers.
+        out.push((0..n).map(|e| lines[i + 1 + 2 * e].trim().strip_prefix(".db ").unwrap().parse().unwrap()).collect());
+    }
+    out
+}
+
+#[test]
+fn a_sprite_stores_only_the_animations_it_has() {
+    // A rock with only idle, in a game whose scripts play attack and pose (numbered 2, 3).
+    let mut f = project(SCRIPT);
+    let scene = String::from_utf8(f.0["scenes/main.json"].clone()).unwrap().replace(
+        r#""a_ghost":"#,
+        r#""a_rock": { "name": "Rock", "sprite": "sp_rock", "x": 100, "y": 40, "solid": false },
+    "a_ghost":"#,
+    );
+    f.0.insert("scenes/main.json".into(), scene.into_bytes());
+    f.0.insert(
+        "sprites/rock.json".into(),
+        format!(
+            r#"{{ "format": "gcs-sprite", "version": 1, "id": "sp_rock", "name": "Rock", "source": "sprites/hero.png",
+  "hitbox": {{ "x": -4, "y": -4, "w": 8, "h": 4 }}, "animations": {{ "idle": {{ "facings": {{ "all": [{}] }} }} }} }}"#,
+            frame(1, 255, "")
+        )
+        .into_bytes(),
+    );
+    let b = compiled(&f);
+    // The hero (the player's and the NPC's) has no walk animation: it walks with idle, which
+    // the engine plays for a number the sprite has no entry for.
+    assert_eq!(sprite_entries(&b), [vec![0, 2, 3], vec![0]], "{}", b.source);
+}
+
+#[test]
+fn an_animation_the_sprite_lacks_plays_its_standing_one() {
+    // The hero has no walk animation: walking, the NPC shows its standing frame.
+    let b = compiled(&project(r#"[{ "id": "m1", "type": "actor.move_by", "actor": "$self", "dx": 60, "dy": 0 }]"#));
+    let a_frame = b.constant("A_FRAME").unwrap() as u16;
+    let mut run = Run::start(&b);
+    let standing = run.npc(a_frame);
+    let mut walked = 0;
+    for _ in 0..60 {
+        run.sys.run_frame();
+        if run.npc(A_ANIM) == 1 {
+            walked += 1;
+            assert_eq!(run.npc(a_frame), standing, "walking shows the standing frame");
+        }
+    }
+    assert!(walked > 10, "the NPC walked ({walked} frames)");
+}

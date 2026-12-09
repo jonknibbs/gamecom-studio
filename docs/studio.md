@@ -51,7 +51,9 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
    unrolled into a loop. Each actor's sprite record holds the animation it stands with
    (`idle`, or the actor's `animation`), `walk` (or the standing one if there is none), then
    every animation a script plays (`actor.set_animation`) or a once animation goes on to
-   (`then`), numbered by name across the project; a sprite without one stands in. Animations
+   (`then`), numbered by name across the project. Only the ones that differ from the
+   standing animation are stored: one the sprite doesn't have, or the same as its standing
+   one, plays the standing one, so a sprite costs what its own animations do. Animations
    nothing can play aren't compiled. Frame events become lists the steps point at, stored
    once each.
 5. **Image banks.** Each background starts a 256x256 bank; frames are packed into the space

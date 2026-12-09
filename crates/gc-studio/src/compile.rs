@@ -912,7 +912,8 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     ));
     for (i, (w, h, ox, oy, slots)) in t.sprites.iter().enumerate() {
         line(&format!("g_spr_{i}: .db {w}, {h}, {ox}, {oy}, {}", slots.len()));
-        for recs in slots {
+        for (n, recs) in slots {
+            line(&format!("        .db {n}"));
             line(&format!("        .dw {}", recs.iter().map(|a| format!("g_anim_{a}")).collect::<Vec<_>>().join(", ")));
         }
     }
@@ -1156,6 +1157,11 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
     let out = match gc_asm::assemble("game.s", &s, &load) {
         Ok(o) => o,
         Err(errors) => {
+            // Tables that run past the fixed banks' end fail here, before the check below.
+            if errors.iter().any(|e| e.0.contains("outside the cart windows")) {
+                r.error("", format!("the engine and the game's tables (sprites, animations, frames, variables) take more than {CODE_LIMIT} bytes"));
+                return None;
+            }
             for e in errors {
                 r.error("game.s", format!("{e} (a compiler bug: please report it)"));
             }

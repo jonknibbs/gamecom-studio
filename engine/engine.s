@@ -1761,9 +1761,10 @@ trig_mask:
 
 ; ---------------------------------------------------------------- animation
 ; A sprite is: hitbox w, h, the hitbox's offset from the actor's origin x, y (signed;
-; scripts place actors by their origin), animation count, then one animation pointer per
-; animation and facing (down, up, right, left). Animation 0 is the one the actor stands
-; with and 1 the one it walks with; the compiler numbers the rest. An animation is: flags
+; scripts place actors by their origin), entry count, then per entry an animation number
+; and four animation pointers (down, up, right, left). Animation 0 is the one the actor
+; stands with, always the first entry, and 1 the one it walks with; the compiler numbers
+; the rest. An animation the sprite has no entry for plays the first. An animation is: flags
 ; (AF_*), step count, the animation a once animation goes on to ($FF: back to idle), then
 ; frame index and duration in ticks for each step; with AF_EVENTS, then a byte per step: its
 ; frame events (0: none, n: frame_events entry n - 1).
@@ -1792,8 +1793,13 @@ restart_anim:
         clr r4
         mov A_STEP(rr10), r4
         mov A_END(rr10), r4
-        call load_step
-        jmp step_events
+        call anim_ptr
+; Load the current step of the animation at rr8 and do its frame events.
+step_at:
+        pushw rr8
+        call load_step_at
+        popw rr8
+        jmp step_events_at
 
 ; The idle and walk states (r0) and facing (r1) the engine gives an actor as it moves:
 ; not while a script's animation plays.
@@ -1824,8 +1830,7 @@ animate:
         br nz, anim_end
         clr r4
 .ok:    mov A_STEP(rr10), r4
-        call load_step
-        jmp step_events
+        jmp step_at
 .done:  ret
 
 ; The once or hold animation (at rr8) of the actor at rr10 has played its last step. It
@@ -1874,9 +1879,9 @@ actor_index:
         popw rr0
         ret
 
-; Load the frame, duration and mirroring for the actor's current step.
-load_step:
-        call anim_ptr
+; Load the frame, duration and mirroring for the actor's current step of the animation at
+; rr8 (anim_ptr's).
+load_step_at:
         mov r4, @rr8
         and r4, #AF_MIRROR
         mov A_MIRROR(rr10), r4
@@ -1892,9 +1897,9 @@ load_step:
         ret
 
 ; Do what the frame events of the actor's current step say: play a sound effect, send a
-; signal, set a palette effect. Keeps r5, r6 and rr10-rr14.
-step_events:
-        call anim_ptr
+; signal, set a palette effect; the step of the animation at rr8 (anim_ptr's). Keeps r5, r6
+; and rr10-rr14.
+step_events_at:
         mov r4, @rr8
         bbc r4, #3, .none       ; AF_EVENTS
         mov r4, 1(rr8)          ; past the steps, to this step's byte
@@ -1951,25 +1956,26 @@ set_palette:
         mov A_FLASH(rr10), r1
         ret
 
-; rr8 = the animation record for the actor's animation and facing (animation 0 if the
-; sprite has no animation with that number).
+; rr8 = the animation record for the actor's animation and facing: the sprite's entry with
+; that number, or its first (animation 0) if it has none. Uses r4, r7.
 anim_ptr:
         mov r4, A_SPRITE(rr10)
         call sprite_addr
-        mov r4, A_ANIM(rr10)
-        cmp r4, 4(rr8)
-        br c, .ok
-        clr r4
-.ok:    sll r4
+        mov r7, 4(rr8)          ; the entries
+        addw rr8, #5            ; past hitbox w, h, its offset and the count: the first entry
+.find:  mov r4, @rr8            ; its animation number
+        cmp r4, A_ANIM(rr10)
+        br z, .ok
+        addw rr8, #9
+        dbnz r7, .find
+        mov r4, A_SPRITE(rr10)  ; none: the first, the one it stands with
+        call sprite_addr
+        addw rr8, #5
+.ok:    mov r4, A_DIR(rr10)
         sll r4
-        add r4, A_DIR(rr10)
-        clr r7
-        sll r4
-        rlc r7
-        add r4, #5              ; past hitbox w, h, its offset and the animation count
-        adc r7, #0
+        inc r4                  ; past the number, to the facing's pointer
         add r9, r4
-        adc r8, r7
+        adc r8, #0
         movw rr8, @rr8
         ret
 

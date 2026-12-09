@@ -11,11 +11,13 @@ SPR_MAN = 1
 
 sprites: .dw spr_hero, spr_man
 
-; Hitbox w, h; its offset from the origin x, y; animation count; then per animation its
-; down, up, right, left versions. The demo's origin is the hitbox's top-left.
+; Hitbox w, h; its offset from the origin x, y; entry count; then per entry an animation
+; number and its down, up, right, left versions. The demo's origin is the hitbox's top-left.
 spr_hero:
         .db 10, 6, 0, 0, 2
+        .db ANIM_IDLE
         .dw hero_idle_d, hero_idle_u, hero_idle_r, hero_idle_l
+        .db ANIM_WALK
         .dw hero_walk_d, hero_walk_u, hero_walk_r, hero_walk_l
 ; Animations: flags (AF_MIRROR), steps, the next animation ($FF: none), then frame and ticks
 ; per step.
@@ -31,7 +33,9 @@ hero_walk_l: .db 1, 2, $FF, F_HERO_R1, 8, F_HERO_R2, 8
 ; The old man blinks when standing; he walks with his standing frame.
 spr_man:
         .db 12, 6, 0, 0, 2
+        .db ANIM_IDLE
         .dw man_idle, man_idle, man_idle, man_idle
+        .db ANIM_WALK
         .dw man_walk, man_walk, man_walk, man_walk
 man_idle: .db 0, 2, $FF, F_MAN0, 110, F_MAN1, 10
 man_walk: .db 0, 1, $FF, F_MAN0, 255

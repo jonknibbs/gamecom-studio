@@ -250,3 +250,49 @@ fn the_motion_bank_reaches_the_engine_only_through_its_wrappers() {
     assert!(calls >= 18 && words == calls, "the check sees motion.s's calls out ({calls})");
     println!("motion bank: {size} of {MOTION_BANK_BUDGET} bytes budgeted");
 }
+
+/// The test project with `n` more sprites, each with its own idle and walk animations (no
+/// two alike, so none is stored once for two), each standing in a scene as an actor.
+fn with_sprites(n: usize) -> gc_studio::MemFiles {
+    let mut f = common::project("");
+    let fr = |d: usize| format!(r#"{{ "rect": {{ "x": 0, "y": 0, "w": 8, "h": 8 }}, "origin": {{ "x": 4, "y": 8 }}, "duration": {d} }}"#);
+    for i in 0..n {
+        let (a, b) = (1 + i % 255, 1 + i / 255);
+        let sprite = format!(
+            r#"{{ "format": "gcs-sprite", "version": 1, "id": "sp_{i}", "name": "S{i}", "source": "sprites/box.png",
+  "hitbox": {{ "x": -4, "y": -4, "w": 8, "h": 4 }},
+  "animations": {{ "idle": {{ "facings": {{ "all": [{}, {}] }} }}, "walk": {{ "facings": {{ "all": [{}, {}, {}] }} }} }} }}"#,
+            fr(a), fr(b), fr(b), fr(a), fr(a)
+        );
+        f.0.insert(format!("sprites/s{i}.json"), sprite.into_bytes());
+    }
+    for (c, ids) in (0..n).collect::<Vec<_>>().chunks(12).enumerate() {
+        let actors: Vec<String> = ids
+            .iter()
+            .enumerate()
+            .map(|(j, i)| format!(r#""a_{i}": {{ "name": "A{i}", "sprite": "sp_{i}", "x": {}, "y": 40, "solid": false }}"#, 10 + 14 * j))
+            .collect();
+        let scene = format!(
+            r#"{{ "format": "gcs-scene", "version": 1, "id": "sc_{c}", "name": "S{c}", "type": "topdown",
+  "background": "bg_plain", "actors": {{ {} }} }}"#,
+            actors.join(", ")
+        );
+        f.0.insert(format!("scenes/s{c}.json"), scene.into_bytes());
+    }
+    f
+}
+
+#[test]
+fn tables_too_big_for_the_fixed_banks_are_an_error() {
+    let fits = common::compiled(&with_sprites(20));
+    // Each of these sprites takes the same: its record and two animations.
+    let per = (fits.usage.code - common::compiled(&with_sprites(10)).usage.code) / 10;
+    let room = (fits.usage.code_limit - fits.usage.code) / per;
+    // Just past the limit, and so far past it that the tables run beyond the banks' window
+    // (which the assembler stops at first): the same error, not a compiler bug.
+    for n in [20 + room + 1, 20 + 3 * room] {
+        let e = common::errors_of(&with_sprites(n));
+        assert!(e.contains("the engine and the game's tables") && e.contains("take more than"), "{n} sprites: {e}");
+        assert!(!e.contains("compiler bug"), "{n} sprites: {e}");
+    }
+}
