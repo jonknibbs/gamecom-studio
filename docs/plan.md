@@ -243,7 +243,7 @@ screens first, with flip-screen exits through triggers as top-down scenes have.
 | 3 | The docs site and tutorials | Done (2026-12-04): `site/`, an mdBook: an introduction, getting started, two tutorials (a two-room game; a locked door with a question, a flag and an If), a guide to each part of the editor, and pages for programmers. `crates/gc-editor/tests/tutorials.rs` does both tutorials in the real window and plays them, and takes the book's screenshots; `tests/site.rs` checks the summary, links, anchors and images, and that every event is on the events page |
 
 The engine and the game's tables share banks `$20`-`$21` (16 KB; the engine was 11.3 KB after the
-text box moved to a bank of its own on 2026-12-04, was 11.8 KiB (12,134 bytes) after phase 9, and 8.7 KiB (8,898 bytes) after phase 11's milestone 0 on 2026-12-07, which moved saves and passwords into the text bank, songs and effects into data banks and movement into a motion bank; `crates/gc-studio/tests/layout.rs` holds it to a budget of 10,240, leaving a game at least 6 KB for its tables). Scripts,
+text box moved to a bank of its own on 2026-12-04, was 11.8 KiB (12,134 bytes) after phase 9, 8.7 KiB (8,898 bytes) after phase 11's milestone 0 on 2026-12-07, which moved saves and passwords into the text bank, songs and effects into data banks and movement into a motion bank, and 8,831 bytes on 2026-12-09; `crates/gc-studio/tests/layout.rs` holds it to a budget of 10,240, leaving a game at least 6 KB for its tables). Scripts,
 scene data and collision grids moved to data banks read through MMU4 on 2026-12-03
 (`docs/engine.md`, Banks), so games no longer run out of room for scripts; the engine's own
 growth is the limit to watch.

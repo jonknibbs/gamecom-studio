@@ -199,7 +199,7 @@ an error; so is `then` on an animation that isn't `once`.
 | threads at a scene's start (init, actor init and update threads, scene update) | 8 |
 | stack per thread | 16 words |
 | distinct sprite frames | as many as fit in the engine's banks, 8 bytes each |
-| animations scripts play (by name, project-wide) | 30 |
+| animations scripts play (by name, project-wide) | 253 |
 | steps in an animation (ping-pong unrolled) | 255 |
 | signals | 255 |
 | image banks | up to `$7F` (a 2 MiB cart); the cart size is the smallest that fits unless `romSize` says |

@@ -422,3 +422,42 @@ fn an_animation_has_at_most_255_steps() {
     let e = errors_of(&with(129, "pingpong"));
     assert!(e.contains("more than 255 steps") && e.contains("ping-pong"), "{e}");
 }
+
+/// The test project with the hero's sprite given `n` more animations, `z000` on, each a step of
+/// frame A, B or C with its own length (so none is stored once for two), and the NPC's init
+/// script playing them all in order, then setting `v_done`.
+fn with_named(n: usize) -> MemFiles {
+    let plays: Vec<String> = (0..n)
+        .map(|k| format!(r#"{{ "id": "p{k}", "type": "actor.set_animation", "actor": "$self", "animation": "z{k:03}" }}"#))
+        .collect();
+    let done = r#"{ "id": "pd", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let mut f = project(&format!("[{}, {done}]", plays.join(", ")));
+    let sprite = String::from_utf8(f.0["sprites/hero.json"].clone()).unwrap();
+    let anims: Vec<String> = (0..n)
+        .map(|k| format!(r#""z{k:03}": {{ "loop": "hold", "facings": {{ "all": [{}] }} }}"#, frame(k % 3, (k + 1) as u32, "")))
+        .collect();
+    let sprite = sprite.replacen(r#""animations": {"#, &format!(r#""animations": {{ {},"#, anims.join(", ")), 1);
+    f.0.insert("sprites/hero.json".into(), sprite.into_bytes());
+    f
+}
+
+#[test]
+fn scripts_play_up_to_253_named_animations() {
+    let b = compiled(&with_named(253)); // (attack and pose: no script here plays them)
+    let mut run = Run::start(&b);
+    for _ in 0..600 {
+        if run.var("v_done") == 1 {
+            break;
+        }
+        run.sys.run_frame();
+    }
+    assert_eq!(run.var("v_done"), 1, "the script played them all");
+    run.sys.run_frame();
+    run.sys.run_frame();
+    // Names are numbered in order from 2: z000 to z252, the last played, which is 254 and
+    // shows frame A (252 % 3 = 0), all pen 2.
+    assert_eq!(run.npc(A_ANIM), 254, "the last animation's number");
+    assert_eq!(run.pen(40, 36), 2, "z252 shows frame A");
+    let e = errors_of(&with_named(254));
+    assert!(e.contains("254 different animations") && e.contains("room for 253"), "{e}");
+}

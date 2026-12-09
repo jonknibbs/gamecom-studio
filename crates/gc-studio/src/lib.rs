@@ -208,9 +208,9 @@ pub const AF_HOLD: u8 = 4;
 pub const AF_EVENTS: u8 = 8;
 /// Steps an animation record can hold (its step count is a byte).
 const MAX_STEPS: usize = 255;
-/// Named animations scripts can play. Set when the engine's sprite records held 32 in all;
-/// since 2026-12-09 they list only their own animations, each with its number.
-const MAX_NAMED_ANIMS: usize = 30;
+/// Named animations scripts can play: numbered from 2 in a byte, and `$FF` is a once
+/// animation's "none" (engine.s, anim_end).
+const MAX_NAMED_ANIMS: usize = 253;
 /// The animations a platformer's player plays by itself, besides idle and walk.
 pub const PLATFORM_ANIMS: [&str; 3] = ["jump", "fall", "climb"];
 

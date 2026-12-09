@@ -30,7 +30,7 @@ green until your game fills most of what's left.
 | A script | 8 KiB |
 | A scene's data: its triggers, actors and touch regions, and 3 bytes a script | 1024 bytes |
 | Different sprite frames | as many as fit in the code space above, 8 bytes each |
-| Animations that scripts play, by name, in the whole game | 30 |
+| Animations that scripts play, by name, in the whole game | 253 |
 | Frames in one animation (in each facing) | 255; 128 for ping-pong, which plays its middle frames twice |
 | Signals | 255 |
 | A recording | about 26 seconds |

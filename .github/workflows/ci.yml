@@ -1,0 +1,48 @@
+# Builds everything and runs every test on each push to main and each pull request.
+#
+# No ROMs or BIOS dumps are here, nor may they be: tests that need commercial carts skip,
+# and the emulator tests run under the open BIOS (GCS_BIOS=open). The emulator (COMplete)
+# comes from its pinned tag in Cargo.toml, as the committed Cargo.lock records it.
+# Windows, as the editor's look snapshots were taken there.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      GCS_BIOS: open
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo nextest run --workspace --locked --no-fail-fast
+      - name: Keep the look snapshots that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: look-snapshots
+          path: |
+            crates/gc-editor/tests/snapshots/**/*.diff.png
+            crates/gc-editor/tests/snapshots/**/*.new.png
+          if-no-files-found: ignore
