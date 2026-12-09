@@ -116,8 +116,10 @@ impl App {
         }
     }
 
-    /// Note the window's place and size, in the OS's points, to start there next time.
+    /// Note the window's place and size, in the OS's points, and the panels' sizes, to
+    /// start there next time.
     pub(super) fn track_window(&mut self, ui: &Ui) {
+        self.config.panels = crate::panel_sizes::sizes(ui.ctx());
         let zoom = ui.ctx().zoom_factor();
         let (outer, inner, maximized) = ui.input(|i| {
             let v = i.viewport();

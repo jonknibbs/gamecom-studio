@@ -382,11 +382,13 @@ pub fn sprite(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Sprite
     let mut closed = None;
     // The inspector takes about a third of the room, between 260 and 340 points wide.
     let wide = (ui.available_width() * 0.33).clamp(260.0, 340.0);
-    egui::Panel::right("sprite-inspector").resizable(true).default_size(wide).min_size(260.0).show(ui, |ui| {
+    let panel = egui::Panel::right("sprite-inspector").resizable(true).default_size(crate::panel_sizes::size(ui, "sprite-inspector", wide));
+    let shown = panel.min_size(260.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             closed = inspector(ui, h, &p, images, &s, &pic, st);
         });
     });
+    crate::panel_sizes::note(ui, "sprite-inspector", wide, &shown.response, false);
     egui::CentralPanel::default().show(ui, |ui| {
         // The frames, along the bottom: always in sight, whatever the picture's size. Drawn
         // from the sprite as the inspector left it this frame.

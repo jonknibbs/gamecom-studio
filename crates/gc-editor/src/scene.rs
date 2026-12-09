@@ -220,11 +220,13 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
 
     // The inspector takes about 40% of the room, between 260 and 420 points wide.
     let wide = (ui.available_width() * 0.4).clamp(260.0, 420.0);
-    egui::Panel::right("inspector").resizable(true).default_size(wide).min_size(260.0).show(ui, |ui| {
+    let panel = egui::Panel::right("inspector").resizable(true).default_size(crate::panel_sizes::size(ui, "inspector", wide));
+    let shown = panel.min_size(260.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             closed = inspector(ui, h, images, &p, &path, &scene, &sprites, st, su);
         });
     });
+    crate::panel_sizes::note(ui, "inspector", wide, &shown.response, false);
 
     let mut closing = None;
     egui::CentralPanel::default().show(ui, |ui| {

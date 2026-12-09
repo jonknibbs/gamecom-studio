@@ -1,11 +1,12 @@
 //! What the editor remembers between runs: the BIOS folder, the projects opened lately, the
-//! window's place and size, the theme and the UI's size, and the version that last ran. Kept in the user's config folder
+//! window's place and size, the panels' sizes, the theme and the UI's size, and the version that last ran. Kept in the user's config folder
 //! (`%APPDATA%\gcstudio\config.json`, `~/.config/gcstudio/config.json`).
 //!
 //! A config is written only when it has a file (`Config::file`): the gcstudio binary gives it
 //! the user's (`App::enable_preferences`); tests read the user's (for the BIOS folder) but
 //! write nothing there, or use a file of their own (`App::use_config`).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ pub struct Config {
     pub ui_scale: f32,
     /// The window as it was last closed.
     pub window: Option<Window>,
+    /// The sizes the person gave the resizable panels, by name (`panel_sizes.rs`).
+    pub panels: BTreeMap<String, f32>,
     /// The version that last ran (What's new shows once after it changes).
     pub seen: Option<String>,
     /// Where the config is written (None: it isn't).
@@ -56,7 +59,7 @@ pub struct Window {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { bios_dir: None, recent: vec![], aseprite: None, theme: Default::default(), ui_scale: 1.0, window: None, seen: None, file: None }
+        Config { bios_dir: None, recent: vec![], aseprite: None, theme: Default::default(), ui_scale: 1.0, window: None, panels: BTreeMap::new(), seen: None, file: None }
     }
 }
 
@@ -113,8 +116,14 @@ impl Config {
             (Some(x), Some(y), Some(w_), Some(h)) if w_ >= 200.0 && h >= 150.0 => Some(Window { x, y, w: w_, h, maximized: w["maximized"].as_bool().unwrap_or(false) }),
             _ => None,
         };
+        let panels = v["panels"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, s)| Some((k.clone(), s.as_f64().filter(|s| (20.0..=4000.0).contains(s))? as f32)))
+            .collect();
         let seen = v["seenVersion"].as_str().map(str::to_owned);
-        Config { bios_dir: p("bios"), recent, aseprite: p("aseprite"), theme, ui_scale: scale, window, seen, file: None }
+        Config { bios_dir: p("bios"), recent, aseprite: p("aseprite"), theme, ui_scale: scale, window, panels, seen, file: None }
     }
 
     pub fn to_value(&self) -> Value {
@@ -125,6 +134,7 @@ impl Config {
             "theme": self.theme.as_str(),
             "uiScale": self.ui_scale,
             "window": self.window.map(|w| json!({ "x": w.x, "y": w.y, "w": w.w, "h": w.h, "maximized": w.maximized })),
+            "panels": self.panels,
             "seenVersion": self.seen,
         })
     }
@@ -167,6 +177,7 @@ mod tests {
         c.ui_scale = 1.25;
         c.window = Some(Window { x: 10.0, y: 20.0, w: 1300.0, h: 900.0, maximized: true });
         c.seen = Some("0.1.0".into());
+        c.panels.insert("nav".into(), 260.0);
         c.remember(Path::new("C:/games/one"), 100);
         c.remember(Path::new("C:/games/two"), 200);
         c.remember(Path::new("C:/Games/ONE"), 300); // the same folder again: moved to the top
@@ -175,6 +186,7 @@ mod tests {
         assert_eq!(back.recent[0].name(), "ONE");
         assert_eq!((back.theme, back.ui_scale, back.window), (c.theme, 1.25, c.window));
         assert_eq!(back.seen.as_deref(), Some("0.1.0"));
+        assert_eq!(back.panels.get("nav"), Some(&260.0));
         let mut back = back;
         back.forget(Path::new("c:\\games\\two"));
         assert_eq!(Config::read(&file).recent.len(), 1);

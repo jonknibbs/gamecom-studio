@@ -25,6 +25,7 @@ pub mod music_ui;
 pub mod outside;
 pub mod paint;
 pub mod paint_ui;
+pub mod panel_sizes;
 pub mod play;
 pub mod preview;
 pub mod project;

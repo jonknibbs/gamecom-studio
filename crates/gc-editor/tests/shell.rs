@@ -196,3 +196,30 @@ fn help_opens_the_book_when_it_is_built() {
     menu(&mut h, "Help", "The book");
     assert_eq!(*opened.borrow(), [index]);
 }
+
+/// The sidebar and the inspectors open at the sizes the person gave them last time, and a
+/// panel left alone keeps no size, so its default still follows the window.
+#[test]
+fn the_panels_open_at_the_sizes_they_were_left() {
+    let place = Place::new("panels");
+    let mut c = Config::read(&place.config);
+    c.panels.insert("nav".into(), 300.0);
+    c.save();
+    let mut h = place.start();
+    h.get_by_label("Quest").click();
+    h.run();
+    // The sidebar was shown 300 points wide: a size other than that would have been noted.
+    let kept = gc_editor::panel_sizes::sizes(&h.ctx);
+    assert_eq!(kept.get("nav"), Some(&300.0), "{kept:?}");
+    assert!(!kept.contains_key("inspector") && !kept.contains_key("problems"), "untouched panels keep nothing: {kept:?}");
+
+    // Closing writes them back with the window.
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("Exit").click();
+    h.step();
+    h.input_mut().viewports.entry(ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    h.run();
+    assert!(h.state().closing());
+    assert_eq!(Config::read(&place.config).panels.get("nav"), Some(&300.0));
+}

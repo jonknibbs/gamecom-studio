@@ -1096,7 +1096,9 @@ impl App {
         let Some(c) = &mut self.console else { return };
         // The panel before the frame: it turns the script trace on, so a new Play's first
         // frames are traced too (under the open BIOS the game starts in the first frame).
-        egui::Panel::right("live-watch").resizable(true).default_size(240.0).min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
+        let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
+        let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
+        crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
         c.advance(dt, buttons);
         // The game's sound, to the speakers unless muted (taken either way, so none piles up).
         let sound = c.sound();
@@ -1267,6 +1269,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         if !self.styled {
             crate::theme::install(ui.ctx());
+            crate::panel_sizes::load(ui.ctx(), &self.config.panels);
             self.styled = true;
         }
         crate::score_ui::add_font(ui.ctx()); // the music font, before any text is laid out
@@ -1311,9 +1314,13 @@ impl eframe::App for App {
         }
         egui::Panel::bottom("status").exact_size(26.0).show(ui, |ui| self.status_bar(ui));
         if self.problems_open {
-            egui::Panel::bottom("problems").resizable(true).default_size(150.0).min_size(70.0).max_size(400.0).show(ui, |ui| self.problems_panel(ui));
+            let problems = egui::Panel::bottom("problems").resizable(true).default_size(crate::panel_sizes::size(ui, "problems", 150.0));
+            let shown = problems.min_size(70.0).max_size(400.0).show(ui, |ui| self.problems_panel(ui));
+            crate::panel_sizes::note(ui, "problems", 150.0, &shown.response, true);
         }
-        egui::Panel::left("nav").resizable(true).default_size(210.0).min_size(160.0).max_size(360.0).show(ui, |ui| self.nav(ui));
+        let nav = egui::Panel::left("nav").resizable(true).default_size(crate::panel_sizes::size(ui, "nav", 210.0));
+        let shown = nav.min_size(160.0).max_size(360.0).show(ui, |ui| self.nav(ui));
+        crate::panel_sizes::note(ui, "nav", 210.0, &shown.response, false);
         egui::CentralPanel::default().show(ui, |ui| {
             if self.console.is_some() {
                 self.play_view(ui);
