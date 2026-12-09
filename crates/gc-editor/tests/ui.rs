@@ -565,13 +565,16 @@ fn edits_a_sprite_and_imports_pictures() {
     shot(&mut h, "16-imported-sprite");
 }
 
-/// Step until the build made after a pause in editing has `variables` number variables.
+/// Step until the build made after a pause in editing has `variables` number variables. It
+/// runs on a thread of its own, so this waits by the clock (a slow machine takes longer).
 fn wait_for_build(h: &mut Harness<App>, variables: usize) {
-    for _ in 0..200 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(60) {
         if h.state().usage().is_some_and(|u| u.variables == variables) {
             return;
         }
         h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
     panic!("no build with {variables} variables: {:?}", h.state().usage());
 }
