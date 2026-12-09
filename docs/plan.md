@@ -5,17 +5,20 @@ scenes, placing actors and wiring up events, then press Play to run it in an
 embedded emulator and Export to get a `.tgc` that runs in emulators and, through
 a flash cart, on real hardware.
 
-## Status (2026-12-07)
+## Status (2026-12-09)
 
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
-Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 has started:
-the open BIOS is done, so Play works with no BIOS files, and so is the docs site (`site/`);
-the installers are left (put off). Phase 9, the engine's "not yet" list, is done: text at
-the top, choices of 3-4 options, number entry, button scripts, scene transitions and
-shakes, scripted moves that stop at walls, and the engine values `scene` and `choice` are done,
-so every schema event and option builds and plays. Phase 10, the user experience of the
-creative tools (a score-based music composer with an on-screen piano, a dedicated sprite
-editor, and backgrounds drawn there or imported through a preview with adjustments), is done: the backgrounds (the import window, the workspace, the new drawing tools, animated areas), the sprite workspace, the sprite timeline, walking a sprite in a scene, pictures from other programs (reload, Aseprite), the piano with mute and solo, the piano roll, the score (read and written), MIDI files with sound effect presets, and a MIDI keyboard; its done-when waits for a person. Phase 11 (title cards, intermission cards, menus, levels and a pause menu) is done. Phase 12, room in the engine, a fuller platformer and lives, is done. Phase 13 has started: its platformer pieces, debugging tools and Tiger's assembler syntax are done. Hardware runs for 0-2 are waiting for a game.flash cart.
+Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 is done but
+its installers, which were dropped for a portable zip (phase 14, milestone 9): the open BIOS,
+so Play works with no BIOS files, and the docs site (`site/`). Phase 9, the engine's "not yet"
+list, is done, so every schema event and option builds and plays. Phase 10, the music
+composer, the sprite editor and backgrounds, is done; its done-when waits for a person.
+Phases 11 (title cards, intermission cards, menus, levels and a pause menu), 12 (room in the
+engine, a fuller platformer and lives) and 13 (platformer pieces, debugging, Tiger syntax,
+housekeeping, the top-down kit and CI) are done; the standalone release of the assembler and
+calibration ROM waits for the owner. Phase 14, a commercial-quality editor, is done but a
+person's sign-off and the portable zip's check on a clean machine. Hardware runs for 0-2 are
+waiting for a game.flash cart.
 
 | # | Phase | State |
 |---|---|---|
@@ -27,12 +30,13 @@ editor, and backgrounds drawn there or imported through a preview with adjustmen
 | 5 | Editor MVP | Built (`docs/editor.md`): the native editor `gcstudio` (egui), milestones 1-6: Play, Play from here, live watch, Export, the world view, the scene editor, events and variables, assets, the budget bar. Left: someone new making a two-room game without docs |
 | 6 | Sound, touch scenes, save/load | Done (`docs/engine.md`): saves (BIOS service `4C`, packed saved variables, the save events, the editor's Save data meter) and passwords; touch (the 13x10 grid each tick, touch regions with tap scripts, point-and-click scenes, the Touch tool); sound (the music driver, its file formats, the sound events, samples through the DAC, and the music editor with Preview); animations (once, hold and `then`, scripts' animations, frame events, signals, palette effects, the animation-end script); and the editor's pixel editor (`docs/editor.md`, milestones 7-9) |
 | 7 | Platformer, shmup, scrolling | Done in the emulator (milestones in §4): platformer scenes, actors that move themselves and hit things, shmup scenes, data banks and scrolling (`docs/engine.md`; `examples/platformer`, `examples/shmup`, `examples/scroller`). Left: hardware DMA numbers for scrolling |
-| 8 | Open BIOS, desktop app, docs | Started (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Installers dropped for a portable zip (2026-12-08; phase 14, milestone 9) |
+| 8 | Open BIOS, desktop app, docs | Done but the installers, dropped for a portable zip (milestones in §4): the open BIOS (`bios/`, `docs/bios.md`); Play uses it when no dumps are found, and its "done when" holds. The docs site and tutorials (`site/`). Installers dropped for a portable zip (2026-12-08; phase 14, milestone 9) |
 | 9 | The engine's "not yet" list | Done (2026-12-05; milestones in §4): what the schemas describe and the build refused. Milestones 1-6 are done: text at the top and 3-4 options (tapped too), number entry, button scripts, scene transitions and shakes, scripted moves that stop at walls, the engine values `scene` and `choice`. Every schema event and option builds and plays |
 | 10 | The music composer, the sprite editor and backgrounds | All 14 milestones are done: the backgrounds (import window, workspace, drawing tools, animated areas), the sprite workspace, its timeline and its walking preview, pictures from other programs, the piano with mute and solo, the piano roll, the score (read and written), MIDI files and sound effect presets, and a MIDI keyboard. Left: its done-when, a check by a person |
 | 11 | Title cards, intermission cards and menus | Done (2026-12-07; §4): room in the engine (saves, passwords, songs and movement moved out), text printed on the screen, menus, the level list, the editor's cards and Levels, `examples/quest`, the tutorial "A title screen and levels", and a pause menu over a running level |
 | 12 | Room in the engine; a fuller platformer; lives | Done (2026-12-07; §4): the sound driver moved into the motion bank (engine 9,402 to 8,779 bytes), dropping through one-way cells and a run button, and **+ Lives** with a Game over card |
 | 13 | Platformer pieces, debugging, programmers' tools, housekeeping | Done (2026-12-09; §4): platformer pieces (stomping, moving platforms, coins, pits, checkpoints), debugging (scene and actor variables in the watch, starting values, a script trace), Tiger syntax, a save bank, the biggest code split, a newcomer's check and the top-down kit, the newcomer's snags, and CI. Left: the standalone release of the assembler and calibration ROM, waiting for the owner |
+| 14 | A commercial-quality editor | Done (2026-12-08; §4): never losing work, the design system (`theme.rs`, dark and light), the shell (menus, start screen, recent projects), feedback (notices, the problems panel, the status bar), the keyboard (one shortcut table, Go to anything), the per-view passes, and the portable zip (`docs/release.md`). Left: a person's sign-off and the zip on a clean machine |
 
 ## 1. What exists today
 
