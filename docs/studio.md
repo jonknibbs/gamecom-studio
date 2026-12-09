@@ -206,11 +206,14 @@ an error; so is `then` on an animation that isn't `once`.
 
 Scripts (each with its strings), scene data and collision grids (500 bytes each; identical
 grids are shared) are packed into 8 KiB data banks, two to an image bank, from the same pool
-as the pictures; the engine's banks keep a three-byte far pointer to each. A script or a
+as the pictures, each behind a three-byte far pointer: in the engine's banks for scenes and
+custom scripts, and for a scene's own scripts at the end of its data, which the engine copies
+to RAM as the scene starts (so a scene costs the engine's banks three bytes, however many
+scripts it has). A script or a
 scene's data larger than 8 KiB, or a scene's data over 1024 bytes, is an error. What stays in
 the engine's 16 KiB is the engine (8,898 bytes, held to 10,240 by `tests/layout.rs`; the text box's code and font, saves and passwords,
-and movement are in banks of their own, `docs/engine.md`, Banks) and the game's tables: sprites, animations,
-frames, frame events, a far pointer per song and effect (their data is in data banks), and the variables' initial values.
+and movement are in banks of their own, `docs/engine.md`, Banks) and the game's tables: sprites (each holds
+only the animations it has), animations, frames, frame events, the scenes' and custom scripts' far pointers, a far pointer per song and effect (their data is in data banks), and the variables' initial values.
 
 ## Tests
 

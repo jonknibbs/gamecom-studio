@@ -8,7 +8,7 @@ green until your game fills most of what's left.
 
 | Meter | What fills it |
 |---|---|
-| Code | the engine and your game's tables (sprites, animations, frames) share 16 KiB |
+| Code | the engine and your game's tables (sprites, animations, frames, and a few bytes a scene) share 16 KiB |
 | Banks | the cartridge's 16 KiB banks: pictures, recordings, music and sounds, and your scripts and scenes |
 | Numbers | number variables: the game's, plus the most any one scene has |
 | Flags | flags |
@@ -27,7 +27,8 @@ green until your game fills most of what's left.
 | Triggers in a scene | 16 |
 | Touch regions in a scene | 32 |
 | Scripts running at once when a scene starts (at the start and every tick scripts) | 8 |
-| A script or a scene's data | 8 KiB |
+| A script | 8 KiB |
+| A scene's data: its triggers, actors and touch regions, and 3 bytes a script | 1024 bytes |
 | Different sprite frames | 256 |
 | Animations that scripts play, by name, in the whole game | 30 |
 | Steps in one animation | 126 |

@@ -226,9 +226,13 @@ After phase 13's stomping and moving platforms (both in the motion bank, which r
 
 Scripts, their strings, scene data, collision grids, and songs and effects are in **data banks**:
 8 KiB memory banks the engine maps at MMU4 and reads at `8000-9FFF`. Each script and scene is
-referred to by its **far pointer**, three bytes in the engine's banks (the memory bank, then
-the address; `farptr` in `ram.s`), so every script reference in the formats below is the
-address of a far pointer. A thread keeps its script's bank and `vm_run` maps it; CALL takes
+referred to by its **far pointer**, three bytes (the memory bank, then the address; `farptr`
+in `ram.s`), so every script reference in the formats below is the address of a far pointer.
+Scenes' and custom scripts' far pointers are in the engine's banks. A scene's own scripts'
+are at the end of its data, so they are in `scene_ram` while the scene runs: as a scene
+starts, every thread, actor and button script of the one before is forgotten, so nothing
+can start them once another scene's data is there. A scene costs the engine's banks three
+bytes however many scripts it has. A thread keeps its script's bank and `vm_run` maps it; CALL takes
 a far pointer and saves the caller's bank with the return address. A scene's data is copied
 into RAM as it starts; its collision grid stays in its bank, mapped at MMU4 at the start of
 each tick's logic (scripts run after, each mapping its own bank). In the emulator
@@ -250,7 +254,8 @@ them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHO
   (word, 0: none); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
   script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
   facing and talk script word each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
-most 32, then 6 bytes each: column, row, columns, rows, tap script word). Actor 0 is the
+most 32, then 6 bytes each: column, row, columns, rows, tap script word); then the far
+pointers of its own scripts, which those words (and its scripts) point at in `scene_ram`. Actor 0 is the
 player; a point-and-click scene's player record is inactive (flags 0), so nothing moves,
 draws, talks or steps on triggers as the player. When the player's hitbox comes to overlap a trigger, its
   enter script starts (owned by the scene); when it stops overlapping, its leave script

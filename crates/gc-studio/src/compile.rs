@@ -541,6 +541,9 @@ fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<
 /// The compiled scripts: thread entries and handlers, custom scripts, each scene's init.
 struct Scripts {
     bodies: Vec<(String, Body)>,
+    /// The scene each body belongs to (its own scripts and those compiled inside them),
+    /// parallel to `bodies`; None for the rest.
+    owners: Vec<Option<usize>>,
     customs: HashMap<String, Body>,
     scene_init: Vec<Option<String>>,
 }
@@ -579,12 +582,16 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         }
     }
     let mut scene_init: Vec<Option<String>> = vec![];
-    for s in &p.scenes {
+    let mut owners: Vec<Option<usize>> = vec![];
+    for (si, s) in p.scenes.iter().enumerate() {
         scene_init.push(scene_scripts(&mut g, s, nglobal, &mut bodies, &mut entries, r));
+        owners.resize(bodies.len(), Some(si));
     }
-    // Scripts compiled inside others (input.attach's) are thread entries of their own.
+    // Scripts compiled inside others (input.attach's) are thread entries of their own, and
+    // belong to the scene whose file they are in.
     for (label, file, b) in std::mem::take(&mut g.inner) {
         bodies.push((label.clone(), b));
+        owners.push(p.scenes.iter().position(|s| s.file == file));
         entries.push((file, label));
     }
     check_stack_depth(&bodies, &customs, &entries, r);
@@ -592,7 +599,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Scripts { bodies, customs, scene_init })
+    Some(Scripts { bodies, owners, customs, scene_init })
 }
 
 /// One scene's scripts: its actors', triggers', touch regions' and its own, and its init
@@ -799,7 +806,7 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     let syms = &sy.syms;
     let scene_grid = &w.scene_grid;
-    let (bodies, customs, scene_init) = (&sc.bodies, &sc.customs, &sc.scene_init);
+    let (bodies, owners, customs, scene_init) = (&sc.bodies, &sc.owners, &sc.customs, &sc.scene_init);
     let (bg_blocks, placed, sample_at, print_font) = (&ib.bg_blocks, &ib.placed, &ib.sample_at, ib.print_font);
     let mut s = String::new();
     let mut line = |l: &str| {
@@ -879,9 +886,10 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     // Scene data, collision grids and scripts go in data banks (below); the engine's banks
     // keep a far pointer to each (engine/ram.s, farptr).
     let mut chunks: Vec<Chunk> = vec![];
+    let local = scene_local(p, bodies, owners, customs, scene_init, w);
     for (si, sc) in p.scenes.iter().enumerate() {
         line(&format!("g_sc_{}: farptr g_scd_{}", sc.id, sc.id));
-        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, r));
+        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, &local[si], r));
     }
     for (i, grid) in grids.iter().enumerate() {
         let mut lines = vec![format!("g_grid_{i}:")];
@@ -897,8 +905,11 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
         .map(|(l, b)| (l.clone(), b))
         .chain(customs_sorted.into_iter().map(|(id, b)| (format!("g_scr_{id}"), b)))
         .collect();
+    let is_local: HashSet<&String> = local.iter().flatten().collect();
     for (label, b) in &all_bodies {
-        line(&format!("{label}: farptr {label}__b"));
+        if !is_local.contains(label) {
+            line(&format!("{label}: farptr {label}__b"));
+        }
         let mut lines = vec![format!("{label}__b:")];
         // The body starts with its label, which the far pointer now has.
         lines.extend(b.lines.iter().skip(1).map(|l| fix_prologue(l)));
@@ -975,7 +986,60 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
 
 /// A scene's data (engine/ram.s): its size, background blocks, collision, init script,
 /// triggers, actor records and touch regions.
-fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], r: &mut Report) -> Chunk {
+/// Per scene, the scripts whose far pointers go in its data rather than the engine's banks:
+/// its own, which nothing outside the scene names. The engine copies a scene's data to
+/// `scene_ram` as the scene starts and forgets every thread, actor and button script of the
+/// one before, so while anything can start them their far pointers are there; the engine's
+/// banks keep three bytes a scene however many scripts it has.
+fn scene_local(p: &Project, bodies: &[(String, Body)], owners: &[Option<usize>], customs: &HashMap<String, Body>, scene_init: &[Option<String>], w: &World) -> Vec<Vec<String>> {
+    // Where each label is named: a scene (its bodies and its data's script references) or
+    // a custom script (None). The engine's banks name only scenes and custom scripts.
+    let mut named: HashMap<&str, HashSet<Option<usize>>> = HashMap::new();
+    let body_index: HashMap<&str, usize> = bodies.iter().enumerate().map(|(i, (l, _))| (l.as_str(), i)).collect();
+    let mut scan = |text: &str, place: Option<usize>| {
+        for tok in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            if let Some(&i) = body_index.get(tok) {
+                named.entry(bodies[i].0.as_str()).or_default().insert(place);
+            }
+        }
+    };
+    for ((label, b), owner) in bodies.iter().zip(owners) {
+        for l in b.lines.iter().chain(&b.data) {
+            // A body's own label (its first line) isn't a reference.
+            if l.trim_end_matches(':') != label {
+                scan(l, *owner);
+            }
+        }
+    }
+    for b in customs.values() {
+        for l in b.lines.iter().chain(&b.data) {
+            scan(l, None);
+        }
+    }
+    for (si, sc) in p.scenes.iter().enumerate() {
+        // The scripts its data names (scene_chunk).
+        let mut refs: Vec<String> = scene_init[si].iter().cloned().collect();
+        refs.extend(sc.triggers.iter().flat_map(|t| [format!("g_te_{}", t.id), format!("g_tl_{}", t.id)]));
+        refs.extend(w.scene_actors[si].iter().filter_map(|a| a.talk.clone()));
+        refs.push(format!("g_st_{}", sc.id));
+        refs.extend(sc.touch_regions.iter().map(|t| format!("g_tap_{}", t.id)));
+        for r in &refs {
+            scan(r, Some(si));
+        }
+    }
+    let mut local = vec![vec![]; p.scenes.len()];
+    for ((label, _), owner) in bodies.iter().zip(owners) {
+        if let Some(si) = *owner
+            && named.get(label.as_str()).is_none_or(|places| places.iter().all(|&pl| pl == Some(si)))
+        {
+            local[si].push(label.clone());
+        }
+    }
+    local
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], local: &[String], r: &mut Report) -> Chunk {
     let (scene_size, scene_grid, scene_actors) = (&w.scene_size, &w.scene_grid, &w.scene_actors);
     let mut l: Vec<String> = vec![];
     let mut n = 0usize;
@@ -1017,6 +1081,11 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
         let tap = t.tap.as_ref().map_or("0".into(), |_| format!("g_tap_{}", t.id));
         db(&mut l, &mut n, 4, format!(".db {}, {}, {}, {}", t.col, t.row, t.cols, t.rows));
         db(&mut l, &mut n, 2, format!(".dw {tap}"));
+    }
+    // The far pointers of its own scripts (scene_local), at scene_ram once it starts.
+    for label in local {
+        l.push(format!("{label} = scene_ram + {n}"));
+        db(&mut l, &mut n, 3, format!("farptr {label}__b"));
     }
     if n > SCENE_MAX {
         r.error(&sc.file, format!("the scene's data takes {n} bytes; the engine copies at most {SCENE_MAX}"));
