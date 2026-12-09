@@ -1,6 +1,7 @@
 //! The design system (phase 14 milestone 2): the main views and the
 //! shared widgets in the dark and light themes, kept as snapshots in tests/snapshots so a
-//! change that moves pixels is seen (`UPDATE_SNAPSHOTS=1` accepts it); and the View menu
+//! change that moves pixels is seen (`UPDATE_SNAPSHOTS=1` accepts it; compared on Windows
+//! only, `snapshot`); and the View menu
 //! changing the theme and the size.
 
 use std::path::Path;
@@ -10,6 +11,17 @@ use egui_kittest::kittest::Queryable;
 use gc_editor::app::App;
 use gc_editor::theme::{self, Choice, Tone};
 use gc_editor::{icons, model};
+
+/// Compare the window with its snapshot, on Windows, where the snapshots were taken. Elsewhere
+/// the view is still drawn (Linux's CI draws with Mesa's software Vulkan), but the scaled
+/// pixel art is sampled differently, so the pixels aren't compared.
+fn snapshot<S>(h: &mut Harness<'_, S>, name: String) {
+    if cfg!(windows) {
+        h.snapshot(name);
+    } else {
+        let _ = h.try_snapshot(name);
+    }
+}
 
 fn example() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo")
@@ -50,26 +62,26 @@ fn views(choice: Choice, name: &str) {
     {
         let mut h = app(choice);
         assert_eq!(h.ctx.theme() == egui::Theme::Dark, choice == Choice::Dark);
-        h.snapshot(format!("world-{name}"));
+        snapshot(&mut h, format!("world-{name}"));
         h.get_by_label("File").click();
         h.run();
-        h.snapshot(format!("file-menu-{name}"));
+        snapshot(&mut h, format!("file-menu-{name}"));
         h.key_press(egui::Key::Escape);
         h.run();
         h.get_all_by_label("Room").next().unwrap().click();
         h.run();
-        h.snapshot(format!("scene-{name}"));
+        snapshot(&mut h, format!("scene-{name}"));
         h.get_all_by_label("Hero").next().unwrap().click();
         h.run();
-        h.snapshot(format!("sprite-{name}"));
+        snapshot(&mut h, format!("sprite-{name}"));
         h.get_by_label("Game settings").click();
         h.run();
-        h.snapshot(format!("settings-{name}"));
+        snapshot(&mut h, format!("settings-{name}"));
         h.get_by_label("File").click();
         h.run();
         h.get_by_label("New game...").click();
         h.run();
-        h.snapshot(format!("dialog-{name}"));
+        snapshot(&mut h, format!("dialog-{name}"));
     }
 }
 
@@ -100,7 +112,7 @@ fn feedback(choice: Choice, name: &str) {
         h.state_mut().export();
         h.run();
         assert!(h.state().problems_open());
-        h.snapshot(format!("problems-{name}"));
+        snapshot(&mut h, format!("problems-{name}"));
     }
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -142,12 +154,12 @@ fn start_screen(choice: Choice, name: &str) {
         });
         h.run();
         assert!(h.state().is_home());
-        h.snapshot(format!("start-{name}"));
+        snapshot(&mut h, format!("start-{name}"));
         h.get_by_label("Help").click();
         h.run();
         h.get_by_label("About Game.com Studio").click();
         h.run();
-        h.snapshot(format!("about-{name}"));
+        snapshot(&mut h, format!("about-{name}"));
     }
 }
 
@@ -200,7 +212,7 @@ fn widgets(choice: Choice, name: &str) {
             theme::empty_state(ui, icons::MUSIC, "No music yet", "Click + Music to write a tune.");
         });
         h.run();
-        h.snapshot(format!("widgets-{name}"));
+        snapshot(&mut h, format!("widgets-{name}"));
     }
 }
 
@@ -244,12 +256,12 @@ fn keyboard(choice: Choice, name: &str) {
         h.run();
         h.event(egui::Event::Text("ro".into()));
         h.run();
-        h.snapshot(format!("palette-{name}"));
+        snapshot(&mut h, format!("palette-{name}"));
         h.key_press(egui::Key::Escape);
         h.run();
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Slash);
         h.run();
-        h.snapshot(format!("shortcuts-{name}"));
+        snapshot(&mut h, format!("shortcuts-{name}"));
     }
 }
 
@@ -271,12 +283,12 @@ fn scene_view(choice: Choice, name: &str) {
         h.run();
         h.get_by_label("Add to the scene").click();
         h.run();
-        h.snapshot(format!("kits-{name}"));
+        snapshot(&mut h, format!("kits-{name}"));
         h.key_press(egui::Key::Escape);
         h.run();
         h.state_mut().scene_ui_mut().unwrap().sel = Some(gc_editor::scene::Sel::Actor("a_old_man".into()));
         h.run();
-        h.snapshot(format!("actor-{name}"));
+        snapshot(&mut h, format!("actor-{name}"));
     }
 }
 
@@ -294,7 +306,7 @@ fn scene_small(choice: Choice, name: &str) {
         built(&mut h);
         h.get_all_by_label("Room").next().unwrap().click();
         h.run();
-        h.snapshot(format!("scene-150-{name}"));
+        snapshot(&mut h, format!("scene-150-{name}"));
     }
 }
 
@@ -327,15 +339,15 @@ fn drawing(choice: Choice, name: &str) {
         h.run();
         h.get_by_label("Draw").click();
         h.run();
-        h.snapshot(format!("sprite-draw-{name}"));
+        snapshot(&mut h, format!("sprite-draw-{name}"));
         h.get_by_label("Transform").click();
         h.run();
-        h.snapshot(format!("transform-{name}"));
+        snapshot(&mut h, format!("transform-{name}"));
         h.key_press(egui::Key::Escape);
         h.run();
         h.get_all_by_label("Garden").last().unwrap().click(); // the background
         h.run();
-        h.snapshot(format!("background-{name}"));
+        snapshot(&mut h, format!("background-{name}"));
     }
 }
 
@@ -365,7 +377,7 @@ fn drawing_small(choice: Choice, name: &str) {
         h.run();
         h.get_by_label("Draw").click();
         h.run();
-        h.snapshot(format!("sprite-draw-150-{name}"));
+        snapshot(&mut h, format!("sprite-draw-150-{name}"));
     }
 }
 
@@ -390,11 +402,11 @@ fn more_views(choice: Choice, name: &str) {
         h.get_by_label("Piano roll").click();
         h.run_steps(4); // past the pause before a build
         built(&mut h);
-        h.snapshot(format!("music-{name}"));
+        snapshot(&mut h, format!("music-{name}"));
         h.get_all_by_label("Variables").next().unwrap().click();
         h.run_steps(4);
         built(&mut h);
-        h.snapshot(format!("variables-{name}"));
+        snapshot(&mut h, format!("variables-{name}"));
         h.get_by_label("Play").click();
         for _ in 0..40 {
             h.step();
@@ -402,7 +414,7 @@ fn more_views(choice: Choice, name: &str) {
         h.get_by_label("Pause").click();
         h.step();
         h.step();
-        h.snapshot(format!("play-{name}"));
+        snapshot(&mut h, format!("play-{name}"));
     }
 }
 
