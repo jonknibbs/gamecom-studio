@@ -90,6 +90,8 @@ fn the_start_screen_opens_a_recent_game_and_forgets_a_lost_one() {
     assert!(h.state().is_home());
     assert_eq!(h.state().window_title(), "Game.com Studio");
     assert!(h.query_by_label("New game...").is_some() && h.query_by_label("Open...").is_some());
+    assert!(h.state().has_thumbnail(&place.game), "a picture of the game");
+    assert!(!h.state().has_thumbnail(&place.base.join("Lost")), "none of a lost one");
 
     // A folder that is gone can't be opened, only taken off the list (and the file says so).
     h.get_by_label("Remove Lost from the list").click();

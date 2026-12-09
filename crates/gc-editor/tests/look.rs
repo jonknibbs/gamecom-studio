@@ -415,6 +415,11 @@ fn more_views(choice: Choice, name: &str) {
         h.step();
         h.step();
         snapshot(&mut h, format!("play-{name}"));
+        h.get_by_label("Stop").click();
+        h.run();
+        h.get_by_label("New sprite").click();
+        h.run();
+        snapshot(&mut h, format!("new-sprite-{name}"));
     }
 }
 

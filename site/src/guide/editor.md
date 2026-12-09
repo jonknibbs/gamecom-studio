@@ -1,7 +1,7 @@
 # The editor
 
 When the editor starts, it shows the **start screen**: **New game...**, **Open...**, the
-games you opened lately (click one to open it; the **×** takes it off the list, and a game
+games you opened lately, each with a picture of where it starts (click one to open it; the **×** takes it off the list, and a game
 whose folder has gone says so), and links to this book. **File › Close game** (Ctrl+W) brings
 you back to it.
 

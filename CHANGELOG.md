@@ -26,6 +26,7 @@ The first version.
 - Dark and light themes, sizes from 80% to 150%, keyboard shortcuts for every command and
   Go to anything (Ctrl+K).
 - The window and its panels open as they were left.
+- The start screen shows a picture of each recent game.
 - Character and Door at the top of a scene's Add to the scene menu.
 - Duplicate a scene, script, tune, sound, sprite or background from the list on the left.
 - Messages about what just happened show in the status bar, out of the way.

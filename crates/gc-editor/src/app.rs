@@ -168,6 +168,8 @@ pub struct App {
     /// Whether the look is the person's own, loaded from and saved to the config (the
     /// gcstudio binary); tests have the dark theme at 100%, whatever the person chose.
     preferences: bool,
+    /// The start screen's pictures of recent games (their start scene), made once each.
+    thumbs: std::collections::HashMap<PathBuf, Option<egui::TextureHandle>>,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
     /// The project `build` was made from.
     built: Option<Project>,
@@ -278,6 +280,7 @@ impl App {
             look: (crate::theme::Choice::Dark, 1.0),
             restyle: true,
             preferences: false,
+            thumbs: Default::default(),
             build: None,
             built: None,
             usage: None,

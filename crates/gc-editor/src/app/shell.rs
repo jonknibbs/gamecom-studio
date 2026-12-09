@@ -389,19 +389,27 @@ impl App {
         let mut forget = None;
         for r in &self.config.recent {
             let there = r.dir.join("project.json").exists();
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 44.0), egui::Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 48.0), egui::Sense::click());
             let name = r.name();
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, there, &name));
             if resp.hovered() && there {
                 ui.painter().rect_filled(rect, theme::RADIUS, p.hover);
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let left = rect.min + egui::vec2(theme::space::S, 5.0);
+            // A picture of the game: its start scene's first screen, a quarter size.
+            let thumb = egui::Rect::from_min_size(rect.min + egui::vec2(theme::space::S, 4.0), egui::vec2(50.0, 40.0));
+            if there && let Some(t) = self.thumbs.entry(r.dir.clone()).or_insert_with(|| thumbnail(ui.ctx(), &r.dir)) {
+                ui.painter().image(t.id(), thumb, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+            } else {
+                ui.painter().rect_filled(thumb, 2.0, p.field);
+            }
+            ui.painter().rect_stroke(thumb, 2.0, egui::Stroke::new(1.0, p.border), egui::StrokeKind::Outside);
+            let left = rect.min + egui::vec2(theme::space::S + 58.0, 7.0);
             let semibold = egui::FontId::new(theme::size::BODY, egui::FontFamily::Name(theme::SEMIBOLD.into()));
             ui.painter().text(left, egui::Align2::LEFT_TOP, &name, semibold, if there { p.text } else { p.weak });
             let (line, colour) = if there { (r.dir.display().to_string(), p.weak) } else { (format!("Not found: {}", r.dir.display()), p.danger) };
             // Clear of the X, long paths lose their middle (the drive and the game's folder stay).
-            let line = fit_middle(ui, &line, theme::size::SMALL, width - theme::space::S - 44.0);
+            let line = fit_middle(ui, &line, theme::size::SMALL, width - theme::space::S - 44.0 - 58.0);
             ui.painter().text(left + egui::vec2(0.0, 19.0), egui::Align2::LEFT_TOP, line, egui::FontId::proportional(theme::size::SMALL), colour);
             if r.opened > 0 {
                 let ago = crate::recovery::ago(r.opened, now);
@@ -428,6 +436,41 @@ impl App {
             self.open_recent(&d);
         }
     }
+}
+
+impl App {
+    /// Whether the start screen has a picture of the game in `dir` (for tests).
+    pub fn has_thumbnail(&self, dir: &Path) -> bool {
+        self.thumbs.get(dir).is_some_and(Option::is_some)
+    }
+}
+
+/// A picture of the game in `dir`: its start scene's background, the first screen of it.
+fn thumbnail(ctx: &egui::Context, dir: &Path) -> Option<egui::TextureHandle> {
+    let p = crate::project::read_folder(dir).ok()?;
+    let start = model::project_json(&p)["start"]["scene"].as_str()?.to_owned();
+    let scene = model::scene_by_id(&p, &start)?.scene;
+    let bg = model::backgrounds(&p).into_iter().find(|b| b["id"] == scene["background"])?;
+    let pens = crate::images::convert_pens(&p, &bg).ok()?;
+    let img = crate::images::color_image(&pens, (0, 0, 200, 160), false, false);
+    // A quarter size, each pixel the average of 4x4, so thin walls still show.
+    let mut px = Vec::with_capacity(50 * 40);
+    for y in 0..40 {
+        for x in 0..50 {
+            let mut sum = [0u32; 3];
+            for dy in 0..4 {
+                for dx in 0..4 {
+                    let c = img.pixels[(y * 4 + dy) * 200 + x * 4 + dx];
+                    for (s, v) in sum.iter_mut().zip([c.r(), c.g(), c.b()]) {
+                        *s += v as u32;
+                    }
+                }
+            }
+            px.push(egui::Color32::from_rgb((sum[0] / 16) as u8, (sum[1] / 16) as u8, (sum[2] / 16) as u8));
+        }
+    }
+    let small = egui::ColorImage::new([50, 40], px);
+    Some(ctx.load_texture(format!("recent:{}", dir.display()), small, egui::TextureOptions::LINEAR))
 }
 
 /// `text` in `width` pixels at `size`: whole if it fits, otherwise with its middle as "…".

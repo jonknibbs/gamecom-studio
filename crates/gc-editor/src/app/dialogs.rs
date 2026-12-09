@@ -364,38 +364,58 @@ impl App {
                     }
                 }
                 Dialog::NewSprite(f) => {
+                    // Property rows, as in the inspectors: the labels in a column, the choices
+                    // after them, what a choice means under it.
+                    use crate::theme::{LABEL_WIDTH, row, segmented};
+                    ui.set_width(480.0);
                     ui.heading("New sprite");
-                    let l = ui.label("Its name:").id;
-                    let r = ui.text_edit_singleline(&mut f.name).labelled_by(l);
+                    ui.add_space(4.0);
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    let under = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+                        ui.horizontal(|ui| {
+                            ui.add_space(LABEL_WIDTH + ui.spacing().item_spacing.x);
+                            ui.vertical(|ui| add(ui));
+                        });
+                    };
+                    let r = row(ui, "Name", |ui| ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(240.0)));
                     crate::theme::first_focus(&r);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Size");
-                        for (k, (w, h)) in crate::sprites::SIZES.iter().enumerate() {
-                            if ui.selectable_label(f.size == Some(k), format!("{w}x{h}")).clicked() {
-                                f.size = Some(k);
-                                (f.w, f.h) = (*w, *h);
+                    let labels: Vec<String> = crate::sprites::SIZES.iter().map(|(w, h)| format!("{w}x{h}")).collect();
+                    let mut sizes: Vec<(Option<usize>, &str, &str)> = labels.iter().enumerate().map(|(k, l)| (Some(k), l.as_str(), "")).collect();
+                    sizes.push((None, "Other", "A size of your own, up to 64 each way"));
+                    row(ui, "Size", |ui| {
+                        let mut size = f.size;
+                        if segmented(ui, &mut size, &sizes) {
+                            f.size = size;
+                            if let Some(k) = size {
+                                (f.w, f.h) = crate::sprites::SIZES[k];
                             }
                         }
-                        if ui.selectable_label(f.size.is_none(), "Other").clicked() {
-                            f.size = None;
-                        }
+                        ui.label("") // (the row's response; segmented's buttons have their own names)
                     });
                     if f.size.is_none() {
-                        ui.horizontal(|ui| {
-                            let lw = ui.label("Width").id;
-                            ui.add(egui::DragValue::new(&mut f.w).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lw);
-                            let lh = ui.label("height").id;
-                            ui.add(egui::DragValue::new(&mut f.h).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lh);
+                        under(ui, &mut |ui| {
+                            ui.horizontal(|ui| {
+                                let lw = ui.label("Width").id;
+                                ui.add(egui::DragValue::new(&mut f.w).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lw);
+                                let lh = ui.label("height").id;
+                                ui.add(egui::DragValue::new(&mut f.h).range(1..=crate::sprites::MAX_SIZE)).labelled_by(lh);
+                            });
                         });
                     }
-                    ui.label("Kind");
-                    for (k, name, about) in crate::sprites::KINDS {
-                        ui.radio_value(&mut f.kind, k, name).on_hover_text(about);
-                    }
-                    ui.weak(crate::sprites::KINDS.iter().find(|k| k.0 == f.kind).map_or("", |k| k.2));
-                    if f.kind == crate::sprites::NewKind::Character {
-                        ui.checkbox(&mut f.template, "Start from a figure to draw over").on_hover_text("A plain figure in the light shade, walking, in each frame");
-                    }
+                    let kinds: Vec<(crate::sprites::NewKind, &str, &str)> = crate::sprites::KINDS.to_vec();
+                    row(ui, "Kind", |ui| {
+                        segmented(ui, &mut f.kind, &kinds);
+                        ui.label("")
+                    });
+                    let about = crate::sprites::KINDS.iter().find(|k| k.0 == f.kind).map_or("", |k| k.2);
+                    let character = f.kind == crate::sprites::NewKind::Character;
+                    under(ui, &mut |ui| {
+                        ui.set_max_width(480.0 - LABEL_WIDTH - 16.0);
+                        ui.add(egui::Label::new(RichText::new(format!("{}.", capitalise(about))).color(crate::theme::palette(ui).weak)).wrap());
+                        if character {
+                            ui.checkbox(&mut f.template, "Start from a figure to draw over").on_hover_text("A plain figure in the light shade, walking, in each frame");
+                        }
+                    });
                     let taken = names(assets::all(present, Kind::Sprite), |a| a.name());
                     let ready = crate::theme::check_name(&f.name, "sprite", taken.iter().map(String::as_str));
                     match crate::theme::dialog_buttons(ui, "Create", ready, &["Import a picture instead..."], Some("Cancel")) {
@@ -560,4 +580,10 @@ impl App {
 /// The names in use among `things`, for `theme::check_name`.
 fn names<T>(things: Vec<T>, name: impl Fn(&T) -> &str) -> Vec<String> {
     things.iter().map(|t| name(t).to_owned()).collect()
+}
+
+/// `s` with a capital first letter.
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }

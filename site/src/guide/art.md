@@ -35,7 +35,8 @@ picture...** opens it with a new picture. Pick a scene's background in its inspe
 ## Shades
 
 A picture with 4 colours or fewer maps each colour to a shade, and you can change which
-colour gets which in its view. A picture with more colours is turned into shades in the
+colour gets which in its view: under **Shades**, each colour of the file is shown beside
+the Game.com shade it becomes, lightest first. A picture with more colours is turned into shades in the
 import window, as above. Sprites have the same settings.
 
 In sprites, see-through pixels become the lightest shade, and the lightest shade isn't

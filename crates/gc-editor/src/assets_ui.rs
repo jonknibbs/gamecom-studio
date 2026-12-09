@@ -184,12 +184,23 @@ fn import_settings(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Image
             let i = orig.px.iter().position(|q| q[3] >= 128 && [q[0], q[1], q[2]] == c);
             i.and_then(|i| pens.map(|pp| pp.px[i])).unwrap_or(0)
         };
-        let now: Vec<([u8; 3], u8)> = colours.iter().map(|&c| (c, pen_of(c))).collect();
-        egui::Grid::new(("shades", &id)).num_columns(3).show(ui, |ui| {
+        // Lightest shade first; each row: the file's colour, an arrow, the console's shade.
+        let mut now: Vec<([u8; 3], u8)> = colours.iter().map(|&c| (c, pen_of(c))).collect();
+        now.sort_by_key(|&(_, pen)| pen);
+        let border = crate::theme::palette(ui).border;
+        let swatch = |ui: &mut Ui, colour: Color32, name: &str, tip: &str| {
+            let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+            ui.painter().rect_filled(r, 3.0, colour);
+            ui.painter().rect_stroke(r, 3.0, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name));
+            resp.on_hover_text(tip)
+        };
+        egui::Grid::new(("shades", &id)).num_columns(4).min_col_width(0.0).show(ui, |ui| {
             for (i, &(c, pen)) in now.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                ui.painter().rect_filled(r, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
-                let l = ui.label(assets::hex(c)).id;
+                let hex = assets::hex(c);
+                let l = swatch(ui, Color32::from_rgb(c[0], c[1], c[2]), &hex, &format!("{hex}: the colour in the picture's file")).id;
+                ui.label(egui::RichText::new("→").color(crate::theme::palette(ui).weak));
+                swatch(ui, crate::images::shade(pen), SHADES[pen as usize & 3], "The shade it is on the Game.com");
                 let _ = ComboBox::from_id_salt(("pen", &id, i))
                     .selected_text(SHADES[pen as usize & 3])
                     .show_ui(ui, |ui| {
