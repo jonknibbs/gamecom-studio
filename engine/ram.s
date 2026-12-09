@@ -22,8 +22,7 @@ A_ANIM = 14                     ; animation id (ANIM_*)
 A_DIR = 15                      ; facing (DIR_*)
 A_STEP = 16                     ; step within the animation
 A_TIMER = 17                    ; ticks left on this step
-A_FRAME = 18                    ; frame index (into `frames`) being shown
-A_MIRROR = 19                   ; 1: draw mirrored left-right
+A_FRAME = 18                    ; frame index (word, into `frames`) being shown
 A_SCRIPT = 20                   ; script run when the player talks to it (word, 0: none)
 A_TX = 22                       ; where a scripted move is going (low bytes; A_TXH, A_TYH)
 A_TY = 23
@@ -63,6 +62,7 @@ A_TXH = A_EXT + 27
 A_TYH = A_EXT + 28
 A_STOMP = A_EXT + 29            ; platformers: its stomped script (word, 0: it can't be
                                 ; stomped); the player landing on its top starts it, each time
+A_MIRROR = A_EXT + 31           ; 1: draw mirrored left-right
 
 MOVE_WANDER = 1                 ; random steps
 MOVE_FOLLOW = 2                 ; walks towards the player

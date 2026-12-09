@@ -397,9 +397,6 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
         }
         scene_actors.push(recs);
     }
-    if t.frames.len() > 256 {
-        r.error("", format!("{} distinct sprite frames; the engine has room for 256", t.frames.len()));
-    }
     if !r.errors.is_empty() {
         return None;
     }
@@ -929,7 +926,8 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
         }
     }
     for (i, (flags, then, steps)) in t.anims.iter().enumerate() {
-        let st: Vec<String> = steps.iter().map(|(f, d, _)| format!("{f}, {d}")).collect();
+        // Each step: its frame (a word, high byte first), then its ticks.
+        let st: Vec<String> = steps.iter().map(|(f, d, _)| format!("{}, {}, {d}", f >> 8, f & 255)).collect();
         line(&format!("g_anim_{i}: .db {flags}, {}, ${then:02X}, {}", steps.len(), st.join(", ")));
         if flags & AF_EVENTS != 0 {
             line(&format!("        .db {}", steps.iter().map(|s| s.2.to_string()).collect::<Vec<_>>().join(", ")));

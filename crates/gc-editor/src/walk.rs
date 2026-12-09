@@ -813,7 +813,7 @@ mod tests {
                     }
                     let e = ram(&c);
                     assert_eq!(w, e, "tick {now}, pad {held:04b}");
-                    assert_eq!(w.shown(&s).unwrap().mirror, c.sys.peek(A + 19) != 0, "tick {now}: mirroring");
+                    assert_eq!(w.shown(&s).unwrap().mirror, c.sys.peek(A + 0x800 + 31) != 0, "tick {now}: mirroring");
                 }
             }
         }

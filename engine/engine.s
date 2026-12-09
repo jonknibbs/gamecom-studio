@@ -1766,7 +1766,7 @@ trig_mask:
 ; stands with, always the first entry, and 1 the one it walks with; the compiler numbers
 ; the rest. An animation the sprite has no entry for plays the first. An animation is: flags
 ; (AF_*), step count, the animation a once animation goes on to ($FF: back to idle), then
-; frame index and duration in ticks for each step; with AF_EVENTS, then a byte per step: its
+; frame index (word) and duration in ticks for each step; with AF_EVENTS, then a byte per step: its
 ; frame events (0: none, n: frame_events entry n - 1).
 AF_MIRROR = 1                   ; drawn mirrored
 AF_ONCE = 2                     ; play once, then go on (a script's) or stay (idle/walk)
@@ -1885,13 +1885,18 @@ load_step_at:
         mov r4, @rr8
         and r4, #AF_MIRROR
         mov A_MIRROR(rr10), r4
-        mov r4, A_STEP(rr10)
-        sll r4
-        add r4, #3
+        mov r4, A_STEP(rr10)    ; 3 bytes a step, after the 3-byte head
         add r9, r4
         adc r8, #0
+        add r9, r4
+        adc r8, #0
+        add r9, r4
+        adc r8, #0
+        addw rr8, #3
         mov r4, (rr8)+
         mov A_FRAME(rr10), r4
+        mov r4, (rr8)+
+        mov A_FRAME+1(rr10), r4
         mov r4, @rr8
         mov A_TIMER(rr10), r4
         ret
@@ -1902,7 +1907,9 @@ load_step_at:
 step_events_at:
         mov r4, @rr8
         bbc r4, #3, .none       ; AF_EVENTS
-        mov r4, 1(rr8)          ; past the steps, to this step's byte
+        mov r4, 1(rr8)          ; past the steps (3 bytes each), to this step's byte
+        add r9, r4
+        adc r8, #0
         add r9, r4
         adc r8, #0
         add r9, r4
@@ -2531,11 +2538,13 @@ under_box:
 ; rr2 = the record of the frame the actor at rr10 shows: image bank, sheet x, sheet y,
 ; w, h, dx, dy (signed offsets from the hitbox to the frame's top-left), padding.
 frame_ptr:
-        clr r2
-        mov r3, A_FRAME(rr10)
+        movw rr2, A_FRAME(rr10)
         sll r3
+        rlc r2
         sll r3
+        rlc r2
         sll r3
+        rlc r2
         addw rr2, #frames
         ret
 

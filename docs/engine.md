@@ -135,8 +135,7 @@ Actor layout, offsets in `ram.s`:
 | 15 | 1 | facing: 0 down, 1 up, 2 right, 3 left |
 | 16 | 1 | animation step |
 | 17 | 1 | ticks left on the step |
-| 18 | 1 | frame being shown |
-| 19 | 1 | 1: drawn mirrored |
+| 18 | 2 | frame being shown (index into `frames`) |
 | 20 | 2 | talk script (0: none) |
 | 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`) |
 | 24 | 8 | 4 actor variables (words) |
@@ -168,6 +167,7 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 25, 26 | 1 each | the high bytes of its x and y (16-bit world pixels) |
 | 27, 28 | 1 each | the high bytes of a scripted walk's target |
 | 29 | 2 | platformers: its stomped script (0: it can't be stomped; phase 13) |
+| 31 | 1 | 1: drawn mirrored (`A_MIRROR`) |
 
 ## Data (ROM)
 
@@ -274,7 +274,7 @@ draws, talks or steps on triggers as the player. When the player's hitbox comes 
   using that offset. The demo's sprites have offset 0, 0.
 - **Animation:** flags (`AF_MIRROR` 1, `AF_ONCE` 2, `AF_HOLD` 4, `AF_EVENTS` 8), step count
   (at most 126), the animation a once animation goes on to (`$FF`: none), then frame index
-  and duration in ticks per step; with `AF_EVENTS`, a byte per step after the steps: its
+  (word, high byte first) and duration in ticks per step; with `AF_EVENTS`, a byte per step after the steps: its
   frame events (0: none, *n*: entry *n* - 1 of the game's `frame_events` word table). A
   left-facing animation is the right-facing one with the mirror flag, drawn with DMC bit 4
   (source lines read backwards).

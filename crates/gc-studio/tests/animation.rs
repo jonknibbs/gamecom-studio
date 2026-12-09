@@ -149,6 +149,11 @@ impl Run {
         self.sys.peek(ACTORS + 32 + field)
     }
 
+    /// A word field of the NPC (high byte first).
+    fn npc_word(&self, field: u16) -> u16 {
+        u16::from_be_bytes([self.npc(field), self.npc(field + 1)])
+    }
+
     /// The pen on screen at (x, y).
     fn pen(&self, x: usize, y: usize) -> u8 {
         let pal = gc_core::system::lcd_palette(self.sys.peek(gc_core::regs::LCDC));
@@ -317,14 +322,82 @@ fn an_animation_the_sprite_lacks_plays_its_standing_one() {
     let b = compiled(&project(r#"[{ "id": "m1", "type": "actor.move_by", "actor": "$self", "dx": 60, "dy": 0 }]"#));
     let a_frame = b.constant("A_FRAME").unwrap() as u16;
     let mut run = Run::start(&b);
-    let standing = run.npc(a_frame);
+    let standing = run.npc_word(a_frame);
     let mut walked = 0;
     for _ in 0..60 {
         run.sys.run_frame();
         if run.npc(A_ANIM) == 1 {
             walked += 1;
-            assert_eq!(run.npc(a_frame), standing, "walking shows the standing frame");
+            assert_eq!(run.npc_word(a_frame), standing, "walking shows the standing frame");
         }
     }
     assert!(walked > 10, "the NPC walked ({walked} frames)");
+}
+
+#[test]
+fn frames_past_256_are_shown_and_drawn() {
+    // The NPC's sprite has 378 distinct frames: three animations of 126 steps, each step a
+    // different size of frame D or a different origin. Its pose (hold) ends on the only one
+    // that is all of frame D with its origin at (3, 8), past frame 255: a byte would have
+    // taken it for another, a different size or place. (The hero's frames have origin (4, 8).)
+    let mut shapes = vec![];
+    for w in 1..=8 {
+        for h in 1..=8 {
+            for ox in 0..=w {
+                for oy in 0..=h {
+                    if w < 8 || h < 8 || oy < 8 || ox > 4 {
+                        shapes.push((w, h, ox, oy));
+                    }
+                }
+            }
+        }
+    }
+    let step = |(w, h, ox, oy): (i32, i32, i32, i32)| {
+        format!(r#"{{ "rect": {{ "x": 24, "y": 0, "w": {w}, "h": {h} }}, "origin": {{ "x": {ox}, "y": {oy} }}, "duration": 1 }}"#)
+    };
+    let steps = |r: std::ops::Range<usize>| r.map(|i| step(shapes[i])).collect::<Vec<_>>().join(", ");
+    // Its last step sends a signal: its frame events are past 3 + 3 x 126 bytes of the record.
+    let last = step((8, 8, 3, 8)).replace(r#""duration": 1"#, r#""duration": 1, "events": [{ "type": "signal", "name": "posed" }]"#);
+    let pose = format!("{}, {last}", steps(252..377));
+    let sprite = format!(
+        r#"{{ "format": "gcs-sprite", "version": 1, "id": "sp_far", "name": "Far", "source": "sprites/hero.png",
+  "hitbox": {{ "x": -4, "y": -4, "w": 8, "h": 4 }},
+  "animations": {{
+    "idle": {{ "facings": {{ "all": [{}] }} }},
+    "walk": {{ "facings": {{ "all": [{}] }} }},
+    "pose": {{ "loop": "hold", "facings": {{ "all": [{pose}] }} }}
+  }} }}"#,
+        steps(0..126),
+        steps(126..252),
+    );
+    let mut f = project(
+        r#"[ { "id": "p1", "type": "actor.set_animation", "actor": "$self", "animation": "pose" },
+  { "id": "p2", "type": "actor.wait_signal", "actor": "$self", "signal": "posed" },
+  { "id": "p3", "type": "var.set", "var": "v_done", "value": 1 } ]"#,
+    );
+    let scene = String::from_utf8(f.0["scenes/main.json"].clone()).unwrap().replacen(r#""sprite": "sp_hero""#, r#""sprite": "sp_far""#, 1);
+    f.0.insert("scenes/main.json".into(), scene.into_bytes());
+    f.0.insert("sprites/far.json".into(), sprite.into_bytes());
+    let b = compiled(&f);
+    assert!(b.summary.contains("sprite frames"), "{}", b.summary);
+    let a_frame = b.constant("A_FRAME").unwrap() as u16;
+    let mut run = Run::start(&b);
+    for _ in 0..300 {
+        if run.var("v_done") == 1 {
+            break;
+        }
+        run.sys.run_frame();
+    }
+    assert_eq!(run.var("v_done"), 1, "the pose played to its end and its last step sent its signal");
+    run.sys.run_frame();
+    run.sys.run_frame();
+    let shown = run.npc_word(a_frame);
+    assert!(shown > 255, "the held frame's index is past a byte ({shown})");
+    // Drawn as the whole of frame D: 8x8 in pen 1, its origin (3, 8) at (40, 40).
+    for (x, y) in [(37, 32), (44, 32), (37, 39), (44, 39), (40, 36)] {
+        assert_eq!(run.pen(x, y), 1, "({x}, {y}) is in the frame");
+    }
+    for (x, y) in [(36, 36), (45, 36), (40, 31), (40, 40)] {
+        assert_eq!(run.pen(x, y), 0, "({x}, {y}) is outside it");
+    }
 }

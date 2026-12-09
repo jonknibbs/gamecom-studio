@@ -157,7 +157,7 @@ fn a_new_character_is_drawn_and_walks_in_play() {
     for _ in 0..30 {
         h.step();
         assert_eq!((peek(&h, 0xE100 + 14), peek(&h, 0xE100 + 15)), (1, 2), "walking, facing right");
-        frames.insert(peek(&h, 0xE100 + 18));
+        frames.insert(u16::from_be_bytes([peek(&h, 0xE100 + 18), peek(&h, 0xE100 + 19)]));
     }
     shot(&mut h, "4-walking");
     key(&mut h, Key::ArrowRight, false);

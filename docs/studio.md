@@ -198,7 +198,7 @@ an error; so is `then` on an animation that isn't `once`.
 | touch regions per scene | 32 |
 | threads at a scene's start (init, actor init and update threads, scene update) | 8 |
 | stack per thread | 16 words |
-| distinct sprite frames | 256 |
+| distinct sprite frames | as many as fit in the engine's banks, 8 bytes each |
 | animations scripts play (by name, project-wide) | 30 |
 | steps in an animation (ping-pong unrolled) | 126 |
 | signals | 255 |

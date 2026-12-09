@@ -29,7 +29,7 @@ green until your game fills most of what's left.
 | Scripts running at once when a scene starts (at the start and every tick scripts) | 8 |
 | A script | 8 KiB |
 | A scene's data: its triggers, actors and touch regions, and 3 bytes a script | 1024 bytes |
-| Different sprite frames | 256 |
+| Different sprite frames | as many as fit in the code space above, 8 bytes each |
 | Animations that scripts play, by name, in the whole game | 30 |
 | Steps in one animation | 126 |
 | Signals | 255 |

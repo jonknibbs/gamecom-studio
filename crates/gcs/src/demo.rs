@@ -324,6 +324,16 @@ mod tests {
             self.sys.peek(ACTORS + i * ACTOR_SIZE + field)
         }
 
+        /// The frame actor `i` shows (A_FRAME, a word at 18).
+        fn frame(&self, i: u16) -> u16 {
+            u16::from_be_bytes([self.actor(i, 18), self.actor(i, 19)])
+        }
+
+        /// Whether actor `i` is drawn mirrored (A_MIRROR, in its other fields).
+        fn mirror(&self, i: u16) -> u8 {
+            self.actor(i, 0x800 + 31)
+        }
+
         /// Hitbox position of actor `i`.
         fn pos(&self, i: u16) -> (usize, usize) {
             (self.actor(i, 2) as usize, self.actor(i, 4) as usize)
@@ -365,8 +375,8 @@ mod tests {
                 if self.actor(i, 0) & 3 != 3 {
                     continue;
                 }
-                let f = &frames[self.actor(i, 18) as usize];
-                let mirror = self.actor(i, 19) != 0;
+                let f = &frames[self.frame(i) as usize];
+                let mirror = self.mirror(i) != 0;
                 let (x, y) = self.pos(i);
                 // Frames are cut at the screen's edges (the camera is at 0, 0 in one screen).
                 let (sx, sy) = (x as i32 + f.dx, y as i32 + f.dy);
@@ -415,20 +425,20 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for _ in 0..60 {
             run.frames(1, button::RIGHT);
-            seen.insert(run.actor(0, 18));
+            seen.insert(run.frame(0));
         }
         let (x, y) = run.pos(0);
         assert!((99..=102).contains(&x), "x = {x}");
         assert_eq!(y, 80);
         assert_eq!(seen, [7, 8].into(), "walk right uses both side frames");
-        assert_eq!(run.actor(0, 19), 0, "facing right is not mirrored");
+        assert_eq!(run.mirror(0), 0, "facing right is not mirrored");
         run.check_screen();
-        assert_eq!(run.actor(0, 18), 6, "standing still: idle side frame");
+        assert_eq!(run.frame(0), 6, "standing still: idle side frame");
         run.frames(20, button::LEFT);
-        assert_eq!(run.actor(0, 19), 1, "facing left is the side frame mirrored");
+        assert_eq!(run.mirror(0), 1, "facing left is the side frame mirrored");
         run.check_screen();
         run.frames(10, button::UP);
-        assert_eq!((run.actor(0, 15), run.actor(0, 19)), (1, 0), "faces up");
+        assert_eq!((run.actor(0, 15), run.mirror(0)), (1, 0), "faces up");
         run.check_screen();
     }
 

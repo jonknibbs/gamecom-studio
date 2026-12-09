@@ -19,17 +19,16 @@ spr_hero:
         .dw hero_idle_d, hero_idle_u, hero_idle_r, hero_idle_l
         .db ANIM_WALK
         .dw hero_walk_d, hero_walk_u, hero_walk_r, hero_walk_l
-; Animations: flags (AF_MIRROR), steps, the next animation ($FF: none), then frame and ticks
-; per step.
-hero_idle_d: .db 0, 1, $FF, F_HERO_D0, 255
-hero_idle_u: .db 0, 1, $FF, F_HERO_U0, 255
-hero_idle_r: .db 0, 1, $FF, F_HERO_R0, 255
-hero_idle_l: .db 1, 1, $FF, F_HERO_R0, 255
-hero_walk_d: .db 0, 2, $FF, F_HERO_D1, 8, F_HERO_D2, 8
-hero_walk_u: .db 0, 2, $FF, F_HERO_U1, 8, F_HERO_U2, 8
-hero_walk_r: .db 0, 2, $FF, F_HERO_R1, 8, F_HERO_R2, 8
-hero_walk_l: .db 1, 2, $FF, F_HERO_R1, 8, F_HERO_R2, 8
-
+; Animations: flags (AF_MIRROR), steps, the next animation ($FF: none), then frame (word,
+; high byte first) and ticks per step.
+hero_idle_d: .db 0, 1, $FF, 0, F_HERO_D0, 255
+hero_idle_u: .db 0, 1, $FF, 0, F_HERO_U0, 255
+hero_idle_r: .db 0, 1, $FF, 0, F_HERO_R0, 255
+hero_idle_l: .db 1, 1, $FF, 0, F_HERO_R0, 255
+hero_walk_d: .db 0, 2, $FF, 0, F_HERO_D1, 8, 0, F_HERO_D2, 8
+hero_walk_u: .db 0, 2, $FF, 0, F_HERO_U1, 8, 0, F_HERO_U2, 8
+hero_walk_r: .db 0, 2, $FF, 0, F_HERO_R1, 8, 0, F_HERO_R2, 8
+hero_walk_l: .db 1, 2, $FF, 0, F_HERO_R1, 8, 0, F_HERO_R2, 8
 ; The old man blinks when standing; he walks with his standing frame.
 spr_man:
         .db 12, 6, 0, 0, 2
@@ -37,8 +36,8 @@ spr_man:
         .dw man_idle, man_idle, man_idle, man_idle
         .db ANIM_WALK
         .dw man_walk, man_walk, man_walk, man_walk
-man_idle: .db 0, 2, $FF, F_MAN0, 110, F_MAN1, 10
-man_walk: .db 0, 1, $FF, F_MAN0, 255
+man_idle: .db 0, 2, $FF, 0, F_MAN0, 110, 0, F_MAN1, 10
+man_walk: .db 0, 1, $FF, 0, F_MAN0, 255
 frame_events:                   ; none
 
 ; Frames: image bank, sheet x, sheet y, w, h, dx, dy (hitbox to frame top-left), 0.

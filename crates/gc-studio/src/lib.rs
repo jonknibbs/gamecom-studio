@@ -206,7 +206,7 @@ pub const AF_MIRROR: u8 = 1;
 pub const AF_ONCE: u8 = 2;
 pub const AF_HOLD: u8 = 4;
 pub const AF_EVENTS: u8 = 8;
-/// Steps an animation record can hold (the engine reaches them with byte offsets).
+/// Steps an animation record can hold.
 const MAX_STEPS: usize = 126;
 /// Named animations scripts can play (the engine's sprite records hold 32 in all).
 const MAX_NAMED_ANIMS: usize = 30;

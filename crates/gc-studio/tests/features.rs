@@ -265,7 +265,7 @@ fn feature_project_runs() {
     let mut seen = vec![];
     for _ in 0..20 {
         run.frames(1, 0);
-        let f = run.actor(2, 18);
+        let f = run.actor(2, 19); // the low byte of the frame (a word at 18)
         if seen.last() != Some(&f) {
             seen.push(f);
         }
@@ -307,7 +307,7 @@ fn feature_project_runs() {
     // Facing left uses the sprite's own left frames (frame 1), not mirrored.
     run.frames(10, button::LEFT);
     run.frames(2, 0);
-    assert_eq!((run.actor(0, 19), run.actor(0, 18)), (0, 1));
+    assert_eq!((run.actor(0, 0x800 + 31), run.actor(0, 18), run.actor(0, 19)), (0, 0, 1), "not mirrored, frame 1 (a word)");
 }
 
 /// A sprite drawn in Aseprite compiles to the same cart as the same frames in a PNG sheet.
