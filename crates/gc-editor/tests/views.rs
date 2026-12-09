@@ -134,6 +134,19 @@ fn the_sidebar_menu_duplicates() {
     assert_eq!(h.state().view(), format!("sprite:{}", copy.id()));
 }
 
+/// A legend says what the colours over the scene mean, for the kinds of wall it has, and goes
+/// with the walls when they're hidden.
+#[test]
+fn the_walls_have_a_legend() {
+    let mut h = harness();
+    open_room(&mut h);
+    assert!(h.query_by_label("Wall cells").is_some(), "the room has walls");
+    assert!(h.query_by_label("Ladder cells").is_none(), "and no ladders");
+    h.get_by_label("Show walls").click();
+    h.run();
+    assert!(h.query_by_label("Wall cells").is_none());
+}
+
 /// With many things in the game, the filter box shows and keeps only the names that match.
 #[test]
 fn the_sidebar_filters_a_long_list() {
@@ -600,9 +613,14 @@ fn settings_and_variables_are_sections_of_rows() {
     }
     // The labels line up in a column.
     let x = h.get_by_label("Name on the cart").rect().left();
-    for label in ["Program id", "Start in", "Facing", "Player's sprite", "Player speed", "After the last level"] {
+    for label in ["0000: the game doesn't save", "Start in", "Facing", "Player's sprite", "Player speed", "After the last level"] {
         assert_eq!(h.get_by_label(label).rect().left(), x, "{label}");
     }
+    // The program id says what it means; Change makes it a field.
+    assert!(h.query_by_label("0000: the game doesn't save").is_some());
+    h.get_by_label("Change").click();
+    h.run();
+    assert!(h.query_by_label("0000: the game doesn't save").is_none(), "a field now");
     // A section folds.
     h.get_by_label("The cart").click();
     h.run();

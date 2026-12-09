@@ -63,13 +63,33 @@ fn settings(ui: &mut Ui, h: &mut History) {
         if !(1..=9).contains(&name.len()) || !name.bytes().all(|b| (32..127).contains(&b)) {
             problem(ui, "1 to 9 plain letters, digits or symbols");
         }
+        // The id is given when a variable is first ticked saved: shown as what it means, with
+        // Change for the rare game that needs a particular one (a sequel reading a save).
         let mut id = j["cart"]["programId"].as_str().unwrap_or("").to_owned();
-        let r = row(ui, "Program id", |ui| ui.add(TextEdit::singleline(&mut id).char_limit(4).desired_width(60.0)));
-        if r.on_hover_text("4 hex digits that tell this game's saves from other games'; 0000 means the game doesn't save").changed() {
+        let ok = id.len() == 4 && id.bytes().all(|b| b.is_ascii_hexdigit());
+        let editing_id = egui::Id::unique("settings-edit-program-id");
+        let editing = !ok || ui.data(|d| d.get_temp::<bool>(editing_id).unwrap_or(false));
+        let tip = "4 hex digits that tell this game's save from other games' on the console. 0000: the game doesn't save. Ticking saved on a variable gives the game one.";
+        let r = row(ui, "Program id", |ui| {
+            ui.horizontal(|ui| {
+                let r = if editing {
+                    ui.add(TextEdit::singleline(&mut id).char_limit(4).desired_width(60.0))
+                } else {
+                    let says = if id == "0000" { "0000: the game doesn't save".to_owned() } else { format!("{id}: its save on the console") };
+                    ui.label(says)
+                };
+                if !editing && ui.small_button("Change").on_hover_text("Only for a game that must read another's save, such as a sequel").clicked() {
+                    ui.data_mut(|d| d.insert_temp(editing_id, true));
+                }
+                r
+            })
+            .inner
+        });
+        if r.on_hover_text(tip).changed() {
             let v = id.to_uppercase();
             h.apply(update_project_json(&p, |j| j["cart"]["programId"] = v.into()), Some("settings:id"));
         }
-        if !(id.len() == 4 && id.bytes().all(|b| b.is_ascii_hexdigit())) {
+        if !ok {
             problem(ui, "4 hex digits, like 7A01");
         }
     });
@@ -275,7 +295,7 @@ fn levels(ui: &mut Ui, h: &mut History) {
     let list = model::levels(&p);
     let all = scenes(&p);
     let name = |id: &str| all.iter().find(|s| s.id() == id).map_or(format!("?{id}"), |s| s.name().to_owned());
-    ui.weak("Go to the next level and Go to a level go through these in order; engine.level is the level playing (1 for the first, 0 before any). Where the player arrives is marked on each level's scene: drag it there.");
+    ui.weak("Go to the next level and Go to a level go through these in order. Scripts can tell which level is playing from the engine value level (1 for the first, 0 before any). Where the player arrives is marked on each level's scene: drag it there.");
     let mut moved: Option<(usize, usize)> = None;
     for (i, l) in list.iter().enumerate() {
         let scene = l["scene"].as_str().unwrap_or("").to_owned();

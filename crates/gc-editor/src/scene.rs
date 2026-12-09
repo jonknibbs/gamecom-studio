@@ -323,6 +323,9 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         if let Some(m) = st.problem.clone() {
             crate::theme::message(ui, crate::theme::Tone::Error, m);
         }
+        if st.show_walls {
+            wall_legend(ui, &scene, st.tool == Tool::Walls);
+        }
         // Fit leaves a little room round the canvas.
         let room = ui.available_size() - vec2(16.0, 16.0);
         let (sw, sh) = model::scene_size(&p, &scene);
@@ -353,6 +356,59 @@ const BRUSHES: [(u8, &str, &str, &str); 3] = [
     (model::ONE_WAY, "One-way", "A platform the player jumps up through and stands on", crate::icons::ARROW_UP),
     (model::LADDER, "Ladder", "Climbed with Up and Down; the player can stand on its top", crate::icons::LADDER),
 ];
+
+/// The walls' colours on the canvas.
+const WALL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(220, 40, 40, 90);
+const ONE_WAY_EDGE: Color32 = Color32::from_rgb(240, 160, 30);
+const ONE_WAY_FILL: Color32 = Color32::from_rgba_unmultiplied_const(240, 160, 30, 40);
+const LADDER_LINE: Color32 = Color32::from_rgb(60, 200, 90);
+
+/// The kinds of wall cell the scene has (or, painting walls, can have): `BRUSHES`' order.
+fn wall_kinds(scene: &Value, painting: bool) -> Vec<u8> {
+    let platformer = scene["type"] == "platformer";
+    let rows: String = scene["collision"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    BRUSHES
+        .iter()
+        .map(|b| b.0)
+        .filter(|&b| (painting && (platformer || b == model::WALL)) || rows.as_bytes().contains(&b))
+        .collect()
+}
+
+/// What the colours over the scene mean: a swatch and a word for each kind of wall it has.
+fn wall_legend(ui: &mut Ui, scene: &Value, painting: bool) {
+    let kinds = wall_kinds(scene, painting);
+    if kinds.is_empty() {
+        return;
+    }
+    let weak = crate::theme::palette(ui).weak;
+    ui.horizontal(|ui| {
+        for b in kinds {
+            let (_, name, tip, _) = BRUSHES.iter().find(|x| x.0 == b).unwrap();
+            let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+            let p = ui.painter();
+            match b {
+                model::WALL => {
+                    p.rect_filled(rect, 0.0, WALL_FILL);
+                }
+                model::ONE_WAY => {
+                    p.rect_filled(rect, 0.0, ONE_WAY_FILL);
+                    p.rect_filled(egui::Rect::from_min_size(rect.min, vec2(12.0, 3.0)), 0.0, ONE_WAY_EDGE);
+                }
+                _ => {
+                    let s = Stroke::new(1.5, LADDER_LINE);
+                    for x in [rect.left() + 2.0, rect.right() - 2.0] {
+                        p.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], s);
+                    }
+                    for y in [rect.top() + 3.0, rect.bottom() - 3.0] {
+                        p.line_segment([egui::pos2(rect.left() + 2.0, y), egui::pos2(rect.right() - 2.0, y)], s);
+                    }
+                }
+            }
+            ui.label(egui::RichText::new(format!("{name} cells")).size(crate::theme::size::SMALL).color(weak)).on_hover_text(*tip);
+            ui.add_space(8.0);
+        }
+    });
+}
 
 /// Movement types (scene.schema.json, actor movement), as the inspector names them.
 const MOVES: [(&str, &str); 7] = [
@@ -486,18 +542,17 @@ fn canvas(
         }
     }
     if st.show_walls {
-        let platform = Color32::from_rgb(240, 160, 30);
-        let ladder = Stroke::new(z.max(1.0), Color32::from_rgb(60, 200, 90));
+        let ladder = Stroke::new(z.max(1.0), LADDER_LINE);
         for cy in 0..rows {
             for cx in 0..cols {
                 let (x, y) = (cx as i64 * 8, cy as i64 * 8);
                 match model::cell(scene, cx, cy) {
                     model::WALL => {
-                        painter.rect_filled(rect((x, y, 8, 8)), 0.0, Color32::from_rgba_unmultiplied(220, 40, 40, 90));
+                        painter.rect_filled(rect((x, y, 8, 8)), 0.0, WALL_FILL);
                     }
                     model::ONE_WAY => {
-                        painter.rect_filled(rect((x, y, 8, 2)), 0.0, platform);
-                        painter.rect_filled(rect((x, y, 8, 8)), 0.0, Color32::from_rgba_unmultiplied(240, 160, 30, 40));
+                        painter.rect_filled(rect((x, y, 8, 2)), 0.0, ONE_WAY_EDGE);
+                        painter.rect_filled(rect((x, y, 8, 8)), 0.0, ONE_WAY_FILL);
                     }
                     model::LADDER => {
                         for rx in [x + 1, x + 6] {

@@ -39,9 +39,10 @@ is. Click that to go straight to the event. Hover over something to see what it 
 middle of the status bar. On the right, small meters show how full the cartridge is, with
 the percentage beside each when the window is wide enough (see [Limits](limits.md)).
 
-Messages about what just happened (saved, exported, reloaded) appear at the bottom right and
-go by themselves after a few seconds, or with your next change. Messages about something
-that went wrong stay until you close them. After **Export**, the message says where the
+Messages about what just happened (saved, exported, reloaded) appear in the status bar, so
+they never cover anything, and go by themselves after a few seconds, or with your next
+change. Messages about something that went wrong appear at the bottom right and stay until
+you close them. After **Export**, the message says where the
 cartridge went, with **Show in folder**.
 
 In a dialog, **Enter** presses its main button and **Escape** cancels. If a name is missing or
@@ -79,8 +80,8 @@ behind. If the editor or the computer stops before you save, the next time you o
 the editor offers them back: **Restore** puts them back (Undo takes them off again),
 **Discard** throws them away.
 
-Deleting a scene, sprite, background, tune, sound or script says so at the bottom right,
-with **Undo** to bring it back.
+Deleting a scene, sprite, background, tune, sound or script says so in the status bar, with
+**Undo** to bring it back.
 
 ## Keys
 
@@ -177,7 +178,7 @@ starts your game from the console's own menu. See [Getting started](../getting-s
 | Setting | What |
 |---|---|
 | Name on the cart | The name in the cartridge, 1 to 9 letters, digits or symbols (made capitals) |
-| Program id | Four hex digits that tell your game's saves apart from other games'. 0000 means the game doesn't save |
+| Program id | Four hex digits that tell your game's save apart from other games'. 0000 means the game doesn't save; ticking **saved** on a variable gives the game one. **Change** edits it, for a game that must read another's save |
 | Start in, Starting point, Facing | Where the game begins, and which way the player faces |
 | Player's sprite | The sprite the player is drawn with |
 | Player speed | How fast the player walks, in pixels a tick |

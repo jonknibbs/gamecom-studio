@@ -1,5 +1,5 @@
-//! Feedback (phase 14, milestone 4): notices at the bottom right
-//! in place of the one-line note, the status bar (what is going on, the hint for what is
+//! Feedback (phase 14, milestone 4): notices in place of the one-line note (passing ones in
+//! the status bar, so they never cover a button; warnings and errors at the bottom right), the status bar (what is going on, the hint for what is
 //! under the pointer, the budget meters), the problems panel, and building off the UI thread.
 
 use super::*;
@@ -22,7 +22,7 @@ pub(super) enum Act {
     ChooseBios,
 }
 
-/// A message at the bottom right. Information and done notices pass (after a few seconds, or
+/// A message. Information and done notices pass (after a few seconds, or
 /// with the next change to the game); warnings and errors stay until they are closed.
 pub(super) struct Notice {
     text: String,
@@ -107,10 +107,12 @@ impl App {
         let mut act = None;
         let mut held = vec![];
         let above = if self.home { theme::space::L } else { 26.0 + theme::space::L };
+        // Out of the start screen, passing notices are in the status bar (`status_notice`).
+        let floats = |n: &Notice| self.home || matches!(n.tone, Tone::Warning | Tone::Error);
         // Each in an area of its own, fitting its text, stacked up from the bottom right.
         let p = theme::palette(ui);
         let mut up = above;
-        for (k, n) in self.notices.iter().enumerate().rev() {
+        for (k, n) in self.notices.iter().enumerate().rev().filter(|(_, n)| floats(n)) {
             let (glyph, colour) = match n.tone {
                 Tone::Info => (icons::INFO, p.weak),
                 Tone::Done => (icons::DONE, p.success),
@@ -154,19 +156,7 @@ impl App {
             self.notices[k].at = self.now;
         }
         if let Some(k) = act {
-            let n = self.notices.remove(k);
-            match n.act {
-                Some(Act::Undo(_)) => self.step(ui, false),
-                Some(Act::ShowInFolder(file)) => {
-                    if let Some(dir) = file.parent()
-                        && let Err(e) = (self.launcher)(&crate::outside::Launch { program: None, file: dir.to_owned() })
-                    {
-                        self.say_error(format!("Couldn't open the folder: {e}"));
-                    }
-                }
-                Some(Act::ChooseBios) => self.choose_bios(),
-                None => {}
-            }
+            self.act_on(ui, k);
         } else if let Some(k) = close {
             self.notices.remove(k);
         }
@@ -180,6 +170,69 @@ impl App {
         if left.is_finite() {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.05)));
         }
+    }
+
+    /// A notice's button: take it away and do what it says.
+    fn act_on(&mut self, ui: &mut Ui, k: usize) {
+        {
+            let n = self.notices.remove(k);
+            match n.act {
+                Some(Act::Undo(_)) => self.step(ui, false),
+                Some(Act::ShowInFolder(file)) => {
+                    if let Some(dir) = file.parent()
+                        && let Err(e) = (self.launcher)(&crate::outside::Launch { program: None, file: dir.to_owned() })
+                    {
+                        self.say_error(format!("Couldn't open the folder: {e}"));
+                    }
+                }
+                Some(Act::ChooseBios) => self.choose_bios(),
+                None => {}
+            }
+        }
+    }
+
+    /// The newest passing notice, in the status bar where the hint goes: its icon, its text,
+    /// its button and a close button. Held while the pointer is on it. Whether one showed.
+    fn status_notice(&mut self, ui: &mut Ui) -> bool {
+        let Some(k) = self.notices.iter().rposition(|n| matches!(n.tone, Tone::Info | Tone::Done)) else { return false };
+        let p = theme::palette(ui);
+        let present = self.project().clone();
+        let n = &self.notices[k];
+        let (glyph, colour) = if n.tone == Tone::Done { (icons::DONE, p.success) } else { (icons::INFO, p.weak) };
+        let button = match &n.act {
+            Some(Act::Undo(u)) if u.same(&present) => Some("Undo"),
+            Some(Act::ShowInFolder(_)) => Some("Show in folder"),
+            Some(Act::ChooseBios) => Some("BIOS..."),
+            _ => None,
+        };
+        let text = n.text.clone();
+        let (mut act, mut close) = (false, false);
+        // Left to right in the room left: the text (cut to leave room), its button, close.
+        let r = ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.label(theme::icon(glyph).color(colour));
+            let room = (ui.available_width() - 130.0).max(40.0);
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                ui.add(egui::Label::new(RichText::new(&text).size(theme::size::SMALL)).truncate()).on_hover_text(&text);
+            });
+            if let Some(b) = button
+                && ui.small_button(b).clicked()
+            {
+                act = true;
+            }
+            if theme::icon_button(ui, icons::CLOSE, "Close the message").clicked() {
+                close = true;
+            }
+        });
+        if r.response.contains_pointer() {
+            self.notices[k].at = self.now;
+        }
+        if act {
+            self.act_on(ui, k);
+        } else if close {
+            self.notices.remove(k);
+        }
+        true
     }
 
     // -----------------------------------------------------------------------------------
@@ -302,6 +355,10 @@ impl App {
                     // Their percentages too when there's room, so the hint isn't squeezed out.
                     let numbers = ui.available_width() >= 900.0;
                     meters(ui, u, matches!(self.build, Some(Err(_))), numbers);
+                }
+                // A passing notice, or else the hint.
+                if self.status_notice(ui) {
+                    return;
                 }
                 // Painted, not a label: it repeats a name the thing under the pointer has
                 // already (its tooltip, its accessible name).

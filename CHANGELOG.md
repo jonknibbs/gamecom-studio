@@ -28,6 +28,7 @@ The first version.
 - The window and its panels open as they were left.
 - Character and Door at the top of a scene's Add to the scene menu.
 - Duplicate a scene, script, tune, sound, sprite or background from the list on the left.
+- Messages about what just happened show in the status bar, out of the way.
 - Recovery of unsaved work after a crash.
 - Drop a project, a picture or a MIDI file on the window to open or import it. Opening a
   project that's already open in another window brings that window forward.
