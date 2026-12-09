@@ -53,6 +53,9 @@ when they aren't present.
 ## Pull requests
 
 - **One change per pull request**, with a short description of what it does and why.
+- **CI runs on every pull request**: clippy with warnings as errors, then every test, on
+  Linux under the open BIOS. Run `cargo clippy --workspace --all-targets -- -D warnings` before
+  you push to catch the first part.
 - **Tests come with the change.** A new feature gets tests; engine and compiler changes get a
   test that builds a cart and runs it in the emulator, as the existing tests in
   `crates/gc-studio/tests` do.
@@ -60,7 +63,8 @@ when they aren't present.
   change. Match the style of the file you're editing.
 - **Screenshots in the tests.** The editor's look tests compare against the images in
   `crates/gc-editor/tests/snapshots`. If your change is meant to alter the look, run the tests
-  with `UPDATE_SNAPSHOTS=1`, check the new images and commit them. The book's tutorial
+  with `UPDATE_SNAPSHOTS=1`, check the new images and commit them. The images are compared on Windows,
+  where they were taken; CI on Linux draws the views but doesn't compare their pixels. The book's tutorial
   pictures are retaken as described in [`site/README.md`](site/README.md).
 - **User-facing changes** go in [`CHANGELOG.md`](CHANGELOG.md), under the unreleased version.
   The editor shows that section in Help, What's new.
