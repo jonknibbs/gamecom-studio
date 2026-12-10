@@ -28,6 +28,7 @@ The first version.
 - The window and its panels open as they were left.
 - The start screen shows a picture of each recent game.
 - Character and Door at the top of a scene's Add to the scene menu.
+- Game settings sets the cartridge icon from any picture, and a new game starts with one.
 - Duplicate a scene, script, tune, sound, sprite or background from the list on the left.
 - Messages about what just happened show in the status bar, out of the way.
 - Recovery of unsaved work after a crash.

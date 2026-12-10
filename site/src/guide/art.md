@@ -224,5 +224,10 @@ keeps the console busier, so slow flickers and small areas are best.
 
 ## The cartridge icon
 
-The `icon.png` in your game's folder, 64 by 64 pixels, is the cartridge's icon. The console
-shows it when two cartridges are in.
+The console shows a game's icon, a 64 by 64 picture, when two cartridges are in. A new game
+starts with its hero as the icon. To change it, open **Game settings**: the **Icon** row in
+**The cart** shows it in the console's shades. **Choose picture...** takes a PNG or JPEG.
+Pixel art of 64 by 64 is used as it is. Any other picture is cropped to a square from its
+middle and shrunk to 64 by 64. **Remove** leaves the game without an icon.
+
+The picture is kept in your game's folder as `icon.png` (or `icon.jpg`).

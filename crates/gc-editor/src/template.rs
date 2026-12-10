@@ -1,6 +1,6 @@
 //! New projects: one walled room with a doorway and the player in it, the smallest project
 //! that builds and plays. The sprites are the example's hero (the player) and old man, so a
-//! new actor doesn't look like the player. And new scenes made as cards: a title card, an
+//! new actor doesn't look like the player; the cartridge icon is the hero, big. And new scenes made as cards: a title card, an
 //! intermission card and a menu screen, no-player scenes with their script ready to edit.
 
 use gc_studio::image::{Pens, encode_png};
@@ -13,6 +13,8 @@ const HERO_PNG: &[u8] = include_bytes!("../../../examples/demo/sprites/hero.png"
 const HERO_JSON: &[u8] = include_bytes!("../../../examples/demo/sprites/hero.json");
 const OLD_MAN_PNG: &[u8] = include_bytes!("../../../examples/demo/sprites/old_man.png");
 const OLD_MAN_JSON: &[u8] = include_bytes!("../../../examples/demo/sprites/old_man.json");
+/// The cartridge icon a new game starts with: the hero, big (Game settings changes it).
+const ICON_PNG: &[u8] = include_bytes!("../../../examples/demo/icon.png");
 
 /// A cart name from a game's name: up to 9 plain characters, upper case, whole words if it can.
 pub fn cart_name_for(name: &str) -> String {
@@ -50,7 +52,7 @@ pub fn blank_project(name: &str) -> Project {
             &json!({
                 "format": "gcs-project",
                 "version": 1,
-                "cart": { "name": cart_name_for(name), "programId": "0000" },
+                "cart": { "name": cart_name_for(name), "programId": "0000", "icon": { "source": "icon.png" } },
                 // The player's hitbox (6 high, above the feet) in line with the doorway's
                 // rows (y 72-87), so walking right goes into the gap.
                 "start": { "scene": "sc_start", "x": 100, "y": 86, "direction": "down" },
@@ -58,6 +60,7 @@ pub fn blank_project(name: &str) -> Project {
                 "variables": {},
             }),
         )
+        .with_file("icon.png", Some(ICON_PNG.to_vec()))
         .with_file("backgrounds/room.png", Some(encode_png(&room_pens(), false)))
         .with_json(
             "backgrounds/room.json",

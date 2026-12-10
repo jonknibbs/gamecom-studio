@@ -621,6 +621,14 @@ fn settings_and_variables_are_sections_of_rows() {
     h.get_by_label("Change").click();
     h.run();
     assert!(h.query_by_label("0000: the game doesn't save").is_none(), "a field now");
+    // The cartridge icon shows as the console will; Remove takes it away.
+    assert!(h.query_by_label("The cartridge icon").is_some());
+    assert!(h.query_by_label("Choose picture...").is_some());
+    h.get_by_label("Remove").click();
+    h.run();
+    assert!(h.query_by_label("The cartridge icon").is_none());
+    assert!(h.query_by_label("None: the console shows no picture for this game.").is_some());
+    assert!(gc_editor::cart_icon::icon(h.state().project()).is_none());
     // A section folds.
     h.get_by_label("The cart").click();
     h.run();

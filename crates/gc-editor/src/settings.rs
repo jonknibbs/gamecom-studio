@@ -1,17 +1,18 @@
-//! Game settings (project.json): the cart's name and id, where the game starts, the player's
+//! Game settings (project.json): the cart's name, id and icon, where the game starts, the player's
 //! speed, how a platformer's player jumps and falls, a shmup's shot, and the level list.
 
 use egui::{ComboBox, DragValue, TextEdit, Ui};
 
 use crate::history::History;
+use crate::images::Images;
 use crate::model::{self, DIRS, WAYS, project_json, scenes, sprites, update_project_json};
 
 const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
 
-pub fn show(ui: &mut Ui, h: &mut History) {
+pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.set_max_width(640.0);
-        settings(ui, h);
+        settings(ui, h, images);
         section(ui, "Levels", |ui| levels(ui, h));
     });
 }
@@ -43,7 +44,7 @@ fn problem(ui: &mut Ui, text: &str) {
     });
 }
 
-fn settings(ui: &mut Ui, h: &mut History) {
+fn settings(ui: &mut Ui, h: &mut History, images: &mut Images) {
     use crate::theme::row;
     let p = h.present.clone();
     let j = project_json(&p);
@@ -92,6 +93,7 @@ fn settings(ui: &mut Ui, h: &mut History) {
         if !ok {
             problem(ui, "4 hex digits, like 7A01");
         }
+        icon(ui, h, images);
     });
 
     section(ui, "Where it starts", |ui| {
@@ -169,6 +171,75 @@ fn settings(ui: &mut Ui, h: &mut History) {
     if scenes(&p).iter().any(|s| s.scene["type"] == "shmup") {
         section(ui, "The player's shot", |ui| shot(ui, h, &p, &j));
     }
+}
+
+/// The cartridge icon: the picture as the console will show it, Choose picture... and Remove.
+fn icon(ui: &mut Ui, h: &mut History, images: &mut Images) {
+    let p = h.present.clone();
+    let icon = crate::cart_icon::icon(&p);
+    // A failed Choose picture... stays said until the next choice; a problem with the
+    // picture itself is read again each frame.
+    let picked_id = egui::Id::unique("settings-icon-picked");
+    let mut picked: Option<String> = ui.data(|d| d.get_temp(picked_id));
+    let mut trouble: Option<String> = None;
+    let tip = "The picture the console shows for this game when two cartridges are in: 64 by 64 pixels in the four shades. A picture of another size is cropped square and shrunk to fit.";
+    crate::theme::row(ui, "Icon", |ui| {
+        ui.horizontal(|ui| {
+            match &icon {
+                Some(i) => {
+                    let src = i["source"].as_str().unwrap_or("").to_owned();
+                    match images.picture(&p, &src, i).as_ref() {
+                        Ok(pic) => {
+                            let version = p.files.get(&src).map_or(0, |d| std::sync::Arc::as_ptr(d) as usize);
+                            let key = format!("cart-icon:{src}:{}", i["import"]);
+                            let pens = &pic.pens;
+                            let tex = images.texture(ui.ctx(), &key, version, || crate::images::color_image(pens, (0, 0, pens.w, pens.h), false, false));
+                            let size = egui::vec2(pens.w as f32, pens.h as f32) * 2.0;
+                            let r = ui.add(egui::Image::new((tex.id(), size)));
+                            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The cartridge icon"));
+                            if (pens.w, pens.h) != (crate::cart_icon::SIZE, crate::cart_icon::SIZE) {
+                                trouble = Some(format!("{src} is {}x{}; an icon is 64x64", pens.w, pens.h));
+                            }
+                        }
+                        Err(e) => trouble = Some(format!("{src}: {e}")),
+                    }
+                }
+                None => {
+                    ui.weak("None: the console shows no picture for this game.");
+                }
+            }
+            ui.vertical(|ui| {
+                if ui.button("Choose picture...").on_hover_text("A PNG or JPEG: pixel art of 64 by 64 is used as it is").clicked() {
+                    match crate::assets_ui::pick_file("The cartridge icon (64 by 64)", &["png", "jpg", "jpeg"]) {
+                        Some(Ok((name, data))) => match crate::cart_icon::set(&p, &name, &data) {
+                            Ok(q) => {
+                                h.apply(q, None);
+                                picked = None;
+                            }
+                            Err(e) => picked = Some(e),
+                        },
+                        Some(Err(e)) => picked = Some(e),
+                        None => {}
+                    }
+                }
+                if icon.is_some() && ui.button("Remove").on_hover_text("No icon for this game").clicked() {
+                    h.apply(crate::cart_icon::remove(&p), None);
+                    picked = None;
+                }
+            });
+        })
+        .response
+    })
+    .on_hover_text(tip);
+    for t in picked.iter().chain(&trouble) {
+        problem(ui, t);
+    }
+    ui.data_mut(|d| match picked {
+        Some(t) => {
+            d.insert_temp(picked_id, t);
+        }
+        None => d.remove::<String>(picked_id),
+    });
 }
 
 /// A platformer's jump and fall, and running.

@@ -1333,7 +1333,7 @@ impl eframe::App for App {
                 self.midi.take(); // keys played away from the piano are dropped
             }
             match self.view.clone() {
-                View::Settings => settings::show(ui, &mut self.history),
+                View::Settings => settings::show(ui, &mut self.history, &mut self.images),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
