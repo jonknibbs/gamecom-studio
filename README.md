@@ -60,7 +60,7 @@ The zip holds the editor, `gcs`, the book, the examples and the licences; it nee
 for the book. [`docs/release.md`](docs/release.md) says how a release is made.
 
 The emulator crates, `gc-core` and `gc-host`, come from
-[COMplete](https://github.com/jonknibbs/COMplete), pinned to its `v0.1.0` tag; Cargo downloads
+[COMplete](https://github.com/jonknibbs/COMplete), pinned to its `v0.2.0` tag; Cargo downloads
 them on the first build. Tests that need commercial cartridge images or BIOS dumps skip when
 they aren't present. None are included here, and none will be.
 

@@ -1543,8 +1543,8 @@ dependencies = [
 
 [[package]]
 name = "gc-core"
-version = "0.1.0"
-source = "git+https://github.com/jonknibbs/COMplete?tag=v0.1.0#b0603facf0f13ba1b1eb934fbc11a51177bcc8b0"
+version = "0.2.0"
+source = "git+https://github.com/jonknibbs/COMplete?tag=v0.2.0#1c1f30c01d6c47385aef50ec694d15e7275f4cc0"
 
 [[package]]
 name = "gc-editor"
@@ -1566,12 +1566,18 @@ dependencies = [
 
 [[package]]
 name = "gc-host"
-version = "0.1.0"
-source = "git+https://github.com/jonknibbs/COMplete?tag=v0.1.0#b0603facf0f13ba1b1eb934fbc11a51177bcc8b0"
+version = "0.2.0"
+source = "git+https://github.com/jonknibbs/COMplete?tag=v0.2.0#1c1f30c01d6c47385aef50ec694d15e7275f4cc0"
 dependencies = [
  "gc-core",
+ "gc-link",
  "toml_edit",
 ]
+
+[[package]]
+name = "gc-link"
+version = "0.2.0"
+source = "git+https://github.com/jonknibbs/COMplete?tag=v0.2.0#1c1f30c01d6c47385aef50ec694d15e7275f4cc0"
 
 [[package]]
 name = "gc-pack"
