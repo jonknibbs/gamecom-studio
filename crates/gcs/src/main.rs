@@ -10,6 +10,12 @@ const USAGE: &str = "usage:
                             assemble SRC into a cart (default: out/<name>.tgc), plus a
                             .sym file of labels beside it; --tiger reads Tiger's ASM8521
                             dialect, whose source writes its own header
+  gcs img [-o OUT] [--png] PICTURE...
+                            pack pictures (PNG, JPEG, Aseprite) into one image bank for an
+                            assembly game: OUT (default out/img.bin, 16 KiB, to .incbin)
+                            and OUT.s, constants for where each went; --png also writes
+                            OUT.png to look at. PICTURE is FILE, FILE@WxH (a sheet cut into
+                            frames) or NAME=FILE[@WxH]
   gcs hello [OUT]           write the phase 0 hello ROM (default: out/hello.tgc)
   gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)
   gcs demo [OUT]            write the engine demo (default: out/demo.tgc)
@@ -29,6 +35,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("cartinfo") => cartinfo(&args[1..]),
         Some("asm") => asm(&args[1..]),
+        Some("img") => img(&args[1..]),
         Some("hello") => rom(args.get(1).map_or("out/hello.tgc", String::as_str), gcs::hello::rom),
         Some("demo") => rom(args.get(1).map_or("out/demo.tgc", String::as_str), gcs::demo::rom),
         Some("studio") if args.get(1).map(String::as_str) == Some("build") => studio_build(&args[2..]),
@@ -112,6 +119,51 @@ fn studio_build(args: &[String]) -> ExitCode {
             println!("{}", b.summary);
             ExitCode::SUCCESS
         }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn img(args: &[String]) -> ExitCode {
+    let (mut out, mut png, mut specs) = (PathBuf::from("out/img.bin"), false, vec![]);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" => match it.next() {
+                Some(o) => out = PathBuf::from(o),
+                None => specs.clear(),
+            },
+            "--png" => png = true,
+            _ => specs.push(a),
+        }
+    }
+    if specs.is_empty() {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    let pictures: Result<Vec<_>, String> = specs
+        .iter()
+        .map(|s| {
+            let spec = gcs::img::Spec::parse(s)?;
+            let data = std::fs::read(&spec.path).map_err(|e| format!("{}: {e}", spec.path))?;
+            gcs::img::load(&spec, &data)
+        })
+        .collect();
+    let result = pictures.and_then(|p| gcs::img::pack(&p)).and_then(|bank| {
+        for w in &bank.warnings {
+            eprintln!("warning: {w}");
+        }
+        write(&out, &bank.bin)?;
+        write(&out.with_extension("s"), bank.constants.as_bytes())?;
+        if png {
+            write(&out.with_extension("png"), &gc_studio::image::encode_png(&bank.preview, false))?;
+        }
+        Ok(())
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE

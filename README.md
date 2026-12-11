@@ -29,6 +29,7 @@ What's here:
 ```
 gcs cartinfo [ROM...]     header fields and both security checks
 gcs asm SRC [-o OUT]      assemble SRC into a cart image, plus a .sym file of labels
+gcs img PICTURE...        pack pictures into an image bank, for assembly games
 gcs hello [OUT]           write a small test ROM
 gcs bios [DIR]            write the open BIOS, for emulators to load in place of dumps
 gcs studio build DIR      compile a studio project, such as examples/demo

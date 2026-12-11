@@ -43,6 +43,16 @@ cartridge, with a `.sym` file beside it. The studio's repository has a guide to 
 Game.com game this way, `docs/assembly.md`, which works through a small complete game,
 `examples/asm/starfall`.
 
+```text
+gcs img -o out/sprites.bin art/marble.png ant=art/ant-walk.png@6x6 art/hero.aseprite
+```
+
+packs pictures (PNG, JPEG or Aseprite) into one image bank for such a game, converted to the
+four shades as the editor converts sprites. It writes the bank (`sprites.bin`, to `.incbin`)
+and `sprites.s`, constants for where each picture went, such as `MARBLE_X` and `MARBLE_W`.
+`@WxH` cuts a sheet into frames, and an Aseprite file's frames and tags come with it; a
+picture's frames stay together in rows. `--png` also writes the packed sheet as a picture.
+
 ## Other commands
 
 | Command | What |

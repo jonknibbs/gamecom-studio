@@ -477,10 +477,30 @@ STAR_0 = %0000110000001100      ; pens 0 0 3 0 0 0 3 0, top to bottom
         .align 64, 0            ; the next line
 ```
 
-For real art, convert images with a tool and `.incbin` the result. There is no command for
-this yet, but the studio's library does the conversion: `to_pens` and `ImageBank::to_bank` in
-`crates/gc-studio/src/image.rs` (with `aseprite.rs` for `.aseprite` files). An image bank must
-start on an even bank.
+For real art, `gcs img` packs pictures (PNG, JPEG or Aseprite) into one image bank, converted
+to the four pens as the studio converts sprites:
+
+```
+gcs img -o out/sprites.bin art/marble.png ant=art/ant-walk.png@6x6 art/hero.aseprite
+```
+
+It writes `sprites.bin` (16 KiB, the DMA layout) and `sprites.s`, constants for where each
+picture went: `MARBLE_X`, `MARBLE_Y`, `MARBLE_W`, `MARBLE_H`, and for a picture with frames
+(`@WxH` cuts a sheet; an Aseprite file has its own) `ANT_FRAMES`, `ANT_COLS`, `ANT_3_X` and so
+on, plus `HERO_WALK` and `HERO_WALK_LAST` for an Aseprite tag. The frames stay together as a
+grid, so frame i is at `X + (i % COLS) * W`, `Y + (i / COLS) * H`. `--png` also writes the
+sheet as a picture to look at. Include the constants anywhere (they emit no bytes) and the
+bank at the start of an even cart bank:
+
+```
+        .include "sprites.s"
+        .bank $22
+        .org $4000
+sprites: .incbin "sprites.bin"
+```
+
+A picture with more than four colours is quantised by brightness, with a warning; draw with
+four for exact pens.
 
 **Dirty rectangles.** Nothing clears the back page between frames, and it still holds what
 was drawn on it two frames ago. Each object remembers the rectangle it drew on each page
