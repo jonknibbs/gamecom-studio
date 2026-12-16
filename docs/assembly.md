@@ -62,7 +62,9 @@ interactively.
 | `8000-9FFF` | MMU4: yours to map (map it again after BIOS calls; the studio engine reads its data banks here) |
 | `A000-BFFF` | VRAM page 0, **write-only** |
 | `C000-DFFF` | VRAM page 1, write-only |
-| `E000-F7FF` | extended RAM: the game's |
+| `E000-F3FB` | battery-backed RAM: the BIOS's store (the phone book's), `F0 00 00 FF` when empty; see RAM below |
+| `F3FC-F3FF` | the store's signature, `AA AA AA AA` |
+| `F400-F7FF` | battery-backed RAM: the game's |
 | `F800-FFFF` | battery-backed RAM: the BIOS's (save records at `FC60-FEDF`) |
 
 - **CPU:** a Sharp SM8521. It has 16 8-bit registers, r0-r15, which pair into rr0, rr2 ...
@@ -351,7 +353,17 @@ system calls. A cart deals with it in four ways:
    `$A6` into MMU2, switches to register bank `$38` (PS0) and saves MMU2. The handler ends
    with `jmp $2142`, which restores MMU2 and returns. A handler must sit at `4000-5FFF`.
 4. **RAM.** Don't touch `0100-03FF` except the vectors, or `F800-FFFF` except to read
-   save records. `E000-F7FF` is yours.
+   save records. `F400-F7FF` (1 KiB) is yours. All of extended RAM is battery-backed, and
+   `E000-F3FB` is the BIOS's own store: a chain from `E000` of entries tagged `F0`, each
+   with a length, ending in `FF` (`F0 00 00 FF` when empty), signed `AA AA AA AA` at
+   `F3FC`. At power-on the BIOS keeps battery RAM only if the signature and the chain are
+   whole (kernel `4BE7`, the chain's walk at `5685`); otherwise it cold-boots and clears
+   all of it, every game's save records too. Commercial carts write nothing in
+   `E000-F7FF`. A game that needs more than `F400-F7FF` can use `E004-F3FB` if it keeps
+   `E000-E003` as an empty store (`F0 00 00 FF`) and `F3FC-F3FF` signed at all times, and
+   first asks the player when the store holds data (it is theirs: the phone book's,
+   it seems), before writing any of it. Ants vs Marbles does this (its `store_check`).
+   The open BIOS keeps no store: extended RAM starts as zeros there.
 
 `hello.s` (`crates/gcs/src/hello.s`) is the smallest cart that works: it handles the
 messages, copies an image to both VRAM pages and spins.
