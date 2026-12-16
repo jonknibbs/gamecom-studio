@@ -112,9 +112,10 @@ SAVE_MAGIC = 'S'                ; data[0]; then the best score (BCD word), then 
 SEED = $ACE1
 
 ; ================================================================= RAM
-; Extended RAM, E000-F7FF, is the game's; F800- belongs to the BIOS. Labels here only
-; name addresses: nothing is emitted, and RAM starts with whatever was in it.
-        .org $E000
+; Extended RAM, F400-F7FF, is the game's: E000-F3FF is the BIOS's store and its signature,
+; F800- the BIOS's too (docs/assembly.md, RAM). Labels here only name addresses: nothing is
+; emitted, and RAM starts with whatever was in it.
+        .org $F400
 ram_start:
 state:       .ds 1              ; ST_*
 ticks:       .ds 1              ; counted by the Timer1 handler
@@ -138,6 +139,9 @@ beep_timer:  .ds 1              ; ticks left on channel 0's tone
 noise_timer: .ds 1              ; ticks left on channel 2's noise
 objects:     .ds OBJ_SIZE * OBJ_COUNT
 ram_end:
+        .if ram_end > $F800
+        .error "out of the game's RAM (F400-F7FF)"
+        .endif
 
 ; ================================================================= bank $20: code
 ; The BIOS maps the header's bank (always $20 here) at MMU2, 4000-5FFF, and calls 4020 —

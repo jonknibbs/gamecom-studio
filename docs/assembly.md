@@ -122,7 +122,7 @@ start:  movw rr0, #SCREEN_W     ; a global label
   `lo(x)`, `hi(x)` and `bank(label)`, the cart bank a label is in.
 - **Banks:** code runs on from one 8 KiB window into the next, and on into the next bank.
   `.bank $20` at `$4000` continues as bank `$21` at `$6000`. Bytes can only be emitted at
-  `2000-9FFF`. Under `.org $E000`, labels just name RAM addresses, as Starfall's RAM block
+  `2000-9FFF`. Under `.org $F400`, labels just name RAM addresses, as Starfall's RAM block
   does with `.ds`.
 - **Macros** are expanded as the source is read, so define one before its first use. A
   macro can't have an instruction's name, macros can use other macros, and an error inside

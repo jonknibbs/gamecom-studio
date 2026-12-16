@@ -640,6 +640,27 @@ perfectly and once badly and checks both scores.
 | 3 | The editor: a chart's lanes beside the piano roll (phase 10), notes placed on the rows, a chart made from one channel's notes to start from, and Preview playing the notes falling | Planned |
 | 4 | An example and the book: `examples/rhythm`, with original music, played perfectly and badly by its tests; the book's page | Planned |
 
+### Phase 22 milestones (planned 2026-12-16): the engine's RAM around the BIOS's store
+
+All of extended RAM is battery-backed, and `E000-F3FB` is the BIOS's own store (a chain
+from `E000`, `F0 00 00 FF` when empty; the phone book's, it seems), signed `AA AA AA AA` at
+`F3FC`. At power-on the BIOS keeps battery RAM only if both are whole, and otherwise
+clears all of it, every game's save records too (`docs/assembly.md`, RAM). Commercial carts
+write nothing in `E000-F7FF`. The engine (`engine/ram.s`) puts its RAM at `E000` and up,
+past `EF00`, so a power cycle after any studio game wipes every save on the console, and
+the player's phone book. Found by Ants vs Marbles, which fixed it in its own RAM; Starfall
+moved to `F400-F7FF` (its 71 bytes fit), with a test that the store is left whole. Done
+when: a studio game leaves the store and its signature whole, under both BIOSes, and a
+power cycle under the console's BIOS keeps its save.
+
+| # | What | State |
+|---|---|---|
+| 0 | Numbers: the engine's RAM by part (actors, the scene's data, printed text, the VM's), what fits `F400-F7FF` (1 KiB) and what needs `E004-F3FB` | Planned |
+| 1 | The layout: the engine's RAM in `E004-F3FB` and `F400-F7FF`, never `E000-E003` or `F3FC-F3FF`; boot writes an empty store and its signature after its clear, so they are whole whatever happens (as Ants vs Marbles' `start`) | Planned |
+| 2 | Data in the store at launch: before boot writes any RAM, a screen says playing erases it, A goes on (the store emptied) and B returns from the entry to the BIOS's menu, with its MMU3 put back (Ants vs Marbles' `store_check`); its text in the engine's font | Planned |
+| 3 | Tests: every example project, under both BIOSes, leaves `E000-F3FF` as the BIOS left it (as Starfall's test); a power cycle under the console's BIOS (gc-core's `set_battery_ram`) keeps a save; the warning's A and B with a store holding an entry | Planned |
+| 4 | The open BIOS writes an empty, signed store at power-on, as the console's does at a cold boot, so the two start alike | Planned |
+
 ## 5. Testing
 
 - Assembler: the round-trip test over every commercial ROM, plus unit tests
