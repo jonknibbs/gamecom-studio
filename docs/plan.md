@@ -18,7 +18,9 @@ engine, a fuller platformer and lives) and 13 (platformer pieces, debugging, Tig
 housekeeping, the top-down kit and CI) are done; the standalone release of the assembler and
 calibration ROM waits for the owner. Phase 14, a commercial-quality editor, is done but a
 person's sign-off and the portable zip's check on a clean machine. Hardware runs for 0-2 are
-waiting for a game.flash cart.
+waiting for a game.flash cart. Phases 15-21 are planned (2026-12-13 and 2026-12-16): assembly
+in the studio, adventures with items and puzzles, touch-heavy games (tower defence), grid
+puzzles, turn-based RPGs, virtual pets and rhythm games.
 
 | # | Phase | State |
 |---|---|---|
@@ -37,6 +39,13 @@ waiting for a game.flash cart.
 | 12 | Room in the engine; a fuller platformer; lives | Done (2026-12-07; §4): the sound driver moved into the motion bank (engine 9,402 to 8,779 bytes), dropping through one-way cells and a run button, and **+ Lives** with a Game over card |
 | 13 | Platformer pieces, debugging, programmers' tools, housekeeping | Done (2026-12-09; §4): platformer pieces (stomping, moving platforms, coins, pits, checkpoints), debugging (scene and actor variables in the watch, starting values, a script trace), Tiger syntax, a save bank, the biggest code split, a newcomer's check and the top-down kit, the newcomer's snags, and CI. Left: the standalone release of the assembler and calibration ROM, waiting for the owner |
 | 14 | A commercial-quality editor | Done (2026-12-08; §4): never losing work, the design system (`theme.rs`, dark and light), the shell (menus, start screen, recent projects), feedback (notices, the problems panel, the status bar), the keyboard (one shortcut table, Go to anything), the per-view passes, and the portable zip (`docs/release.md`). Left: a person's sign-off and the zip on a clean machine |
+| 15 | Assembly in the studio | Planned (2026-12-16; §4): hand-written assembly in studio games (a user bank, a Call routine event, hooks) and assembly projects in the editor (a code view, breakpoints on lines, the editor's assets as labels, tests as panels); the tools for assembly games folded in |
+| 16 | Adventures: items and puzzles across a world | Planned (2026-12-13; §4): objects that stay where they were left in every room, an inventory, using an item on something, the genre's platforming, and touch for the inventory (the stylus held and let go) |
+| 17 | Touch-heavy games: tower defence | Planned (2026-12-13; §4): dragging the stylus; a board scene with its own native loop for many enemies, towers and shots; waves, an item bar and a currency. The yardstick is the Ants vs Marbles port |
+| 18 | Grid puzzles | Planned (2026-12-13; §4): picross, Lights Out, sliding blocks, Sokoban and match-3 on phase 17's board, with cell rules, undo and levels |
+| 19 | Turn-based RPGs | Planned (2026-12-13; §4): stats and level-ups, the battle screen, enemies and encounters, magic, shops and the status screen, on phase 16's items |
+| 20 | Virtual pets | Planned (2026-12-13; §4): the BIOS's real-time clock in the engine, needs that change over real hours, times of day, a pet template |
+| 21 | Rhythm games | Planned (2026-12-13; §4): charts of notes timed to the music driver, hits judged in ticks, the score, a chart view beside the piano roll |
 
 ## 1. What exists today
 
@@ -390,6 +399,247 @@ most action games need and every game would otherwise build by hand.
 | 9 | Release: a portable zip (no installer, no update check: decided 2026-12-08), opening from outside, drag and drop, single instance, what's new | Done (2026-12-08): `cargo run -p xtask -- dist` makes `target/zip/gamecom-studio-VERSION-windows.zip` (the editor, `gcs`, the book, the examples, the licences, a README) and checks it by building the demo with the zip's own `gcs`; `gcstudio` opens a project folder or its `project.json` (Open with); files dropped on the window open a project or import a picture or MIDI file; one window a project (`instance.rs`: the other window comes forward); What's new from `CHANGELOG.md` once after an update, and in Help. `docs/release.md`; `tests/arrive.rs`, `instance.rs`'s and xtask's tests (`docs/editor.md`, milestone 41). Left: the clean-machine check (milestone 10) |
 | 10 | The polish review: first-time-tester, the book's screenshots retaken, a person's sign-off | Done but the sign-off (2026-12-08): the first-time-tester made the two-room game with a door and a talking character, drew, played, paused and stepped, with no dead end; what it found is fixed (`docs/editor.md`, milestone 42), the book's screenshots and the look snapshots retaken. Left: a person's look at them. Done since (2026-12-09, `docs/editor.md`, milestone 43), the review's leftovers: a still frame's 255 ticks, plain door and character kits, numbers on the status bar's meters, a legend for walls, Game settings' program id and engine values, notices over buttons, the background's shades beside the file's colours, the world's thumbnails (on the start screen), the new sprite dialog's layout |
 
+### Phase 15 milestones (planned 2026-12-16): assembly in the studio
+
+Today there are two kinds of game and they never meet. Studio games are made in `gcstudio`
+from scenes, events and the VM, and a project can't hold a line of assembly of its own.
+Assembly games (Starfall, the Ants vs Marbles port, the Cate example) are made on the
+command line with `gcs asm`, `gcs img` and the emulator's CLI, so the sprite editor, the
+music composer, Play, the live watch and the problems panel can't help them. This phase
+joins them, in both directions: hand-written assembly inside a studio game, and assembly
+projects opened in the editor. It folds in what was planned as tools for hand-written
+assembly games, the lessons from porting Ants vs Marbles
+(`../Ants vs Marbles Game.com/docs/lessons.md`): that project wrote its own test runner,
+label probe, art packer and rules generator in Python, and every assembly project would
+write them again. `farcall`, `farmap`, the MMU4 warning, `gcs img` (2026-12-11) and `.icon`
+(2026-12-16) are already here.
+
+Everything stays on the command line too: the editor calls the same code as `gcs`, and the
+`.sym` and `cartinfo` formats stay as they are, since the Ants vs Marbles port's tools read
+them. A studio game is never turned into an assembly project: that would hand its maker
+about 9 KB of engine to own. The user bank (milestone 3) is the way out instead. People who
+keep their own editor can: files changed outside are rebuilt, and problems name the file
+and line.
+
+Done when: (1) a studio game calls a hand-written routine from an event and runs a hook
+every tick, is stopped at a breakpoint on a line of its assembly in the editor, and is
+played by its tests in the emulator; (2) a new assembly project made from the start screen
+builds, plays, draws a sprite drawn in the editor, runs a scenario that asserts RAM by
+label, and shows each bank's free bytes, with no Python of its own.
+
+**Milestone 0 first.**
+- (a) The user bank: a bank of its own at MMU3 (MMU4 is unsafe for code), entered through
+  stubs below `$6000` as the motion bank is. What a call costs, how big it can be, and that
+  it reaches the text, motion and save banks only through the engine's wrappers.
+- (b) The ABI: the registers a routine may change, how arguments come in (expressions into
+  VM variables, by address) and a result goes back, and a block of RAM that is the game's
+  own. Phase 17's milestone 0 asks what is free past `F0FE` and at `E780-E8FF`: answer it
+  once, for both.
+- (c) The public engine API: a short list of engine labels a game's code may name (drawing,
+  the pad and touch, variables, random, sound effects, the far-call helpers), marked in
+  `engine/*.s`, with a warning when user code names any other. Labels are resolved at
+  build, so it is their names that must stay, not their addresses.
+- (d) A line table from gc-asm (each address's file and line, beside the `.sym`) for
+  breakpoints and a trace by line, and what it adds to the build's time and output.
+- (e) The code view in egui: highlighting through `TextEdit`'s layouter or a crate, how big
+  a file it stays quick with, and how it shares `outside.rs`'s watching of changed files.
+
+| # | What | State |
+|---|---|---|
+| 0 | Room and numbers: (a)-(e) above, written in `docs/engine.md` and `docs/assembly.md` | Planned |
+| 1 | The shared pieces: gc-asm's line table; every problem at a file and line; `gcs asm` reports each bank's free bytes, and an overflow error names the bank | Planned |
+| 2 | The code view: Code in the sidebar (the project's `.s` files, new, renamed, deleted); highlighting; go to a label's definition (from the `.sym`) and find where it is used; an instruction's bytes and cycles on hover, from gc-asm's tables; build problems in the problems panel, clicked to their line; a rebuild on save and when a file changes outside; Open in your own editor | Planned |
+| 3 | Assembly in studio games: an `asm/` folder assembled into the user bank; the event **Call routine** (a new VM opcode, its arguments from expressions, its result into a variable); hooks the engine calls every tick, as a scene starts and as it ends, named in Game settings and a scene's inspector; the game's own RAM block; the build's warnings for private engine labels and the user bank's budget on the budget bar | Planned |
+| 4 | Assembly projects in the editor: `"kind": "asm"` in project.json with its entry files; Play, Play with presses and taps; the live watch by labels from the `.sym`; breakpoints on lines, a step, and the registers and the stack beside the watch; the same breakpoints for a studio game's own routines | Planned |
+| 5 | The editor's assets for assembly: sprites, backgrounds, songs and sound effects built into image banks and `.s` files with the labels named in the project (`spr_ant`, `song_title`), the sound driver as an include, the cart icon from Game settings (`.icon`); rebuilt when an asset changes. `gcs img` also takes text art (`@WxH`, one character a pixel in 4 shades) and writes the sheet and its constants, with `--check` | Planned |
+| 6 | Testing, on the command line and then as panels: `gcs test` (build every entry file, run `cartinfo`, run the scenarios in parallel; nothing printed for a pass, one line a failure, a total; cart paths from the project, not the ROM folder); `gcs peek LABEL...` (run headless with presses and taps, print labels' values from the `.sym`); `gc-cli profile --budget CYCLES` in the emulator repo, failing when a frame passes it; a golden-trace skeleton comparing a reference implementation's trace with RAM snapshots within stated tolerances. In the editor, a Tests panel (each scenario, run one or all, a failure clicked to its scenario) and the frame's cost on the status bar | Planned |
+| 7 | The rules table: a project file of named numbers with units, shown in the editor as a table, built into `.equ` constants and lookup tables, with 8.8 and 8.16 helpers; studio games' routines can read it too | Planned |
+| 8 | New assembly projects: `gcs new asm`, and New game, Assembly on the start screen: a project with a test cart, a status block at a fixed address, test entry files with `TEST_*` constants, a `BUILD_FLAGS` byte and a release check that they are off, a lost-ticks counter, stubs of the plan, rules and RAM map, and notes and review agents for an AI assistant. The assembly guide and Starfall gain the same conventions | Planned |
+| 9 | Examples and the book: a studio example with a routine of its own (a particle effect) played by its tests under both BIOSes; Starfall opened in the editor, its graphics redrawn as the editor's sprites, its tests run from the panel; the assembly guide working through the editor; a tutorial, "Your own assembly", played by `tests/tutorials.rs`; the book's page on assembly | Planned |
+
+It comes first among the planned phases because the others lean on it: phase 17's board
+loop needs a hook for the mechanics its kit leaves out, and the RPG's damage formulas and
+the puzzles' rules may want routines of their own. It also serves the Ants vs Marbles port
+straight away.
+
+### Phase 16 milestones (planned 2026-12-13): adventures, items and puzzles across a world
+
+An arcade adventure in the Dizzy style is a world of flip-screen rooms. You walk and jump,
+pick up items, carry a few at a time, and use the right one in the right place (the bone on
+the dog, the bucket on the fire). People give hints, and hazards send you back to the room's
+entrance. The example and templates are our own: no character, room or puzzle from those
+games.
+
+Most of it is there already: platformer scenes with flip-screen exits, the text box,
+choices and menus, flags and variables, saves, the top-down kit, lives and checkpoints. What
+is missing is **objects that persist**. Today an actor belongs to its scene and is rebuilt
+when the scene starts. Done when: someone makes a six-room adventure with three item puzzles
+and a talking character, with buttons or the stylus, and it is played through by a test in
+the emulator.
+
+**Milestone 0 first.**
+- (a) An object table in RAM (an object's scene and position, or "carried") that the engine
+  reads as a scene starts, spawning the objects in that scene into free actor slots. Compare
+  it with the compiler doing the same through variables and generated On enter scripts,
+  which needs no engine code but more script and variables.
+- (b) How many objects a world can have, and how many in one room (actor slots).
+- (c) What fits the 64-byte save: scenes and positions in cells, or only the objects that
+  moved. Passwords are probably out for these games.
+- (d) The genre's jump (a fixed arc, no steering once started, a roll animation) as an
+  option of platformer scenes, and whether the motion bank has room for it.
+
+| # | What | State |
+|---|---|---|
+| 0 | Room and numbers: (a)-(d) above, written in `docs/engine.md` | Planned |
+| 1 | Objects that persist: `objects` in project.json (a sprite, a name, a home scene and position), their place kept across scenes and saved; the events `object.move` (to a scene and position, or out of the world), `If object is in` (a scene, near the player, carried) | Planned |
+| 2 | The inventory: carry up to N (1-8, 3 by default), pick up (A, or a tap, near an object), drop where you stand, and a full-hands choice (swap or leave it). The inventory screen as a menu (phase 11) of the carried objects with their pictures; the engine values `carried` and the object last used | Planned |
+| 3 | Using an object: each object has Use scripts keyed by what it is used on (an actor, a trigger region, or anywhere), and a default line when nothing fits ("That doesn't help."); using one can take it, swap it for another, or keep it. Talking characters can take and give objects | Planned |
+| 4 | The genre's platforming: the fixed-arc jump and roll (milestone 0d), hazards that kill and put the player back where they came into the room, an energy bar as the other choice to lives, a count of collectables across the world, and the room's name printed at the screen's bottom | Planned |
+| 5 | Touch: first the stylus held and let go (the cell under the stylus every tick, `PAD2_TAP` for the press and a release bit, the engine value `touch.held`, the events When the stylus is let go and Wait for the stylus). Then the carried objects on a strip of touch cells (or a pull-up strip), a tap to pick one, then a tap on something in the room to use it there, or on the player to drop it. A tap on a character near the player to talk. Phase 17 builds its drag on this | Planned |
+| 6 | The editor: Objects in the sidebar, placed on their home scene's canvas; each object's Use table; the world view showing where every object starts and where it is used; a build check that each puzzle can be solved (no object needed behind the door it opens) | Planned |
+| 7 | An example and the book: `examples/adventure`, an original six-room adventure, played through by its tests under both BIOSes; a tutorial, "Items and puzzles", played by `tests/tutorials.rs`; the book's page on objects | Planned |
+
+It comes before phase 17, the tower defence, because it is the smaller of the two: most of
+it is data and templates over what the engine already has. Its milestone 5 gives the stylus
+the held and let-go states that phase 17 needs.
+
+### Phase 17 milestones (planned 2026-12-13): touch-heavy games, tower defence
+
+Tower defence and lane defence suit the Game.com better than most genres: the board is a grid,
+and the stylus reads a grid. The yardstick is the Ants vs Marbles port (the sibling repo
+`Ants vs Marbles Game.com`, a lane-defence game in hand-written assembly). Its plan says why
+it isn't a studio game. It needs up to about 45 ants, 40 marbles, shots, shards and crumbs
+moving at once, each with its own physics and damage. The engine has 16 actors and 8 script
+threads, and an actor is about 64 bytes of RAM. Done when: someone makes a game in that
+style (lanes on touch columns, an item bar, a currency that falls to be tapped, towers that
+shoot, blockers, waves) in the editor without writing code. It must keep its 60 Hz rules
+with a full board in the emulator.
+
+What is there today: a tap is a button of its own (`PAD2_TAP`), the cell stays in
+`touch_col` and `touch_row`, and touch regions run tap scripts. Phase 16 adds holding the
+stylus and letting it go; there is no drag yet.
+
+The approach is a **board scene type** with its own native loop, not more actors. Enemies,
+towers, shots and pickups are rows in fixed tables, about 8-12 bytes each. Each kind's
+numbers (health, speed, damage, range, rate, cost, reward) come from the project's tables.
+One loop moves them, without the VM. Scripts run only at the edges: a wave starts, an enemy
+dies, one reaches the exit, a wave is cleared, the board is tapped. The loop goes in a bank
+of its own at MMU3 (a board bank), entered through stubs as the motion bank is. The engine's
+16 KB and the motion bank are nearly full (about 8,800 of 10,240 and 3,462 of 4,096 bytes).
+
+**Milestone 0 first.** As in phase 11, measure before choosing:
+- (a) what drawing N 8x8 and 16x16 sprites costs in the emulator's DMA model, and the
+  largest board that holds 60 Hz, or 30 Hz drawing with 60 Hz rules (Ants vs Marbles' plan
+  B).
+- (b) the RAM: what is free past `F0FE` and at `E780-E8FF`, and whether a board scene can
+  borrow the actors' extension block.
+- (c) whether the board bank can call the drawing and the VM, and what its stubs cost.
+- (d) which of Ants vs Marbles' mechanics are general enough to be options (lanes or a
+  path, shooters, blockers, area damage, producers, one-shot drops). The rest is left to a
+  hook into the game's own assembly, in phase 15's user bank.
+
+The counts the kit promises come from (a).
+
+| # | What | State |
+|---|---|---|
+| 0 | Room and numbers: (a)-(d) above, written in `docs/engine.md` with the chosen limits | Planned |
+| 1 | Dragging the stylus, on phase 16's held and let-go states: the cell held as an engine value, and touch regions gain a script on let go, so a drag from an item to a cell can place it | Planned |
+| 2 | The board scene type: a cell grid over the background (lanes, or a path of cells drawn in the editor), cells marked buildable or not, an entrance and an exit. The board bank's loop moves enemies along their lane or path, at speeds in 8.8 or 8.16, timed from Timer1 | Planned |
+| 3 | Enemies and waves: enemy kinds (sprite, health, speed, armour, reward, what they do when blocked), and a wave list (a tick, a kind, a lane or a random one, a count). The engine values `wave` and `enemies.left`; the events `wave.start`; scripts On wave cleared, On an enemy reaching the exit (a life lost; phase 12's lives template) and On the last wave | Planned |
+| 4 | Towers and shots: tower kinds (sprite, cost, cooldown, health, and what it does: shoots along its lane or at the nearest enemy in range, blocks, damages an area on a timer, makes currency, or goes off once). Shots in their own table, and hits that do damage and can slow. Placing a tower on a tapped cell, or by dragging from the bar (milestone 1). Selling or removing one | Planned |
+| 5 | The economy and the item bar: a currency (a variable) that ticks up or falls as pickups that are tapped or touched by the cursor; the item bar as a strip of touch cells with an icon, the cost (drawn light when it can't be paid), the cooldown and the one selected; D-pad and button play for everything the stylus does (a cursor, as Ants vs Marbles has) | Planned |
+| 6 | The editor: New scene, Board; the grid painted on the canvas (lanes, path, buildable); Enemies, Towers and Waves as their own views (forms, and the waves as a timeline); the item bar laid out on the canvas; the budget bar counts the board's tables and warns past milestone 0's limits | Planned |
+| 7 | An example and the book: `examples/defence`, an original game (five lanes, three towers, three enemies, ten waves, a title card and levels from phase 11), played to a win and a loss by its tests; a tutorial played by `tests/tutorials.rs`; the book's page on board scenes | Planned |
+
+Tests, as always: emulator tests in `crates/gc-studio/tests/` (a new `board.rs`). Each covers
+its rule with exact numbers: a tower's shot takes exactly so much health, a wave spawns on
+its tick in its lane, a tap on a cell places in that cell and nowhere else, and a full board
+keeps the rules on time. Editor tests drive the views in the window. The waves are seeded,
+so a recorded run plays the same each time.
+
+### Phase 18 milestones (planned 2026-12-13): grid puzzles
+
+Picross, Lights Out, sliding blocks, Sokoban and match-3 are boards of cells, played a move
+at a time. The 13x10 touch grid fits them, and they never strain the 16 actors or the
+drawing budget. They share phase 17's board scene (its grid over the background, its cells
+in the editor), with a **cell rules** mode in place of the real-time loop. Done when: someone
+makes a picross game and a Sokoban game of ten levels each in the editor without writing
+code, played with the stylus and the D-pad.
+
+| # | What | State |
+|---|---|---|
+| 0 | Numbers: the largest board (cells across and down, cell sizes of 8, 12 and 16 pixels against the touch grid's 15x16), the bytes a cell (a state of up to 16), how the board is drawn (only the cells that changed), and where the rules run (the VM, or a small native interpreter in the board bank) | Planned |
+| 1 | Cells and their states: a picture a state (a tile from a sheet), the board's starting states a level, the cursor (D-pad, A), and a tap on a cell. The engine values the cell last tapped and its state; events to set and read a cell's state | Planned |
+| 2 | Rules: When a cell is tapped (or A pressed on it), with its neighbours (flip the four around it, slide into the empty one, push a block one cell), and a win check (every cell matches the solution, none of a state is left, a count reached). Turn counts and a move limit | Planned |
+| 3 | Undo and restart: each move kept on a stack so B takes it back; restart the level. The levels as phase 11's level list, each a board | Planned |
+| 4 | Match-3's falls: cells of a row or column that match are cleared, those above fall, and new ones come in, with a score and chains. In the board bank, as one rule the editor offers | Planned |
+| 5 | The editor: New scene, Puzzle board; the cell states as a palette; levels painted on the canvas, with their solution; a build check that each picross level's clues have one solution | Planned |
+| 6 | Examples and the book: `examples/puzzles` (picross and Sokoban, ten levels each), played to each level's solution by its tests; a tutorial and the book's page on puzzle boards | Planned |
+
+### Phase 19 milestones (planned 2026-12-13): turn-based RPGs
+
+The most made genre in GB Studio: towns and a world map to walk, people to talk to, and
+battles from a menu. Walking scenes, the text box, menus, variables and saves are there.
+Phase 16's objects and inventory become the RPG's items. What is missing is the battle, the
+stats behind it, and shops. Done when: someone makes a short RPG (a town, a field, a cave, a
+boss; a party of up to three; level-ups, a shop and equipment) without writing code, and a
+test plays it through.
+
+| # | What | State |
+|---|---|---|
+| 0 | Numbers: the RAM for a party (up to 4) and a battle's enemies (up to 4), what the save holds (stats from the level, not each number, so a level and the experience may be enough), whether battles get a bank of their own at MMU3, and what is a battle script (the VM) and what is native (damage formulas) | Planned |
+| 1 | Stats: the party's members, each with health, magic, attack, defence, speed, a level, experience, and a level-up table (the stats at each level, drawn in the editor as curves); equipment that adds to them | Planned |
+| 2 | The battle screen: a battle background, the enemies drawn on it, the party's health and magic printed, a command menu (Fight, Magic, Item, Run) a member at a time, turn order by speed, damage numbers, wins (experience, money, objects dropped) and losses (to the last save, or a script) | Planned |
+| 3 | Enemies and encounters: enemy kinds (stats, a picture, what they do on their turn: a table of moves with odds, or a script), troops, and random encounters by region of a scene (a step count with odds), or battles started by a script (bosses) | Planned |
+| 4 | Magic and items in battle: spells (cost, damage or healing, one or all, a status: poison, sleep), phase 16's objects as items with a battle use | Planned |
+| 5 | Shops and inns: a shop as a menu of objects with prices (buy and sell), an inn that heals for money; money as a variable shown on the status screen | Planned |
+| 6 | The status screen: the party's stats, equipment changed from the inventory, a pause menu entry (phase 11's pause menu) | Planned |
+| 7 | The editor: Party, Enemies, Troops, Spells and Shops as views of forms; encounter regions painted on a scene; a battle tried on its own with Play (a test battle) | Planned |
+| 8 | An example and the book: `examples/rpg`, original, played through by its tests under both BIOSes, with battles seeded so they play the same; a tutorial and the book's pages on battles | Planned |
+
+### Phase 20 milestones (planned 2026-12-13): virtual pets
+
+The BIOS keeps a real-time clock, which no other genre here uses. A pet gets hungry, sleeps
+and grows over real hours, also while the game isn't running. You touch it to pet, feed and
+clean it. It is small, and its state fits the 64-byte save. Done when: someone makes a pet
+that needs feeding, sleeps at night and grows over days, and a test runs it across a
+changed clock.
+
+**Milestone 0 first**:
+- (a) whether the clock keeps counting while the console is off on hardware, or only across
+  a reset (the BIOS keeps it across a warm start, `0120-0129`); if not, the pet counts only
+  the time it is played, or asks the time at start as the console's own clock setting does.
+- (b) the BIOS services `35` and `36` (get the time and the date) from the engine, under the
+  console's BIOS, and adding them to the open BIOS, whose clock starts at 1 January 2000.
+- (c) how the emulator sets the clock for a test, so a day can pass in a frame.
+
+| # | What | State |
+|---|---|---|
+| 0 | The clock: (a)-(c) above, written in `docs/engine.md` and `docs/bios.md` | Planned |
+| 1 | The clock in the engine: engine values for the hour, minute, day of the week and date; a value for the minutes since the last save (the save keeps the time it was made); the open BIOS's `35` and `36` | Planned |
+| 2 | Needs that change with time: variables that fall or rise by so much an hour (hunger, happiness, tiredness), worked out from the time passed as the game starts and each minute while it runs; scripts On a need reaching a value | Planned |
+| 3 | Times of day: scripts at an hour (night, morning), and a day and night look (the palette effects phase 6 has) | Planned |
+| 4 | The pet template: a pointclick scene with the pet (its moods as animations), touch to pet it, a menu to feed, play and clean, its needs as bars, growing up at so many days | Planned |
+| 5 | An example and the book: `examples/pet`, original, run by its tests across days of changed clock; the book's page | Planned |
+
+### Phase 21 milestones (planned 2026-12-13): rhythm games
+
+Notes come down lanes in time with the music, and you tap or press as each reaches its mark.
+The sound driver and Timer1 are there. What is missing is the notes' chart, timing a hit
+against the music, and the score. Timing comes from Timer1 and the music's own rows, never
+from instruction counts. The emulator's timing isn't checked against hardware yet, so the
+windows are in ticks, which can be made wider on hardware. Done when: someone charts a song
+of their own in the editor and plays it with buttons or the stylus, and a test plays a chart
+perfectly and once badly and checks both scores.
+
+| # | What | State |
+|---|---|---|
+| 0 | Numbers: how many notes on screen (the drawing budget), how a note's time follows the music driver's row (so they never drift apart), the hit windows (perfect, good, miss) in ticks, and whether the lanes are the board scene's (phase 17) or a scene type of their own | Planned |
+| 1 | Charts: notes at rows of a song, each in a lane (a button or a touch column) and of a kind (a tap or a hold); the engine moves them down to the mark in time with the driver | Planned |
+| 2 | Hits and the score: a press or tap in a lane judged against the nearest note, a combo, a score and a grade at the end; scripts On a miss and On the song's end | Planned |
+| 3 | The editor: a chart's lanes beside the piano roll (phase 10), notes placed on the rows, a chart made from one channel's notes to start from, and Preview playing the notes falling | Planned |
+| 4 | An example and the book: `examples/rhythm`, with original music, played perfectly and badly by its tests; the book's page | Planned |
+
 ## 5. Testing
 
 - Assembler: the round-trip test over every commercial ROM, plus unit tests
@@ -409,6 +659,9 @@ most action games need and every game would otherwise build by hand.
   known (SG2 noise, LCD refresh: 59.7 Hz for us against about 75 Hz derived
   in the FPGA core, CPU clock). The engine should time itself from vblank or
   Timer1, never from instruction counts.
+- **The touch grid on hardware.** The 13x10 cell mapping is the emulator's, still tentative.
+  Phases 15 and 16 lean on it (lanes as touch columns, item strips as cells), so a hardware
+  check of the grid's edges should come before their layouts are fixed.
 - **The 64-byte save** may push some games towards password systems; the
   engine could offer a password generator event.
 - **Legal:** the engine, font, open BIOS and sample assets must be
