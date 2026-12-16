@@ -6,9 +6,10 @@ use gc_pack::{ChipSize, HEADER_LEN, Header, Icon, flags};
 const SIZES: [ChipSize; 4] = [ChipSize::K256, ChipSize::K512, ChipSize::M1, ChipSize::M2];
 
 /// Pack an assembled program into a cart image, using its `.title`, `.program_id`,
-/// `.chip` and `.entry` settings.
+/// `.chip`, `.entry` and `.icon` settings.
 pub fn cart(out: &Output) -> Result<Vec<u8>, String> {
-    cart_with_icon(out, Icon::None)
+    let icon = out.cart.icon.map_or(Icon::None, |(image_bank, x, y)| Icon::Image { image_bank, x, y });
+    cart_with_icon(out, icon)
 }
 
 /// As [`cart`], with a menu icon. A source that wrote the header itself (Tiger's dialect,
@@ -67,4 +68,20 @@ pub fn symbol_file(out: &Output) -> String {
         s.push_str(&format!("{bank}:{:04X} {name}\n", sym.value));
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_in_the_header() {
+        let load = |_: &str| -> Result<Vec<u8>, String> { Err("no files".into()) };
+        let header = |src: &str| {
+            let out = gc_asm::assemble("t.s", src, &load).unwrap();
+            Header::parse(&cart(&out).unwrap()).unwrap().icon
+        };
+        assert_eq!(header(".title \"HI\"\n.icon $24, 0, 64\nret\n"), Icon::Image { image_bank: 0x12, x: 0, y: 64 });
+        assert_eq!(header(".title \"HI\"\nret\n"), Icon::None);
+    }
 }

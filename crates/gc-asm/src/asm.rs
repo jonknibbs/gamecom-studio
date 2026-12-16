@@ -5,6 +5,8 @@
 //!         .program_id 0           ;   save id (0 = no save),
 //!         .chip 256K              ;   image size (256K, 512K, 1M, 2M; default: smallest fit)
 //!         .entry start            ;   entry label (default 20:4020)
+//!         .icon $24, X, Y         ;   menu icon: 64x64 at X, Y in the image bank at cart
+//!                                 ;   bank $24 (even); see gc_pack::Icon (default: none)
 //! SCREEN = $A000                  ; constant (register names work too: `#DMX1` is `#$35`)
 //!         .bank $20               ; cart bank (default $20, the header's bank)
 //!         .org $4020              ; CPU address (default $4020, just after the header)
@@ -103,6 +105,8 @@ pub struct CartInfo {
     pub chip: Option<usize>,
     /// Entry bank and CPU address.
     pub entry: Option<(u8, u16)>,
+    /// The menu icon: image bank (the cart bank / 2), x and y of its 64x64 inside it.
+    pub icon: Option<(u8, u8, u8)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -909,6 +913,15 @@ impl<'a> Pass<'a> {
                     None => {}
                 }
             }
+            "icon" if arity(n == 3, "BANK, X, Y") => {
+                let Some(bank) = self.int(&args[0], 0x20..=0xFF, "icon bank") else { return };
+                let Some(x) = self.int(&args[1], 0..=192, "icon x") else { return };
+                let Some(y) = self.int(&args[2], 0..=192, "icon y") else { return };
+                if bank % 2 != 0 {
+                    return self.error("the icon's bank is an image bank's first, an even cart bank");
+                }
+                self.cart.icon = Some(((bank / 2) as u8, x as u8, y as u8));
+            }
             "error" => {
                 let text = args.join(", ");
                 let text = string(&text).and_then(Result::ok).map_or(text, |t| String::from_utf8_lossy(&t).into_owned());
@@ -924,7 +937,7 @@ impl<'a> Pass<'a> {
                 }
             }
             "org" | "bank" | "kernel" | "db" | "dw" | "ds" | "align" | "title" | "program_id"
-            | "chip" | "entry" | "data" | "program" => {} // wrong arity, already reported
+            | "chip" | "entry" | "icon" | "data" | "program" => {} // wrong arity, already reported
             _ => self.error(format!("unknown directive `.{d}`")),
         }
     }
@@ -1105,7 +1118,7 @@ ret
 
     #[test]
     fn cart_settings() {
-        let out = asm(".title \"HI\"\n.program_id $1234\n.chip 512K\n.org $4100\nmain: ret\n.entry main\n").unwrap();
+        let out = asm(".title \"HI\"\n.program_id $1234\n.chip 512K\n.icon $24, 64, 192\n.org $4100\nmain: ret\n.entry main\n").unwrap();
         assert_eq!(
             out.cart,
             CartInfo {
@@ -1113,8 +1126,11 @@ ret
                 program_id: Some(0x1234),
                 chip: Some(0x8_0000),
                 entry: Some((0x20, 0x4100)),
+                icon: Some((0x12, 64, 192)),
             }
         );
+        assert_eq!(asm(".icon $25, 0, 0\n").unwrap_err()[0].0, "t.s:1: the icon's bank is an image bank's first, an even cart bank");
+        assert_eq!(asm(".icon $24, 193, 0\n").unwrap_err()[0].0, "t.s:1: icon x out of range: 193");
     }
 
     #[test]

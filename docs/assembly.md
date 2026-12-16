@@ -87,6 +87,8 @@ module comment in `crates/gc-asm/src/asm.rs`.
         .program_id $5346       ;   the save id (0: the game doesn't save)
         .chip 256K              ;   cart size: 256K, 512K, 1M or 2M (default: the smallest fit)
         .entry start            ;   entry label (default 20:4020)
+        .icon $24, 0, 64        ;   menu icon: 64x64 at x 0, y 64 of the image bank
+                                ;   .incbin'd at cart bank $24 (even; default: none)
 SCREEN_W = 200                  ; a constant; register names work too (`#DMX1` is `#$35`)
         .bank $20               ; cart bank for what follows
         .org $4020              ; CPU address for what follows
