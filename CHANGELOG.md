@@ -3,7 +3,7 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-17)
 
 The first version.
 
@@ -36,3 +36,12 @@ The first version.
 - Drop a project, a picture or a MIDI file on the window to open or import it. Opening a
   project that's already open in another window brings that window forward.
 - A portable zip: unzip it anywhere and run gcstudio.exe.
+
+### For programmers
+- `gcs`, the command line: build a studio project, check a cart's header and security bytes,
+  and write the open BIOS for other emulators.
+- An assembler for the Game.com's CPU (`gcs asm`), with macros, far calls across banks and the
+  cartridge header and icon; it also reads Tiger's ASM8521 syntax. `gcs img` packs pictures
+  for assembly games.
+- Starfall (`examples/asm/starfall`), a small game written by hand, and the assembly guide
+  that works through it (`docs/assembly.md` in the repository).
