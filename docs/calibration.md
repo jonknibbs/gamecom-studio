@@ -103,3 +103,60 @@ Let *c* be the count for a row, converted from hex.
   emulator models and as the SM8521 manual describes.
 - **The BIOS tick stays stopped.** Timer1 stays masked after the measurements, so the BIOS
   tick (and its auto power-off) stops while the results are shown.
+
+## Fetch timing
+
+`gcs fetchcal` writes `out/fetchcal.tgc` (source `crates/gcs/src/fetchcal.s`, labels in
+`crates/gcs/src/fetchcal.rs`). It asks one question: **does the CPU wait when it reads cart
+ROM?** COMplete's CPU-bound games (Sonic Jam, Centipede, Lost World) run 7-10% faster than
+console footage. In COMplete's scratch tests, one extra cycle on each cart-ROM opcode fetch, or
+on each operand fetch, closes that gap, and a wait on kernel ROM or on data reads doesn't. The
+FPGA core reads every byte in the same 2 cycles, but that comes from the datasheet, not a
+measurement.
+
+Run it like the calibration ROM: flash it, launch it, wait about 30 seconds for all 14 rows,
+then photograph the screen. If the code-in-RAM rows (9-14) never appear, that is a finding
+too: note which row it stopped on.
+
+### What it measures
+
+Each row counts the iterations of a loop in one RTC second. The loop is a body, then the
+common tail `incw rr8; br nz; cmp r6, $0129; br z`. Rows 1-8 run in cart ROM. Rows 9-14 run
+from a copy at `F500`, in the game's ext RAM. The data-read rows point `rr2` at cart bank
+`$20` or kernel bank `$00` through MMU4 at `8000`, at ext RAM (`F400`) or at on-chip RAM
+(`0200`).
+
+| Row | Body | Bytes fetched per iteration (opcode + operand) | Data reads | Emulator cycles | Emulator count |
+|---|---|---|---|---:|---:|
+| 1, 9 | none | 4 + 6 | - | 39 | 141,776 |
+| 2, 10 | 16 x `nop` | 20 + 6 | - | 71 | 77,877 |
+| 3, 11 | 16 x `mov r0, #n` | 20 + 22 | - | 103 | 53,682 |
+| 4, 12 | 16 x `movw rr0, #nn` | 20 + 38 | - | 135 | 40,958 |
+| 5-8, 13-14 | 16 x `mov r0, @rr2` | 20 + 22 | 16 | 167 | 33,110 |
+
+The emulator gives the same count from cart ROM and from RAM, and for every data source. The
+test `fetchcal::tests::measures_in_emulator` checks this. Its cycle counts are MAME's, which charge 2 cycles per
+byte fetched, with more for work inside the CPU.
+
+### Reading the hardware numbers
+
+Let *f* be the CPU clock. If ext RAM has no wait, the RAM rows give it: *f* = count x cycles,
+5.5296 MHz in the emulator. Then a cart row's cycles are *f* / count, and the extra over the
+table is what cart ROM costs:
+
+| Row (code in cart) | No wait | +1 per opcode byte | +1 per operand byte | +1 per code byte |
+|---|---:|---:|---:|---:|
+| 1 loop | 39 | 43 | 45 | 49 |
+| 2 nop | 71 | 91 | 77 | 97 |
+| 3 mov #n | 103 | 123 | 125 | 145 |
+| 4 movw #nn | 135 | 155 | 173 | 193 |
+
+- Rows 2 and 4 separate the cases: `nop` adds only opcodes, and `movw` adds two operand bytes
+  per opcode.
+- Rows 5-8 run the same code, so any difference between them is the cost of a data read: cart
+  ROM (5), kernel ROM (6), ext RAM (7) and on-chip RAM (8), 16 reads per iteration.
+- Rows 13-14 repeat the cart and ext-RAM reads with the code in RAM.
+- If the RAM rows also come out slower than the emulator's, by the same proportion in every row,
+  the clock differs rather than the fetches. A 5 MHz CPU, as in the FPGA core, would give a loop
+  row of 128,205.
+- The RTC check from "Running it on hardware" applies here too.
