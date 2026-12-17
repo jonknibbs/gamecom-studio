@@ -18,6 +18,8 @@ const USAGE: &str = "usage:
                             frames) or NAME=FILE[@WxH]
   gcs hello [OUT]           write the phase 0 hello ROM (default: out/hello.tgc)
   gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)
+  gcs fetchcal [OUT]        write the fetch-timing ROM: does reading cart ROM cost the CPU
+                            extra cycles? (default: out/fetchcal.tgc)
   gcs demo [OUT]            write the engine demo (default: out/demo.tgc)
   gcs bios [DIR]            write the open BIOS, open-internal.bin and open-kernel.bin
                             (default: out/bios/), for emulators to load in place of dumps
@@ -41,6 +43,7 @@ fn main() -> ExitCode {
         Some("studio") if args.get(1).map(String::as_str) == Some("build") => studio_build(&args[2..]),
         Some("bios") => bios(Path::new(args.get(1).map_or("out/bios", String::as_str))),
         Some("calib") => rom(args.get(1).map_or("out/calib.tgc", String::as_str), gcs::calib::rom),
+        Some("fetchcal") => rom(args.get(1).map_or("out/fetchcal.tgc", String::as_str), gcs::fetchcal::rom),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)

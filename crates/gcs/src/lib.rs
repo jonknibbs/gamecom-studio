@@ -2,6 +2,7 @@
 
 pub use gc_studio::{cart as build, font};
 pub mod calib;
+pub mod fetchcal;
 pub mod demo;
 pub mod hello;
 pub mod img;
