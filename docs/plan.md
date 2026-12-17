@@ -23,7 +23,8 @@ in the studio, adventures with items and puzzles, touch-heavy games (tower defen
 puzzles, turn-based RPGs, virtual pets and rhythm games. Phase 22, the engine's RAM around
 the BIOS's store, is done (2026-12-17): a studio game no longer wipes the console's battery RAM.
 Phase 23, a starter library for new users (assets to browse and add, props drawn into the
-background, example backgrounds), is planned (2026-12-17).
+background, example backgrounds), is planned (2026-12-17), and so is phase 24, particle
+effects (bursts, emitters and weather drawn by the engine, designed in the editor).
 
 | # | Phase | State |
 |---|---|---|
@@ -51,6 +52,7 @@ background, example backgrounds), is planned (2026-12-17).
 | 21 | Rhythm games | Planned (2026-12-13; §4): charts of notes timed to the music driver, hits judged in ticks, the score, a chart view beside the piano roll |
 | 22 | The engine's RAM around the BIOS's store | Done (2026-12-17; §4): the engine's RAM in `E004-F3FB`, boot keeps the store empty and signed, a warning before erasing data in it, the open BIOS signs it too; a save lasts a power cycle under the console's BIOS |
 | 23 | A starter library for new users | Planned (2026-12-17; §4): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them, a shelf (a carousel of anything a project holds, from sprites, backgrounds, music and sounds to scripts, actors and scenes, that the project can see but doesn't use, costing nothing until added to the game), **My library** (the user's own store of assets, shared by all their projects), and props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM |
+| 24 | Particle effects | Planned (2026-12-17; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
 
 ## 1. What exists today
 
@@ -788,6 +790,84 @@ editor showed them.
 It doesn't depend on phases 15-21 and helps every one of them, so it can go first among the
 planned phases. Phase 16's objects, phase 17's towers and enemies, phase 19's battle sprites
 and phase 20's pet can each start from the library and add to it.
+
+### Phase 24 milestones (planned 2026-12-17): particle effects
+
+A hit with nothing flying off it, a coin taken without a sparkle, a torch without smoke: a
+game feels flat without particles, and today the only way to make them is to spend actors
+(16 slots, 32 bytes each and a whole script's worth of logic per piece) or, after phase 15,
+to write the routine in assembly. This phase puts particles in the engine and the editor.
+
+The hardware decides the shape of it. There are no sprites, so every particle is a DMA blit
+onto the back page and every place it was must be restored from the background two frames
+later, as for actors; VRAM can't be read back, and four pixels share a byte, so the CPU
+can't plot a lone pixel without the blitter. A particle is therefore a small picture (1x1 to
+8x8, from a particle sheet in ROM) blitted with transparency, and its cost is a blit to draw
+it and a blit to restore it. The pool's size is set by RAM (the 766 unused bytes at
+`F0FE-F3FB`, after phase 15 takes what it needs) and by the DMA budget per frame, which
+waits on the calibration ROM's hardware numbers, so the limits are settings the engine reads
+and the editor shows, not constants built into everything.
+
+**What a particle effect is.** A project file (`particles/<name>.json`) giving the shapes (a
+particle sheet's frames, or a shade and a size), how many and how often (a burst of N, or a
+rate per second for an emitter, with a total or for ever), where from (a point, a box, a
+line across the top of the screen for rain), the direction and its spread, the speed and its
+range, gravity and drag, the life in ticks and its range, what happens over the life
+(frames played in order, so a spark shrinks or a puff of smoke thins through the shades), and
+whether particles stop at walls, bounce or pass through. Everything moves in ticks from
+vblank, never instruction counts, and the randomness comes from the engine's own generator,
+seeded, so a test and the editor's preview can follow the console exactly.
+
+**How a game uses one.** A **Particles burst** event (an effect at an actor, at a point or at
+the touch), **Start emitter** and **Stop emitter** (an emitter that follows an actor, so a
+torch smokes and a rocket leaves a trail), and a scene's **weather** (an emitter over the
+whole scene, running from its start). A scene's actors and kits gain the obvious ones: **+
+Coin**'s sparkle, **+ Enemy**'s puff when it's beaten, the platformer's dust when landing.
+Particles are drawn above the actors by default, or behind them by the effect's choice; they
+freeze while the game is paused or the text box is open, unless the effect says otherwise;
+and they never hit anything, which is what keeps them cheap (a shot that hurts stays an
+actor, a projectile).
+
+Done when: someone new adds a sparkle to a coin, smoke to a torch and snow to a scene from
+the presets, changes how they look in the Particles editor while watching its preview, and
+plays it, without reading any docs; the emulator draws a burst frame for frame as the
+editor's preview showed it, and when the last particle dies the screen is the background and
+actors again, pixel for pixel; a scene at its effects' worst stays within the frame in the
+emulator's DMA model, and the budget bar said so before Play.
+
+**Milestone 0 first.**
+- (a) The pool: how many particles, their record (an x and a y with fractions, a speed in
+  each, a life, a frame, the effect, and the rectangle last drawn on each page, about 14
+  bytes), where it lives in RAM and what's left to phase 15's user RAM; what happens when
+  it's full (a new particle is dropped, or replaces the oldest; an effect's choice).
+- (b) The drawing: particles' place in the frame (after the actors' restore, before or after
+  their draw), restoring them with the actors' dirty rectangles or as their own, merging
+  rectangles that touch, and what a blit's fixed cost means for many 1x1 particles against
+  a few 4x4 ones (the calibration ROM's numbers, or the emulator's model until then).
+- (c) The code's place: which bank the particle code goes in (the engine and scripts fill
+  `$20`-`$21`; the motion bank or a bank of its own), and the VM opcodes (PBURST, PEMIT,
+  PSTOP) and engine values (particles alive) it adds.
+- (d) The random generator: the engine's, seeded per scene so a replay and a test match, and
+  the editor's preview running the same steps in Rust (the engine's arithmetic, 8.8 fixed
+  point, so the preview can't drift).
+- (e) The project files: `particles/` and its schema, the events and the scene's `weather`,
+  and particle effects in the libraries (phase 23): presets in the studio's library, the
+  shelf and **Save to My library** working for them like any other asset.
+
+| # | What | State |
+|---|---|---|
+| 0 | The pool, the drawing, the code's place, the random generator and the files: (a)-(e) above, written in `docs/engine.md` and `docs/studio.md` | Planned |
+| 1 | Bursts in the engine: the pool, moving, gravity and drag, life and frames over life, drawing and restoring on both pages, cut at the screen's edges and the scene's, and right while the camera scrolls; PBURST from a script at a point or an actor | Planned |
+| 2 | Emitters and weather: PEMIT and PSTOP, an emitter following an actor (and stopping when it's removed), a rate in ticks, a total or for ever; a scene's weather started with the scene and spread across the camera's view; walls (stop, bounce, pass) from the collision grid | Planned |
+| 3 | The compiler: `particles/` files and their errors, the events (**Particles burst**, **Start emitter**, **Stop emitter**) and the scene's **Weather**; the build's summary and the budget bar count the pool, the emitters a scene can have at once and their blits a frame at the worst, with a problem when a scene's effects can pass the pool or the frame | Planned |
+| 4 | The Particles editor: a view per effect with a property for each setting (grouped: shape, how many, where from, motion, life), the particle sheet drawn in the pixel editor, and a live preview on the console's screen at its size and shades, over a background picked from the project, with Burst again, emitters running, and the pool's use and the frame's blits shown as it plays; changes seen at once | Planned |
+| 5 | Presets and kits: a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti, rain, snow and falling leaves, in the studio's library with thumbnails that play; **+ Coin**, **+ Enemy** and the platformer's landing use them; particle effects on the shelf and in My library like other assets | Planned |
+| 6 | Tests and the book: a burst in the emulator matches the editor's preview frame for frame, and the screen is the background and actors again after it (`crates/gc-studio/tests/particles.rs`, both BIOSes); an emitter on an actor that walks and is removed, weather while the camera scrolls, the pool full, particles frozen while paused and through a scene change; the frame budget at an effect's worst in the emulator's DMA model; the Particles editor driven in the window (`tests/particles.rs` in gc-editor); a tutorial, "Sparks and smoke", played by `tests/tutorials.rs`, and the book's page on particles | Planned |
+
+It needs phase 23's libraries only for milestone 5's presets, and phase 15's user RAM only
+for how much of the spare RAM the pool may take, so it can start with either. The phase 15
+example that writes a particle routine in assembly stays: it shows how a game would do its
+own.
 
 ## 5. Testing
 
