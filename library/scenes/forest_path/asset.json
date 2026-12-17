@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "scenes/forest_path",
+  "name": "Forest path",
+  "kind": "scene",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "forest"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "forest_path.json": "scenes/forest_path.json"
+  },
+  "needs": [
+    "backgrounds/forest_path"
+  ]
+}

@@ -17,19 +17,19 @@ use crate::model;
 use crate::project::Project;
 
 /// Ids no file of the project uses, handed out one at a time.
-struct Fresh {
+pub(crate) struct Fresh {
     text: String,
     given: HashSet<String>,
 }
 
 impl Fresh {
-    fn new(p: &Project) -> Fresh {
+    pub(crate) fn new(p: &Project) -> Fresh {
         let text = p.files.iter().filter(|(k, _)| k.ends_with(".json")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join("\n");
         Fresh { text, given: HashSet::new() }
     }
 
     /// A fresh id like `old`: the same prefix, the first free number.
-    fn like(&mut self, old: &str) -> String {
+    pub(crate) fn like(&mut self, old: &str) -> String {
         let prefix = old.split_once('_').map_or(old, |(p, _)| p);
         let prefix = if prefix.is_empty() { "x" } else { prefix };
         let id = (1..).map(|n| format!("{prefix}_{n}")).find(|id| !self.given.contains(id) && !self.text.contains(&format!("\"{id}\""))).unwrap();

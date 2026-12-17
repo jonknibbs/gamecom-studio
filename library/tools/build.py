@@ -6,6 +6,7 @@ asset.json (library/README.md):
     library/sprites/<category>/<slug>/   <slug>.png, <slug>.json (gcs-sprite), asset.json
     library/backgrounds/<slug>/          <slug>.png, <slug>.json (gcs-background), asset.json
     library/stamps/<set>/                a PNG a stamp, asset.json
+    library/scenes/<slug>/               <slug>.json (gcs-scene: a background's walls), asset.json
 
 A sprite's picture is the editor's own layout ("layout": "frames"): a row per animation
 and facing, a frame per cell, in the studio's greys with pen 0 transparent. Animations
@@ -65,7 +66,7 @@ def lcd(g, scale, under=0):
 
 
 SETS = ['all', 'down', 'up', 'side', 'left']  # the editor's order (assets::SETS)
-CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'objects', 'collectable': 'collectables'}
+CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'objects', 'collectable': 'collectables', 'effect': 'effects'}
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed.
@@ -151,7 +152,7 @@ def write_sprites():
 def sprite_sheet(path, scale=4):
     title, label, small = font(28), font(15), font(12)
     kinds = [('character', 'Characters'), ('enemy', 'Enemies'),
-             ('object', 'Objects'), ('collectable', 'Collectables')]
+             ('object', 'Objects'), ('collectable', 'Collectables'), ('effect', 'Effects')]
     width = 1500
     pad = 16
     # Lay out first to know the height.
@@ -270,6 +271,36 @@ def mock_scenes(path, scale=3):
     im.save(path)
 
 
+def walls_sheet(path, scale=2):
+    """Each scene template's walls over its background: solid cells crossed, one-way cells
+    underlined, ladders marked."""
+    bgs = [b for b in bg_art.BACKGROUNDS if len(b['pixels']) == 160]
+    per, gap, pad = 3, 24, 16
+    cw, ch = 200 * scale, 160 * scale
+    rows = (len(bgs) + per - 1) // per
+    im = Image.new('RGB', (pad * 2 + per * cw + (per - 1) * gap, 70 + rows * (ch + 50)), PAPER)
+    d = ImageDraw.Draw(im)
+    d.text((pad, 18), 'Scene templates: the walls (crossed: solid; underlined: one-way; H: ladder)', font=font(24), fill=INK)
+    red = (230, 60, 50)
+    for i, b in enumerate(bgs):
+        x0, y0 = pad + (i % per) * (cw + gap), 70 + (i // per) * (ch + 50)
+        d.text((x0, y0), b['name'], font=font(16), fill=INK)
+        y0 += 26
+        im.paste(lcd(b['pixels'], scale), (x0, y0))
+        for cy, row in enumerate(b['collision']):
+            for cx, c in enumerate(row):
+                x, y = x0 + cx * 8 * scale, y0 + cy * 8 * scale
+                s = 8 * scale - 1
+                if c == '#':
+                    d.line([(x + 2, y + 2), (x + s - 2, y + s - 2)], fill=red, width=2)
+                    d.line([(x + s - 2, y + 2), (x + 2, y + s - 2)], fill=red, width=2)
+                elif c == '-':
+                    d.line([(x, y + 3), (x + s, y + 3)], fill=red, width=3)
+                elif c == 'H':
+                    d.text((x + 4, y + 1), 'H', font=font(12), fill=red)
+    im.save(path)
+
+
 def write_backgrounds():
     for b in bg_art.BACKGROUNDS:
         sl = slug(b['name'])
@@ -282,6 +313,16 @@ def write_backgrounds():
         write_json(os.path.join(folder, 'asset.json'), asset_json(
             f'backgrounds/{sl}', b['name'], 'background',
             {sl + '.png': f'backgrounds/{sl}.png', sl + '.json': f'backgrounds/{sl}.json'}, b['tags']))
+        # Its scene template: the background with its walls painted, nothing else.
+        folder = os.path.join(ROOT, 'scenes', sl)
+        write_json(os.path.join(folder, sl + '.json'), {
+            'format': 'gcs-scene', 'version': 1, 'id': 'sc_' + sl, 'name': b['name'],
+            'type': b['scene'], 'world': {'x': 0, 'y': 0}, 'background': 'bg_' + sl,
+            'collision': b['collision'],
+        })
+        a = asset_json(f'scenes/{sl}', b['name'], 'scene', {sl + '.json': f'scenes/{sl}.json'}, b['tags'])
+        a['needs'] = [f'backgrounds/{sl}']
+        write_json(os.path.join(folder, 'asset.json'), a)
     for set_name, (names, tags) in bg_art.STAMP_SETS.items():
         sl = slug(set_name)
         folder = os.path.join(ROOT, 'stamps', sl)
@@ -329,7 +370,7 @@ def background_sheet(path, scale=2):
 
 
 def main():
-    for d in ('sprites', 'backgrounds', 'stamps'):
+    for d in ('sprites', 'backgrounds', 'stamps', 'scenes'):
         shutil.rmtree(os.path.join(ROOT, d), ignore_errors=True)
     write_sprites()
     write_backgrounds()
@@ -338,6 +379,7 @@ def main():
     background_sheet(os.path.join(ROOT, 'sheet', 'backgrounds.png'))
     animation_gif(os.path.join(ROOT, 'sheet', 'animations.gif'))
     mock_scenes(os.path.join(ROOT, 'sheet', 'scenes.png'))
+    walls_sheet(os.path.join(ROOT, 'sheet', 'walls.png'))
     print(len(sprites_art.ASSETS), 'sprites,', len(bg_art.BACKGROUNDS), 'backgrounds,', len(bg_art.STAMPS), 'stamps')
 
 

@@ -231,13 +231,14 @@ project, and an `asset.json` (`schemas/asset.schema.json`):
 library/sprites/<category>/<name>/   <name>.png, <name>.json (gcs-sprite), asset.json
 library/backgrounds/<name>/          <name>.png, <name>.json (gcs-background), asset.json
 library/stamps/<set>/                a PNG a stamp, asset.json
+library/scenes/<name>/               <name>.json (gcs-scene: a background's template, its walls painted), asset.json
 ```
 
 | `asset.json` | What |
 |---|---|
 | `id` | its folder from the library's root (`sprites/enemies/slime`), never changed |
 | `kind` | `sprite`, `background`, `stamps`; My library adds `music`, `sound`, `script`, `actor`, `scene` |
-| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable` |
+| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable`, `effect` |
 | `tags` | kinds of game (`top-down`, `platformer`, `shmup`, `touch`) and places (`forest`, `dungeon`, `town`, `space`) |
 | `credit`, `licence` | who made it, and its SPDX licence (`CC0-1.0` for the studio's) |
 | `revision` | raised when the asset changes, so a copy knows a newer one is there |

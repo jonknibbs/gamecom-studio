@@ -457,44 +457,9 @@ pub fn add_checkpoint(p: &Project, id: &str, x: i64, y: i64) -> Project {
     })
 }
 
-/// The sprite named `name` (made if the project has none): `w` x `h`, of `kind`, each of its
-/// first frames drawn from `art`, a row of characters each: `#` the darkest pen, `2`, `1`,
-/// and `.` see-through.
-fn pixel_sprite(p: &Project, name: &str, (w, h): (usize, usize), kind: crate::sprites::NewKind, art: &[&[&str]]) -> (Project, String) {
-    if let Some(s) = crate::model::sprites(p).iter().find(|s| s["name"] == name) {
-        return (p.clone(), s["id"].as_str().unwrap_or("").to_owned());
-    }
-    let (q, id) = crate::sprites::new_sprite(p, name, w, h, kind, false).expect("a sprite of a size the editor offers");
-    let Some(v) = crate::assets::find(&q, crate::assets::Kind::Sprite, &id).map(|a| a.v) else { return (q, id) };
-    let src = v["source"].as_str().unwrap_or("").to_owned();
-    // (A new sprite's picture is blank: start again from nothing at its size.)
-    let Some(img) = q.files.get(&src).and_then(|b| gc_studio::image::decode_png(b).ok()) else { return (q, id) };
-    let mut pens = gc_studio::image::Pens::new(img.w, img.h);
-    assert!(art.iter().all(|f| f.len() == h && f.iter().all(|r| r.len() == w)), "{name}'s art is {w}x{h}");
-    for (frame, f) in art.iter().zip(crate::assets::frames(&v, "idle", "all")) {
-        let (fx, fy) = (f["rect"]["x"].as_u64().unwrap_or(0) as usize, f["rect"]["y"].as_u64().unwrap_or(0) as usize);
-        for (y, row) in frame.iter().enumerate() {
-            for (x, c) in row.bytes().enumerate() {
-                let pen = match c {
-                    b'#' => 3,
-                    b'2' => 2,
-                    b'1' => 1,
-                    _ => 0,
-                };
-                pens.px[(fy + y) * pens.w + fx + x] = pen;
-            }
-        }
-    }
-    (q.with_file(&src, Some(gc_studio::image::encode_png(&pens, true))), id)
-}
-
-/// The Coin sprite (8x8, two frames turning; dark rim, light face).
+/// The Coin sprite: the library's spinning coin.
 fn coin_sprite(p: &Project) -> (Project, String) {
-    let coins: [&[&str]; 2] = [
-        &["..####..", ".#2222#.", "#221122#", "#212222#", "#212222#", "#222222#", ".#2222#.", "..####.."],
-        &["...##...", "..#22#..", "..#12#..", "..#12#..", "..#12#..", "..#22#..", "..#22#..", "...##..."],
-    ];
-    pixel_sprite(p, "Coin", (8, 8), crate::sprites::NewKind::Projectile, &coins)
+    crate::library::sprite(p, "sprites/collectables/coin", &[])
 }
 
 /// A coin in scene `id` at x, y. The game gets `coins` (0) and the custom script Collect a
@@ -560,11 +525,7 @@ pub fn has_sword(p: &Project, scene: &Value) -> bool {
 /// sprite, made if the game has none) the way the player faces, fast and for 8 ticks, in
 /// group 1. Enemies are hit by group 1; the player is hit by group 2 only.
 pub fn add_sword(p: &Project, id: &str) -> Project {
-    let slash: [&[&str]; 2] = [
-        &["...##...", "..#11#..", ".#1..1#.", "#1....1#", "#1....1#", ".#1..1#.", "..#11#..", "...##..."],
-        &["#......#", ".#....#.", "..#11#..", "...##...", "...##...", "..#11#..", ".#....#.", "#......#"],
-    ];
-    let (q, sprite) = pixel_sprite(p, "Sword", (8, 8), crate::sprites::NewKind::Projectile, &slash);
+    let (q, sprite) = crate::library::sprite(p, "sprites/effects/slash", &["Sword"]);
     let (q, script) = custom_or_new(&q, SWING, move |_| {
         json!([{ "id": "", "type": "actor.launch", "actor": "$player", "sprite": sprite, "speed": 3, "group": "1", "lifetime": 8 }])
     });
@@ -577,21 +538,7 @@ pub fn add_sword(p: &Project, id: &str) -> Project {
 /// it is removed. Touching the player is a hit (When the player is hit), which takes a life:
 /// the scene gets lives if it has none.
 pub fn add_enemy(p: &Project, id: &str, x: i64, y: i64) -> Project {
-    let slime: [&[&str]; 2] = [
-        &[
-            "................", "................", "................", "................",
-            "................", "......####......", "....##2222##....", "...#22222222#...",
-            "..#2211222222#..", "..#2112222222#..", ".#222#2222#222#.", ".#222#2222#222#.",
-            ".#222222222222#.", ".#222222222222#.", "..#2222222222#..", "...##########...",
-        ],
-        &[
-            "................", "................", "................", "................",
-            "................", "................", "................", ".....######.....",
-            "...##222222##...", "..#2112222222#..", ".#2211222222222#", "#222#222222#222#",
-            "#222#222222#222#", "#22222222222222#", ".#222222222222#.", "..############..",
-        ],
-    ];
-    let (q, sprite) = pixel_sprite(p, "Slime", (16, 16), crate::sprites::NewKind::Projectile, &slime);
+    let (q, sprite) = crate::library::sprite(p, "sprites/enemies/slime", &[]);
     let q = match crate::model::scene_by_id(&q, id) {
         Some(s) if !has_lives(&q, &s.scene) => add_lives(&q, id),
         _ => q,
@@ -632,8 +579,7 @@ fn keys_kit(p: &Project, id: &str) -> (Project, String, Value) {
 /// A key in scene `id` at x, y (the Key sprite, made if the game has none): touching it adds
 /// one to `keys`, prints it, and the key goes.
 pub fn add_key(p: &Project, id: &str, x: i64, y: i64) -> Project {
-    let art: [&[&str]; 1] = [&["..##....", ".#11#...", ".#11#...", "..##....", "...#....", "...##...", "...#....", "...##..."]];
-    let (q, sprite) = pixel_sprite(p, "Key", (8, 8), crate::sprites::NewKind::Object, &art);
+    let (q, sprite) = crate::library::sprite(p, "sprites/collectables/key", &[]);
     let (q, keys, print) = keys_kit(&q, id);
     let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
     let mut hit = json!([
@@ -655,13 +601,7 @@ pub fn add_key(p: &Project, id: &str, x: i64, y: i64) -> Project {
 /// A locked door in scene `id` at x, y (the Locked door sprite, solid): the player walking
 /// into it with a key uses the key and the door goes; without one, it says so.
 pub fn add_locked_door(p: &Project, id: &str, x: i64, y: i64) -> Project {
-    let mut rows = vec!["################"];
-    rows.extend(["#22222222222222#"; 5]);
-    rows.extend(["#22222###222222#", "#22222###222222#", "#222222#2222222#", "#222222#2222222#"]);
-    rows.extend(["#22222222222222#"; 5]);
-    rows.push("################");
-    let art: [&[&str]; 1] = [&rows];
-    let (q, sprite) = pixel_sprite(p, "Locked door", (16, 16), crate::sprites::NewKind::Object, &art);
+    let (q, sprite) = crate::library::sprite(p, "sprites/objects/door", &["Locked door"]);
     let (q, keys, print) = keys_kit(&q, id);
     let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
     let mut hit = json!([{ "id": "", "type": "control.if", "condition": { "op": ">", "args": [{ "var": keys }, 0] },
@@ -684,8 +624,7 @@ pub fn add_locked_door(p: &Project, id: &str, x: i64, y: i64) -> Project {
 /// A heart in scene `id` at x, y (the Heart sprite): touching it gives back a life, up to
 /// the lives the game starts with, and the heart goes. The scene gets lives if it has none.
 pub fn add_heart(p: &Project, id: &str, x: i64, y: i64) -> Project {
-    let art: [&[&str]; 1] = [&[".##.##..", "#11#22#.", "#12222#.", "#22222#.", ".#222#..", "..#2#...", "...#....", "........"]];
-    let (q, sprite) = pixel_sprite(p, "Heart", (8, 8), crate::sprites::NewKind::Object, &art);
+    let (q, sprite) = crate::library::sprite(p, "sprites/collectables/heart", &[]);
     let q = match crate::model::scene_by_id(&q, id) {
         Some(s) if !has_lives(&q, &s.scene) => add_lives(&q, id),
         _ => q,
@@ -1214,7 +1153,7 @@ mod tests {
     /// and stays.
     #[test]
     fn a_key_opens_a_locked_door() {
-        let p = add_key(&blank_project("T"), "sc_start", 124, 90);
+        let p = add_key(&blank_project("T"), "sc_start", 124, 84);
         let p = add_locked_door(&p, "sc_start", 150, 86);
         let mut g = Game::start(&p);
         assert_eq!(g.row(1), "KEYS 0");
@@ -1237,8 +1176,8 @@ mod tests {
     /// A heart gives back a life, up to as many as the game starts with.
     #[test]
     fn a_heart_gives_back_a_life_up_to_full() {
-        let p = add_heart(&blank_project("T"), "sc_start", 124, 90);
-        let p = add_heart(&p, "sc_start", 150, 90);
+        let p = add_heart(&blank_project("T"), "sc_start", 124, 84);
+        let p = add_heart(&p, "sc_start", 150, 84);
         assert!(!actor_named(&p, "Heart 2").is_empty());
         let (lives, full) = lives_var(&p).unwrap();
         assert_eq!(full, 3);

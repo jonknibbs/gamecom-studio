@@ -126,7 +126,7 @@ def tilemap(rows, legend, name):
     for y in range(h):
         for x in range(w):
             paste(img, cells[y][x], x * 8, y * 8)
-    return img
+    return img, kinds
 
 
 def sprite(name, anim=None, frame=0):
@@ -137,9 +137,39 @@ def sprite(name, anim=None, frame=0):
     raise KeyError(name)
 
 
-def finish(name, img, tags):
+# What blocks, for the scene templates: kinds of ground, and the footprints of what is
+# placed on the picture (a sprite's hitbox, or a rectangle given for scenery).
+CELL = {'wall': '#', 'water': '#', 'rock': '#', 'fence': '#', 'plank': '-', 'ladder': 'H'}
+SOLID = []
+
+
+def solid(x, y, w, h):
+    SOLID.append((x, y, w, h))
+
+
+def put(img, name, x, y, blocks=True):
+    """A library sprite drawn at x, y (its top left); its hitbox blocks unless told not to."""
+    a = next(a for a in sprites_art.ASSETS if a['name'] == name)
+    paste(img, sprite(name), x, y)
+    if blocks:
+        (ox, oy), (hx, hy, hw, hh) = a['origin'], a['hitbox']
+        solid(x + ox + hx, y + oy + hy, hw, hh)
+
+
+def finish(name, img, tags, kinds=None, scene='topdown'):
     img = [[0 if v == T else v for v in r] for r in img]
-    BACKGROUNDS.append({'name': name, 'pixels': img, 'tags': tags})
+    rows, cols = len(img) // 8, len(img[0]) // 8
+    grid = [[CELL.get(kinds[y][x], '.') if kinds else '.' for x in range(cols)] for y in range(rows)]
+    for (x, y, w, h) in SOLID:
+        for cy in range(rows):
+            for cx in range(cols):
+                ox = min(x + w, cx * 8 + 8) - max(x, cx * 8)
+                oy = min(y + h, cy * 8 + 8) - max(y, cy * 8)
+                if ox >= 3 and oy >= 3:
+                    grid[cy][cx] = '#'
+    SOLID.clear()
+    BACKGROUNDS.append({'name': name, 'pixels': img, 'tags': tags, 'scene': scene,
+                        'collision': [''.join(r) for r in grid]})
 
 
 # ---------------------------------------------------------------- scenery
@@ -341,11 +371,11 @@ def rug(w, h):
 
 OUT = {
     '.': ('grass', [GRASS]), ',': ('grass', [TUFT]), '*': ('grass', [FLOWERS]),
-    '=': ('path', [PATH]), '~': ('water', [WATER]), '|': ('grass', [GRASS, FENCE]),
+    '=': ('path', [PATH]), '~': ('water', [WATER]), '|': ('fence', [GRASS, FENCE]),
 }
 
 # 1. A grass field: open ground, a pond, a road.
-img = tilemap([
+img, kinds = tilemap([
     ",,....,....,......,..,...",
     ".........*.........,.....",
     "..,..................*...",
@@ -370,11 +400,11 @@ img = tilemap([
 for name, x, y in [('Tree', 4, 8), ('Tree', 160, 2), ('Rock', 64, 40), ('Bush', 172, 50),
                    ('Bush', 20, 100), ('Rock', 120, 120), ('Tree', 150, 112), ('Bush', 60, 132),
                    ('Sign', 40, 56)]:
-    paste(img, sprite(name), x, y)
-finish('Grass field', img, ['top-down', 'outdoors'])
+    put(img, name, x, y)
+finish('Grass field', img, ['top-down', 'outdoors'], kinds)
 
 # 2. A forest path: trees all round, a path winding through.
-img = tilemap([
+img, kinds = tilemap([
     ".........,.==............",
     "..,........==.....,......",
     "...........==............",
@@ -400,13 +430,13 @@ trees = [(-12, -10), (14, 8), (-8, 40), (30, 70), (-12, 96), (16, 128), (-6, 150
          (52, -14), (60, 100), (150, -12), (176, 14), (130, 30), (180, 58), (150, 84),
          (186, 104), (140, 128), (176, 148), (40, 150)]
 for x, y in sorted(trees, key=lambda t: t[1]):
-    paste(img, sprite('Tree'), x, y)
+    put(img, 'Tree', x, y)
 for name, x, y in [('Bush', 66, 60), ('Rock', 132, 70), ('Bush', 120, 112), ('Rock', 52, 132), ('Bush', 104, 4)]:
-    paste(img, sprite(name), x, y)
-finish('Forest path', img, ['top-down', 'outdoors', 'forest'])
+    put(img, name, x, y)
+finish('Forest path', img, ['top-down', 'outdoors', 'forest'], kinds)
 
 # 3. A village: two houses, a well, fences and a square.
-img = tilemap([
+img, kinds = tilemap([
     ".........,...............",
     "...,.....................",
     ".........................",
@@ -431,17 +461,20 @@ img = tilemap([
 paste(img, house(), 16, 8)
 paste(img, house(), 136, 8)
 paste(img, well(), 88, 102)
+solid(16, 8, 56, 52)
+solid(136, 8, 56, 52)
+solid(90, 104, 20, 20)
 for name, x, y in [('Tree', 84, -8), ('Bush', 0, 44), ('Barrel', 76, 44), ('Crate', 118, 44),
                    ('Barrel', 184, 62), ('Sign', 120, 128), ('Tree', -10, 112), ('Tree', 178, 112),
                    ('Bush', 40, 104), ('Bush', 150, 100)]:
-    paste(img, sprite(name), x, y)
-finish('Village', img, ['top-down', 'town'])
+    put(img, name, x, y)
+finish('Village', img, ['top-down', 'town'], kinds)
 
 # 4. A house inside.
 IN = {
     '#': ('wall', [DARK]), 'w': ('wall', [PAPER]), 's': ('wall', [SKIRT]), '.': ('floor', [WOOD]),
 }
-img = tilemap([
+img, kinds = tilemap([
     "#########################",
     "#wwwwwwwwwwwwwwwwwwwwwww#",
     "#wwwwwwwwwwwwwwwwwwwwwww#",
@@ -478,21 +511,24 @@ paste(img, fireplace(), 84, 16)
 paste(img, shelf(), 14, 18)
 paste(img, shelf(), 172, 18)
 paste(img, bed(), 14, 52)
+solid(14, 32, 16, 10)
+solid(172, 32, 16, 10)
+solid(14, 52, 16, 22)
 paste(img, rug(64, 40), 68, 88)
-paste(img, sprite('Table'), 84, 54)
-paste(img, sprite('Barrel'), 172, 132)
-paste(img, sprite('Crate'), 154, 132)
-paste(img, sprite('Chest'), 14, 132)
+put(img, 'Table', 84, 54)
+put(img, 'Barrel', 172, 132)
+put(img, 'Crate', 154, 132)
+put(img, 'Chest', 14, 132)
 for y in range(152, 160):
     for x in range(80, 112):
         img[y][x] = 3 if y > 156 else img[y][x]
-finish('House inside', img, ['top-down', 'indoors', 'town'])
+finish('House inside', img, ['top-down', 'indoors', 'town'], kinds)
 
 # 5. A dungeon room.
 DG = {
     '#': ('wall', [TOPSTONE]), 'b': ('wall', [BRICK]), '.': ('floor', [STONE]),
 }
-img = tilemap([
+img, kinds = tilemap([
     "#########################",
     "#########################",
     "##bbbbbbbbb...bbbbbbbbb##",
@@ -517,23 +553,24 @@ img = tilemap([
 for x in (96, 104, 112):
     for y in range(16, 32):
         img[y][x:x + 8] = [3] * 8
-paste(img, sprite('Torch'), 72, 14)
-paste(img, sprite('Torch'), 124, 14)
-paste(img, sprite('Torch'), 40, 14)
-paste(img, sprite('Torch'), 156, 14)
+put(img, 'Torch', 72, 14)
+put(img, 'Torch', 124, 14)
+put(img, 'Torch', 40, 14)
+put(img, 'Torch', 156, 14)
 for x, y in [(40, 52), (144, 52), (40, 112), (144, 112)]:
     paste(img, pillar(28), x, y - 12)
-paste(img, sprite('Chest'), 92, 120)
-paste(img, sprite('Switch'), 92, 64)
-paste(img, sprite('Rock'), 160, 132)
-finish('Dungeon room', img, ['top-down', 'dungeon'])
+    solid(x + 1, y + 2, 14, 14)
+put(img, 'Chest', 92, 120)
+put(img, 'Switch', 92, 64, blocks=False)
+put(img, 'Rock', 160, 132)
+finish('Dungeon room', img, ['top-down', 'dungeon'], kinds)
 
 # 6. A cave for platformers.
 CV = {
-    '.': ('air', [CAVE]), 'R': ('rock', [ROCK]), '-': ('air', [CAVE, PLANK]),
-    'H': ('air', [CAVE, LADDER]), '^': ('air', [CAVE, SPIKES]), 'v': ('air', [CAVE, DRIP]),
+    '.': ('air', [CAVE]), 'R': ('rock', [ROCK]), '-': ('plank', [CAVE, PLANK]),
+    'H': ('ladder', [CAVE, LADDER]), '^': ('air', [CAVE, SPIKES]), 'v': ('air', [CAVE, DRIP]),
 }
-img = tilemap([
+img, kinds = tilemap([
     "RRRRRRRRRRRRRRRRRRRRRRRRR",
     "RRRRRRRRRRRRRRRRRRRRRRRRR",
     "RRRRvvRRRRRRRvRRRRRvvRRRR",
@@ -558,15 +595,15 @@ img = tilemap([
 for y in range(48, 56):
     for x in range(176, 184):
         pass
-paste(img, sprite('Crate'), 144, 112)
-paste(img, sprite('Rock'), 30, 72)
-finish('Cave', img, ['platformer', 'cave'])
+put(img, 'Crate', 144, 112)
+put(img, 'Rock', 30, 72)
+finish('Cave', img, ['platformer', 'cave'], kinds, scene='platformer')
 
 # 7. A castle hall: a carpet to a throne between pillars.
 CS = {
     '#': ('wall', [TOPSTONE]), 'b': ('wall', [BLOCK]), '.': ('floor', [CHECK]), 'c': ('carpet', [CARPET]),
 }
-img = tilemap([
+img, kinds = tilemap([
     "#########################",
     "bbbbbbbbbbbbbbbbbbbbbbbbb",
     "bbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -589,15 +626,17 @@ img = tilemap([
     "..........ccccc..........",
 ], CS, 'castle')
 paste(img, throne(), 84, 4)
+solid(86, 20, 28, 20)
 for x in (36, 148):
     paste(img, banner(), x, 10)
 for x in (4, 180):
     paste(img, arch_window(), x, 10)
 for x, y in [(52, 50), (132, 50), (52, 110), (132, 110)]:
     paste(img, pillar(44), x, y - 20)
-paste(img, sprite('Torch'), 70, 14)
-paste(img, sprite('Torch'), 122, 14)
-finish('Castle hall', img, ['top-down', 'castle'])
+    solid(x + 1, y + 8, 14, 16)
+put(img, 'Torch', 70, 14)
+put(img, 'Torch', 122, 14)
+finish('Castle hall', img, ['top-down', 'castle'], kinds)
 
 # 8. A starfield for shmups, two screens tall, to scroll.
 rnd = random.Random(23)
@@ -644,7 +683,7 @@ for y in range(my - mr, my + mr + 1):
             c.set(x, y, 1 if (x - mx) + (y - my) < 2 else 2)
 for x, y in [(37, 226), (43, 233), (36, 235)]:
     c.set(x, y, 2)
-finish('Starfield', c.g, ['shmup', 'space'])
+finish('Starfield', c.g, ['shmup', 'space'], scene='shmup')
 
 # The stamps in sets, as the library offers them: each set one asset.
 STAMP_SETS = {

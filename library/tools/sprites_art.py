@@ -795,6 +795,16 @@ asset('Extra life', 'collectable', (8, 8), {
 }, ('platformer', 'top-down'))
 
 
+# ------------------------------------------------------------------- effects
+
+asset('Slash', 'effect', (8, 8), {
+    'idle': {'all': [
+        ["...##...", "..#11#..", ".#1..1#.", "#1....1#", "#1....1#", ".#1..1#.", "..#11#..", "...##..."],
+        ["#......#", ".#....#.", "..#11#..", "...##...", "...##...", "..#11#..", ".#....#.", "#......#"],
+    ]},
+}, ('top-down', 'platformer'))
+
+
 # --------------------------------------------- names, timing, origins, hitboxes
 # The engine picks idle, walk, jump, fall, climb and hurt by name, and an actor stands with
 # idle; other animations are played by scripts (a chest's open, a lever's on).
@@ -838,6 +848,7 @@ DURATIONS = {
     ('Star', 'idle'): 10,
     ('Power-up', 'idle'): 8,
     ('Extra life', 'idle'): [90, 8],
+    ('Slash', 'idle'): 4,
 }
 
 # (origin x, y), (hitbox x, y, w, h) relative to the origin. Characters and things that
@@ -856,6 +867,7 @@ _PLACES = {
     'Table': ((16, 32), (-15, -12, 30, 9)),
     'Torch': ((4, 16), (-2, -8, 4, 8)),
     'Door': ((8, 24), (-8, -8, 16, 8)),
+    'Slash': ((4, 4), (-4, -4, 8, 8)),
 }
 
 
