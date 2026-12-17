@@ -2,7 +2,7 @@
 //!
 //! `dist`: the portable zip (`docs/release.md`). It builds `gcstudio` and `gcs` with the `dist`
 //! profile and the book with mdBook, puts them in one folder with the examples, the licences
-//! and a README, zips it as `target/zip/gamecom-studio-VERSION-windows.zip`, then unzips that
+//! and a README, zips it as `target/zip/gc-complete-studio-VERSION-windows.zip`, then unzips that
 //! copy and builds the demo with its own `gcs`, to show the zip needs nothing else.
 
 use std::fs;
@@ -38,7 +38,7 @@ fn root() -> PathBuf {
 
 /// The zip's top folder (and its file's name, with `.zip`).
 pub fn name() -> String {
-    format!("gamecom-studio-{VERSION}-windows")
+    format!("gc-complete-studio-{VERSION}-windows")
 }
 
 fn run(cmd: &mut Command) -> Result<(), String> {

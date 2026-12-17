@@ -1,6 +1,6 @@
 # GC COMplete Studio
 
-[![CI](https://github.com/jonknibbs/gamecom-studio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jonknibbs/gamecom-studio/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/jonknibbs/gc-complete-studio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jonknibbs/gc-complete-studio/actions/workflows/ci.yml?query=branch%3Amain)
 
 Open tools for making homebrew games for the Tiger Game.com handheld. The goal is a
 "GB Studio for the Game.com": draw scenes, place actors, wire up events, press Play, and export
@@ -42,7 +42,7 @@ To write a game in assembly without the engine, read
 [`examples/asm/starfall`](examples/asm/starfall/starfall.s). For a game in Cate, a C-like
 language, see [`examples/cate`](examples/cate/README.md).
 
-The user guide, with tutorials, is [the book](https://jonknibbs.github.io/gamecom-studio/),
+The user guide, with tutorials, is [the book](https://jonknibbs.github.io/gc-complete-studio/),
 built from [`site/`](site/README.md) (an mdBook: `mdbook build site --open` builds it and opens
 `site/book/index.html` from disk).
 
@@ -57,7 +57,7 @@ Building needs [Rust](https://rustup.rs) 1.89 or newer.
 ```
 cargo build --release
 cargo test
-cargo run -p xtask -- dist     # the portable zip: target/zip/gamecom-studio-VERSION-windows.zip
+cargo run -p xtask -- dist     # the portable zip: target/zip/gc-complete-studio-VERSION-windows.zip
 ```
 
 The zip holds the editor, `gcs`, the book, the examples and the licences; it needs mdBook

@@ -14,7 +14,7 @@ cargo run -p xtask -- dist
 1. builds `gcstudio` and `gcs` with the `dist` profile (release, debug info stripped, names
    kept for crash reports' backtraces);
 2. builds the book with mdBook (`site/book`);
-3. writes `target/zip/gamecom-studio-VERSION-windows.zip`, with one folder holding
+3. writes `target/zip/gc-complete-studio-VERSION-windows.zip`, with one folder holding
    `gcstudio.exe`, `gcs.exe`, `book/`, `examples/` (without their `build/` folders and
    carts), `licences/` (the fonts'), `LICENSE.txt` and `README.txt` (`crates/xtask/README-zip.txt`,
    with Windows line ends);

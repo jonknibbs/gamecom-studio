@@ -2,7 +2,7 @@
 
 ## Getting the editor
 
-GC COMplete Studio for Windows comes as a zip, `gamecom-studio-VERSION-windows.zip`. There's
+GC COMplete Studio for Windows comes as a zip, `gc-complete-studio-VERSION-windows.zip`. There's
 nothing to install: unzip it anywhere, open the folder and run **gcstudio.exe**. Keep the
 folder together, because the editor reads this book from it (F1). To remove it, delete the
 folder.

@@ -1,5 +1,5 @@
 # Publishes the book (site/, an mdBook) to GitHub Pages whenever it changes on main, and when
-# asked (Actions, Pages, Run workflow). https://jonknibbs.github.io/gamecom-studio/
+# asked (Actions, Pages, Run workflow). https://jonknibbs.github.io/gc-complete-studio/
 name: Pages
 
 on:

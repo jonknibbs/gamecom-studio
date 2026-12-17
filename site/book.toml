@@ -9,5 +9,5 @@ build-dir = "book"
 
 [output.html]
 no-section-label = true
-site-url = "/gamecom-studio/"
-git-repository-url = "https://github.com/jonknibbs/gamecom-studio"
+site-url = "/gc-complete-studio/"
+git-repository-url = "https://github.com/jonknibbs/gc-complete-studio"
