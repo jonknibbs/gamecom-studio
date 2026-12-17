@@ -40,8 +40,9 @@ To write a game in assembly without the engine, read
 [`examples/asm/starfall`](examples/asm/starfall/starfall.s). For a game in Cate, a C-like
 language, see [`examples/cate`](examples/cate/README.md).
 
-The user guide, with tutorials, is the book in [`site/`](site/README.md) (an mdBook:
-`mdbook build site --open` builds it and opens `site/book/index.html` from disk).
+The user guide, with tutorials, is [the book](https://jonknibbs.github.io/gamecom-studio/),
+built from [`site/`](site/README.md) (an mdBook: `mdbook build site --open` builds it and opens
+`site/book/index.html` from disk).
 
 The plan, including the editor, the engine and the project file formats, is in
 [`docs/plan.md`](docs/plan.md). Project file
