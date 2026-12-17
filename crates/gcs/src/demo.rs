@@ -278,7 +278,6 @@ mod tests {
 
     const ACTORS: u16 = 0xE100;
     const ACTOR_SIZE: u16 = 32;
-    const BG_BANK: u16 = 0xE003;
     const VARS: u16 = 0xE500;
     const FLAGS: u16 = 0xE700;
     const HERO_HITBOX: (usize, usize) = (10, 6);
@@ -345,7 +344,7 @@ mod tests {
         }
 
         fn scene(&self) -> u8 {
-            self.sys.peek(BG_BANK)
+            self.sys.peek(label("bg_bank"))
         }
 
         /// Press and release a button.

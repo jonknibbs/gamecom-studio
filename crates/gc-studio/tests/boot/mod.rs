@@ -42,11 +42,33 @@ pub fn real_bios() -> Option<Bios> {
 /// entered at $4020 with r2 = 0 (run), so tests see the same game time under either BIOS.
 /// Under the console's BIOS: wait for the menu, run `before_game`, and tap the Cartridge icon.
 /// Under the open BIOS, which starts the game at once: run `before_game` first (the open BIOS
-/// leaves battery RAM alone at boot).
+/// leaves battery RAM alone at boot, but for an empty store and its signature when it isn't
+/// signed).
 pub fn launch(rom: &[u8], before_game: impl FnOnce(&mut System)) -> System {
     let (bios, real) = bios();
     let mut sys = System::new(bios);
     sys.insert_cart(0, Cart::from_bytes(rom).unwrap());
+    enter(sys, real, before_game)
+}
+
+/// Switch the console off and on again with its battery RAM kept, then launch the cart in
+/// its slot again, as `launch`. The console's BIOS finds its signature and asks "DATA
+/// FOUND.. PRESS A TO KEEP / PRESS B TO CLEAR": A is held to keep it. Under the open BIOS
+/// nothing is asked.
+pub fn power_cycle(mut sys: System, real: bool) -> System {
+    sys.set_battery_ram(true);
+    sys.power_on();
+    if real {
+        for f in 0..120 {
+            sys.input_mut().buttons = if f >= 60 { gc_core::button::A } else { 0 };
+            sys.run_frame();
+        }
+        sys.input_mut().buttons = 0;
+    }
+    enter(sys, real, |_| {})
+}
+
+fn enter(mut sys: System, real: bool, before_game: impl FnOnce(&mut System)) -> System {
     if real {
         for _ in 0..700 {
             sys.run_frame();

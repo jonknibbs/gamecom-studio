@@ -158,6 +158,20 @@ fn a_save_lasts_across_power_ups() {
     assert_eq!(other.state(), (99, 123, -1000, true, false));
 }
 
+/// A real power cycle, the whole of battery RAM kept: the console's BIOS keeps it only while
+/// its store (E000-F3FB) and the store's signature (F3FC) are whole, and the engine's RAM
+/// is around them (engine/ram.s), so the save is still there to load.
+#[test]
+fn a_save_lasts_a_power_cycle() {
+    let b = compiled(&project(1, PLAY));
+    let first = Console::play(&b, &[0; 0x280]);
+    assert_eq!(first.state(), (99, 123, -1000, true, false));
+    let real = common::bios().1;
+    let mut again = Console { sys: common::power_cycle(first.sys, real), map: first.map };
+    again.frames(500);
+    assert_eq!(again.state(), (99, 246, -2000, false, true), "the save loaded after a power cycle");
+}
+
 #[test]
 fn erase_and_a_damaged_save() {
     let erase = r#"[

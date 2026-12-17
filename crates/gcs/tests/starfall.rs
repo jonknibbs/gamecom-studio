@@ -219,15 +219,11 @@ fn plays_saves_and_loads_the_best_score() {
     assert_eq!(c.sys.peek(SGC), 0, "the chip is off when nothing plays");
 
     // The BIOS's store and its signature (E000-F3FF, docs/assembly.md, RAM) are as the BIOS
-    // left them after a game: empty and signed under the console's BIOS, zeros under the
-    // open BIOS, which keeps none. A game in that RAM would break them, and the BIOS would
-    // clear battery RAM at the next power-on.
+    // left them after a game: empty and signed, under either BIOS. A game in that RAM would
+    // break them, and the BIOS would clear battery RAM at the next power-on.
     let store: Vec<u8> = (0xE000..0xF400).map(|a| c.sys.peek(a)).collect();
     let (head, sig) = (&store[..4], &store[0x13FC..]);
-    assert!(
-        (head == [0xF0, 0, 0, 0xFF] && sig == [0xAA; 4]) || (head == [0; 4] && sig == [0; 4]),
-        "the BIOS's store: {head:02X?} .. {sig:02X?}"
-    );
+    assert!(head == [0xF0, 0, 0, 0xFF] && sig == [0xAA; 4], "the BIOS's store: {head:02X?} .. {sig:02X?}");
     assert!(store[4..0x13FC].iter().all(|&v| v == 0), "the BIOS's store holds data");
 
     // The record: the id, the BIOS's byte, then ours: 'S', the best score, the checksum.

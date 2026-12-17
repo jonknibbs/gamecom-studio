@@ -25,7 +25,11 @@ fn constant(b: &Build, name: &str) -> i64 {
 fn ram_blocks_stay_apart_and_inside_extended_ram() {
     let b = engine();
     let l = |name| label(&b, name);
-    assert_eq!(l("ram_start"), 0xE000);
+    // E000-E003 and F3FC-F3FF are the BIOS's store and its signature (engine/ram.s): the
+    // engine's RAM is between them, and F400-F7FF is the game's.
+    assert_eq!(constant(&b, "STORE"), 0xE000);
+    assert_eq!(constant(&b, "STORE_SIG"), 0xF3FC);
+    assert_eq!(l("ram_start"), 0xE004, "the engine's RAM starts past the store's empty entry");
     // Each block's end, then the start of the block after it.
     let order = [
         ("e000_end", "actors"),
@@ -33,6 +37,8 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
         ("threads_end", "cur_level"),
         ("ram_end", "actor_ext"),
         ("actor_ext_end", "scene_ram"),
+        ("scene_ram_end", "pt_cells"),
+        ("pt_end", "menu_open"),
     ];
     for (end, next) in order {
         assert!(
@@ -43,7 +49,7 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
             l(end) - l(next)
         );
     }
-    assert!(l("scene_ram_end") <= 0xF800, "scene_ram runs into the BIOS's battery-backed RAM at $F800");
+    assert!(l("mn_end") <= 0xF3FC, "the menu's RAM runs into the BIOS's store's signature at $F3FC");
     assert_eq!(l("actor_ext"), l("actors") + constant(&b, "A_EXT"), "actor_ext is A_EXT bytes after actors");
     // A save or password reaches the level as variable $FFFF: the word just below vars.
     assert_eq!(l("cur_level"), l("vars") - 2, "cur_level is the word below vars");

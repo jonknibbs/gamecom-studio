@@ -1,4 +1,8 @@
-; Engine RAM layout (extended RAM, E000-F7FF; F800- belongs to the BIOS). docs/engine.md.
+; Engine RAM layout (extended RAM, E004-F3FB; F800- belongs to the BIOS). docs/engine.md.
+; E000-F3FB is the BIOS's store and F3FC-F3FF its signature (docs/assembly.md, RAM): the
+; console's BIOS keeps battery RAM at power-on only if both are whole, so the engine never
+; writes E000-E003 or F3FC-F3FF but to keep them an empty, signed store (boot). F400-F7FF is
+; left to the game.
 
 ; A far pointer: a memory bank, then an address in the MMU4 window (8000-9FFF), where the
 ; engine reads scripts and scene data. Every script and scene is referred to by the address
@@ -151,7 +155,9 @@ PW_CHARS = 20                   ; the longest password (password.rs, MAX_CHARS)
 PW_BYTES = 12                   ; its bytes, the checksum included (MAX_BYTES)
 PW_TEXT = 3 * 32                ; the entry screen's text: 3 lines of up to 31, and the 0
 
-        .org $E000
+STORE = $E000                   ; the BIOS's store: F0 00 00 FF when empty
+STORE_SIG = $F3FC               ; and its signature, AA AA AA AA
+        .org STORE + 4
 ram_start:
 ticks:      .ds 1               ; incremented by the Timer1 handler
 done_ticks: .ds 1               ; ticks the main loop has run logic for

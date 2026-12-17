@@ -17,7 +17,8 @@ check.
 ## Boot and the BIOS
 
 The BIOS calls `4020` with a message in r2: the engine returns for everything
-except 0 (run), and never returns from run. From the BIOS it keeps only:
+except 0 (run), and never returns from run, except to go back to the BIOS's menu from the
+store's warning (RAM, below). From the BIOS it keeps only:
 
 - **Timer1** through the BIOS stub. The vector is `@$0102`, with the handler's bank in `$A6`.
   The stub sets `PS0=$38` and saves MMU2 in that bank's r14; the handler ends with
@@ -106,11 +107,34 @@ On a new tap, unless the text box is open or the player is locked, `check_tap` s
 tap script of the touch region holding the cell or, outside every region, the scene's touch
 script (owned by the scene). Holding the stylus down is one tap.
 
-## RAM (extended RAM, `E000-F7FF`)
+## RAM (extended RAM, `E004-F3FB`)
+
+All of extended RAM is battery-backed, and `E000-F3FB` is the BIOS's own store (the phone
+book's, it seems), signed `AA AA AA AA` at `F3FC`. At power-on the console's BIOS keeps
+battery RAM only while the store's chain and its signature are whole; otherwise it clears
+all of it, every game's save records too (`docs/assembly.md`, RAM). So the engine's RAM is
+around them (phase 22, 2026-12-17):
+
+- It never writes `E000-E003` or `F3FC-F3FF` but to keep them an empty, signed store: boot
+  writes `F0 00 00 FF` at `STORE` and `AA AA AA AA` at `STORE_SIG` after its clear.
+- **Data in the store at launch.** Before boot writes any RAM, `store_check` (`text.s`, run
+  from the text bank) looks at the store. Signed and holding anything but the empty entry,
+  it shows a warning on page 0, drawn by the CPU in the engine's font with registers and the
+  stack only: the console has phone book or other data in its memory, and playing erases
+  it. A plays, and boot empties the store; B returns from the entry to the BIOS's menu, with
+  MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
+  keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
+- The engine takes 3,985 bytes, `E004-F0FD`. `F0FE-F3FB` (766 bytes) is unused, and
+  `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
+
+`crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
+shows the warning with A and B, and checks an empty store or none asks nothing, under
+either BIOS; `save.rs`'s `a_save_lasts_a_power_cycle` power-cycles the console with its
+battery RAM kept and loads the save; `layout.rs` checks every block is inside `E004-F3FB`.
 
 | Address | What |
 |---|---|
-| `E000-E0FF` | engine globals (`engine/ram.s`) |
+| `E004-E0FD` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
 | `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |

@@ -137,14 +137,19 @@ format_num:
 ; Draw character r4 at VRAM cell rr8 (page 0, and the same place on page 1); rr8 moves on
 ; one character. Uses rr2, r4, r7, rr10.
 put_char:
+        push r5
+        mov r5, text_inv        ; $FF: inverted (the password keyboard's selected key)
+        call put_char_xor
+        pop r5
+        ret
+; The same, inverted when r5 is $FF (0: not): store_check, before the RAM is the engine's.
+put_char_xor:
         call glyph_index
         clr r2                  ; rr2 = font + 12 * index
         mov r3, r4
         mult rr2, #GLYPH_BYTES
         addw rr2, #font
         movw rr10, rr8
-        push r5
-        mov r5, text_inv        ; $FF: inverted (the password keyboard's selected key)
         mov r7, #6
 .col:   mov r4, (rr2)+
         xor r4, r5
@@ -159,7 +164,6 @@ put_char:
         mov @rr10, r4
         subw rr10, #PAGE_BYTES + 1 - 40
         dbnz r7, .col
-        pop r5
         addw rr8, #6 * 40
         ret
 
@@ -792,6 +796,90 @@ pt_glyph:
         mov DMVP, r4
         mov r7, #DMC_TRANSPARENT
         jmp dma_go
+
+; ---------------------------------------------------------------- the BIOS's store
+; Before boot clears the engine's RAM (engine.s, start): is the BIOS's store (STORE, ram.s)
+; empty? The console's BIOS leaves it F0 00 00 FF, signed at STORE_SIG, unless something was
+; saved there (the phone book's, it seems), and so does the open BIOS. Empty or unsigned
+; (no store to keep: the console's BIOS clears it at the next power-on), it returns at once,
+; carry clear. Otherwise the engine's RAM holds that
+; data, so a screen says playing erases it: A returns carry clear (boot then empties the
+; store), B carry set (start returns to the BIOS's menu). Either waits for the button to be
+; let go, so the game or the menu doesn't see it pressed. Uses registers and the stack only,
+; with interrupts off: the RAM is the store's until A. (The BIOS's warm-boot check: kernel
+; 4BE7, the chain's walk 5685; docs/assembly.md, RAM.)
+WARN_X = 4                      ; the warning's first column
+WARN_Y = 28                     ; and row (a multiple of 4)
+store_check:
+        movw rr0, #STORE_SIG
+        mov r3, #4
+.sig:   mov r2, (rr0)+
+        cmp r2, #$AA
+        br nz, .ok              ; not signed: no store to keep
+        dbnz r3, .sig
+        movw rr0, #STORE
+        mov r2, (rr0)+
+        cmp r2, #$F0
+        br nz, .ask
+        mov r2, (rr0)+
+        or r2, (rr0)+           ; F0 00 00: the empty entry
+        br nz, .ask
+        mov r2, @rr0
+        cmp r2, #$FF            ; and the chain ends
+        br nz, .ask
+.ok:    clrc
+        ret
+.ask:   bclr LCDC, #6           ; show page 0, cleared
+        movw rr0, #VRAM0
+        clr r2
+.cls:   mov (rr0)+, r2
+        cmpw rr0, #VRAM0 + SCREEN_W * 40
+        br nz, .cls
+        movw rr12, #s_store
+        movw rr0, #VRAM0 + WARN_X * 40 + WARN_Y / 4
+.line:  mov r4, (rr12)+         ; the lines, each ending in 0; $FF after the last
+        cmp r4, #$FF
+        br z, .keys
+        movw rr8, rr0
+.ch:    cmp r4, #0
+        br z, .eol
+        clr r5
+        call put_char_xor
+        mov r4, (rr12)+
+        br .ch
+.eol:   addw rr0, #LINE_BYTES
+        br .line
+.keys:  call .pad               ; wait for A and B to be let go (A may have launched it)
+        br nz, .keys
+.wait:  call .pad
+        br z, .wait
+        mov r3, r0
+.let:   call .pad
+        br nz, .let
+        bbs r3, #7, .ok         ; A: play
+        setc                    ; B: back to the BIOS's menu
+        ret
+; A (bit 7) and B (bit 0) in r0, 1 while held; Z when neither. Uses r1.
+.pad:   mov P1, #$FF            ; as read_pad (engine.s)
+        mov P2, #$7F
+        mov r0, P0
+        com r0
+        and r0, #$80
+        mov r1, P1
+        com r1
+        and r1, #1
+        or r0, r1
+        ret
+s_store:
+        .db "THIS GAME.COM HAS PHONE BOOK OR", 0
+        .db "OTHER DATA IN ITS MEMORY.", 0
+        .db "THIS GAME NEEDS THAT MEMORY,", 0
+        .db "AND PLAYING ERASES IT.", 0
+        .db 0
+        .db 0
+        .db "A  ERASE IT AND PLAY", 0
+        .db "B  BACK TO THE MENU", 0
+        .db $FF
 
 font:    .incbin "font.bin"     ; ASCII 32-95, GLYPH_BYTES each (font.rs, engine_font)
 textbox: .incbin "textbox.bin"  ; column patterns: blank, edge, inside (demo.rs, textbox)

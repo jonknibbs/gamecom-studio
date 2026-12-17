@@ -21,6 +21,11 @@ save** if the player says yes. A game with [levels](scenes.md#levels) can keep t
 level** (or **The password holds the level**) under Levels in Game settings. A new **Menu
 screen** card does all this for you.
 
+The same memory holds the console's own data, such as its phone book. A game made here needs
+that part of it, so if anything is saved there when the game starts, the game first says
+that playing erases it: **A** erases it and plays, **B** goes back to the console's menu.
+Other games' saves are never touched.
+
 ### Fitting more in
 
 Above the list, Variables shows how much of the save is used: "Saved: 16 of 472 bits". A flag

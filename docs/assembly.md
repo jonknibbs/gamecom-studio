@@ -365,8 +365,9 @@ system calls. A cart deals with it in four ways:
    `E000-F7FF`. A game that needs more than `F400-F7FF` can use `E004-F3FB` if it keeps
    `E000-E003` as an empty store (`F0 00 00 FF`) and `F3FC-F3FF` signed at all times, and
    first asks the player when the store holds data (it is theirs: the phone book's,
-   it seems), before writing any of it. [Ants vs Marbles](https://github.com/jonknibbs/ants-vs-marbles-gamecom) does this (its `store_check`).
-   The open BIOS keeps no store: extended RAM starts as zeros there.
+   it seems), before writing any of it. [Ants vs Marbles](https://github.com/jonknibbs/ants-vs-marbles-gamecom) does this (its `store_check`), and so do studio games (`docs/engine.md`, RAM).
+   The open BIOS writes an empty, signed store at power-on when battery RAM isn't signed,
+   as the console's BIOS does at a cold boot, but clears nothing else.
 
 `hello.s` (`crates/gcs/src/hello.s`) is the smallest cart that works: it handles the
 messages, copies an image to both VRAM pages and spins.

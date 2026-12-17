@@ -38,7 +38,11 @@ entry:  cmp r2, #0
         ret
 
 start:  di
-        movw rr0, #tick_irq     ; Timer1 vector and the bank the BIOS stub maps for it
+        farcall store_check     ; data in the BIOS's store: ask first (text.s; carry kept)
+        br nc, .play
+        ei                      ; B: back to the BIOS's menu, which called entry
+        ret
+.play:  movw rr0, #tick_irq     ; Timer1 vector and the bank the BIOS stub maps for it
         movw $0102, rr0
         mov $A6, #bank(tick_irq)
         mov TM0C, #0            ; Timer0 (the BIOS's link-port clock) stops until a sample
@@ -56,6 +60,19 @@ start:  di
 .clr:   mov (rr0)+, r2
         cmpw rr0, #ram_end
         br nz, .clr
+        movw rr0, #STORE        ; the BIOS's store, empty (F0 00 00 FF), and its signature,
+        mov r2, #$F0            ; so the console's BIOS keeps battery RAM at the next power-on
+        mov (rr0)+, r2          ; (ram.s)
+        clr r2
+        mov (rr0)+, r2
+        mov (rr0)+, r2
+        mov r2, #$FF
+        mov (rr0)+, r2
+        movw rr0, #STORE_SIG
+        mov r2, #$AA
+        mov r3, #4
+.sig:   mov (rr0)+, r2
+        dbnz r3, .sig
         movw rr0, #var_init     ; initial values of variables and flags
         movw rr2, #vars
         movw rr8, #VAR_INIT_LEN

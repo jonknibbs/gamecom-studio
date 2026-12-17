@@ -11,7 +11,7 @@ use gc_studio::{Build, MemFiles, build};
 #[path = "../boot/mod.rs"]
 mod boot;
 #[allow(unused_imports)]
-pub use boot::{bios, launch, open_bios, real_bios};
+pub use boot::{bios, launch, open_bios, power_cycle, real_bios};
 
 pub const W: usize = 200;
 

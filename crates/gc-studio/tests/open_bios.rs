@@ -215,3 +215,43 @@ fn the_clock_counts_seconds_into_days_months_and_years() {
     }
 }
 
+
+/// At power-on the open BIOS writes an empty, signed store (`E000`, `F3FC`) when battery RAM
+/// isn't signed, as the console's BIOS does at a cold boot, so the two start alike; a signed
+/// store is left as it is, and so are the save records.
+#[test]
+fn power_on_writes_an_empty_signed_store() {
+    let store = |sys: &System| -> Vec<u8> { (0xE000..0xE004).chain(0xF3FC..0xF400).map(|a| sys.peek(a)).collect() };
+    let empty = [0xF0, 0, 0, 0xFF, 0xAA, 0xAA, 0xAA, 0xAA];
+
+    let mut sys = System::new(open_bios());
+    sys.poke(0xFC60, 0x5A);
+    for _ in 0..10 {
+        sys.run_frame();
+    }
+    assert_eq!(store(&sys), empty, "unsigned: an empty store, signed");
+    assert_eq!(sys.peek(0xFC60), 0x5A, "the save records are left alone");
+
+    let mut sys = System::new(open_bios());
+    let held = [0xF0, 0x00, 0x01, 0x42, 0xFF];
+    for (i, &v) in held.iter().enumerate() {
+        sys.poke(0xE000 + i as u16, v);
+    }
+    for a in 0xF3FC..0xF400 {
+        sys.poke(a, 0xAA);
+    }
+    for _ in 0..10 {
+        sys.run_frame();
+    }
+    let kept: Vec<u8> = (0xE000..0xE005).map(|a| sys.peek(a)).collect();
+    assert_eq!(kept, held, "signed: the store is kept");
+
+    // The console's BIOS, at a cold boot, leaves the same at its menu.
+    if let Some(real) = real_bios() {
+        let mut sys = System::new(real);
+        for _ in 0..700 {
+            sys.run_frame();
+        }
+        assert_eq!(store(&sys), empty, "the console's BIOS's store at a cold boot");
+    }
+}

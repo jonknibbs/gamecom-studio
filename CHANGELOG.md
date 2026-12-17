@@ -10,7 +10,8 @@ The first version.
 ### Making games
 - Scenes for walking around, platformers, shoot-'em-ups and point-and-click, with walls,
   doors, characters that talk, move and fight, and kits to add common things in one go.
-- Scripts made of events, with variables, flags, saves and passwords.
+- Scripts made of events, with variables, flags, saves and passwords. Saves last when the
+  console is switched off and on, and a game asks before erasing the console's phone book.
 - A pixel editor for sprites and backgrounds, with animation, and import from PNG, JPEG and
   Aseprite.
 - Music and sound effects on a score, a piano roll or a tracker; MIDI import and export, and

@@ -40,7 +40,7 @@ jump into it that leaves the stack where it was.
 | Gate | `20F1` | System calls: `pushw rr6 / mov r7, #N / jmp $20F1` |
 | Interrupt tail | `2142` | MMU2 from r14, PS0 from `$A4`, `iret` |
 | Event post | `22FA` | Takes the event and drops it: no shell apps read events |
-| Boot | bank 2 | Clears `0080-03FF`. Then the ports (P0C-P3C = `00 FC FF A2`, P3 = `73`, slot 1), the LCD (LCH `07`, LCV `27`, LCDC `B0`), Timer1 as the system tick, the clock timer (once a second), IE1 = `50`, the RAM vectors and bank bytes, and the clock at 1 January 2000 |
+| Boot | bank 2 | Clears `0080-03FF`. Then the ports (P0C-P3C = `00 FC FF A2`, P3 = `73`, slot 1), the LCD (LCH `07`, LCV `27`, LCDC `B0`), Timer1 as the system tick, the clock timer (once a second), IE1 = `50`, the RAM vectors and bank bytes, and the clock at 1 January 2000. With battery RAM unsigned (no `AA AA AA AA` at `F3FC`), an empty store at `E000` (`F0 00 00 FF`) and the signature, as the console's BIOS writes at a cold boot; unlike it, nothing else in battery RAM is cleared, so tests can put save records there first |
 | Shell | bank 2 | Checks `TigerDMGC` in the header (bank `$20`), stores the entry at `017A` and the slot at `017C`, maps the entry bank at MMU2 and sends the messages. A cart that returns from run, and an empty slot, end in a `halt` loop |
 
 Services:

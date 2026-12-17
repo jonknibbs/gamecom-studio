@@ -165,13 +165,13 @@ fn a_held_tap_leaves_the_pad_working() {
     let b = compiled(&project("topdown"));
     let mut c = Console::launch(&b);
     c.tap(1, 1, 4); // past the init script's wait
-    const PAD2: u16 = 0xE005; // ram.s: ticks, done_ticks, back_page, bg_bank, pad, pad2
+    let pad2 = b.label("pad2").unwrap();
     for (col, row) in [(3, 9), (6, 8), (8, 9), (12, 9), (7, 4)] {
         let x0 = c.sys.peek(ACTORS + 2);
         c.sys.input_mut().stylus = Some((col, row));
         c.sys.input_mut().buttons = if x0 > 100 { gc_core::button::LEFT } else { gc_core::button::RIGHT };
         c.frames(20);
-        assert_eq!(c.sys.peek(PAD2), 0x80, "cell {col},{row}: only the tap is down");
+        assert_eq!(c.sys.peek(pad2), 0x80, "cell {col},{row}: only the tap is down");
         c.sys.input_mut().buttons = 0;
         c.sys.input_mut().stylus = None;
         c.frames(10);

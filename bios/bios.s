@@ -39,6 +39,8 @@ CLOCK = $0124                   ; year (since 2000), month, day, hours, minutes,
 ACTIVE_APP = $0168              ; 4: the cartridge
 CART_ENTRY = $017A              ; the cart's entry address (word)
 CART_SLOT = $017C               ; slot (1), header bank, 0
+STORE = $E000                   ; battery RAM: a store, F0 00 00 FF when empty (as the
+STORE_SIG = $F3FC               ; console's, which keeps its own there), and its signature
 RECORDS = $FC60                 ; battery RAM: ten 64-byte save records
 RECORD_COUNT = 10
 RECORD_SIZE = 64
@@ -190,6 +192,28 @@ boot:   di
         mov (rr0)+, r4          ; year 0
         mov (rr0)+, r3          ; month 1
         mov (rr0)+, r3          ; day 1
+
+        movw rr0, #STORE_SIG    ; battery RAM unsigned: an empty store and its signature, as
+        mov r3, #4              ; the console's BIOS writes at a cold boot. Unlike it, the
+.sig:   mov r2, (rr0)+          ; rest of battery RAM is left as it is (tests put save
+        cmp r2, #$AA            ; records there before power-on)
+        br nz, .store
+        dbnz r3, .sig
+        br .stored
+.store: movw rr0, #STORE
+        mov r2, #$F0
+        mov (rr0)+, r2
+        clr r2
+        mov (rr0)+, r2
+        mov (rr0)+, r2
+        mov r2, #$FF
+        mov (rr0)+, r2
+        movw rr0, #STORE_SIG
+        mov r2, #$AA
+        mov r3, #4
+.sign:  mov (rr0)+, r2
+        dbnz r3, .sign
+.stored:
 
         mov LCH, #$07           ; the LCD, on, showing page 0
         mov LCV, #$27
