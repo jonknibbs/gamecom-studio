@@ -1,4 +1,4 @@
-//! Game.com Studio's editor (egui): projects, the world and scene editors, events and
+//! GC COMplete Studio's editor (egui): projects, the world and scene editors, events and
 //! variables, sprites and backgrounds, music and sound effects (with Preview), Play (with
 //! live watch), Export and the budget bar.
 //! The binary is `gcstudio` (main.rs). Progress: docs/editor.md.

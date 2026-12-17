@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.gcstudio.invalid/v1/project.schema.json",
-  "title": "Game.com Studio project (project.json)",
+  "title": "GC COMplete Studio project (project.json)",
   "description": "The project's root file. Scenes, sprites, backgrounds and scripts are found by scanning their folders, not listed here.",
   "type": "object",
   "properties": {

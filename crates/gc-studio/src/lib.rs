@@ -1,4 +1,4 @@
-//! Game.com Studio compiler: a project folder (schemas/) to a cart image.
+//! GC COMplete Studio compiler: a project folder (schemas/) to a cart image.
 //!
 //! The project becomes one assembly file for the shared engine (engine/*.s) plus image
 //! banks, which gc-asm assembles and gc-pack packs. Formats: docs/engine.md; what the

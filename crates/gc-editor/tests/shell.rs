@@ -88,7 +88,7 @@ fn the_start_screen_opens_a_recent_game_and_forgets_a_lost_one() {
     let place = Place::new("recent");
     let mut h = place.start();
     assert!(h.state().is_home());
-    assert_eq!(h.state().window_title(), "Game.com Studio");
+    assert_eq!(h.state().window_title(), "GC COMplete Studio");
     assert!(h.query_by_label("New game...").is_some() && h.query_by_label("Open...").is_some());
     assert!(h.state().has_thumbnail(&place.game), "a picture of the game");
     assert!(!h.state().has_thumbnail(&place.base.join("Lost")), "none of a lost one");
@@ -102,7 +102,7 @@ fn the_start_screen_opens_a_recent_game_and_forgets_a_lost_one() {
     // The game: opened, the start screen gone, its name in the window's title.
     h.get_by_label("Quest").click();
     h.step();
-    assert!(sent(&h, |c| matches!(c, ViewportCommand::Title(t) if t == "Quest — Game.com Studio")), "the title is sent");
+    assert!(sent(&h, |c| matches!(c, ViewportCommand::Title(t) if t == "Quest — GC COMplete Studio")), "the title is sent");
     h.run();
     assert!(!h.state().is_home());
     assert_eq!(h.state().view(), "world");
@@ -113,7 +113,7 @@ fn the_start_screen_opens_a_recent_game_and_forgets_a_lost_one() {
     h.run();
     h.key_press(Key::Enter);
     h.run();
-    assert_eq!(h.state().window_title(), "Quest • — Game.com Studio");
+    assert_eq!(h.state().window_title(), "Quest • — GC COMplete Studio");
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn close_game_asks_then_goes_back_to_the_start_screen() {
     h.run();
     assert!(h.state().is_home());
     assert!(!h.state().unsaved_work(), "the blank game behind the start screen has nothing to lose");
-    assert_eq!(h.state().window_title(), "Game.com Studio");
+    assert_eq!(h.state().window_title(), "GC COMplete Studio");
 
     // Ctrl+N on the start screen: a new game.
     h.key_press_modifiers(Modifiers::COMMAND, Key::N);
@@ -170,7 +170,7 @@ fn exit_closes_the_window_as_its_close_button_does() {
 fn about_shows_the_version_and_the_licences() {
     let place = Place::new("about");
     let mut h = place.start();
-    menu(&mut h, "Help", "About Game.com Studio");
+    menu(&mut h, "Help", "About GC COMplete Studio");
     let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
     assert!(h.query_all(egui_kittest::kittest::by().label_contains(&version)).next().is_some());
     assert!(h.query_all(egui_kittest::kittest::by().label_contains("Inter, the text font")).next().is_some());

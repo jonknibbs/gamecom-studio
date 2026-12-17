@@ -1,4 +1,4 @@
-//! `gcs`: Game.com studio command line.
+//! `gcs`: GC COMplete Studio command line.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

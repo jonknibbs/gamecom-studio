@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.gcstudio.invalid/v1/script.schema.json",
-  "title": "Game.com Studio custom script (scripts/*.json)",
+  "title": "GC COMplete Studio custom script (scripts/*.json)",
   "description": "A script any other script can call with control.call. Parameters are read like variables ({\"var\": <param id>}).",
   "type": "object",
   "properties": {

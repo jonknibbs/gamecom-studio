@@ -1,4 +1,4 @@
-//! Game.com Studio: the editor. `gcstudio [PROJECT]`: the game in that folder (or with that
+//! GC COMplete Studio: the editor. `gcstudio [PROJECT]`: the game in that folder (or with that
 //! project.json), or the start screen. A game already open in another window brings that
 //! window forward instead.
 
@@ -18,7 +18,7 @@ fn main() -> eframe::Result {
         instance::raise(root, id);
         return Ok(());
     }
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([800.0, 560.0]).with_title("Game.com Studio");
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([800.0, 560.0]).with_title("GC COMplete Studio");
     if let Ok(icon) = eframe::icon_data::from_png_bytes(gc_editor::app::ICON_PNG) {
         viewport = viewport.with_icon(icon);
     }
@@ -28,7 +28,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
-        "Game.com Studio",
+        "GC COMplete Studio",
         options,
         Box::new(move |cc| {
             let mut app = App::new(open);

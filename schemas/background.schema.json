@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.gcstudio.invalid/v1/background.schema.json",
-  "title": "Game.com Studio background (backgrounds/*.json)",
+  "title": "GC COMplete Studio background (backgrounds/*.json)",
   "description": "A full-scene image, all four pens opaque: 200x160 for a single screen, or larger in multiples of 8 (up to 2040x2040) for a scene that scrolls, after the import settings crop and scale it.",
   "type": "object",
   "properties": {

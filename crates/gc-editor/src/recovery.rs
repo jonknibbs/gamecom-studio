@@ -155,7 +155,7 @@ pub fn install_panic_hook() {
         if std::thread::current().name() != Some("main") {
             return;
         }
-        let mut text = String::from("Game.com Studio has stopped because of a fault in the editor.\n\n");
+        let mut text = String::from("GC COMplete Studio has stopped because of a fault in the editor.\n\n");
         match kept {
             Some(true) => text.push_str("Your unsaved work was kept: it will be offered when you open the editor again.\n\n"),
             Some(false) => text.push_str("Your unsaved work couldn't be kept.\n\n"),
@@ -164,7 +164,7 @@ pub fn install_panic_hook() {
         if let Some(r) = &report {
             text.push_str(&format!("A report for the developers is in\n{}", r.display()));
         }
-        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("Game.com Studio").set_description(text).show();
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("GC COMplete Studio").set_description(text).show();
     }));
 }
 
@@ -173,7 +173,7 @@ pub fn crash_report(message: &str, backtrace: &str) -> Option<PathBuf> {
     let dir = crate::config::dir()?.join("crashes");
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(format!("crash-{}.txt", now()));
-    let text = format!("Game.com Studio {}\n\n{message}\n\n{backtrace}\n", env!("CARGO_PKG_VERSION"));
+    let text = format!("GC COMplete Studio {}\n\n{message}\n\n{backtrace}\n", env!("CARGO_PKG_VERSION"));
     std::fs::write(&path, text).ok()?;
     Some(path)
 }

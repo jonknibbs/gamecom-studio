@@ -1,6 +1,6 @@
-# Game.com Studio
+# GC COMplete Studio
 
-Game.com Studio is a set of free, open tools for making games for the **Tiger Game.com**, a
+GC COMplete Studio is a set of free, open tools for making games for the **Tiger Game.com**, a
 handheld console from 1997 with a touch screen and a black-and-green display. You draw your
 rooms, place characters, decide what happens when the player talks to them or walks through a
 door, then press **Play** to try the game straight away. When you're happy, **Export** gives
@@ -35,7 +35,7 @@ the assembly guide under **For programmers**.
 
 ## About this project
 
-Game.com Studio is not made or endorsed by Tiger Electronics or Hasbro. It contains no code,
+GC COMplete Studio is not made or endorsed by Tiger Electronics or Hasbro. It contains no code,
 graphics or fonts from Tiger: everything in it, including the game engine and the small
 replacement BIOS that lets Play work without a copy of the console's own, was written from
 scratch.

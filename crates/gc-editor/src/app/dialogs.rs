@@ -451,7 +451,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add(egui::Image::new((logo.id(), egui::vec2(56.0, 56.0))));
                         ui.vertical(|ui| {
-                            ui.heading("Game.com Studio");
+                            ui.heading("GC COMplete Studio");
                             ui.weak(match env!("GC_COMMIT") {
                                 "" => format!("Version {}", env!("CARGO_PKG_VERSION")),
                                 commit => format!("Version {} ({commit})", env!("CARGO_PKG_VERSION")),
@@ -462,7 +462,7 @@ impl App {
                     ui.label("An open toolkit for making Game.com games: an assembler, a cart packer, an engine, and this editor.");
                     ui.add_space(8.0);
                     crate::theme::group_label(ui, "Licences");
-                    ui.label("Game.com Studio: the MIT licence.");
+                    ui.label("GC COMplete Studio: the MIT licence.");
                     ui.label("Inter, the text font: SIL Open Font License 1.1, The Inter Project Authors.");
                     ui.label("Phosphor, the icons: the MIT licence, Phosphor Icons.");
                     ui.label("Bravura, the music font: SIL Open Font License 1.1, Steinberg Media Technologies.");

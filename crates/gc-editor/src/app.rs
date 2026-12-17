@@ -85,7 +85,7 @@ enum Dialog {
     Unsaved(Pending),
     /// A recovery copy of unsaved work, found as a project opened: Restore or Discard.
     Recover(Box<crate::recovery::Found>),
-    /// About Game.com Studio: the version, the licences.
+    /// About GC COMplete Studio: the version, the licences.
     About,
     /// The command palette (Ctrl+K).
     Palette(Box<commands::Palette>),

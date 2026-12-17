@@ -1,4 +1,4 @@
-# The Game.com Studio book
+# The GC COMplete Studio book
 
 The user-facing documentation: tutorials and a guide to the editor, as an
 [mdBook](https://rust-lang.github.io/mdBook/). The design documents for people working on the

@@ -1,4 +1,4 @@
-# Contributing to Game.com Studio
+# Contributing to GC COMplete Studio
 
 Thanks for helping. Bug reports, ideas, example games, documentation fixes and code are all
 welcome. Please read the clean-room rules below first: they are the one thing this project

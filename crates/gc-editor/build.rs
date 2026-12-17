@@ -48,8 +48,8 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "ProductName", "Game.com Studio"
-      VALUE "FileDescription", "Game.com Studio"
+      VALUE "ProductName", "GC COMplete Studio"
+      VALUE "FileDescription", "GC COMplete Studio"
       VALUE "ProductVersion", "{version}"
       VALUE "FileVersion", "{version}"
       VALUE "LegalCopyright", "MIT licence"

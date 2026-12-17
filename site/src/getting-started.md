@@ -2,7 +2,7 @@
 
 ## Getting the editor
 
-Game.com Studio for Windows comes as a zip, `gamecom-studio-VERSION-windows.zip`. There's
+GC COMplete Studio for Windows comes as a zip, `gamecom-studio-VERSION-windows.zip`. There's
 nothing to install: unzip it anywhere, open the folder and run **gcstudio.exe**. Keep the
 folder together, because the editor reads this book from it (F1). To remove it, delete the
 folder.
@@ -12,7 +12,7 @@ The program isn't signed, so the first time Windows may say it protected your PC
 
 ### From the source
 
-Game.com Studio can also be built from its source, which needs [Rust](https://rustup.rs).
+GC COMplete Studio can also be built from its source, which needs [Rust](https://rustup.rs).
 The first build also downloads the emulator it uses,
 [COMplete](https://github.com/jonknibbs/COMplete). In the studio's folder:
 

@@ -1,6 +1,6 @@
 [package]
 name = "gc-studio"
-description = "Game.com Studio compiler: project files to a cart image"
+description = "GC COMplete Studio compiler: project files to a cart image"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

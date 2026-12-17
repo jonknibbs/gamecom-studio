@@ -1,6 +1,6 @@
 # Project file schemas (format version 1)
 
-JSON Schema (draft 2020-12) for Game.com Studio project files. The editor that writes them
+JSON Schema (draft 2020-12) for GC COMplete Studio project files. The editor that writes them
 is described in `docs/editor.md`, and the compiler that reads them in `docs/studio.md`.
 `examples/two-rooms/` is a small project that uses most features. It
 has no art yet: it exists to test the schemas.

@@ -173,7 +173,7 @@ enum ClipAct {
 }
 
 /// What a copy puts on the system clipboard; a paste of it pastes the pixels copied.
-pub const CLIP_TEXT: &str = "Game.com Studio pixels";
+pub const CLIP_TEXT: &str = "GC COMplete Studio pixels";
 const CLIP_ID: &str = "paint-clipboard";
 
 /// A block of the picture's texture: its area and the pens it was made from.

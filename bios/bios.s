@@ -123,7 +123,7 @@ irq_timer0:
 ; ---------------------------------------------------------------- kernel bank 2
         .bank KERNEL_BANK
         .org $2000
-        .db "Game.com Studio open BIOS", 0
+        .db "GC COMplete Studio open BIOS", 0
 
         .org $20F1
 ; The system-call gate: `pushw rr6 / mov r7, #N / jmp $20F1`, arguments in r8-r15 (or rr0),

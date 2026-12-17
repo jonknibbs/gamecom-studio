@@ -157,7 +157,7 @@ fn start_screen(choice: Choice, name: &str) {
         snapshot(&mut h, format!("start-{name}"));
         h.get_by_label("Help").click();
         h.run();
-        h.get_by_label("About Game.com Studio").click();
+        h.get_by_label("About GC COMplete Studio").click();
         h.run();
         snapshot(&mut h, format!("about-{name}"));
     }

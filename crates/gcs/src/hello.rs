@@ -19,7 +19,8 @@ pub fn screen() -> Vec<u8> {
     c.rect(4, 4, 2, SCREEN_H - 8, MID);
     c.rect(SCREEN_W - 6, 4, 2, SCREEN_H - 8, MID);
     c.text_centred(40, 5, "HELLO!");
-    c.text_centred(100, 2, "GAME.COM STUDIO");
+    c.text_centred(94, 2, "GC COMPLETE");
+    c.text_centred(114, 2, "STUDIO");
     c.to_vram()
 }
 
@@ -96,8 +97,9 @@ mod tests {
         assert_eq!(loc.header.name_str(), "HELLO");
         assert_eq!((loc.header.entry_bank, loc.header.entry_addr), (0x20, 0x4020));
         assert_eq!(&rom[0x60..0x60 + SCREEN_BYTES], &screen()[..]);
-        // Byte for byte the ROM that was packed by hand in phase 0.
-        assert_eq!(gc_core::crc32::crc32(&rom), 0xAEC9_FDDA);
+        // Byte for byte the ROM that was packed by hand in phase 0 (0xAEC9_FDDA), but for the
+        // screen's name, "GC COMPLETE STUDIO" since the rename.
+        assert_eq!(gc_core::crc32::crc32(&rom), 0x5CF8_CF77);
     }
 
     /// Boot the BIOS (the console's when its dumps are found, else the open one), launch the

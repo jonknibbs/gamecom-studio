@@ -1,6 +1,6 @@
 # Making a release
 
-Game.com Studio ships as a portable zip for Windows: no installer, no code signing and no update
+GC COMplete Studio ships as a portable zip for Windows: no installer, no code signing and no update
 check (decided 2026-12-08).
 
 ## The zip

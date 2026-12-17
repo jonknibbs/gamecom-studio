@@ -106,9 +106,9 @@ impl App {
     /// work, and the program's name.
     pub(super) fn keep_title(&mut self, ui: &Ui) {
         let title = if self.home {
-            "Game.com Studio".to_owned()
+            "GC COMplete Studio".to_owned()
         } else {
-            format!("{}{} — Game.com Studio", self.project().name, if self.unsaved_work() { " •" } else { "" })
+            format!("{}{} — GC COMplete Studio", self.project().name, if self.unsaved_work() { " •" } else { "" })
         };
         if title != self.title {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -292,7 +292,7 @@ impl App {
             if theme::menu_item(ui, "What's new", "", true).on_hover_text("What changed in this version").clicked() {
                 self.dialog = Some(Dialog::WhatsNew);
             }
-            if theme::menu_item(ui, "About Game.com Studio", "", true).clicked() {
+            if theme::menu_item(ui, "About GC COMplete Studio", "", true).clicked() {
                 self.dialog = Some(Dialog::About);
             }
         });
@@ -347,7 +347,7 @@ impl App {
                         ui.add_space(theme::space::M);
                         ui.vertical(|ui| {
                             ui.add_space(8.0);
-                            ui.label(RichText::new("Game.com Studio").size(28.0).family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
+                            ui.label(RichText::new("GC COMplete Studio").size(28.0).family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
                             ui.label(RichText::new(format!("Make games for the Game.com · version {}", env!("CARGO_PKG_VERSION"))).color(p.weak));
                         });
                     });
