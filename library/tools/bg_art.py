@@ -1,0 +1,647 @@
+"""The library's backgrounds and stamps.
+
+A background is a map of 8x8 tiles (25 across and 20 down for one screen), tiles
+layered where a legend gives several, edges worked out from the neighbours, then
+scenery and sprites from sprites_art drawn over it. In tiles '.' is transparent
+while layering and the lightest shade at the end.
+"""
+
+import random
+
+from px import grid, sym, blank, paste, T
+import sprites_art
+
+BACKGROUNDS = []
+STAMPS = {}
+
+
+def tile(name, rows):
+    g = grid(rows, name, 8, 8)
+    STAMPS[name] = [[0 if v == T else v for v in r] for r in g]
+    return g
+
+
+# ------------------------------------------------------------------ tiles
+
+GRASS = tile('grass', ["........", "........", "..1.....", "........", "......1.", "........", "...1....", "........"])
+TUFT = tile('tall grass', ["........", ".1..1...", "..11....", "........", "....1..1", ".....11.", "........", "........"])
+FLOWERS = tile('flowers', ["........", "..2.....", ".2#2....", "..2.....", ".....2..", "....2#2.", ".....2..", "........"])
+PATH = tile('path', ["11111111", "11121111", "11111111", "11111121", "12111111", "11111111", "11112111", "11111111"])
+WATER = tile('water', ["22222222", "22222222", "21112222", "22222222", "22222222", "22222111", "22222222", "22222222"])
+FENCE = tile('fence', [".##.....", "#11#....", "#11#####", "#11#1111", "#11#####", "#11#....", "#21#....", ".##....."])
+WOOD = tile('wood floor', ["........", "..1111..", "........", "22222222", "........", "111....1", "........", "22222222"])
+PAPER = tile('wallpaper', [".1...1..", ".1...1..", ".1...1..", ".1...1..", ".1...1..", ".1...1..", ".1...1..", ".1...1.."])
+SKIRT = tile('skirting', [".1...1..", ".1...1..", ".1...1..", ".1...1..", "########", "22222222", "22222222", "########"])
+DARK = tile('wall top', ["22222222", "22222222", "22222222", "22222222", "22222222", "22222222", "22222222", "22222222"])
+STONE = tile('stone floor', ["11111111", "1.......", "1....2..", "1.......", "1.......", "1..2....", "1.......", "1......."])
+BRICK = tile('brick', ["########", "#1111111", "#2222222", "#2222222", "########", "1111#111", "2222#222", "2222#222"])
+TOPSTONE = tile('wall top (stone)', ["########", "#2######", "########", "#####2##", "########", "##2#####", "########", "######2#"])
+CAVE = tile('cave back', ["........", "...1....", "........", ".......1", "........", ".1......", "........", ".....1.."])
+ROCK = tile('rock', ["22222222", "22#22222", "222222#2", "2#222222", "22222222", "22222#22", "22222222", "22#22222"])
+ROCKTOP = tile('rock top', ["########", "11211121", "22222222", "22#22222", "22222222", "222222#2", "2#222222", "22222222"])
+PLANK = tile('plank', ["########", "11111111", "21122112", "########", "..#..#..", "........", "........", "........"])
+LADDER = tile('ladder', [".#....#.", ".#....#.", ".######.", ".#1111#.", ".######.", ".#....#.", ".#....#.", ".#....#."])
+SPIKES = tile('spikes', ["........", "........", "..#...#.", ".#1#.#1#", ".#2#.#2#", "#122#122", "#222#222", "########"])
+DRIP = tile('stalactites', ["#22#.#2#", ".#2#.#2#", ".#2#..#.", "..#.....", "........", "........", "........", "........"])
+CHECK = tile('checked floor', ["....1.1.", ".....1.1", "....1.1.", ".....1.1", "1.1.....", ".1.1....", "1.1.....", ".1.1...."])
+CARPET = tile('carpet', ["22222222", "22222222", "22212222", "22121222", "22212222", "22222222", "22222222", "22222222"])
+BLOCK = tile('castle wall', ["....1...", "....1...", "....1...", "11111111", "1.......", "1.......", "1.......", "11111111"])
+
+
+def worked_edges(cells, kinds):
+    """Edges between kinds of ground: a ragged dirt edge, a shore, a rock face."""
+    h, w = len(cells), len(cells[0])
+
+    def kind(x, y):
+        if 0 <= x < w and 0 <= y < h:
+            return kinds[y][x]
+        return None
+
+    out = []
+    for y in range(h):
+        row = []
+        for x in range(w):
+            t = [r[:] for r in cells[y][x]]
+            k = kinds[y][x]
+            nb = {'top': kind(x, y - 1), 'bottom': kind(x, y + 1), 'left': kind(x - 1, y), 'right': kind(x + 1, y)}
+            if k == 'path':
+                for side, n in nb.items():
+                    if n not in ('path', None):
+                        for i in range(8):
+                            if i % 2 == 0 or i % 3 == 0:
+                                px, py = {'top': (i, 0), 'bottom': (i, 7), 'left': (0, i), 'right': (7, i)}[side]
+                                t[py][px] = T
+            if k == 'water':
+                for side, n in nb.items():
+                    if n not in ('water', None):
+                        for i in range(8):
+                            a = {'top': [(i, 0), (i, 1)], 'bottom': [(i, 7), (i, 6)],
+                                 'left': [(0, i), (1, i)], 'right': [(7, i), (6, i)]}[side]
+                            t[a[0][1]][a[0][0]] = 3
+                            t[a[1][1]][a[1][0]] = 1 if i % 3 else 2
+            if k == 'rock':
+                if nb['top'] not in ('rock', None):
+                    t = [r[:] for r in ROCKTOP]
+                if nb['left'] not in ('rock', None):
+                    for i in range(8):
+                        t[i][0] = 3
+                if nb['right'] not in ('rock', None):
+                    for i in range(8):
+                        t[i][7] = 3
+                if nb['bottom'] not in ('rock', None):
+                    t[7] = [3] * 8
+            if k == 'carpet':
+                for side in ('left', 'right'):
+                    if nb[side] != 'carpet':
+                        c0, c1 = (0, 1) if side == 'left' else (7, 6)
+                        for i in range(8):
+                            t[i][c0] = 3
+                            t[i][c1] = 1
+            row.append(t)
+        out.append(row)
+    return out
+
+
+def tilemap(rows, legend, name):
+    """legend: char -> (kind, [tiles bottom first])."""
+    h = len(rows)
+    w = len(rows[0])
+    for i, r in enumerate(rows):
+        if len(r) != w:
+            raise ValueError(f'{name}: map row {i} is {len(r)} wide, not {w}')
+    cells, kinds = [], []
+    for r in rows:
+        crow, krow = [], []
+        for c in r:
+            kind, layers = legend[c]
+            t = blank(8, 8)
+            for l in layers:
+                paste(t, l, 0, 0)
+            crow.append(t)
+            krow.append(kind)
+        cells.append(crow)
+        kinds.append(krow)
+    cells = worked_edges(cells, kinds)
+    img = blank(w * 8, h * 8)
+    for y in range(h):
+        for x in range(w):
+            paste(img, cells[y][x], x * 8, y * 8)
+    return img
+
+
+def sprite(name, anim=None, frame=0):
+    for a in sprites_art.ASSETS:
+        if a['name'] == name:
+            an = a['anims'][anim] if anim else next(iter(a['anims'].values()))
+            return next(iter(an.values()))[frame]
+    raise KeyError(name)
+
+
+def finish(name, img, tags):
+    img = [[0 if v == T else v for v in r] for r in img]
+    BACKGROUNDS.append({'name': name, 'pixels': img, 'tags': tags})
+
+
+# ---------------------------------------------------------------- scenery
+
+
+class Canvas:
+    def __init__(self, w, h):
+        self.g = blank(w, h)
+        self.w, self.h = w, h
+
+    def rect(self, x, y, w, h, pen):
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                if 0 <= i < self.w and 0 <= j < self.h:
+                    self.g[j][i] = pen
+
+    def box(self, x, y, w, h, fill, line=3):
+        self.rect(x, y, w, h, line)
+        self.rect(x + 1, y + 1, w - 2, h - 2, fill)
+
+    def set(self, x, y, pen):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.g[y][x] = pen
+
+
+def house(w=56, roof=30, wall=22):
+    c = Canvas(w, roof + wall)
+    # Roof: courses of shingles, staggered.
+    c.box(0, 0, w, roof + 1, 2)
+    for j in range(1, roof):
+        course = (j - 1) // 4
+        r = (j - 1) % 4
+        for i in range(1, w - 1):
+            if r == 0:
+                c.set(i, j, 1)
+            elif r == 3:
+                c.set(i, j, 3 if (i + course * 3) % 6 else 2)
+            elif (i + course * 3) % 6 == 0:
+                c.set(i, j, 3)
+    c.rect(0, roof, w, 1, 3)
+    # Wall: planks, a door and two windows.
+    c.box(2, roof, w - 4, wall, 1)
+    for i in range(4, w - 4, 4):
+        c.rect(i, roof + 1, 1, wall - 2, 2 if i % 8 else 1)
+    c.rect(3, roof + 1, w - 6, 2, 2)
+    dx = w // 2 - 6
+    c.box(dx, roof + wall - 17, 12, 17, 2)
+    c.rect(dx + 2, roof + wall - 15, 8, 15, 2)
+    c.rect(dx + 6, roof + wall - 15, 1, 15, 3)
+    c.set(dx + 8, roof + wall - 8, 1)
+    for wx in (6, w - 18):
+        c.box(wx, roof + 6, 12, 10, 2)
+        c.rect(wx + 1, roof + 1 + 6, 10, 3, 1)
+        c.rect(wx + 6, roof + 7, 1, 8, 3)
+        c.rect(wx + 1, roof + 11, 10, 1, 3)
+    return c.g
+
+
+def well():
+    c = Canvas(24, 24)
+    for y in range(24):
+        for x in range(24):
+            d = ((x - 11.5) ** 2 + (y - 11.5) ** 2) ** 0.5
+            if d <= 11.5:
+                pen = 3 if d > 10.5 else 1 if d > 7 else 3 if d > 6 else 2
+                if 7 < d <= 10.5 and (int((x - 11.5) * 0.9 + 40) // 3 + int(y // 3)) % 3 == 0:
+                    pen = 2
+                if d <= 6 and (x + y) % 5 == 0:
+                    pen = 3
+                c.set(x, y, pen)
+    for x, y in [(9, 9), (10, 9), (13, 14)]:
+        c.set(x, y, 1)
+    return c.g
+
+
+def bed():
+    return grid([
+        "################", "#11111111111111#", "#1############1#", "#1#2222222222#1#",
+        "#1#2222222222#1#", "#1############1#", "#11111111111111#", "################",
+        "#22222222222222#", "#21212121212121#", "#22222222222222#", "#21212121212121#",
+        "#22222222222222#", "#21212121212121#", "#22222222222222#", "#21212121212121#",
+        "#22222222222222#", "#21212121212121#", "#22222222222222#", "################",
+        "#2############2#", "#2#..........#2#", "###..........###", "................",
+    ], 'bed')
+
+
+def shelf():
+    c = Canvas(16, 24)
+    c.box(0, 0, 16, 24, 2)
+    for y in (1, 8, 15):
+        c.rect(1, y + 6, 14, 1, 3)
+        x = 2
+        for i, (bw, bh, pen) in enumerate([(2, 6, 1), (1, 5, 3), (2, 6, 1), (2, 4, 2), (1, 6, 3), (2, 5, 1), (2, 6, 1)]):
+            if x + bw > 14:
+                break
+            bh = bh - (y % 3)
+            c.rect(x, y + 6 - bh, bw, bh, pen if (i + y) % 2 else (1 if pen != 1 else 2))
+            x += bw
+    c.rect(1, 22, 14, 1, 3)
+    return c.g
+
+
+def window16():
+    return grid([
+        "################", "#22222222222222#", "#2############2#", "#2#....#.....#2#",
+        "#2#.1..#.....#2#", "#2#..1.#.....#2#", "#2#....#..1..#2#", "#2######...1.#2#",
+        "#2#....######.#2#"[:16], "#2#..1.#.....#2#", "#2#....#.....#2#", "#2#....#.....#2#",
+        "#2############2#", "#22222222222222#", "################", "................",
+    ], 'window')
+
+
+def fireplace():
+    c = Canvas(32, 24)
+    c.box(0, 0, 32, 24, 1)
+    for j in range(1, 23, 4):
+        for i in range(1, 31):
+            if (i + (j // 4) * 4) % 8 == 0:
+                c.rect(i, j, 1, 3, 2)
+        c.rect(1, j + 3, 30, 1, 2)
+    c.box(0, 0, 32, 4, 2)
+    c.box(8, 8, 16, 16, 3)
+    for i, h in enumerate([3, 6, 8, 5, 7, 4, 2]):
+        c.rect(10 + i * 2, 22 - h, 2, h, 2 if i % 2 else 1)
+    c.rect(9, 22, 14, 1, 2)
+    return c.g
+
+
+def pillar(h):
+    shade = [3, 1, 0, 0, 1, 1, 1, 2, 2, 2, 1, 2, 2, 2, 2, 3]
+    c = Canvas(16, h)
+    for y in range(h):
+        for x in range(16):
+            c.set(x, y, shade[x] if x not in (0, 15) else 3)
+    c.box(0, 0, 16, 5, 2)
+    c.rect(1, 1, 14, 1, 1)
+    c.box(0, h - 5, 16, 5, 2)
+    c.rect(1, h - 4, 14, 1, 1)
+    return c.g
+
+
+def banner():
+    rows = [
+        "################", "#22222222222222#", "################", ".#222222222222#.",
+        ".#222222222222#.", ".#222211112222#.", ".#222111111222#.", ".#221112211122#.",
+        ".#221122221122#.", ".#221112211122#.", ".#222111111222#.", ".#222211112222#.",
+        ".#222222222222#.", ".#222222222222#.", ".#222222222222#.", ".#222222222222#.",
+        ".#222222222222#.", ".#22222##22222#.", ".#2222#..#2222#.", ".#222#....#222#.",
+        ".#22#......#22#.", ".#2#........#2#.", ".##..........##.", "................",
+    ]
+    return grid(rows, 'banner')
+
+
+def arch_window():
+    rows = [
+        ".....######.....", "...##222222##...", "..#22######22#..", ".#22#......#22#.",
+        ".#2#...#....#2#.", "#22#...#....#22#", "#2#....#.....#2#", "#2#....#.....#2#",
+        "#2#.1..#.....#2#", "#2#..1.#.....#2#", "#2#....#.....#2#", "#2############2#",
+        "#2#....#.....#2#", "#2#....#..1..#2#", "#2#....#...1.#2#", "#2#....#.....#2#",
+        "#2#....#.....#2#", "#2#....#.....#2#", "#2############2#", "#22222222222222#",
+        "################", "................", "................", "................",
+    ]
+    return grid([r[:16] for r in rows], 'arch window')
+
+
+def throne():
+    c = Canvas(32, 36)
+    c.box(7, 2, 18, 24, 2)
+    c.box(10, 5, 12, 16, 1)
+    c.box(13, 0, 6, 4, 1)
+    c.set(15, 1, 2)
+    c.set(16, 1, 2)
+    for x in (13, 15, 17):
+        c.rect(x + 1, 9, 1, 8, 2)
+    c.box(3, 14, 6, 14, 2)
+    c.box(23, 14, 6, 14, 2)
+    c.rect(4, 15, 4, 1, 1)
+    c.rect(24, 15, 4, 1, 1)
+    c.box(6, 20, 20, 6, 1)
+    c.box(5, 25, 22, 6, 2)
+    c.rect(6, 26, 20, 1, 1)
+    c.rect(6, 31, 3, 4, 3)
+    c.rect(23, 31, 3, 4, 3)
+    return c.g
+
+
+def rug(w, h):
+    c = Canvas(w, h)
+    c.box(0, 0, w, h, 2)
+    c.box(2, 2, w - 4, h - 4, 1)
+    c.box(4, 4, w - 8, h - 8, 2)
+    for y in range(5, h - 5):
+        for x in range(5, w - 5):
+            if (x + y) % 4 == 0:
+                c.set(x, y, 1)
+    return c.g
+
+
+# ------------------------------------------------------------ backgrounds
+
+OUT = {
+    '.': ('grass', [GRASS]), ',': ('grass', [TUFT]), '*': ('grass', [FLOWERS]),
+    '=': ('path', [PATH]), '~': ('water', [WATER]), '|': ('grass', [GRASS, FENCE]),
+}
+
+# 1. A grass field: open ground, a pond, a road.
+img = tilemap([
+    ",,....,....,......,..,...",
+    ".........*.........,.....",
+    "..,..................*...",
+    "......,.....~~~~.....,...",
+    ".*.........~~~~~~~.......",
+    "...........~~~~~~~~......",
+    "....,.......~~~~~~...,...",
+    ".............~~~~........",
+    "..,......................",
+    "=========================",
+    "=========================",
+    "....,...........,........",
+    "..*............*.........",
+    "........,..........,.....",
+    ".,.................*.....",
+    ".....*.......,...........",
+    "..........,..............",
+    "...,..............,......",
+    "........*..........,.....",
+    ".,..........,............",
+], OUT, 'field')
+for name, x, y in [('Tree', 4, 8), ('Tree', 160, 2), ('Rock', 64, 40), ('Bush', 172, 50),
+                   ('Bush', 20, 100), ('Rock', 120, 120), ('Tree', 150, 112), ('Bush', 60, 132),
+                   ('Sign', 40, 56)]:
+    paste(img, sprite(name), x, y)
+finish('Grass field', img, ['top-down', 'outdoors'])
+
+# 2. A forest path: trees all round, a path winding through.
+img = tilemap([
+    ".........,.==............",
+    "..,........==.....,......",
+    "...........==............",
+    "......,....===...........",
+    "............===....,.....",
+    "..*..........===.........",
+    "..............==.........",
+    "........,.....==....*....",
+    ".............===.........",
+    "............===..........",
+    "...........===.....,.....",
+    "..,.......===............",
+    "..........==.............",
+    "......*...==.......,.....",
+    "..........===............",
+    "...........===...........",
+    "....,.......===....*.....",
+    ".............==..........",
+    ".............==.....,....",
+    "..,..........==..........",
+], OUT, 'forest')
+trees = [(-12, -10), (14, 8), (-8, 40), (30, 70), (-12, 96), (16, 128), (-6, 150),
+         (52, -14), (60, 100), (150, -12), (176, 14), (130, 30), (180, 58), (150, 84),
+         (186, 104), (140, 128), (176, 148), (40, 150)]
+for x, y in sorted(trees, key=lambda t: t[1]):
+    paste(img, sprite('Tree'), x, y)
+for name, x, y in [('Bush', 66, 60), ('Rock', 132, 70), ('Bush', 120, 112), ('Rock', 52, 132), ('Bush', 104, 4)]:
+    paste(img, sprite(name), x, y)
+finish('Forest path', img, ['top-down', 'outdoors', 'forest'])
+
+# 3. A village: two houses, a well, fences and a square.
+img = tilemap([
+    ".........,...............",
+    "...,.....................",
+    ".........................",
+    "..........,..............",
+    ".........................",
+    "........................,",
+    ".,.......................",
+    ".........................",
+    ".....==.............==...",
+    ".....==.............==...",
+    "=========================",
+    "=========================",
+    "..*......=======.........",
+    "........=========....*...",
+    "........=========........",
+    "..,.....=========........",
+    "...........===...........",
+    "|||||||||..===...||||||||",
+    "...........===...........",
+    "...,.......===........,..",
+], OUT, 'village')
+paste(img, house(), 16, 8)
+paste(img, house(), 136, 8)
+paste(img, well(), 88, 102)
+for name, x, y in [('Tree', 84, -8), ('Bush', 0, 44), ('Barrel', 76, 44), ('Crate', 118, 44),
+                   ('Barrel', 184, 62), ('Sign', 120, 128), ('Tree', -10, 112), ('Tree', 178, 112),
+                   ('Bush', 40, 104), ('Bush', 150, 100)]:
+    paste(img, sprite(name), x, y)
+finish('Village', img, ['top-down', 'town'])
+
+# 4. A house inside.
+IN = {
+    '#': ('wall', [DARK]), 'w': ('wall', [PAPER]), 's': ('wall', [SKIRT]), '.': ('floor', [WOOD]),
+}
+img = tilemap([
+    "#########################",
+    "#wwwwwwwwwwwwwwwwwwwwwww#",
+    "#wwwwwwwwwwwwwwwwwwwwwww#",
+    "#wwwwwwwwwwwwwwwwwwwwwww#",
+    "#sssssssssssssssssssssss#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "##########....###########",
+], IN, 'house')
+# The boards' ends, staggered as a floor is laid.
+_r = random.Random(5)
+for top in range(40, 152, 4):
+    x = _r.randrange(0, 40)
+    while x < 200:
+        if 8 <= x < 192:
+            for y in range(top, top + 3):
+                img[y][x] = 2
+        x += _r.randrange(36, 64)
+paste(img, window16(), 40, 14)
+paste(img, window16(), 144, 14)
+paste(img, fireplace(), 84, 16)
+paste(img, shelf(), 14, 18)
+paste(img, shelf(), 172, 18)
+paste(img, bed(), 14, 52)
+paste(img, rug(64, 40), 68, 88)
+paste(img, sprite('Table'), 84, 54)
+paste(img, sprite('Barrel'), 172, 132)
+paste(img, sprite('Crate'), 154, 132)
+paste(img, sprite('Chest'), 14, 132)
+for y in range(152, 160):
+    for x in range(80, 112):
+        img[y][x] = 3 if y > 156 else img[y][x]
+finish('House inside', img, ['top-down', 'indoors', 'town'])
+
+# 5. A dungeon room.
+DG = {
+    '#': ('wall', [TOPSTONE]), 'b': ('wall', [BRICK]), '.': ('floor', [STONE]),
+}
+img = tilemap([
+    "#########################",
+    "#########################",
+    "##bbbbbbbbb...bbbbbbbbb##",
+    "##bbbbbbbbb...bbbbbbbbb##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "........................."[:25],
+    ".........................",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "#########################",
+    "#########################",
+], DG, 'dungeon')
+for x in (96, 104, 112):
+    for y in range(16, 32):
+        img[y][x:x + 8] = [3] * 8
+paste(img, sprite('Torch'), 72, 14)
+paste(img, sprite('Torch'), 124, 14)
+paste(img, sprite('Torch'), 40, 14)
+paste(img, sprite('Torch'), 156, 14)
+for x, y in [(40, 52), (144, 52), (40, 112), (144, 112)]:
+    paste(img, pillar(28), x, y - 12)
+paste(img, sprite('Chest'), 92, 120)
+paste(img, sprite('Switch'), 92, 64)
+paste(img, sprite('Rock'), 160, 132)
+finish('Dungeon room', img, ['top-down', 'dungeon'])
+
+# 6. A cave for platformers.
+CV = {
+    '.': ('air', [CAVE]), 'R': ('rock', [ROCK]), '-': ('air', [CAVE, PLANK]),
+    'H': ('air', [CAVE, LADDER]), '^': ('air', [CAVE, SPIKES]), 'v': ('air', [CAVE, DRIP]),
+}
+img = tilemap([
+    "RRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RRRRvvRRRRRRRvRRRRRvvRRRR",
+    "RR.......RRRv.....v...RRR",
+    "RR.........v...........RR",
+    "R......................RR",
+    "R.....................H..",
+    "R....-----......RRRRRRRRR",
+    "R...............RRRRRRRRR",
+    "R.....................RRR",
+    "R.........----.........RR",
+    "RRRRR..................RR",
+    "RRRRRR.................RR",
+    "RRRRRRR....H......------.",
+    "...........H.............",
+    "...........H.............",
+    "RRRRRR.....H.....RRRRRRRR",
+    "RRRRRRR^^^^RRRRRRRRRRRRRR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRR",
+], CV, 'cave')
+for y in range(48, 56):
+    for x in range(176, 184):
+        pass
+paste(img, sprite('Crate'), 144, 112)
+paste(img, sprite('Rock'), 30, 72)
+finish('Cave', img, ['platformer', 'cave'])
+
+# 7. A castle hall: a carpet to a throne between pillars.
+CS = {
+    '#': ('wall', [TOPSTONE]), 'b': ('wall', [BLOCK]), '.': ('floor', [CHECK]), 'c': ('carpet', [CARPET]),
+}
+img = tilemap([
+    "#########################",
+    "bbbbbbbbbbbbbbbbbbbbbbbbb",
+    "bbbbbbbbbbbbbbbbbbbbbbbbb",
+    "bbbbbbbbbbbbbbbbbbbbbbbbb",
+    "bbbbbbbbbbbbbbbbbbbbbbbbb",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+    "..........ccccc..........",
+], CS, 'castle')
+paste(img, throne(), 84, 4)
+for x in (36, 148):
+    paste(img, banner(), x, 10)
+for x in (4, 180):
+    paste(img, arch_window(), x, 10)
+for x, y in [(52, 50), (132, 50), (52, 110), (132, 110)]:
+    paste(img, pillar(44), x, y - 20)
+paste(img, sprite('Torch'), 70, 14)
+paste(img, sprite('Torch'), 122, 14)
+finish('Castle hall', img, ['top-down', 'castle'])
+
+# 8. A starfield for shmups, two screens tall, to scroll.
+rnd = random.Random(23)
+c = Canvas(200, 320)
+c.rect(0, 0, 200, 320, 3)
+for _ in range(260):
+    x, y = rnd.randrange(200), rnd.randrange(320)
+    c.set(x, y, rnd.choice([2, 2, 2, 1, 1, 0]))
+for _ in range(14):
+    x, y = rnd.randrange(4, 196), rnd.randrange(4, 316)
+    c.set(x, y, 0)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        c.set(x + dx, y + dy, 1)
+# A ringed planet and a small moon.
+cx, cy, r = 140, 90, 26
+for y in range(cy - r, cy + r + 1):
+    for x in range(cx - r, cx + r + 1):
+        d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+        if d <= r:
+            lit = (x - cx) * -0.6 + (y - cy) * -0.8
+            band = (y - cy + 40) // 7 % 2
+            pen = 1 if lit > 8 else 2
+            if lit > 8 and band:
+                pen = 0 if lit > 18 else 1
+            if lit < -12:
+                pen = 3 if (x + y) % 2 else 2
+            if d > r - 1:
+                pen = 2
+            c.set(x, y, pen)
+import math
+for i in range(720):
+    a = i * math.pi / 360
+    for rr, pen in ((44, 1), (40, 2)):
+        x = cx + rr * math.cos(a)
+        y = cy + rr * 0.22 * math.sin(a) + (x - cx) * 0.3
+        xi, yi = int(round(x)), int(round(y))
+        inside = (xi - cx) ** 2 + (yi - cy) ** 2 <= r * r
+        if math.sin(a) > 0 or not inside:
+            c.set(xi, yi, pen)
+mx, my, mr = 40, 230, 9
+for y in range(my - mr, my + mr + 1):
+    for x in range(mx - mr, mx + mr + 1):
+        if (x - mx) ** 2 + (y - my) ** 2 <= mr * mr:
+            c.set(x, y, 1 if (x - mx) + (y - my) < 2 else 2)
+for x, y in [(37, 226), (43, 233), (36, 235)]:
+    c.set(x, y, 2)
+finish('Starfield', c.g, ['shmup', 'space'])
