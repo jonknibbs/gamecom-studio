@@ -703,7 +703,24 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   bank (rr14's record) is that event starting. Closed, the breakpoint goes, and the game
   runs at full speed. Open from the start, it catches the first scene's events.
 
-### The library, the shelf and props (phase 23, planned)
+### The library, the shelf and props (phase 23)
+
+The library is built into the editor (`build.rs` includes `library/`; `src/library.rs` lists
+it and adds an asset to a project as copies, with what it needs, renaming names, ids and
+files that are taken). The kits' sprites come from it. What is built so far:
+
+- **The Library view** (milestone 3, `src/library_ui.rs`, `src/app/library_view.rs`), under
+  Variables in the sidebar, in the View menu and in Go to anything. Cards under their
+  headings (Characters, Enemies, Objects, Collectables, Effects, Backgrounds, Stamps, Scene
+  templates), narrowed by a heading, a tag and a search of names, headings and tags; a card
+  plays its walk while the pointer is on it. A card clicked opens the asset beside the cards:
+  a sprite's every animation playing in each facing, its size, frames and the bytes it costs
+  once an actor uses it; a background's size and bytes; a stamp set's stamps; a scene
+  template at twice its size with its walls over it. **Add to game** (one undo step; the view
+  stays open, and a scene template opens once added) and, for a sprite, **Add and place in**
+  the scene last open: an actor in the middle of its first screen, the scene opened with the
+  actor chosen. The budget line says adding changes nothing until something uses it, and the
+  image banks the game uses. Put on the shelf waits for the shelf (milestone 3a).
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
 library, the shelf and props. What the editor will do with them:
@@ -739,6 +756,11 @@ library, the shelf and props. What the editor will do with them:
   further back; Go to anything finding by name and by words, running a command, Escape; the
   sheet listing every command and key; Tab through the New game dialog; the canvases' names.
   `tests/site.rs` checks the book's Keys table has every command's keys.
+- `tests/library.rs`: the Library view in the window: opened from the sidebar, searched, a
+  card opened and added to the game and undone, a heading narrowing the cards, a scene
+  template added with its background and opened, and a sprite added and placed in the scene
+  last open (and the button waiting while none has been); screenshots in the temp folder.
+  `library_ui`'s unit tests: the filters, the cards' order, a card's pose.
 - `tests/views.rs`: the sidebar renaming a scene by double-click (Enter) and from its menu
   (Escape keeps the name), deleting a scene and Undo, a sprite in use not deleted and said
   why, the filter box once the game has many things; + Event searched with Enter, Escape

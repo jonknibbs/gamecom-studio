@@ -102,7 +102,7 @@ impl App {
         let mut ask = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            for (v, name, glyph) in [(View::Settings, "Game settings", icons::SLIDERS), (View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES)] {
+            for (v, name, glyph) in [(View::Settings, "Game settings", icons::SLIDERS), (View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Library, "Library", icons::BOOKS)] {
                 let on = self.view == v && self.console.is_none();
                 if row(ui, glyph, name, name, on, None).clicked() {
                     ask = Some(Ask::Go(v));

@@ -281,7 +281,7 @@ impl App {
         }
         if !self.home {
             let p = self.project();
-            for (v, name, glyph) in [(View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Settings, "Game settings", icons::SLIDERS)] {
+            for (v, name, glyph) in [(View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Settings, "Game settings", icons::SLIDERS), (View::Library, "Library", icons::BOOKS)] {
                 out.push(Line { name: name.into(), kind: "View", glyph, keys: String::new(), goal: Goal::Go(v) });
             }
             out.push(Line { name: "Levels".into(), kind: "Game settings", glyph: icons::SLIDERS, keys: String::new(), goal: Goal::Go(View::Settings) });

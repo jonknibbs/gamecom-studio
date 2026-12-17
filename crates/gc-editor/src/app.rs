@@ -27,6 +27,7 @@ mod commands;
 pub use commands::{Ask, AskKind, Asker};
 mod dialogs;
 mod feedback;
+mod library_view;
 mod look;
 mod panels;
 mod shell;
@@ -40,6 +41,8 @@ enum View {
     Settings,
     World,
     Variables,
+    /// The studio's library (phase 23).
+    Library,
     Scene(String),
     /// A custom script, by id.
     Script(String),
@@ -160,6 +163,7 @@ pub struct App {
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
+    library_ui: crate::library_ui::LibraryUi,
     /// The fonts and styles set up (once, on the first frame).
     styled: bool,
     /// The theme and UI size, applied on the next frame when `restyle` is set.
@@ -276,6 +280,7 @@ impl App {
             music_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
+            library_ui: Default::default(),
             styled: false,
             look: (crate::theme::Choice::Dark, 1.0),
             restyle: true,
@@ -352,6 +357,7 @@ impl App {
             View::Settings => "settings".into(),
             View::World => "world".into(),
             View::Variables => "variables".into(),
+            View::Library => "library".into(),
             View::Scene(id) => format!("scene:{id}"),
             View::Script(id) => format!("script:{id}"),
             View::Sprite(id) => format!("sprite:{id}"),
@@ -1044,7 +1050,7 @@ impl App {
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).is_some(),
             View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
             View::Music(id) => music::find(p, id).is_some(),
-            View::Settings | View::World | View::Variables => true,
+            View::Settings | View::World | View::Variables | View::Library => true,
         }
     }
 
@@ -1335,6 +1341,7 @@ impl eframe::App for App {
             match self.view.clone() {
                 View::Settings => settings::show(ui, &mut self.history, &mut self.images),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
+                View::Library => self.library_view(ui),
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
                         self.deleted(&View::Script(id));

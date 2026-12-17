@@ -63,6 +63,44 @@ fn part(a: &Asset, ext: &str) -> Option<(&'static [u8], String)> {
     Some((file(&format!("{}/{f}", a.id))?, to.clone()))
 }
 
+/// The library as a project whose files keep their library paths (`sprites/enemies/slime/
+/// slime.png`), made once, so the editor's pictures can be made and kept from it.
+pub fn as_project() -> &'static Project {
+    static P: std::sync::OnceLock<Project> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let files = FILES.iter().map(|(p, b)| ((*p).to_owned(), std::sync::Arc::new(b.to_vec()))).collect();
+        Project { name: "library".into(), files: std::sync::Arc::new(files) }
+    })
+}
+
+/// An asset's JSON file (a sprite's, background's or scene's).
+pub fn json(a: &Asset) -> Option<Value> {
+    json_part(a).ok()
+}
+
+/// The library paths of an asset's pictures, in order (a stamp set has one a stamp).
+pub fn pictures(a: &Asset) -> Vec<String> {
+    a.files.iter().filter(|(f, _)| f.ends_with(".png")).map(|(f, _)| format!("{}/{f}", a.id)).collect()
+}
+
+/// The heading an asset is listed under in the Library view.
+pub fn heading(a: &Asset) -> &'static str {
+    match (a.kind.as_str(), a.category.as_deref()) {
+        ("sprite", Some("character")) => "Characters",
+        ("sprite", Some("enemy")) => "Enemies",
+        ("sprite", Some("collectable")) => "Collectables",
+        ("sprite", Some("effect")) => "Effects",
+        ("sprite", _) => "Objects",
+        ("background", _) => "Backgrounds",
+        ("stamps", _) => "Stamps",
+        ("scene", _) => "Scene templates",
+        _ => "Other",
+    }
+}
+
+/// The headings, in the order the Library view shows them.
+pub const HEADINGS: [&str; 8] = ["Characters", "Enemies", "Objects", "Collectables", "Effects", "Backgrounds", "Stamps", "Scene templates"];
+
 fn json_part(a: &Asset) -> Result<Value, String> {
     let (bytes, _) = part(a, ".json").ok_or_else(|| format!("{} has no JSON file", a.id))?;
     serde_json::from_slice(bytes).map_err(|e| format!("{}: {e}", a.id))

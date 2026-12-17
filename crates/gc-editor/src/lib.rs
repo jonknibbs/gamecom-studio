@@ -19,6 +19,7 @@ pub mod images;
 pub mod instance;
 pub mod keys;
 pub mod library;
+pub mod library_ui;
 pub mod import_ui;
 pub mod midi;
 pub mod midi_in;

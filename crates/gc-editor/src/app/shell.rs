@@ -251,7 +251,7 @@ impl App {
             self.command_item(ui, Cmd::Rename);
         });
         ui.menu_button("View", |ui| {
-            for (v, name) in [(View::World, "World"), (View::Variables, "Variables"), (View::Settings, "Game settings")] {
+            for (v, name) in [(View::World, "World"), (View::Variables, "Variables"), (View::Settings, "Game settings"), (View::Library, "Library")] {
                 if theme::menu_item(ui, name, "", open).clicked() {
                     self.go(v);
                 }

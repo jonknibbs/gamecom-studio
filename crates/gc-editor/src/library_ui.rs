@@ -1,0 +1,523 @@
+//! The Library view (phase 23, milestone 3): the studio's library (`library.rs`) as cards
+//! under their headings (Characters, Enemies, Objects, Collectables, Effects, Backgrounds,
+//! Stamps, Scene templates), filtered by heading, by tag and by a search; a card plays its
+//! animation while the pointer is on it. A card clicked opens the asset large beside the
+//! cards, every animation playing in each of its facings, with its size, what it costs once
+//! the game uses it, **Add to game** and, for a sprite, **Add and place** in the scene last
+//! open (as an actor).
+
+use std::collections::HashMap;
+
+use egui::{Color32, Rect, RichText, Sense, TextureHandle, Ui, pos2, vec2};
+use serde_json::Value;
+
+use crate::images::{self, Images};
+use crate::library::{self, Asset};
+use crate::{assets, icons, theme};
+
+/// What the view keeps between frames.
+#[derive(Default)]
+pub struct LibraryUi {
+    pub search: String,
+    /// The heading shown, or every heading.
+    pub heading: Option<&'static str>,
+    /// Only assets with this tag.
+    pub tag: Option<String>,
+    /// The asset shown large, by id.
+    pub open: Option<String>,
+    /// The library's assets and their JSON, read once.
+    all: Vec<Asset>,
+    jsons: HashMap<String, Option<Value>>,
+}
+
+/// What the view asks the window to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Add the asset to the game.
+    Add(String),
+    /// Add the sprite to the game and place it in the scene as an actor.
+    Place(String),
+}
+
+/// A card's size and its picture's.
+const CARD: egui::Vec2 = vec2(112.0, 118.0);
+const PICTURE: f32 = 88.0;
+/// The width of the open asset's column.
+const DETAIL: f32 = 420.0;
+
+impl LibraryUi {
+    fn load(&mut self) {
+        if self.all.is_empty() {
+            self.all = library::assets();
+        }
+    }
+
+    fn json(&mut self, a: &Asset) -> Option<Value> {
+        self.jsons.entry(a.id.clone()).or_insert_with(|| library::json(a)).clone()
+    }
+
+    /// The assets the heading, the tag and the search leave, in heading order.
+    pub fn shown(&mut self) -> Vec<Asset> {
+        self.load();
+        let words: Vec<String> = self.search.split_whitespace().map(str::to_lowercase).collect();
+        let mut out: Vec<Asset> = self
+            .all
+            .iter()
+            .filter(|a| self.heading.is_none_or(|h| library::heading(a) == h))
+            .filter(|a| self.tag.as_ref().is_none_or(|t| a.tags.contains(t)))
+            .filter(|a| {
+                let hay = format!("{} {} {}", a.name, library::heading(a), a.tags.join(" ")).to_lowercase();
+                words.iter().all(|w| hay.contains(w.as_str()))
+            })
+            .cloned()
+            .collect();
+        out.sort_by_key(|a| library::HEADINGS.iter().position(|h| *h == library::heading(a)));
+        out
+    }
+
+    /// The tags of the assets under the heading chosen, sorted.
+    fn tags(&mut self) -> Vec<String> {
+        self.load();
+        let mut t: Vec<String> = self.all.iter().filter(|a| self.heading.is_none_or(|h| library::heading(a) == h)).flat_map(|a| a.tags.clone()).collect();
+        t.sort();
+        t.dedup();
+        t
+    }
+}
+
+/// The view. `place_in` is the scene a sprite would be placed in (its id and name), and
+/// `banks` the image banks the game uses and has, from the last build.
+pub fn show(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, place_in: Option<(&str, &str)>, banks: Option<(usize, usize)>) -> Option<Action> {
+    let pal = theme::palette(ui);
+    let mut act = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Library").size(theme::size::HEADING).family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
+        ui.add_space(theme::space::M);
+        ui.label(theme::icon(icons::SEARCH).color(pal.weak));
+        let r = ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search").desired_width(200.0));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Search the library"));
+    });
+    ui.add_space(theme::space::XS);
+    let mut options: Vec<(Option<&'static str>, &str, &str)> = vec![(None, "All", "Everything in the library")];
+    options.extend(library::HEADINGS.iter().map(|h| (Some(*h), *h, "")));
+    if theme::segmented(ui, &mut st.heading, &options) {
+        st.tag = None;
+    }
+    let tags = st.tags();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Tags").size(theme::size::SMALL).color(pal.weak));
+        for t in tags {
+            let on = st.tag.as_ref() == Some(&t);
+            if ui.selectable_label(on, RichText::new(&t).size(theme::size::SMALL)).clicked() {
+                st.tag = if on { None } else { Some(t) };
+            }
+        }
+    });
+    ui.separator();
+    let shown = st.shown();
+    let open = st.open.clone().and_then(|id| library::asset(&id));
+    let height = ui.available_height();
+    ui.horizontal_top(|ui| {
+        let cards_w = (ui.available_width() - if open.is_some() { DETAIL + theme::space::L } else { 0.0 }).max(CARD.x);
+        ui.allocate_ui_with_layout(vec2(cards_w, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+            egui::ScrollArea::vertical().id_salt("library-cards").auto_shrink(false).show(ui, |ui| cards(ui, images, st, &shown));
+        });
+        if let Some(a) = &open {
+            ui.separator();
+            ui.allocate_ui_with_layout(vec2(DETAIL, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                egui::ScrollArea::vertical().id_salt("library-detail").auto_shrink(false).show(ui, |ui| {
+                    act = detail(ui, images, st, a, place_in, banks);
+                });
+            });
+        }
+    });
+    act
+}
+
+/// The cards, under their headings.
+fn cards(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, shown: &[Asset]) {
+    let pal = theme::palette(ui);
+    if shown.is_empty() {
+        theme::empty_state(ui, icons::BOOKS, "Nothing matches", "Try other words, another tag or All.");
+        return;
+    }
+    for h in library::HEADINGS {
+        let under: Vec<&Asset> = shown.iter().filter(|a| library::heading(a) == h).collect();
+        if under.is_empty() {
+            continue;
+        }
+        ui.add_space(theme::space::S);
+        theme::group_label(ui, h);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(theme::space::S, theme::space::S);
+            for a in under {
+                let on = st.open.as_deref() == Some(a.id.as_str());
+                let (rect, r) = ui.allocate_exact_size(CARD, Sense::click());
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &a.name));
+                let fill = if on { pal.selection } else if r.hovered() { pal.hover } else { pal.field };
+                ui.painter().rect_filled(rect, theme::RADIUS, fill);
+                let pic = Rect::from_min_size(rect.min + vec2((CARD.x - PICTURE) / 2.0, 6.0), vec2(PICTURE, PICTURE));
+                ui.painter().rect_filled(pic, 2.0, images::shade(0));
+                let tick = if r.hovered() {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+                    Some(ticks(ui))
+                } else {
+                    None
+                };
+                draw(ui, images, st, a, pic.shrink(4.0), tick, 4.0);
+                let text = if on { pal.on_selection } else { pal.text };
+                let font = egui::FontId::proportional(theme::size::SMALL + 1.0);
+                ui.painter().text(pos2(rect.center().x, pic.bottom() + 12.0), egui::Align2::CENTER_CENTER, &a.name, font, text);
+                if theme::hint(r, "Click to see it large, with what it costs and Add to game").clicked() {
+                    st.open = if on { None } else { Some(a.id.clone()) };
+                }
+            }
+        });
+    }
+}
+
+/// Ticks of the console (60 a second) since the editor started, for animations.
+fn ticks(ui: &Ui) -> u64 {
+    (ui.input(|i| i.time) * 60.0) as u64
+}
+
+/// The open asset: large, what it is and costs, and its buttons.
+fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place_in: Option<(&str, &str)>, banks: Option<(usize, usize)>) -> Option<Action> {
+    let pal = theme::palette(ui);
+    let mut act = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&a.name).size(theme::size::HEADING).family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if theme::icon_button(ui, icons::CLOSE, "Close").clicked() {
+                st.open = None;
+            }
+        });
+    });
+    let mut kind = one(library::heading(a)).to_owned();
+    if !a.tags.is_empty() {
+        kind = format!("{kind} · {}", a.tags.join(", "));
+    }
+    ui.label(RichText::new(kind).color(pal.weak));
+    ui.add_space(theme::space::S);
+    ui.horizontal(|ui| {
+        if theme::primary_icon(ui, icons::PLUS, "Add to game").on_hover_text("Copy it into the game (Undo takes it out)").clicked() {
+            act = Some(Action::Add(a.id.clone()));
+        }
+        if a.kind == "sprite" {
+            let label = place_in.map_or("Add and place".to_owned(), |(_, name)| format!("Add and place in {name}"));
+            let r = ui.add_enabled(place_in.is_some(), egui::Button::new(label));
+            let r = r.on_hover_text("Add it and put it in the scene as an actor").on_disabled_hover_text("Open a scene first: then it's placed there");
+            if r.clicked() {
+                act = Some(Action::Place(a.id.clone()));
+            }
+        }
+    });
+    ui.add_space(theme::space::S);
+    let Some(v) = st.json(a).or_else(|| (a.kind == "stamps").then(|| serde_json::json!({}))) else {
+        theme::message(ui, theme::Tone::Error, format!("{} can't be read.", a.id));
+        return act;
+    };
+    let tick = ticks(ui);
+    match a.kind.as_str() {
+        "sprite" => {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+            let Some(pic) = picture(images, a, &v) else { return act };
+            let pic = pens(&pic);
+            let anims = v["animations"].as_object().cloned().unwrap_or_default();
+            let (fw, fh, frames) = sprite_size(&v, pic);
+            let bytes = assets::sprite_cost(&v, &pic.pens, pic.frame);
+            facts(ui, &[
+                format!("{fw}x{fh}, {} in {}", count(frames, "frame"), count(anims.len(), "animation")),
+                format!("About {bytes} bytes of ROM once an actor uses it; nothing before."),
+            ]);
+            for (name, an) in &anims {
+                ui.add_space(theme::space::S);
+                theme::group_label(ui, name);
+                ui.horizontal_wrapped(|ui| {
+                    for set in an["facings"].as_object().into_iter().flat_map(|o| o.keys()) {
+                        ui.vertical(|ui| {
+                            let z = if fw.max(fh) > 16 { 3.0 } else { 4.0 };
+                            let (r, _) = ui.allocate_exact_size(vec2(fw as f32 * z + 8.0, fh as f32 * z + 8.0), Sense::hover());
+                            ui.painter().rect_filled(r, 2.0, images::shade(0));
+                            if let Some((t, size)) = sprite_frame(ui, images, a, &v, pic, name, set, tick) {
+                                paint_fit(ui, &t, size, r.shrink(4.0), z);
+                            }
+                            ui.label(RichText::new(set).size(theme::size::SMALL).color(pal.weak));
+                        });
+                    }
+                });
+            }
+        }
+        "background" | "scene" => {
+            let (bg, bv) = if a.kind == "scene" {
+                match a.needs.first().and_then(|n| library::asset(n)) {
+                    Some(b) => {
+                        let bv = st.json(&b);
+                        (b, bv)
+                    }
+                    None => return act,
+                }
+            } else {
+                (a.clone(), Some(v.clone()))
+            };
+            let Some(bv) = bv else { return act };
+            let Some(pic) = picture(images, &bg, &bv) else { return act };
+            let (w, h) = (pens(&pic).pens.w, pens(&pic).pens.h);
+            // The largest whole scale that fits, so every pixel is the same size.
+            let fit = ui.available_width() / w as f32;
+            let z = if fit >= 1.0 { fit.floor() } else { fit };
+            let (r, _) = ui.allocate_exact_size(vec2(w as f32 * z, h as f32 * z), Sense::hover());
+            draw(ui, images, st, a, r, None, z);
+            if a.kind == "scene" {
+                walls(ui, &v, r);
+                facts(ui, &[
+                    format!("A {} scene, {w}x{h}, its walls painted (shown red; lines are one-way, H ladders).", v["type"].as_str().unwrap_or("topdown")),
+                    format!("It brings its background, {}.", bg.name),
+                ]);
+            } else {
+                let screens = (w.div_ceil(200), h.div_ceil(160));
+                facts(ui, &[
+                    format!("{w}x{h}, {} across and {} down", count(screens.0, "screen"), screens.1),
+                    format!("About {} bytes of image banks once a scene uses it; nothing before.", w * h / 4),
+                ]);
+            }
+        }
+        "stamps" => {
+            let paths = library::pictures(a);
+            facts(ui, &[
+                format!("{}, 8x8", count(paths.len(), "stamp")),
+                "Stamps are drawn into backgrounds, so they cost nothing of their own.".into(),
+            ]);
+            ui.horizontal_wrapped(|ui| {
+                for path in &paths {
+                    let (r, _) = ui.allocate_exact_size(vec2(8.0 * 4.0 + 4.0, 8.0 * 4.0 + 4.0), Sense::hover());
+                    if let Some((t, size)) = whole(ui, images, path, &v) {
+                        paint_fit(ui, &t, size, r.shrink(2.0), 4.0);
+                    }
+                }
+            });
+        }
+        _ => {}
+    }
+    ui.add_space(theme::space::S);
+    let budget = match banks {
+        Some((used, limit)) => format!(" The game uses {used} of its {limit} image banks."),
+        None => String::new(),
+    };
+    ui.label(RichText::new(format!("Adding it changes nothing in the cart until something uses it.{budget}")).size(theme::size::SMALL).color(pal.weak));
+    act
+}
+
+/// What one of a heading's assets is called.
+fn one(heading: &str) -> &str {
+    match heading {
+        "Characters" => "Character",
+        "Enemies" => "Enemy",
+        "Objects" => "Object",
+        "Collectables" => "Collectable",
+        "Effects" => "Effect",
+        "Backgrounds" => "Background",
+        "Stamps" => "Stamp set",
+        "Scene templates" => "Scene template",
+        h => h,
+    }
+}
+
+/// Lines of facts, small.
+fn facts(ui: &mut Ui, lines: &[String]) {
+    for l in lines {
+        ui.label(RichText::new(l).size(theme::size::SMALL));
+    }
+}
+
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+/// A sprite's largest frame and its number of frames (each listed one).
+fn sprite_size(v: &Value, pic: &images::Picture) -> (usize, usize, usize) {
+    let (mut w, mut h, mut n) = (1, 1, 0);
+    for a in v["animations"].as_object().into_iter().flat_map(|o| o.values()) {
+        for set in a["facings"].as_object().into_iter().flat_map(|o| o.values()) {
+            for f in set.as_array().into_iter().flatten() {
+                let r = images::frame_rect(f, pic);
+                (w, h, n) = (w.max(r.2), h.max(r.3), n + 1);
+            }
+        }
+    }
+    (w, h, n)
+}
+
+/// An asset's first picture, as pens (None if it can't be made).
+fn picture(images: &mut Images, a: &Asset, v: &Value) -> Option<images::Converted> {
+    let path = library::pictures(a).into_iter().next()?;
+    Some(images.picture(library::as_project(), &path, v)).filter(|p| p.is_ok())
+}
+
+/// A picture `picture` made.
+fn pens(c: &images::Converted) -> &images::Picture {
+    c.as_ref().as_ref().expect("picture() keeps only pictures made")
+}
+
+/// A whole picture of the library (a background, a stamp) as a texture, and its size.
+fn whole(ui: &Ui, images: &mut Images, path: &str, v: &Value) -> Option<(TextureHandle, [usize; 2])> {
+    let pic = images.picture(library::as_project(), path, v);
+    let pic = pic.as_ref().as_ref().ok()?;
+    let (w, h) = (pic.pens.w, pic.pens.h);
+    let t = images.texture(ui.ctx(), &format!("library:{path}"), 0, || images::color_image(&pic.pens, (0, 0, w, h), false, false));
+    Some((t, [w, h]))
+}
+
+/// The frame of a sprite's animation `anim` in facing `set`, `tick` ticks in.
+#[allow(clippy::too_many_arguments)]
+fn sprite_frame(ui: &Ui, images: &mut Images, a: &Asset, v: &Value, pic: &images::Picture, anim: &str, set: &str, tick: u64) -> Option<(TextureHandle, [usize; 2])> {
+    let an = &v["animations"][anim];
+    let frames = an["facings"][set].as_array().filter(|f| !f.is_empty())?;
+    let durations: Vec<u8> = frames.iter().map(|f| f["duration"].as_u64().unwrap_or(1).clamp(1, 255) as u8).collect();
+    let i = assets::frame_at(&durations, an["loop"].as_str().unwrap_or("loop"), tick);
+    let rc = images::frame_rect(&frames[i], pic);
+    let t = images.texture(ui.ctx(), &format!("library:{}:{anim}:{set}:{i}", a.id), 0, || images::color_image(&pic.pens, rc, false, true));
+    Some((t, [rc.2, rc.3]))
+}
+
+/// The animation and facing a card shows: standing (`idle`, else the first), or moving
+/// (`walk`, else the same) while the pointer is on it; facing down where it can.
+fn card_pose(v: &Value, moving: bool) -> Option<(String, String)> {
+    let anims = v["animations"].as_object()?;
+    let pick = |n: &str| anims.contains_key(n).then(|| n.to_owned());
+    let name = (if moving { pick("walk") } else { None }).or_else(|| pick("idle")).or_else(|| anims.keys().next().cloned())?;
+    let sets = anims[&name]["facings"].as_object()?;
+    let set = ["down", "all", "side", "left", "up"].into_iter().find(|s| sets.contains_key(*s)).map(str::to_owned).or_else(|| sets.keys().next().cloned())?;
+    Some((name, set))
+}
+
+/// An asset's picture fitted in `rect`, at most `most` times its size: a sprite's frame
+/// (playing at `tick`, else standing), a background, a scene's background, or a stamp set's
+/// first stamps.
+fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect, tick: Option<u64>, most: f32) {
+    match a.kind.as_str() {
+        "sprite" => {
+            let Some(v) = st.json(a) else { return };
+            let Some(pic) = picture(images, a, &v) else { return };
+            let pic = pens(&pic);
+            let Some((anim, set)) = card_pose(&v, tick.is_some()) else { return };
+            if let Some((t, size)) = sprite_frame(ui, images, a, &v, pic, &anim, &set, tick.unwrap_or(0)) {
+                paint_fit(ui, &t, size, rect, most);
+            }
+        }
+        "background" | "scene" => {
+            let bg = if a.kind == "scene" { a.needs.first().and_then(|n| library::asset(n)) } else { Some(a.clone()) };
+            let Some(bg) = bg else { return };
+            let Some(v) = st.json(&bg) else { return };
+            if let Some(path) = library::pictures(&bg).first()
+                && let Some((t, size)) = whole(ui, images, path, &v)
+            {
+                paint_fit(ui, &t, size, rect, most);
+            }
+        }
+        "stamps" => {
+            let paths = library::pictures(a);
+            let cell = rect.width().min(rect.height()) / 3.0;
+            for (i, path) in paths.iter().take(9).enumerate() {
+                let at = Rect::from_min_size(rect.min + vec2((i % 3) as f32 * cell, (i / 3) as f32 * cell), vec2(cell, cell));
+                if let Some((t, size)) = whole(ui, images, path, &serde_json::json!({})) {
+                    paint_fit(ui, &t, size, at.shrink(1.0), most);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A texture centred in `rect` at the largest whole scale that fits (up to `most`), or
+/// smaller than its size when even that doesn't.
+fn paint_fit(ui: &Ui, t: &TextureHandle, size: [usize; 2], rect: Rect, most: f32) {
+    let (w, h) = (size[0].max(1) as f32, size[1].max(1) as f32);
+    let fit = (rect.width() / w).min(rect.height() / h);
+    let z = if fit >= 1.0 { fit.floor().min(most) } else { fit };
+    let at = Rect::from_center_size(rect.center(), vec2(w * z, h * z));
+    ui.painter().image(t.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+}
+
+/// A scene template's walls over its picture (drawn in `r`): solid cells
+/// shaded red, one-way cells a line on top, ladders an H. The cells fill its width.
+fn walls(ui: &Ui, scene: &Value, r: Rect) {
+    let rows: Vec<&str> = scene["collision"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let across = rows.first().map_or(0, |s| s.chars().count());
+    if across == 0 {
+        return;
+    }
+    let cell = r.width() / across as f32;
+    let red = Color32::from_rgba_unmultiplied(220, 40, 40, 110);
+    let stroke = egui::Stroke::new(1.5, Color32::from_rgb(220, 40, 40));
+    for (y, row) in rows.iter().enumerate() {
+        for (x, c) in row.chars().enumerate() {
+            let at = Rect::from_min_size(r.min + vec2(x as f32 * cell, y as f32 * cell), vec2(cell, cell));
+            match c {
+                '#' => {
+                    ui.painter().rect_filled(at, 0.0, red);
+                }
+                '-' => {
+                    ui.painter().line_segment([at.left_top(), at.right_top()], stroke);
+                }
+                'H' => {
+                    let font = egui::FontId::proportional(cell.max(6.0));
+                    ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, "H", font, stroke.color);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(st: &mut LibraryUi) -> Vec<String> {
+        st.shown().into_iter().map(|a| a.id).collect()
+    }
+
+    /// The heading, a tag and the search each narrow the cards, and together.
+    #[test]
+    fn the_filters_narrow_the_cards() {
+        let mut st = LibraryUi::default();
+        let all = ids(&mut st);
+        assert!(all.len() >= 50, "{}", all.len());
+        st.heading = Some("Enemies");
+        let enemies = ids(&mut st);
+        assert!(enemies.contains(&"sprites/enemies/slime".to_owned()) && enemies.iter().all(|i| i.starts_with("sprites/enemies/")), "{enemies:?}");
+        st.heading = None;
+        st.search = "slime".into();
+        assert_eq!(ids(&mut st), ["sprites/enemies/slime"]);
+        st.search = "cave".into();
+        let caves = ids(&mut st);
+        assert!(caves.contains(&"backgrounds/cave".to_owned()) && caves.contains(&"scenes/cave".to_owned()), "{caves:?}");
+        st.search.clear();
+        st.tag = Some("platformer".into());
+        let tagged = ids(&mut st);
+        assert!(!tagged.is_empty() && tagged.len() < all.len());
+        assert!(tagged.iter().all(|i| library::asset(i).unwrap().tags.contains(&"platformer".to_owned())));
+    }
+
+    /// Cards come in the order of their headings.
+    #[test]
+    fn cards_are_in_heading_order() {
+        let mut st = LibraryUi::default();
+        let order: Vec<usize> = st.shown().iter().map(|a| library::HEADINGS.iter().position(|h| *h == library::heading(a)).unwrap()).collect();
+        assert!(order.windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(order.first(), Some(&0));
+        assert_eq!(order.last(), Some(&(library::HEADINGS.len() - 1)));
+    }
+
+    /// A card stands still, and walks while pointed at, facing down where it can.
+    #[test]
+    fn a_card_walks_when_pointed_at() {
+        let hero = library::json(&library::asset("sprites/characters/hero").unwrap()).unwrap();
+        assert_eq!(card_pose(&hero, false), Some(("idle".into(), "down".into())));
+        assert_eq!(card_pose(&hero, true), Some(("walk".into(), "down".into())));
+        let coin = library::json(&library::asset("sprites/collectables/coin").unwrap()).unwrap();
+        let (_, set) = card_pose(&coin, true).unwrap();
+        assert_eq!(set, "all");
+    }
+}
