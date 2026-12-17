@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use gc_asm::assemble_instr;
 use gc_core::cpu::{Instr, disasm};
 
-/// The commercial carts and the BIOS, which live in the emulator repo and are never copied here.
+/// The commercial carts and the BIOS: the developer's own dumps (`GC_ROM_DIR`), never copied here.
 pub fn rom_dir() -> Option<PathBuf> {
     gc_core::bios::default_rom_dir().filter(|d| d.is_dir())
 }

@@ -33,11 +33,13 @@ cargo build --release -q
 `BB:AAAA name` for a cart bank and address, or `--:AAAA name` for a RAM label. `.include` and
 `.incbin` paths are relative to the source file.
 
-The emulator is the sibling repo `../Game.com Recomp/emulator`. The BIOS has to launch the cart:
-tap its icon at about frame 700, and the game gets its run message about 240 frames later.
+To run it, use the command-line player `gc-cli` from [COMplete](https://github.com/jonknibbs/COMplete), the emulator these
+tools are tested with (build it in its `emulator` folder with `cargo build --release -p gc-cli`). The BIOS has to
+launch the cart: tap its icon at about frame 700, and the game gets its run message about 240
+frames later.
 
 ```
-EMU="../Game.com Recomp/emulator/target/release/gc-cli.exe"
+EMU=path/to/COMplete/emulator/target/release/gc-cli
 "$EMU" run --cart out/starfall.tgc --frames 1500 --tap 700:30:40:30 \
      --press 1200:a:3 --screenshot starfall.png              # launch, press A, screenshot
 "$EMU" run --cart out/starfall.tgc --frames 1500 --tap 700:30:40:30 \
@@ -77,7 +79,8 @@ interactively.
   The DMA reads 16 KiB *image banks*: DMBR *n* is cart banks 2*n* and 2*n*+1 (bank `$24` is
   DMBR `$12`).
 
-For the details, see the emulator repo's `docs/hardware.md` and `docs/bios-map.md`.
+For the details, see COMplete's [`docs/hardware.md`](https://github.com/jonknibbs/COMplete/blob/main/emulator/docs/hardware.md) and
+[`docs/bios-map.md`](https://github.com/jonknibbs/COMplete/blob/main/emulator/docs/bios-map.md).
 
 ## The assembler
 
@@ -362,7 +365,7 @@ system calls. A cart deals with it in four ways:
    `E000-F7FF`. A game that needs more than `F400-F7FF` can use `E004-F3FB` if it keeps
    `E000-E003` as an empty store (`F0 00 00 FF`) and `F3FC-F3FF` signed at all times, and
    first asks the player when the store holds data (it is theirs: the phone book's,
-   it seems), before writing any of it. Ants vs Marbles does this (its `store_check`).
+   it seems), before writing any of it. [Ants vs Marbles](https://github.com/jonknibbs/ants-vs-marbles-gamecom) does this (its `store_check`).
    The open BIOS keeps no store: extended RAM starts as zeros there.
 
 `hello.s` (`crates/gcs/src/hello.s`) is the smallest cart that works: it handles the
@@ -646,7 +649,8 @@ Use it as a template for your own cart.
 cargo test -q -p gcs --test starfall
 ```
 
-Tests that need the BIOS are skipped when `../Game.com Recomp/Roms` is missing. To run a cart
+Tests that need the BIOS are skipped when no dumps are found (set `GC_ROM_DIR` to the folder
+holding your own). To run a cart
 without the dumps, `gcs bios` writes the studio's open BIOS (`docs/bios.md`), which runs
 carts written to this contract with no menu.
 

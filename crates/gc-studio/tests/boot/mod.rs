@@ -6,8 +6,8 @@
 
 use gc_core::{Bios, Cart, System};
 
-/// The BIOS the emulator tests boot: the console's, from the dumps ($GC_ROM_DIR, or the
-/// emulator repo's Roms folder) when they're found, otherwise the studio's open BIOS, so the
+/// The BIOS the emulator tests boot: the console's, from the dumps ($GC_ROM_DIR, or a
+/// Roms folder beside the emulator's checkout) when they're found, otherwise the studio's open BIOS, so the
 /// tests run on every machine. `GCS_BIOS=open` picks the open BIOS even when the dumps are
 /// there; `GCS_REQUIRE_ROMS=1` makes missing dumps a failure rather than a fallback.
 pub fn bios() -> (Bios, bool) {

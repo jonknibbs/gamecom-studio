@@ -1,12 +1,16 @@
 //! Every commercial cart must pass both security checks, which pins down the
 //! header layout and the check-2 address space (offsets from the header).
-//! Skips when the sibling repo's Roms/ folder is absent.
+//! Reads the carts in `GC_ROM_DIR` (the developer's own dumps, never committed), or the
+//! emulator checkout's `Roms` folder beside this repo; skips when neither is there.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn all_commercial_carts_verify() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Game.com Recomp/Roms");
+    let dir = match std::env::var_os("GC_ROM_DIR") {
+        Some(d) => PathBuf::from(d),
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Game.com Recomp/Roms"),
+    };
     let Ok(entries) = std::fs::read_dir(&dir) else {
         eprintln!("skipped: no {}", dir.display());
         return;

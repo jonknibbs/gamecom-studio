@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage:
   gcs cartinfo [ROM...]     header fields and both security checks
-                            (default: every .tgc in the emulator's Roms/)
+                            (default: every .tgc in $GC_ROM_DIR)
   gcs asm [--tiger] SRC [-o OUT]
                             assemble SRC into a cart (default: out/<name>.tgc), plus a
                             .sym file of labels beside it; --tiger reads Tiger's ASM8521
@@ -27,9 +27,15 @@ const USAGE: &str = "usage:
                             compile a studio project (default: DIR/build/<name>.tgc),
                             plus .sym, .map (JSON) and the generated .s beside it";
 
-/// Commercial carts, used as default test input. Not shipped, not committed.
-pub fn default_roms_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Game.com Recomp/Roms")
+/// The folder `gcs cartinfo` checks when given no carts: `GC_ROM_DIR`, or in a development
+/// checkout the `Roms` folder beside the emulator's, as gc-core looks for it. The carts there
+/// are the user's own and are never shipped or committed.
+pub fn default_roms_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("GC_ROM_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Game.com Recomp/Roms");
+    dev.is_dir().then_some(dev)
 }
 
 fn main() -> ExitCode {
@@ -231,7 +237,8 @@ fn asm(args: &[String]) -> ExitCode {
 
 fn cartinfo(paths: &[String]) -> ExitCode {
     let paths: Vec<PathBuf> = if paths.is_empty() {
-        let mut v: Vec<PathBuf> = std::fs::read_dir(default_roms_dir())
+        let mut v: Vec<PathBuf> = default_roms_dir()
+            .and_then(|d| std::fs::read_dir(d).ok())
             .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
             .unwrap_or_default();
         v.retain(|p| p.extension().is_some_and(|e| e == "tgc"));

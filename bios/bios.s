@@ -1,7 +1,7 @@
 ; The open BIOS: just enough of the console's BIOS to run studio games in the emulator without
 ; the user's BIOS dumps (phase 8). Design and limits: docs/bios.md.
 ;
-; Clean-room: written from the cart interface the emulator repo's docs/bios-map.md describes
+; Clean-room: written from the cart interface COMplete's docs/bios-map.md describes
 ; (sections 3, 5, 6 and 7) and from the machine state the console's BIOS leaves when it runs a
 ; cart, as the emulator shows it. No Tiger code or data.
 ;

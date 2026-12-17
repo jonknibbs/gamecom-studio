@@ -48,7 +48,8 @@ cargo run --release -p gc-editor -- examples/demo   # the editor, on an example 
 
 Tests that run games in the emulator use the studio's own open BIOS when no BIOS dumps are
 found, so you don't need dumps to run the test suite. Tests that need commercial carts skip
-when they aren't present.
+when they aren't present. If you have dumps of your own, set `GC_ROM_DIR` to their folder;
+never commit them.
 
 ## Pull requests
 

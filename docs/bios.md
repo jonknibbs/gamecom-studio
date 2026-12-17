@@ -6,7 +6,8 @@ console's BIOS dumps. The editor's Play uses it when it finds no dumps. Real har
 its own BIOS, so the engine is still tested against the console's BIOS when the dumps are
 there.
 
-It was written from the cart interface in the emulator repo's `docs/bios-map.md` (sections 3,
+It was written from the cart interface in COMplete's
+[`docs/bios-map.md`](https://github.com/jonknibbs/COMplete/blob/main/emulator/docs/bios-map.md) (sections 3,
 5, 6 and 7) and from the machine state the console's BIOS leaves when it runs a cart, as the
 emulator shows it. It contains no Tiger code or data.
 

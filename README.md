@@ -62,16 +62,17 @@ for the book. [`docs/release.md`](docs/release.md) says how a release is made.
 
 The emulator crates, `gc-core` and `gc-host`, come from
 [COMplete](https://github.com/jonknibbs/COMplete), pinned to its `v0.2.0` tag; Cargo downloads
-them on the first build. Tests that need commercial cartridge images or BIOS dumps skip when
-they aren't present. None are included here, and none will be.
+them on the first build. Tests that need commercial cartridge images or BIOS dumps read them
+from the folder named by `GC_ROM_DIR`, and skip when they aren't present. None are included
+here, and none will be.
 
 To build against a local checkout of COMplete instead, so emulator changes show up at once, add
 a `.cargo/config.toml` (it's gitignored):
 
 ```toml
 [patch."https://github.com/jonknibbs/COMplete"]
-gc-core = { path = "../Game.com Recomp/emulator/crates/gc-core" }
-gc-host = { path = "../Game.com Recomp/emulator/crates/gc-host" }
+gc-core = { path = "../COMplete/emulator/crates/gc-core" }
+gc-host = { path = "../COMplete/emulator/crates/gc-host" }
 ```
 
 With it, Cargo writes those two crates into `Cargo.lock` without their `source` lines; don't
