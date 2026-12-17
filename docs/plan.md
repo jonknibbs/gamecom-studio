@@ -50,7 +50,7 @@ background, example backgrounds), is planned (2026-12-17).
 | 20 | Virtual pets | Planned (2026-12-13; §4): the BIOS's real-time clock in the engine, needs that change over real hours, times of day, a pet template |
 | 21 | Rhythm games | Planned (2026-12-13; §4): charts of notes timed to the music driver, hits judged in ticks, the score, a chart view beside the piano roll |
 | 22 | The engine's RAM around the BIOS's store | Done (2026-12-17; §4): the engine's RAM in `E004-F3FB`, boot keeps the store empty and signed, a warning before erasing data in it, the open BIOS signs it too; a save lasts a power cycle under the console's BIOS |
-| 23 | A starter library for new users | Planned (2026-12-17; §4): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them and add them to a project, and props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM |
+| 23 | A starter library for new users | Planned (2026-12-17; §4): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them, a shelf (a carousel of sprites, backgrounds, music and sounds the project can see but doesn't use, costing nothing until added to the game), **My library** (the user's own store of assets, shared by all their projects), and props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM |
 
 ## 1. What exists today
 
@@ -696,13 +696,36 @@ tree blocks the player without anyone painting walls by hand.
 
 The library is part of the studio, not of a project. Adding an asset copies its files into
 the project (`sprites/`, `backgrounds/`, `stamps/`), so a project never depends on the
-studio's version and its copy can be redrawn freely. The library's art is clean-room as
+studio's version and its copy can be redrawn freely.
+
+**Nothing joins the game by itself.** Importing an asset (from the library, a picture from
+another program, or another project) never puts it in the game: it lands on the project's
+**shelf**, a carousel of assets the project can see, play and preview but doesn't use. Only
+assets **in the game** are built and counted by the budget bar (banks, frames, bytes); the
+shelf costs nothing. **Add to game** moves an asset off the shelf, and **Take out of game**
+puts it back, keeping its files and any redrawing, so trying a dozen heroes leaves the
+budget where it was. The library's assets show on the carousel too, without being copied,
+until one is added. An asset a scene, actor, prop or script still uses can't be taken out:
+the editor names what uses it, and the build treats a shelved asset that something uses
+as a problem, with **Add to game** as its fix. The shelf holds every kind of asset:
+sprites, backgrounds, stamps, music and sound effects, each with its own carousel.
+
+**My library** is the user's own store beside the studio's: a folder outside any project
+(in the user's settings folder, with a choice of folder, so it can sit in a synced or shared
+place). **Save to My library** on any sprite, background, song or sound copies it there with
+its `asset.json`, and from then on it is on every project's carousel, the same as the
+studio's assets. A song written once can then be used in many games, and so can a hero, a
+tileset of stamps or a set of sound effects. Adding it to a game copies it in, as with the
+studio's library, so a later change in My library never changes a game that's already made;
+**Update from My library** brings in the newer copy by choice. Music shows on its carousel
+with Play, its length and its cost, and the music editor can audition it before it's added. The library's art is clean-room as
 everything else: drawn for this project, never taken from Tiger's carts, and under a licence
 that lets people ship it in their games (CC0, decided in milestone 0).
 
 Done when: someone new starts a game from the start screen, picks a hero, an enemy, coins
 and a background from the library, dresses the room with props, and plays it, without
-drawing a pixel and without reading any docs; a scene with twenty props uses no more actor
+drawing a pixel and without reading any docs; assets on the shelf cost nothing in the
+budget until they're added to the game; a scene with twenty props uses no more actor
 slots or RAM than the same scene without them, and its build draws them exactly where the
 editor showed them.
 
@@ -719,7 +742,12 @@ editor showed them.
 - (c) The format: a `library/` folder in the repository, shipped in the portable zip, each
   asset its studio files (a sprite's PNG and JSON in the editor's own layout, a background's,
   a stamp's) plus a small `asset.json` with a name, kind, tags (platformer, top-down, shmup,
-  touch; forest, dungeon, town, space) and a credit.
+  touch; forest, dungeon, town, space) and a credit. The shelf in the project files: a
+  `shelf` list in the project (assets whose files are in the project but not in the game),
+  so a project made before this phase has everything in the game and an empty shelf; the
+  build and the budget skip what's on it. My library: where it lives, its layout (the
+  studio library's, with music and sounds added), how an asset remembers where it came from
+  (for **Update from My library**), and names that clash between the two libraries.
 - (d) Props in the project files: a scene's `props` list (the library or project picture, its
   frame, x and y, a flip, an order, whether it adds walls), and how the compiler draws them:
   a scene with props gets its own baked copy of its background, built to the build folder,
@@ -734,12 +762,14 @@ editor showed them.
 | 0 | The art, the licence, the format and props in the compiler: (a)-(e) above, written in `docs/studio.md` and `docs/editor.md` | Planned |
 | 1 | The first library: about 6 characters (a hero for top-down and one for platformers, a few villagers), 8 enemies (a slime, a bat, a walker that patrols, a flyer for shmups, a boss), 12 objects (a chest that opens, a door, a sign, a crate, a barrel, a lever, a switch, a torch, a tree, a rock, a bush, a table) and 8 collectables (a coin, a gem, a heart, a key, a potion, a star, a power-up, an extra life), each animated where it moves, in the editor's layout with its origin and hitbox set. The kits (**+ Coin**, **+ Enemy**, **+ Key**, **+ Heart**, **+ Sword**) use the library's art in place of `pixel_sprite`'s | Planned |
 | 2 | Example backgrounds: at least 8, each one screen or larger: a grass field, a forest path, a village, a house inside, a dungeon room, a cave for platformers, a castle hall, and a starfield for shmups (scrolling); each with walls already painted in a matching scene template, and stamps from the same set (a tile of path, wall, water) for drawing more | Planned |
-| 3 | The Library view: a sidebar entry and a window of thumbnails by kind (Characters, Enemies, Objects, Collectables, Backgrounds, Stamps), animations playing on hover, filters by tag and a search; an asset opened large, with each animation played and its size and cost (frames, bytes); **Add to project** (renamed if the name is taken, its sprites shown under Sprites at once, an undo step) and **Add and place** (into the open scene, as an actor or a prop) | Planned |
-| 4 | Starting from the library: New game offers starters (Top-down, Platformer, Shmup, Point-and-click) that bring a hero, an enemy, a collectable and a background from the library, with the player's sprite set in Game settings; New sprite and New background gain **From the library...** | Planned |
+| 3 | The Library view: a sidebar entry and a window of thumbnails by kind (Characters, Enemies, Objects, Collectables, Backgrounds, Stamps), animations playing on hover, filters by tag and a search; an asset opened large, with each animation played and its size and cost (frames, bytes, and what the budget bar would read with it in the game); **Put on the shelf** (copied, renamed if the name is taken, costing nothing), **Add to game** (an undo step) and **Add and place** (into the open scene, as an actor or a prop, which adds it to the game) | Planned |
+| 3a | The shelf: the `shelf` list in the project; the build and the budget bar skip shelved assets; importing (the library, pictures from other programs, another project's assets) lands on the shelf; **Add to game** and **Take out of game** (an undo step each, the files and redrawing kept), refused with the users named while something uses the asset; a shelved asset in use is a problem whose fix adds it; under Sprites, Backgrounds, Stamps, Music and Sounds, the carousel: a strip of thumbnails (for music and sounds, a name, a length and Play) above the list, the shelf's assets and the libraries', playing on hover, dragged into the list or clicked to add, and dragged back out to take out | Planned |
+| 3b | My library: **Save to My library** on sprites, backgrounds, stamps, songs and sound effects; its folder chosen in the editor's settings; its assets on every project's carousels and in the Library view under their own heading; **Update from My library** for an asset that has a newer copy there; music auditioned from the carousel and the music editor before it's added | Planned |
+| 4 | Starting from the library: New game offers starters (Top-down, Platformer, Shmup, Point-and-click) that bring a hero, an enemy, a collectable and a background from the library into the game, with the rest of their kind on the shelf, with the player's sprite set in Game settings; New sprite and New background gain **From the library...** | Planned |
 | 5 | Props in the scene editor: a **Props** tool (key R) and a props layer; library and project pictures dragged from the Library view or the sidebar onto the canvas; move, flip, order (in front, behind), snap to 8 pixels, duplicate, delete, each an undo step; the props drawn on the canvas as the console will show them, the background's file untouched; **Adds walls** to put a prop's hitbox in the collision grid; a prop with an animation shown playing and counted as an animated area | Planned |
 | 6 | Props in the build: the compiler draws each scene's props into a baked copy of its background (shared between scenes with the same background and props), animated props become the scene's animated areas, walls from props merge into the grid; the budget bar's banks count the baked copies; a problem when a prop is off the scene or an animated prop passes the area slots | Planned |
 | 7 | Turning one into the other: **Make it a prop** on an actor that has no scripts and doesn't move, and **Make it an actor** on a prop (to give it a script), keeping its place; a hint on an actor that could be a prop, saying the slot it would free | Planned |
-| 8 | Tests and the book: the library's every asset loads, matches its `asset.json`, has only the four shades and fits its kind's sizes (a test over `library/`); a scene with props builds to the same screen pixels in the emulator as the editor's canvas (`crates/gc-studio/tests/props.rs`, both BIOSes), uses no more actors or RAM than without them, and walks into a prop's walls; the Library view and the Props tool driven in the window (`tests/library.rs`); the zip carries `library/` and its credits; a tutorial, "A game from the library", played by `tests/tutorials.rs`, the book's pages on the library and props, and the first-time tester making a game from the library alone | Planned |
+| 8 | Tests and the book: the library's every asset loads, matches its `asset.json`, has only the four shades and fits its kind's sizes (a test over `library/`); a scene with props builds to the same screen pixels in the emulator as the editor's canvas (`crates/gc-studio/tests/props.rs`, both BIOSes), uses no more actors or RAM than without them, and walks into a prop's walls; a shelved asset changes neither the cart nor the budget, Take out and Add to game round-trip the files and an edited copy, and taking out something in use is refused (unit tests in gc-studio); a song saved to My library from one project is added to a second and plays the same in both (`tests/library.rs`); the Library view, the shelf's carousel and the Props tool driven in the window (`tests/library.rs`); the zip carries `library/` and its credits; a tutorial, "A game from the library", played by `tests/tutorials.rs`, the book's pages on the library and props, and the first-time tester making a game from the library alone | Planned |
 
 It doesn't depend on phases 15-21 and helps every one of them, so it can go first among the
 planned phases. Phase 16's objects, phase 17's towers and enemies, phase 19's battle sprites
