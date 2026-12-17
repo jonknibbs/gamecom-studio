@@ -22,6 +22,8 @@ waiting for a game.flash cart. Phases 15-21 are planned (2026-12-13 and 2026-12-
 in the studio, adventures with items and puzzles, touch-heavy games (tower defence), grid
 puzzles, turn-based RPGs, virtual pets and rhythm games. Phase 22, the engine's RAM around
 the BIOS's store, is done (2026-12-17): a studio game no longer wipes the console's battery RAM.
+Phase 23, a starter library for new users (assets to browse and add, props drawn into the
+background, example backgrounds), is planned (2026-12-17).
 
 | # | Phase | State |
 |---|---|---|
@@ -48,6 +50,7 @@ the BIOS's store, is done (2026-12-17): a studio game no longer wipes the consol
 | 20 | Virtual pets | Planned (2026-12-13; §4): the BIOS's real-time clock in the engine, needs that change over real hours, times of day, a pet template |
 | 21 | Rhythm games | Planned (2026-12-13; §4): charts of notes timed to the music driver, hits judged in ticks, the score, a chart view beside the piano roll |
 | 22 | The engine's RAM around the BIOS's store | Done (2026-12-17; §4): the engine's RAM in `E004-F3FB`, boot keeps the store empty and signed, a warning before erasing data in it, the open BIOS signs it too; a save lasts a power cycle under the console's BIOS |
+| 23 | A starter library for new users | Planned (2026-12-17; §4): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them and add them to a project, and props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM |
 
 ## 1. What exists today
 
@@ -669,6 +672,78 @@ power cycle under the console's BIOS keeps its save.
 | 2 | Data in the store at launch: before boot writes any RAM, a screen says playing erases it, A goes on (the store emptied) and B returns from the entry to the BIOS's menu, with its MMU3 put back (Ants vs Marbles' `store_check`); its text in the engine's font | Done: `store_check` in the text bank (`text.s`), about 250 bytes there |
 | 3 | Tests: every example project, under both BIOSes, leaves `E000-F3FF` as the BIOS left it (as Starfall's test); a power cycle under the console's BIOS (gc-core's `set_battery_ram`) keeps a save; the warning's A and B with a store holding an entry | Done: `tests/store.rs`, `save.rs`'s `a_save_lasts_a_power_cycle` (it fails on the old layout); the boot helper's `power_cycle` answers the BIOS's "DATA FOUND" with A |
 | 4 | The open BIOS writes an empty, signed store at power-on, as the console's does at a cold boot, so the two start alike | Done: when battery RAM is unsigned; it clears nothing else (`docs/bios.md`; `open_bios.rs`) |
+
+### Phase 23 milestones (planned 2026-12-17): a starter library for new users
+
+A new game starts empty, so someone new must draw a hero, an enemy, a coin and a room before
+anything moves, and drawing is where many stop. The kits draw a few sprites in code
+(`template.rs`, `pixel_sprite`: the Slime, the Coin, the Heart, the Key), but there is no
+place to look through ready-made art and take what you want. This phase ships a **library**
+with the studio: animated characters, enemies, objects, collectables and example
+backgrounds, all original and drawn for the console's 200x160 screen and four shades, a
+**Library** view to browse them and add them to a project, and **props**: library pictures
+placed in a scene that the build draws into the scene's background.
+
+Props are the answer to RAM. An actor takes one of 16 slots (32 bytes each at `E100-E2FF`)
+and is drawn every frame. A tree, a crate, a table or a sign that never moves needs neither:
+drawn into the background picture at build, it costs bytes of ROM in the background's image
+banks and nothing at run time. A prop with an animation becomes an animated area (phase 10,
+milestone 4), which the engine already draws over the background without an actor. In the
+editor a prop stays its own thing: it can be moved, flipped, put in front of or behind
+another, swapped for another picture and deleted, and the background's own file is never
+changed. Props can add walls (a prop's hitbox as solid cells in the collision grid) so a
+tree blocks the player without anyone painting walls by hand.
+
+The library is part of the studio, not of a project. Adding an asset copies its files into
+the project (`sprites/`, `backgrounds/`, `stamps/`), so a project never depends on the
+studio's version and its copy can be redrawn freely. The library's art is clean-room as
+everything else: drawn for this project, never taken from Tiger's carts, and under a licence
+that lets people ship it in their games (CC0, decided in milestone 0).
+
+Done when: someone new starts a game from the start screen, picks a hero, an enemy, coins
+and a background from the library, dresses the room with props, and plays it, without
+drawing a pixel and without reading any docs; a scene with twenty props uses no more actor
+slots or RAM than the same scene without them, and its build draws them exactly where the
+editor showed them.
+
+**Milestone 0 first.**
+- (a) The art: who draws it and how (drawn by hand in the editor, or by a person
+  commissioned for it), the style (one consistent look across characters, so a hero and an
+  enemy from the library sit together), the sizes (16x16 and 16x24 characters, 8x8 and 16x16
+  objects), and the animations each kind has (characters: idle, walk in four facings, and
+  for a platformer jump, fall, climb and hurt; enemies: walk and hurt; collectables: a spin
+  or shine loop). CC0 packs by others may fill gaps if their licence allows it and they are
+  credited, but the core set is our own.
+- (b) The licence for the library (CC0 recommended, so a game's maker owes nothing), and the
+  credits file shipped beside it.
+- (c) The format: a `library/` folder in the repository, shipped in the portable zip, each
+  asset its studio files (a sprite's PNG and JSON in the editor's own layout, a background's,
+  a stamp's) plus a small `asset.json` with a name, kind, tags (platformer, top-down, shmup,
+  touch; forest, dungeon, town, space) and a credit.
+- (d) Props in the project files: a scene's `props` list (the library or project picture, its
+  frame, x and y, a flip, an order, whether it adds walls), and how the compiler draws them:
+  a scene with props gets its own baked copy of its background, built to the build folder,
+  and scenes that share a background and the same props share one copy. What a baked copy
+  costs in image banks (a one-screen background is one 256x256 block, 8,000 of its bank's
+  16 KiB, the rest shared with sprite frames), and that the budget bar shows it.
+- (e) How props and the background's shades combine: a prop's transparent pixels, a shade
+  map so a prop drawn for a light floor reads on a dark one, and dithering left as drawn.
+
+| # | What | State |
+|---|---|---|
+| 0 | The art, the licence, the format and props in the compiler: (a)-(e) above, written in `docs/studio.md` and `docs/editor.md` | Planned |
+| 1 | The first library: about 6 characters (a hero for top-down and one for platformers, a few villagers), 8 enemies (a slime, a bat, a walker that patrols, a flyer for shmups, a boss), 12 objects (a chest that opens, a door, a sign, a crate, a barrel, a lever, a switch, a torch, a tree, a rock, a bush, a table) and 8 collectables (a coin, a gem, a heart, a key, a potion, a star, a power-up, an extra life), each animated where it moves, in the editor's layout with its origin and hitbox set. The kits (**+ Coin**, **+ Enemy**, **+ Key**, **+ Heart**, **+ Sword**) use the library's art in place of `pixel_sprite`'s | Planned |
+| 2 | Example backgrounds: at least 8, each one screen or larger: a grass field, a forest path, a village, a house inside, a dungeon room, a cave for platformers, a castle hall, and a starfield for shmups (scrolling); each with walls already painted in a matching scene template, and stamps from the same set (a tile of path, wall, water) for drawing more | Planned |
+| 3 | The Library view: a sidebar entry and a window of thumbnails by kind (Characters, Enemies, Objects, Collectables, Backgrounds, Stamps), animations playing on hover, filters by tag and a search; an asset opened large, with each animation played and its size and cost (frames, bytes); **Add to project** (renamed if the name is taken, its sprites shown under Sprites at once, an undo step) and **Add and place** (into the open scene, as an actor or a prop) | Planned |
+| 4 | Starting from the library: New game offers starters (Top-down, Platformer, Shmup, Point-and-click) that bring a hero, an enemy, a collectable and a background from the library, with the player's sprite set in Game settings; New sprite and New background gain **From the library...** | Planned |
+| 5 | Props in the scene editor: a **Props** tool (key R) and a props layer; library and project pictures dragged from the Library view or the sidebar onto the canvas; move, flip, order (in front, behind), snap to 8 pixels, duplicate, delete, each an undo step; the props drawn on the canvas as the console will show them, the background's file untouched; **Adds walls** to put a prop's hitbox in the collision grid; a prop with an animation shown playing and counted as an animated area | Planned |
+| 6 | Props in the build: the compiler draws each scene's props into a baked copy of its background (shared between scenes with the same background and props), animated props become the scene's animated areas, walls from props merge into the grid; the budget bar's banks count the baked copies; a problem when a prop is off the scene or an animated prop passes the area slots | Planned |
+| 7 | Turning one into the other: **Make it a prop** on an actor that has no scripts and doesn't move, and **Make it an actor** on a prop (to give it a script), keeping its place; a hint on an actor that could be a prop, saying the slot it would free | Planned |
+| 8 | Tests and the book: the library's every asset loads, matches its `asset.json`, has only the four shades and fits its kind's sizes (a test over `library/`); a scene with props builds to the same screen pixels in the emulator as the editor's canvas (`crates/gc-studio/tests/props.rs`, both BIOSes), uses no more actors or RAM than without them, and walks into a prop's walls; the Library view and the Props tool driven in the window (`tests/library.rs`); the zip carries `library/` and its credits; a tutorial, "A game from the library", played by `tests/tutorials.rs`, the book's pages on the library and props, and the first-time tester making a game from the library alone | Planned |
+
+It doesn't depend on phases 15-21 and helps every one of them, so it can go first among the
+planned phases. Phase 16's objects, phase 17's towers and enemies, phase 19's battle sprites
+and phase 20's pet can each start from the library and add to it.
 
 ## 5. Testing
 
