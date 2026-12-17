@@ -53,6 +53,7 @@ effects (bursts, emitters and weather drawn by the engine, designed in the edito
 | 22 | The engine's RAM around the BIOS's store | Done (2026-12-17; §4): the engine's RAM in `E004-F3FB`, boot keeps the store empty and signed, a warning before erasing data in it, the open BIOS signs it too; a save lasts a power cycle under the console's BIOS |
 | 23 | A starter library for new users | Planned (2026-12-17; §4): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them, a shelf (a carousel of anything a project holds, from sprites, backgrounds, music and sounds to scripts, actors and scenes, that the project can see but doesn't use, costing nothing until added to the game), **My library** (the user's own store of assets, shared by all their projects), and props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM. The art is drawn and approved (2026-12-17, `library/`) |
 | 24 | Particle effects | Planned (2026-12-17; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
+| 25 | A VS Code extension | Planned (2026-12-17; §4): highlighting for gc-asm's and Tiger's syntax, build and run tasks, `gcs lsp` (problems as you type, go to definition, hover with bytes and cycles) and `gcs dap` (F5 plays the cart in COMplete and stops on a line of the source, bank-aware, with steps, registers and memory), sharing phase 15's code view and breakpoints |
 
 ## 1. What exists today
 
@@ -869,6 +870,89 @@ It needs phase 23's libraries only for milestone 5's presets, and phase 15's use
 for how much of the spare RAM the pool may take, so it can start with either. The phase 15
 example that writes a particle routine in assembly stays: it shows how a game would do its
 own.
+
+### Phase 25 milestones (planned 2026-12-17): a VS Code extension
+
+Phase 15 brings assembly into `gcstudio`, but many people who write assembly will keep
+their own editor, and most of them use VS Code: the Ants vs Marbles port is written there
+today, with build tasks of its own and no help from the tools beyond their error messages.
+This phase gives them the studio's help where they already work: highlighting, problems as
+they type, labels they can follow, and a debugger that runs the cart in COMplete and stops on
+a line of their source.
+
+The extension itself stays thin. VS Code wants it in TypeScript, so that part only
+registers the language, the grammar, the tasks and the debugger, and starts two programs
+that `gcs` already ships: `gcs lsp`, a language server, and `gcs dap`, a debug adapter. All
+the work is in Rust, in the same code `gcs asm` and the editor's code view use, so VS Code,
+`gcstudio` and the command line never disagree about what a line means. Nothing in it is
+Tiger's: the highlighting for `--tiger` sources comes from our own parser's rules.
+
+**Plugging into COMplete.** The emulator already has what a debugger needs: `gc-core` has
+address breakpoints, a single step, write watches, memory reads with no side effects and a
+disassembler, and `gc-desktop` has a debugger panel built on them. There are two ways to
+reach it from VS Code, and milestone 0 settles which comes first:
+- *Launch*: `gcs dap` links `gc-core` and `gc-host` (already this repo's dependencies, as
+  the editor's Play does) and runs the cart itself, showing the screen in a VS Code panel
+  with the pad, the buttons and the stylus on it, or in a small window of its own. Nothing
+  changes in the emulator repo.
+- *Attach*: COMplete's desktop app gains a debug port (DAP itself, or a small protocol
+  `gcs dap` speaks to), so VS Code drives the full emulator with its own panels, sound,
+  link play and save states. This is work in the emulator repo, and other tools could use
+  the port too.
+
+Either way the hardware leaves one problem: a breakpoint in `gc-core` is a 16-bit address,
+but code in a cart bank is at the same CPU address in every bank mapped there. A source line
+is a bank and an address (`BB:AAAA`, from phase 15's line table), so a hit must check the
+MMU register and run on when the wrong bank is in, or COMplete takes bank-aware breakpoints.
+
+Done when: someone opens `examples/asm/starfall` in VS Code with the extension installed and
+sees it highlighted; a mistake is underlined as they type, with the same message `gcs asm`
+gives; they follow a label to where it's defined and see an instruction's bytes and cycles
+on hover; F5 builds the cart and plays it in COMplete; it stops at a breakpoint on a line of
+`starfall.s` in any bank, steps over a call and out of a routine, and shows the registers,
+the stack, a label's value and the bytes in memory; and the same works in the Ants vs
+Marbles port with no setup of its own beyond the extension.
+
+**Milestone 0 first.**
+- (a) Launch or attach (above): what each costs in this repo and the emulator's, how the
+  screen, sound and input reach the person in each, and which comes first.
+- (b) Bank-aware breakpoints: checked in `gcs dap` on each hit, or in `gc-core`; what the
+  check costs while running at full speed.
+- (c) Stepping on SM8521: step over a CALL or CALS (run until the return address with the
+  stack back where it was), step out (until the routine's RET or IRET), and what a step
+  does across an interrupt, a far call through the MMU and a BIOS system call.
+- (d) The shared core: the analysis the language server and the editor's code view both
+  need (symbols, references, hover, problems, from `gc-asm` without assembling the whole
+  cart on each key), and the debugging the debug adapter and the editor's breakpoints both
+  need, and which crate each lives in so neither is written twice.
+- (e) The libraries: an LSP and DAP crate or our own JSON-RPC over stdio (a small amount of
+  code, and `gc-asm` keeps no runtime dependencies either way), and how the extension finds
+  `gcs` (the portable zip's, one on the PATH, or a setting).
+- (f) Shipping: a `.vsix` in the portable zip from `xtask dist`, and whether to publish it
+  on the VS Code Marketplace and Open VSX (the user's call).
+- (g) Where it lives (decided 2026-12-17): in this repo, under `editors/vscode/`, not a
+  project of its own. The work is in `gcs lsp` and `gcs dap`, which must share `gc-asm` and
+  the editor's debugging code; the extension and `gcs` change together, so one commit tests
+  both and the zip ships them at matching versions (rust-analyzer keeps its extension in
+  its own repo for the same reasons). Node and npm stay inside that folder, `node_modules`
+  gitignored, and only the extension's build needs them. The debug port for attaching
+  belongs in the emulator repo either way. Split it out only if the extension grows a lot of
+  TypeScript of its own, or the debugger becomes a general COMplete debugger for any cart.
+
+| # | What | State |
+|---|---|---|
+| 0 | Launch or attach, bank-aware breakpoints, stepping, the shared core, the libraries and shipping: (a)-(f) above ((g) is settled), written in a new `docs/vscode.md` | Planned |
+| 1 | The extension's first cut, needing nothing new from `gcs`: the language (`.s`, and `.inc` sources), a TextMate grammar for gc-asm's syntax and Tiger's (instructions, registers, directives, labels, numbers in every base, comments, strings), bracket and comment settings, snippets for the BIOS launch and a vblank loop, a build task on Ctrl+Shift+B with a problem matcher for `gcs asm`'s errors, and Run, which starts `gc-cli` with the built cart | Planned |
+| 2 | `gcs lsp`: problems as you type, at their file and line (phase 15, milestone 1); go to a label's definition across `.include`s and find where it's used; hover for an instruction's bytes, cycles and flags from gc-asm's tables, and a label's bank and address; the outline of labels and sections; completion of instructions, registers, directives and labels; rename a label | Planned |
+| 3 | `gcs dap`, launch: F5 builds and plays the cart in COMplete with its screen and input; breakpoints on lines, bank-aware; continue, pause, step in, over and out; the registers, the flags and the stack; labels from the `.sym` as variables; the memory view and the disassembly view from `gc-core`'s disassembler; write watches as data breakpoints; the BIOS (dumps or open) picked as Play picks it | Planned |
+| 4 | Attach, if milestone 0 puts it here: the debug port in COMplete's desktop app (in the emulator repo, released with a tag this repo pins), and `gcs dap` attaching to it; the same breakpoints, steps and views as milestone 3 | Planned |
+| 5 | Studio games in VS Code: a studio project's own routines (phase 15, milestone 3) highlighted, checked and debugged like an assembly project's, the engine's public labels in completion and hover, and `gcs studio build` as the build task | Planned |
+| 6 | Tests and the book: `gcs lsp` and `gcs dap` driven over stdio from Rust tests (a problem at its line, go to definition, hover, a Starfall breakpoint hit in a far bank and not in the same address in another, a step over a call, a label's value), the grammar checked against Starfall, the engine and the open BIOS, and the extension packed and loaded by a smoke test; the book's page on VS Code, and the assembly guide's build and run section pointing to it | Planned |
+
+Milestone 1 can start at any time. Milestone 2 needs phase 15's line table and problems at a
+file and line (milestone 1) and shares the code view's analysis (milestone 2); milestones 3
+and 4 share the editor's breakpoints and stepping (phase 15, milestone 4), so the editor
+and VS Code are built on the same core and stay in step.
 
 ## 5. Testing
 
