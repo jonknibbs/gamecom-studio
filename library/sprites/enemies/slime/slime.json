@@ -1,0 +1,80 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_slime",
+  "name": "Slime",
+  "source": "sprites/slime.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -6,
+    "y": -8,
+    "w": 12,
+    "h": 8
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          }
+        ]
+      }
+    }
+  }
+}

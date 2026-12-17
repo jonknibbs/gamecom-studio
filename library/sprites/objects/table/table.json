@@ -1,0 +1,35 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_table",
+  "name": "Table",
+  "source": "sprites/table.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -15,
+    "y": -12,
+    "w": 30,
+    "h": 9
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 32,
+              "h": 32
+            },
+            "origin": {
+              "x": 16,
+              "y": 32
+            },
+            "duration": 255
+          }
+        ]
+      }
+    }
+  }
+}

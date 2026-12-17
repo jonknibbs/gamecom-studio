@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/slime",
+  "name": "Slime",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "top-down",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "slime.png": "sprites/slime.png",
+    "slime.json": "sprites/slime.json"
+  }
+}

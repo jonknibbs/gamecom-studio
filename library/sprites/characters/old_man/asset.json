@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/characters/old_man",
+  "name": "Old man",
+  "kind": "sprite",
+  "category": "character",
+  "tags": [
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "old_man.png": "sprites/old_man.png",
+    "old_man.json": "sprites/old_man.json"
+  }
+}

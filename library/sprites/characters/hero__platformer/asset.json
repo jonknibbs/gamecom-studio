@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/characters/hero__platformer",
+  "name": "Hero (platformer)",
+  "kind": "sprite",
+  "category": "character",
+  "tags": [
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hero__platformer.png": "sprites/hero__platformer.png",
+    "hero__platformer.json": "sprites/hero__platformer.json"
+  }
+}

@@ -703,6 +703,33 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   bank (rr14's record) is that event starting. Closed, the breakpoint goes, and the game
   runs at full speed. Open from the start, it catches the first scene's events.
 
+### The library, the shelf and props (phase 23, planned)
+
+Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
+library, the shelf and props. What the editor will do with them:
+
+- **Two libraries.** The studio's (`library/`, beside the editor in the zip) and My library
+  (`%APPDATA%\gcstudio\library` unless the settings choose another folder). The Library
+  view lists both, each under its own heading; nothing in them is copied until it's added.
+- **The shelf.** Importing anything (from a library, a picture from another program, another
+  project's assets) puts it in the project's files and on the shelf. The carousels show the
+  shelf's assets and the libraries' together, each marked: In the game, On the shelf, or In
+  the library. **Add to game** and **Take out of game** are undo steps that keep the files.
+  Taking out something in use is refused with what uses it named; the budget bar never
+  counts the shelf.
+- **Adding** copies an asset's files to the paths its `asset.json` gives, renaming files and
+  ids that are taken (`slime_2.png`, the name "Slime 2") and rewriting the references in
+  the copies. A script, actor or scene brings what it `needs` and opens the variables dialog
+  first. The copy remembers its library, asset and revision; **Update from the library**
+  appears when the library's revision is higher.
+- **Props.** The Props tool (R) places pictures from the sidebar or the Library view on the
+  scene. A placed library picture adds its sprite to the game. Each prop is selected, moved,
+  flipped, ordered, duplicated and deleted like an actor; its inspector has the picture, the
+  frame (or **Animated**, which says it takes a slot), **Walls**, and **Shades** (Lighter,
+  Darker, or a pen each). The canvas draws still props as the baked background will look,
+  and the scene's inspector gives the props' cost in image banks. **Make it a prop** on an
+  actor with no scripts that doesn't move, and **Make it an actor** on a prop.
+
 ## Tests
 
 - `tests/keys.rs`: every key of every command in `keys::TABLE` pressed in an editor set up

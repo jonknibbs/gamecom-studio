@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/village",
+  "name": "Village",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "village.png": "backgrounds/village.png",
+    "village.json": "backgrounds/village.json"
+  }
+}

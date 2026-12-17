@@ -1,0 +1,54 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_stone_golem",
+  "name": "Stone golem",
+  "source": "sprites/stone_golem.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -12,
+    "y": -26,
+    "w": 24,
+    "h": 24
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 32,
+              "h": 32
+            },
+            "origin": {
+              "x": 16,
+              "y": 32
+            },
+            "duration": 255
+          }
+        ]
+      }
+    },
+    "blink": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 32,
+              "w": 32,
+              "h": 32
+            },
+            "origin": {
+              "x": 16,
+              "y": 32
+            },
+            "duration": 255
+          }
+        ]
+      }
+    }
+  }
+}

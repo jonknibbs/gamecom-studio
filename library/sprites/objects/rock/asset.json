@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/rock",
+  "name": "Rock",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "forest",
+    "cave"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "rock.png": "sprites/rock.png",
+    "rock.json": "sprites/rock.json"
+  }
+}

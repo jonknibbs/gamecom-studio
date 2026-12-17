@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/asset.schema.json",
+  "title": "GC COMplete Studio library asset (asset.json)",
+  "description": "One asset in a library (the studio's library/, or My library): its folder holds this file and the asset's own studio files, which are copied into a project when the asset is added. docs/studio.md, The library.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-asset" },
+    "version": { "const": 1 },
+    "id": {
+      "description": "The asset's place in its library (its folder, from the library's root), which never changes: a copy in a project remembers it, to offer Update from the library.",
+      "type": "string",
+      "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)*$"
+    },
+    "name": { "$ref": "common.schema.json#/$defs/name" },
+    "kind": {
+      "description": "What it is, and so which carousel it is on. stamps: a set of stamps, a PNG each.",
+      "enum": ["sprite", "background", "stamps", "music", "sound", "script", "actor", "scene"]
+    },
+    "category": {
+      "description": "For a sprite: the Library view's heading.",
+      "enum": ["character", "enemy", "object", "collectable"]
+    },
+    "tags": {
+      "description": "For filtering: the kinds of game (top-down, platformer, shmup, touch) and places (forest, dungeon, town, space) it suits.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "uniqueItems": true
+    },
+    "credit": { "description": "Who made it, shown in the Library view and the credits file.", "type": "string", "minLength": 1 },
+    "licence": { "description": "An SPDX identifier. The studio's library is CC0-1.0.", "type": "string", "minLength": 1 },
+    "revision": {
+      "description": "Raised whenever the asset changes, so a project's copy knows a newer one is there.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "files": {
+      "description": "The asset's files: each file in this folder, and where it goes in a project (renamed there if the name is taken).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+$" },
+      "additionalProperties": { "$ref": "common.schema.json#/$defs/path" }
+    },
+    "needs": {
+      "description": "Other assets of the same library this one uses (a script's sprites and sounds and the scripts it calls; an actor's sprite and scripts; a scene's background, sprites, music and scripts), by id. Adding this asset adds them.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)*$" },
+      "uniqueItems": true
+    },
+    "variables": {
+      "description": "The game variables and flags a script, actor or scene uses, by name: adding it matches each to one of the project's by name, makes it, or maps it to another.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/name" },
+          "kind": { "enum": ["number", "flag"] },
+          "initial": { "type": "integer" }
+        },
+        "required": ["name", "kind"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["format", "version", "id", "name", "kind", "credit", "licence", "revision", "files"],
+  "additionalProperties": false
+}

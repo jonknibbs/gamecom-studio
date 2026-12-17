@@ -1,0 +1,7 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_starfield",
+  "name": "Starfield",
+  "source": "backgrounds/starfield.png"
+}

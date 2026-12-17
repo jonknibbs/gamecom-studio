@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/heart",
+  "name": "Heart",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "heart.png": "sprites/heart.png",
+    "heart.json": "sprites/heart.json"
+  }
+}

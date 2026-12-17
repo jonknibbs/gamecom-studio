@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/potion",
+  "name": "Potion",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "rpg",
+    "adventure"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "potion.png": "sprites/potion.png",
+    "potion.json": "sprites/potion.json"
+  }
+}

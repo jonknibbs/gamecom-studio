@@ -1,0 +1,22 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/outdoors",
+  "name": "Outdoors",
+  "kind": "stamps",
+  "tags": [
+    "top-down",
+    "outdoors"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "grass.png": "stamps/grass.png",
+    "tall_grass.png": "stamps/tall_grass.png",
+    "flowers.png": "stamps/flowers.png",
+    "path.png": "stamps/path.png",
+    "water.png": "stamps/water.png",
+    "fence.png": "stamps/fence.png"
+  }
+}

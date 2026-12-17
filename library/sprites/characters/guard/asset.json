@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/characters/guard",
+  "name": "Guard",
+  "kind": "sprite",
+  "category": "character",
+  "tags": [
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "guard.png": "sprites/guard.png",
+    "guard.json": "sprites/guard.json"
+  }
+}

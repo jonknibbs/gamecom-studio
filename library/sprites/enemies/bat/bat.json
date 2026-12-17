@@ -1,0 +1,80 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_bat",
+  "name": "Bat",
+  "source": "sprites/bat.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -6,
+    "y": -5,
+    "w": 12,
+    "h": 10
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 6
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 6
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 6
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 6
+          }
+        ]
+      }
+    }
+  }
+}

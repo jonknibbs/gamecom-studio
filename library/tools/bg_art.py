@@ -645,3 +645,13 @@ for y in range(my - mr, my + mr + 1):
 for x, y in [(37, 226), (43, 233), (36, 235)]:
     c.set(x, y, 2)
 finish('Starfield', c.g, ['shmup', 'space'])
+
+# The stamps in sets, as the library offers them: each set one asset.
+STAMP_SETS = {
+    'Outdoors': (['grass', 'tall grass', 'flowers', 'path', 'water', 'fence'], ['top-down', 'outdoors']),
+    'Indoors': (['wood floor', 'wallpaper', 'skirting', 'wall top'], ['top-down', 'indoors', 'town']),
+    'Dungeon': (['stone floor', 'brick', 'wall top (stone)'], ['top-down', 'dungeon']),
+    'Cave': (['cave back', 'rock', 'rock top', 'plank', 'ladder', 'spikes', 'stalactites'], ['platformer', 'cave']),
+    'Castle': (['checked floor', 'carpet', 'castle wall'], ['top-down', 'castle']),
+}
+assert sorted(n for ns, _ in STAMP_SETS.values() for n in ns) == sorted(STAMPS), 'every stamp in one set'

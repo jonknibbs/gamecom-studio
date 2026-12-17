@@ -1,0 +1,80 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_spider",
+  "name": "Spider",
+  "source": "sprites/spider.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -5,
+    "y": -3,
+    "w": 10,
+    "h": 8
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 10
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 10
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 10
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 10
+          }
+        ]
+      }
+    }
+  }
+}

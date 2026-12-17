@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/castle",
+  "name": "Castle",
+  "kind": "stamps",
+  "tags": [
+    "top-down",
+    "castle"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "checked_floor.png": "stamps/checked_floor.png",
+    "carpet.png": "stamps/carpet.png",
+    "castle_wall.png": "stamps/castle_wall.png"
+  }
+}

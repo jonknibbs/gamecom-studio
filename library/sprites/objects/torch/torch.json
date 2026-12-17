@@ -1,0 +1,61 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_torch",
+  "name": "Torch",
+  "source": "sprites/torch.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -2,
+    "y": -8,
+    "w": 4,
+    "h": 8
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 8,
+              "h": 16
+            },
+            "origin": {
+              "x": 4,
+              "y": 16
+            },
+            "duration": 6
+          },
+          {
+            "rect": {
+              "x": 8,
+              "y": 0,
+              "w": 8,
+              "h": 16
+            },
+            "origin": {
+              "x": 4,
+              "y": 16
+            },
+            "duration": 6
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 8,
+              "h": 16
+            },
+            "origin": {
+              "x": 4,
+              "y": 16
+            },
+            "duration": 6
+          }
+        ]
+      }
+    }
+  }
+}

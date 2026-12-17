@@ -1,14 +1,21 @@
-"""Build the library's pictures and the contact sheets from the text art.
+"""Build the library from the text art: python library/tools/build.py
 
-    python library/tools/build.py
+Each asset is a folder holding its studio files, as they go into a project, and its
+asset.json (library/README.md):
 
-Writes library/sprites/<kind>/<name>.png (one row an animation and facing, frames
-left to right, in the studio's greys with pen 0 transparent),
-library/backgrounds/<name>.png, library/stamps/<name>.png, and the sheets in
-library/sheet/ in the LCD's colours, for looking over the set.
+    library/sprites/<category>/<slug>/   <slug>.png, <slug>.json (gcs-sprite), asset.json
+    library/backgrounds/<slug>/          <slug>.png, <slug>.json (gcs-background), asset.json
+    library/stamps/<set>/                a PNG a stamp, asset.json
+
+A sprite's picture is the editor's own layout ("layout": "frames"): a row per animation
+and facing, a frame per cell, in the studio's greys with pen 0 transparent. Animations
+with the same frames (an enemy's idle and walk) share a row. The sheets in
+library/sheet/ show it all in the LCD's colours, for looking over the set.
 """
 
+import json
 import os
+import shutil
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
@@ -57,23 +64,88 @@ def lcd(g, scale, under=0):
     return im.resize((w * scale, h * scale), Image.NEAREST)
 
 
+SETS = ['all', 'down', 'up', 'side', 'left']  # the editor's order (assets::SETS)
+CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'objects', 'collectable': 'collectables'}
+CREDIT = 'Drawn for GC COMplete Studio'
+LICENCE = 'CC0-1.0'
+# An asset's revision, raised whenever it changes (by its id); 1 unless listed.
+REVISIONS = {}
+
+
 def sprite_rows(a):
+    """(animation names, facing, frames) a row each; animations sharing frames share a row."""
+    rows = []
     for anim, facings in a['anims'].items():
-        for facing, frames in facings.items():
-            yield anim, facing, frames
+        for facing in SETS:
+            if facing not in facings:
+                continue
+            frames = facings[facing]
+            same = next((r for r in rows if r[2] is frames), None)
+            if same:
+                same[0].append(anim)
+            else:
+                rows.append([[anim], facing, frames])
+    return [(' = '.join(names), facing, frames) for names, facing, frames in rows]
+
+
+def write_json(path, v):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(v, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+
+
+def asset_json(id_, name, kind, files, tags, category=None):
+    v = {'format': 'gcs-asset', 'version': 1, 'id': id_, 'name': name, 'kind': kind}
+    if category:
+        v['category'] = category
+    v.update({'tags': tags, 'credit': CREDIT, 'licence': LICENCE, 'revision': REVISIONS.get(id_, 1), 'files': files})
+    return v
 
 
 def write_sprites():
     for a in sprites_art.ASSETS:
         w, h = a['size']
-        rows = list(sprite_rows(a))
-        cols = max(len(f) for _, _, f in rows)
+        sl = slug(a['name'])
+        cat = CATEGORY_DIR[a['kind']]
+        folder = os.path.join(ROOT, 'sprites', cat, sl)
+        # The picture: a row per animation and facing, shared rows once.
+        rows = []
+        rect_of = {}
+        for anim, facings in a['anims'].items():
+            for facing in SETS:
+                if facing in facings and id(facings[facing]) not in rect_of:
+                    r = len(rows)
+                    rows.append(facings[facing])
+                    rect_of[id(facings[facing])] = [{'x': c * w, 'y': r * h, 'w': w, 'h': h} for c in range(len(facings[facing]))]
+        cols = max(len(f) for f in rows)
         sheet = [[T] * (w * cols) for _ in range(h * len(rows))]
-        for r, (_, _, frames) in enumerate(rows):
+        for r, frames in enumerate(rows):
             for c, f in enumerate(frames):
                 for y in range(h):
                     sheet[r * h + y][c * w:(c + 1) * w] = f[y]
-        grey_png(sheet, os.path.join(ROOT, 'sprites', {'enemy': 'enemies'}.get(a['kind'], a['kind'] + 's'), slug(a['name']) + '.png'))
+        grey_png(sheet, os.path.join(folder, sl + '.png'))
+        ox, oy = a['origin']
+        hx, hy, hw, hh = a['hitbox']
+        animations = {}
+        for anim, facings in a['anims'].items():
+            sets = {}
+            for facing in SETS:
+                if facing in facings:
+                    sets[facing] = [
+                        {'rect': rect, 'origin': {'x': ox, 'y': oy}, 'duration': d}
+                        for rect, d in zip(rect_of[id(facings[facing])], a['durations'][anim])
+                    ]
+            animations[anim] = {'facings': sets}
+        write_json(os.path.join(folder, sl + '.json'), {
+            'format': 'gcs-sprite', 'version': 1, 'id': 'sp_' + sl, 'name': a['name'],
+            'source': f'sprites/{sl}.png', 'layout': 'frames',
+            'hitbox': {'x': hx, 'y': hy, 'w': hw, 'h': hh}, 'animations': animations,
+        })
+        write_json(os.path.join(folder, 'asset.json'), asset_json(
+            f'sprites/{cat}/{sl}', a['name'], 'sprite',
+            {sl + '.png': f'sprites/{sl}.png', sl + '.json': f'sprites/{sl}.json'},
+            a['tags'], a['kind']))
 
 
 def sprite_sheet(path, scale=4):
@@ -176,7 +248,7 @@ def mock_scenes(path, scale=3):
     a = bg('Grass field')
     for n, an, x, y in [('Hero', None, 92, 112), ('Old man', None, 60, 60), ('Slime', None, 150, 130),
                         ('Coin', None, 120, 100), ('Coin', None, 132, 100), ('Heart', None, 30, 140),
-                        ('Chest', 'closed', 176, 80)]:
+                        ('Chest', None, 176, 80)]:
         paste(a, sprite(n, an), x, y)
     b = bg('Cave')
     for n, an, x, y in [('Hero (platformer)', None, 60, 72), ('Beetle', None, 112, 112),
@@ -200,9 +272,24 @@ def mock_scenes(path, scale=3):
 
 def write_backgrounds():
     for b in bg_art.BACKGROUNDS:
-        grey_png(b['pixels'], os.path.join(ROOT, 'backgrounds', slug(b['name']) + '.png'), transparent=False)
-    for name, t in bg_art.STAMPS.items():
-        grey_png(t, os.path.join(ROOT, 'stamps', slug(name) + '.png'), transparent=False)
+        sl = slug(b['name'])
+        folder = os.path.join(ROOT, 'backgrounds', sl)
+        grey_png(b['pixels'], os.path.join(folder, sl + '.png'), transparent=False)
+        write_json(os.path.join(folder, sl + '.json'), {
+            'format': 'gcs-background', 'version': 1, 'id': 'bg_' + sl, 'name': b['name'],
+            'source': f'backgrounds/{sl}.png',
+        })
+        write_json(os.path.join(folder, 'asset.json'), asset_json(
+            f'backgrounds/{sl}', b['name'], 'background',
+            {sl + '.png': f'backgrounds/{sl}.png', sl + '.json': f'backgrounds/{sl}.json'}, b['tags']))
+    for set_name, (names, tags) in bg_art.STAMP_SETS.items():
+        sl = slug(set_name)
+        folder = os.path.join(ROOT, 'stamps', sl)
+        files = {}
+        for n in names:
+            grey_png(bg_art.STAMPS[n], os.path.join(folder, slug(n) + '.png'), transparent=False)
+            files[slug(n) + '.png'] = f'stamps/{slug(n)}.png'
+        write_json(os.path.join(folder, 'asset.json'), asset_json(f'stamps/{sl}', set_name, 'stamps', files, tags))
 
 
 def background_sheet(path, scale=2):
@@ -242,6 +329,8 @@ def background_sheet(path, scale=2):
 
 
 def main():
+    for d in ('sprites', 'backgrounds', 'stamps'):
+        shutil.rmtree(os.path.join(ROOT, d), ignore_errors=True)
     write_sprites()
     write_backgrounds()
     os.makedirs(os.path.join(ROOT, 'sheet'), exist_ok=True)

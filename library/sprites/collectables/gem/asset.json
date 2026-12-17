@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/gem",
+  "name": "Gem",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "gem.png": "sprites/gem.png",
+    "gem.json": "sprites/gem.json"
+  }
+}

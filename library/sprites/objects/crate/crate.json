@@ -1,0 +1,35 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_crate",
+  "name": "Crate",
+  "source": "sprites/crate.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -8,
+    "y": -8,
+    "w": 16,
+    "h": 8
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ]
+      }
+    }
+  }
+}

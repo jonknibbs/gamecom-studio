@@ -1,0 +1,7 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_house_inside",
+  "name": "House inside",
+  "source": "backgrounds/house_inside.png"
+}

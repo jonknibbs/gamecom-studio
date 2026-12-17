@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/cave",
+  "name": "Cave",
+  "kind": "background",
+  "tags": [
+    "platformer",
+    "cave"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "cave.png": "backgrounds/cave.png",
+    "cave.json": "backgrounds/cave.json"
+  }
+}

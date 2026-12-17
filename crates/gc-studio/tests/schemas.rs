@@ -45,6 +45,46 @@ fn the_examples_validate() {
     assert!(failures.is_empty(), "{} files fail their schema:\n{}", failures.len(), failures.join("\n"));
 }
 
+/// The studio's library (library/, phase 23): every asset.json and every studio file beside
+/// it validates, and each asset's files are there and named in its asset.json.
+#[test]
+fn the_library_validates() {
+    let schemas = Schemas::load();
+    let mut files = vec![];
+    json_files(&root().join("library"), &mut files);
+    let assets: Vec<_> = files.iter().filter(|p| p.file_name().unwrap() == "asset.json").collect();
+    assert!(assets.len() >= 40, "found only {} library assets", assets.len());
+    let mut failures = vec![];
+    for p in &files {
+        let errs = schemas.errors(&load(p));
+        if !errs.is_empty() {
+            let rel = p.strip_prefix(root()).unwrap_or(p).display().to_string();
+            failures.push(format!("{rel}\n    {}", errs.join("\n    ")));
+        }
+    }
+    let lib = root().join("library");
+    for p in &assets {
+        let a = load(p);
+        let dir = p.parent().unwrap();
+        let rel = dir.strip_prefix(&lib).unwrap().to_string_lossy().replace('\\', "/");
+        if a["id"] != rel.as_str() {
+            failures.push(format!("{rel}/asset.json: its id is {}, not its folder", a["id"]));
+        }
+        let mut on_disk: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n != "asset.json")
+            .collect();
+        on_disk.sort();
+        let mut listed: Vec<String> = a["files"].as_object().map_or(vec![], |o| o.keys().cloned().collect());
+        listed.sort();
+        if on_disk != listed {
+            failures.push(format!("{rel}: files {on_disk:?}, asset.json lists {listed:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{} library files fail:\n{}", failures.len(), failures.join("\n"));
+}
+
 /// A two-rooms example file with one change.
 fn broken(file: &str, change: impl FnOnce(&mut Value)) -> Value {
     let mut doc = load(&root().join("schemas/examples/two-rooms").join(file));

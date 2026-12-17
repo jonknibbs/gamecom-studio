@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/castle_hall",
+  "name": "Castle hall",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "castle"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "castle_hall.png": "backgrounds/castle_hall.png",
+    "castle_hall.json": "backgrounds/castle_hall.json"
+  }
+}

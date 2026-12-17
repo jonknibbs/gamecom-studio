@@ -215,6 +215,149 @@ the engine's 16 KiB is the engine (8,831 bytes on 2026-12-09, held to 10,240 by 
 and movement are in banks of their own, `docs/engine.md`, Banks) and the game's tables: sprites (each holds
 only the animations it has), animations, frames, frame events, the scenes' and custom scripts' far pointers, a far pointer per song and effect (their data is in data banks), and the variables' initial values.
 
+## The library, the shelf and props (phase 23)
+
+Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist; the
+shelf, My library and props are formats the later milestones build. Nothing here changes the
+engine.
+
+### The library's files
+
+`library/` in the repository is the studio's library, shipped in the portable zip beside the
+examples. Each asset is a folder holding its own studio files, exactly as they go into a
+project, and an `asset.json` (`schemas/asset.schema.json`):
+
+```
+library/sprites/<category>/<name>/   <name>.png, <name>.json (gcs-sprite), asset.json
+library/backgrounds/<name>/          <name>.png, <name>.json (gcs-background), asset.json
+library/stamps/<set>/                a PNG a stamp, asset.json
+```
+
+| `asset.json` | What |
+|---|---|
+| `id` | its folder from the library's root (`sprites/enemies/slime`), never changed |
+| `kind` | `sprite`, `background`, `stamps`; My library adds `music`, `sound`, `script`, `actor`, `scene` |
+| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable` |
+| `tags` | kinds of game (`top-down`, `platformer`, `shmup`, `touch`) and places (`forest`, `dungeon`, `town`, `space`) |
+| `credit`, `licence` | who made it, and its SPDX licence (`CC0-1.0` for the studio's) |
+| `revision` | raised when the asset changes, so a copy knows a newer one is there |
+| `files` | each file in the folder and its path in a project (`"slime.png": "sprites/slime.png"`) |
+| `needs`, `variables` | for scripts, actors and scenes (My library, below) |
+
+The pictures are drawn as text in `library/tools/` (`sprites_art.py`, `bg_art.py`) and
+`python library/tools/build.py` writes every folder and the review sheets in
+`library/sheet/` from them, so a change to a picture is a change to its text, then a build.
+Sprites follow the studio's conventions so they play as they are: the editor's own layout
+(`"layout": "frames"`, a row per animation and facing, animations with the same frames
+sharing a row), the animation names the engine picks (`idle`, `walk`, `jump`, `fall`,
+`climb`, `hurt`; an enemy's `idle` and `walk` are the same frames), other states as
+animations a script plays (a chest's `open`, a lever's `on`, a switch's `pressed`), the
+origin under the feet of anything that stands (8,16 for a 16x16 character) and at the middle
+of anything that flies, and a hitbox that is what blocks: a character's feet, the bottom half
+of an object, a tree's trunk. Ids are `sp_<name>` and `bg_<name>`; a clash in a project is
+settled when the asset is added (below). `crates/gc-studio/tests/schemas.rs`
+(`the_library_validates`) checks every file in `library/` against its schema and every
+`asset.json` against its folder.
+
+The library is CC0 (`library/LICENSE`): a game's maker may ship its art in their game,
+change it and sell the game, and owes no credit (`library/CREDITS.md` gives it anyway). The
+rest of the repository stays MIT.
+
+### The shelf
+
+`project.json` gains `shelf`, a list of ids: assets whose files are in the project but not
+in the game. A project without one (every project made before this phase) has everything in
+the game. The compiler loads every file as now, then drops the shelved ones before anything
+else, so their ids, pictures, music and scripts are neither checked, numbered nor built; the
+editor still keeps every id unique, shelf included. A reference from the game to a shelved
+asset is an error that names it (`"sp_hero_2" is on the shelf`), and the editor offers
+**Add to game** as its fix.
+
+What the shelf saves, measured on 2026-12-17: sprites and backgrounds already cost nothing
+when nothing uses them (a sprite record is made for each use, a background's banks for the
+scenes using it), so for them the shelf keeps the build from checking files nobody uses. Music,
+sound effects and samples are built whether or not anything plays them (a song's data bank,
+a sample's image banks), and every custom script is compiled; for those the shelf is a real
+saving. Stamps never reach the cart, so they are never shelved: a project's stamps and the
+libraries' stamp sets are all on the Stamp list. An actor from a library doesn't sit on the
+shelf either: placing it in a scene adds it, and what it needs comes onto the shelf or into
+the game with it.
+
+### My library
+
+The user's own library, in the same layout as the studio's with `music/`, `sounds/`,
+`scripts/`, `actors/` and `scenes/` beside `sprites/`, `backgrounds/` and `stamps/`. It is
+`%APPDATA%\gcstudio\library` (`~/.config/gcstudio/library` elsewhere) unless the editor's
+settings choose another folder, which may be a synced or shared one. **Save to My library**
+writes an asset's files and its `asset.json`, with:
+
+- `needs`: the assets it uses, saved beside it if My library hasn't got them (a script's
+  sprites and sounds and the scripts it calls; an actor's sprite and scripts; a scene's
+  background, sprites, music and scripts, its actors held in its own file).
+- `variables`: the game variables and flags it uses, by name, with their kinds and starting
+  values. Adding it lists them in a dialog, each matched to the project's of the same name,
+  made new, or mapped to another, before anything changes.
+
+A copy in a project remembers where it came from: its file gains
+`"from": {"library": "studio" | "mine", "asset": <id>, "revision": <n>}` (an optional property
+the schemas gain with milestone 3). **Update from My library** (or the studio's) is offered
+when the library's revision is higher, and replaces the copy as one undo step. The two
+libraries never clash: each has its own heading, and an asset's library is part of where
+it came from. Adding an asset whose file names or ids are taken in the project gives the
+copies new ones (`slime_2.png`, a fresh id, the name "Slime 2"), rewriting the references
+inside the copied files.
+
+### Props
+
+A scene gains `props`, an array in drawing order (later ones on top), each:
+
+| Field | What |
+|---|---|
+| `id` | the prop's own id |
+| `sprite` | a sprite in the game (placing a library picture adds it first) |
+| `animation`, `facing` | which picture of it (`idle` and its first facing unless given) |
+| `frame` | a frame of that animation: the prop is that still picture |
+| `x`, `y` | where its origin is, as an actor's |
+| `flip` | mirrored left to right about its origin |
+| `walls` | its hitbox's cells become walls |
+| `shades` | pens for its pens 1-3 (`[1, 2, 3]` unless given) |
+
+A prop with one frame, or with `frame` given, is **still**: the compiler draws it into the
+scene's background, and it costs nothing at run time. A prop whose animation has several
+frames and no `frame` is **animated**: it becomes one of the scene's animated areas, which
+take actor slots (the 16 are the player's, the actors' and the areas'), so it costs a slot
+and its sprite's frames, as an area does today. The editor says which a prop is.
+
+The compiler builds, for each scene with still props, a **baked background**: its background's
+pens with each still prop's frame drawn over them, at its origin, flipped if asked, its
+shades mapped, pen 0 (the sprite's transparency) leaving the background as it was. The engine
+needs nothing new: a baked background is a background. Scenes with the same background and
+the same still props share one baked background, and a background no scene uses unbaked isn't
+built. Blocks (256x256, an image bank each) are compared by their pixels, so a scrolling
+scene's props cost only the blocks they touch, and identical blocks anywhere are stored
+once. The baked pictures go into the build folder (`build/baked/<scene>.png`) for checking.
+
+What a baked background costs, measured on 2026-12-17: a one-screen background is one 16 KiB
+image bank, of the 110 a 2 MiB cart has (`DEMO`: 2 scenes, 2 image banks, 4 of 110 cart
+banks; `LONG WALK`, a scrolling scene: 4 image banks). Its picture takes 8,000 bytes of the
+bank; sprite frames take the rest, as they do now. So a one-screen scene with props costs one
+more image bank than it would without, and the cart grows to the next size only when the
+banks run out (`romSize`). The budget bar's image banks count them, and the scene's inspector
+gives what its props cost ("Props: 1 image bank").
+
+**Walls.** A prop with `walls` makes solid every cell its hitbox covers at least half of,
+along each axis, at its place and flipped as it is drawn. They are merged into the scene's
+collision when it's built; the scene's own `collision` stays as it was painted, so moving
+the prop moves its walls. In a platformer they are solid cells.
+
+**Shades.** A prop's pen 0 is always transparent, as a sprite's is, so the background shows
+round it. `shades` lets a prop drawn for a light floor read on a dark one: the editor offers
+Lighter and Darker (each pen one shade along, held between 0 and 3) and a choice for each pen.
+Dithering is part of the picture and is drawn as it is; nothing is blended.
+
+A prop must lie at least partly on the scene; one wholly off it is an error. A prop is
+always under every actor and area, since it is part of the background.
+
 ## Tests
 
 - `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text

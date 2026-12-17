@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/house_inside",
+  "name": "House inside",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "indoors",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "house_inside.png": "backgrounds/house_inside.png",
+    "house_inside.json": "backgrounds/house_inside.json"
+  }
+}

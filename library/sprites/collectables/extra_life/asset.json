@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/extra_life",
+  "name": "Extra life",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "extra_life.png": "sprites/extra_life.png",
+    "extra_life.json": "sprites/extra_life.json"
+  }
+}

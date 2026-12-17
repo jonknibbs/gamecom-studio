@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/bat",
+  "name": "Bat",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "top-down",
+    "platformer",
+    "cave"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "bat.png": "sprites/bat.png",
+    "bat.json": "sprites/bat.json"
+  }
+}

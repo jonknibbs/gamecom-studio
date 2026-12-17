@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/ghost",
+  "name": "Ghost",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "ghost.png": "sprites/ghost.png",
+    "ghost.json": "sprites/ghost.json"
+  }
+}

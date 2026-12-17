@@ -793,3 +793,96 @@ asset('Extra life', 'collectable', (8, 8), {
         ["..####..", ".#2222#.", "#222222#", "#211112#", "#111111#", "#1#11#1#", ".#1111#.", "..####.."],
     ]},
 }, ('platformer', 'top-down'))
+
+
+# --------------------------------------------- names, timing, origins, hitboxes
+# The engine picks idle, walk, jump, fall, climb and hurt by name, and an actor stands with
+# idle; other animations are played by scripts (a chest's open, a lever's on).
+
+_RENAME = {
+    'Slime': {'walk': ['idle', 'walk']},
+    'Bat': {'fly': ['idle', 'walk']},
+    'Ghost': {'float': ['idle', 'walk']},
+    'Spider': {'walk': ['idle', 'walk']},
+    'Beetle': {'walk': ['idle', 'walk']},
+    'Snapper': {'snap': ['idle']},
+    'Raider': {'fly': ['idle', 'walk']},
+    'Chest': {'closed': ['idle']},
+    'Door': {'closed': ['idle']},
+    'Lever': {'left': ['idle'], 'right': ['on']},
+    'Switch': {'up': ['idle'], 'down': ['pressed']},
+    'Torch': {'burn': ['idle']},
+    'Coin': {'spin': ['idle']},
+    'Gem': {'shine': ['idle']},
+    'Heart': {'beat': ['idle']},
+    'Potion': {'bubble': ['idle']},
+    'Star': {'twinkle': ['idle']},
+    'Power-up': {'glow': ['idle']},
+}
+
+# Ticks a frame (60 a second): a number for every frame, or a list, one each.
+DURATIONS = {
+    ('Hero (platformer)', 'walk'): 6,
+    ('Slime', 'idle'): 12, ('Slime', 'walk'): 12,
+    ('Bat', 'idle'): 6, ('Bat', 'walk'): 6,
+    ('Ghost', 'idle'): 16, ('Ghost', 'walk'): 16,
+    ('Spider', 'idle'): 10, ('Spider', 'walk'): 10,
+    ('Beetle', 'idle'): 8, ('Beetle', 'walk'): 8,
+    ('Snapper', 'idle'): [40, 12],
+    ('Raider', 'idle'): 4, ('Raider', 'walk'): 4,
+    ('Torch', 'idle'): 6,
+    ('Coin', 'idle'): 6,
+    ('Gem', 'idle'): [60, 8],
+    ('Heart', 'idle'): 16,
+    ('Potion', 'idle'): 16,
+    ('Star', 'idle'): 10,
+    ('Power-up', 'idle'): 8,
+    ('Extra life', 'idle'): [90, 8],
+}
+
+# (origin x, y), (hitbox x, y, w, h) relative to the origin. Characters and things that
+# stand have the origin under their feet; things that fly or float, at their middle.
+_FEET = {'character': ((8, 16), (-5, -6, 10, 6))}
+_PLACES = {
+    'Slime': ((8, 16), (-6, -8, 12, 8)),
+    'Beetle': ((8, 16), (-7, -6, 14, 6)),
+    'Snapper': ((8, 16), (-6, -14, 12, 14)),
+    'Bat': ((8, 8), (-6, -5, 12, 10)),
+    'Ghost': ((8, 8), (-6, -6, 12, 12)),
+    'Spider': ((8, 8), (-5, -3, 10, 8)),
+    'Raider': ((8, 8), (-6, -6, 12, 12)),
+    'Stone golem': ((16, 32), (-12, -26, 24, 24)),
+    'Tree': ((16, 32), (-5, -6, 10, 6)),
+    'Table': ((16, 32), (-15, -12, 30, 9)),
+    'Torch': ((4, 16), (-2, -8, 4, 8)),
+    'Door': ((8, 24), (-8, -8, 16, 8)),
+}
+
+
+def _finish():
+    for a in ASSETS:
+        ren = _RENAME.get(a['name'], {})
+        anims = {}
+        for anim, facings in a['anims'].items():
+            if anim == 'climb':
+                facings = {'all': next(iter(facings.values()))}
+            for new in ren.get(anim, [anim]):
+                anims[new] = facings  # the same frames: the picture keeps one row of them
+        a['anims'] = anims
+        w, h = a['size']
+        if a['name'] in _PLACES:
+            a['origin'], a['hitbox'] = _PLACES[a['name']]
+        elif a['kind'] == 'character':
+            a['origin'], a['hitbox'] = _FEET['character']
+        elif a['kind'] == 'collectable':
+            a['origin'], a['hitbox'] = (w // 2, h // 2), (-3, -3, 6, 6)
+        else:  # an object or enemy standing on the ground: its bottom half is solid
+            a['origin'], a['hitbox'] = (w // 2, h), (-(w // 2), -(h // 2), w, h // 2)
+        a['durations'] = {}
+        for anim, facings in anims.items():
+            n = len(next(iter(facings.values())))
+            d = DURATIONS.get((a['name'], anim), 255 if n == 1 else 8)
+            a['durations'][anim] = d if isinstance(d, list) else [d] * n
+
+
+_finish()

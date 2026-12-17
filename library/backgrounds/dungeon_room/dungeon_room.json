@@ -1,0 +1,7 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_dungeon_room",
+  "name": "Dungeon room",
+  "source": "backgrounds/dungeon_room.png"
+}

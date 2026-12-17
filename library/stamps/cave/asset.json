@@ -1,0 +1,23 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/cave",
+  "name": "Cave",
+  "kind": "stamps",
+  "tags": [
+    "platformer",
+    "cave"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "cave_back.png": "stamps/cave_back.png",
+    "rock.png": "stamps/rock.png",
+    "rock_top.png": "stamps/rock_top.png",
+    "plank.png": "stamps/plank.png",
+    "ladder.png": "stamps/ladder.png",
+    "spikes.png": "stamps/spikes.png",
+    "stalactites.png": "stamps/stalactites.png"
+  }
+}

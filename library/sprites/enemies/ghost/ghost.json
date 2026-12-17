@@ -1,0 +1,80 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_ghost",
+  "name": "Ghost",
+  "source": "sprites/ghost.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -6,
+    "y": -6,
+    "w": 12,
+    "h": 12
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 16
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 16
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 16
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 16
+          }
+        ]
+      }
+    }
+  }
+}

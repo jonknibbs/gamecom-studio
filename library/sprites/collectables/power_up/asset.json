@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/power_up",
+  "name": "Power-up",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "shmup",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "power_up.png": "sprites/power_up.png",
+    "power_up.json": "sprites/power_up.json"
+  }
+}

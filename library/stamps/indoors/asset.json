@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/indoors",
+  "name": "Indoors",
+  "kind": "stamps",
+  "tags": [
+    "top-down",
+    "indoors",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "wood_floor.png": "stamps/wood_floor.png",
+    "wallpaper.png": "stamps/wallpaper.png",
+    "skirting.png": "stamps/skirting.png",
+    "wall_top.png": "stamps/wall_top.png"
+  }
+}

@@ -1,0 +1,11 @@
+GC COMplete Studio library: CC0 1.0 Universal
+
+To the extent possible under law, the GC COMplete Studio contributors have waived all
+copyright and related or neighboring rights to the GC COMplete Studio library: every
+picture, stamp and asset.json in this folder (library/). You may copy, change, ship and
+sell it, in your games or anywhere else, without asking and without giving credit.
+
+The full legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+This covers library/ only. The rest of the repository, including the scripts in
+library/tools/ that draw the pictures, is under the MIT licence in the repository's LICENSE.

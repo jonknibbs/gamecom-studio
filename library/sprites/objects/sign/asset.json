@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/sign",
+  "name": "Sign",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "platformer",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "sign.png": "sprites/sign.png",
+    "sign.json": "sprites/sign.json"
+  }
+}

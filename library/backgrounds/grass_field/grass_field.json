@@ -1,0 +1,7 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_grass_field",
+  "name": "Grass field",
+  "source": "backgrounds/grass_field.png"
+}

@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/crate",
+  "name": "Crate",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "platformer",
+    "town",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "crate.png": "sprites/crate.png",
+    "crate.json": "sprites/crate.json"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/beetle",
+  "name": "Beetle",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "beetle.png": "sprites/beetle.png",
+    "beetle.json": "sprites/beetle.json"
+  }
+}

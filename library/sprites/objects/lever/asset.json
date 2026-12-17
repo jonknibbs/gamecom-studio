@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/lever",
+  "name": "Lever",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "dungeon",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "lever.png": "sprites/lever.png",
+    "lever.json": "sprites/lever.json"
+  }
+}

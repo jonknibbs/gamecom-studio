@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/stone_golem",
+  "name": "Stone golem",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "boss",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "stone_golem.png": "sprites/stone_golem.png",
+    "stone_golem.json": "sprites/stone_golem.json"
+  }
+}

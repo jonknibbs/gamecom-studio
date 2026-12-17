@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/key",
+  "name": "Key",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "top-down",
+    "dungeon",
+    "adventure"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "key.png": "sprites/key.png",
+    "key.json": "sprites/key.json"
+  }
+}

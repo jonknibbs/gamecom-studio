@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/dungeon",
+  "name": "Dungeon",
+  "kind": "stamps",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "stone_floor.png": "stamps/stone_floor.png",
+    "brick.png": "stamps/brick.png",
+    "wall_top__stone.png": "stamps/wall_top__stone.png"
+  }
+}

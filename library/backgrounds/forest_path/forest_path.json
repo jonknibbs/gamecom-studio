@@ -1,0 +1,7 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_forest_path",
+  "name": "Forest path",
+  "source": "backgrounds/forest_path.png"
+}

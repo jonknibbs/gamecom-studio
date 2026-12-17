@@ -1,0 +1,48 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_power_up",
+  "name": "Power-up",
+  "source": "sprites/power_up.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -3,
+    "y": -3,
+    "w": 6,
+    "h": 6
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 8,
+              "h": 8
+            },
+            "origin": {
+              "x": 4,
+              "y": 4
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 8,
+              "y": 0,
+              "w": 8,
+              "h": 8
+            },
+            "origin": {
+              "x": 4,
+              "y": 4
+            },
+            "duration": 8
+          }
+        ]
+      }
+    }
+  }
+}

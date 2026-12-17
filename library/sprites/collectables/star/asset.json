@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/star",
+  "name": "Star",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "platformer",
+    "shmup"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "star.png": "sprites/star.png",
+    "star.json": "sprites/star.json"
+  }
+}
