@@ -1,5 +1,5 @@
-# Builds everything and runs every test on each pull request, and when asked (Actions, CI,
-# Run workflow): on Linux, whose minutes cost half Windows' in a private repository.
+# Builds everything and runs every test on each push to main and each pull request, and when
+# asked (Actions, CI, Run workflow), on Linux.
 #
 # No ROMs or BIOS dumps are here, nor may they be: tests that need commercial carts skip,
 # and the emulator tests run under the open BIOS (GCS_BIOS=open). The emulator (COMplete)
@@ -8,6 +8,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
