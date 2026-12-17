@@ -1,5 +1,7 @@
 # Game.com Studio
 
+[![CI](https://github.com/jonknibbs/gamecom-studio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jonknibbs/gamecom-studio/actions/workflows/ci.yml?query=branch%3Amain)
+
 Open tools for making homebrew games for the Tiger Game.com handheld. The goal is a
 "GB Studio for the Game.com": draw scenes, place actors, wire up events, press Play, and export
 a cartridge image that runs in emulators and, through a flash cart, on real hardware.
