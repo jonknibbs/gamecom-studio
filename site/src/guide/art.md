@@ -193,11 +193,17 @@ menu holds the rest: pictures show in the greens of the console's screen, and un
 draws a grid of that many pixels; **Onion skin** shows a sprite's frames before and after.
 
 **Make a stamp** turns the selection into a stamp, kept with the project and shared by every
-picture. Pick one in the **Stamp** list: the **Stamp** tool draws it centred where you
-click, and **Pattern fill** fills an area with it, repeated. Type a new name in **Stamp name**
-to rename the stamp chosen. The list also has the library's stamps, such as **Library · Cave**:
-pick one and it's copied into your game, ready to draw. **Save to My library** keeps the
-stamp chosen for every game of yours, under **My library · My stamps**.
+picture. With **Stamp** or **Pattern fill** on, the stamps are beside the picture: your
+game's first, then the library's by set (**Library · Cave**, **Library · Outdoors**), then
+**Library · Objects** (a tree, a bush, a rock, a sign, a crate, a barrel, a table) and My
+library's; **Search** finds them by name. Pick one and draw: the **Stamp** tool draws it
+centred where you click, and **Pattern fill** fills an area with it, repeated. A library
+stamp needs no adding: the first time you draw with it, it's copied into your game, and
+Undo takes both back. An object paints only its own pixels, leaving the picture round it as
+it was. **Snap** puts stamps on a grid of 8 or 16 pixels, so tiles line up, and the flip
+button draws the stamp mirrored. Type a new name in **Stamp name** to rename one of your
+game's stamps. **Save to My library** keeps it for every game of yours, under **My library ·
+My stamps**.
 
 ### My library
 

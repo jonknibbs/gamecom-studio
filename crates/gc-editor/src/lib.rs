@@ -45,6 +45,7 @@ pub mod score_ui;
 pub mod script_ui;
 pub mod settings;
 pub mod shelf;
+pub mod stamps;
 pub mod starter;
 pub mod sprites;
 pub mod synth;

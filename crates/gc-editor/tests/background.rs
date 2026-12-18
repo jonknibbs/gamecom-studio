@@ -148,7 +148,10 @@ fn a_new_background_is_drawn_and_shows_in_play() {
     assert_eq!(h.state().background_ui().unwrap().paint.stamp.as_deref(), Some("stamps/Brick_wall.png"));
     assert_eq!(assets::stamps(h.state().project())[0].name, "Brick wall");
 
-    // Zoom in about the pointer: the pixel under it stays under it; the wheel then pans.
+    // Zoom in about the pointer: the pixel under it stays under it; the wheel then pans. (With
+    // the Pencil: the stamp tools have their palette beside the picture, leaving it less room.)
+    h.get_by_label("Pencil").click();
+    h.run();
     let under = on(&h, 50, 50);
     h.event(Event::PointerMoved(under));
     h.event(Event::Zoom(2.0));

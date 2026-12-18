@@ -153,28 +153,3 @@ fn a_shelved_sprite_in_use_is_a_problem_with_a_fix() {
     assert!(shelved(&h).is_empty());
     until(&mut h, "the build fixed", |h| !h.state().building() && matches!(h.state().build_result(), Some(Ok(_))));
 }
-
-/// The library's stamps are on the Stamp list, under their sets: one chosen is copied into
-/// the game's stamps (one undo step) and chosen to draw with.
-#[test]
-fn a_library_stamp_is_chosen_from_the_stamp_list() {
-    let mut h = harness();
-    // The Garden background (the scene of that name comes first in the sidebar).
-    h.get_all_by_label("Garden").last().unwrap().click();
-    h.run();
-    assert!(h.state().view().starts_with("background:"), "{}", h.state().view());
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Stamp").click();
-    h.run();
-    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Stamp").click();
-    h.run();
-    shot(&mut h, "stamp-list");
-    assert!(h.query_by_label("ladder (library)").is_some(), "the library's stamps are listed");
-    h.get_by_label("ladder (library)").click();
-    h.run();
-    assert!(h.state().project().files.contains_key("stamps/ladder.png"));
-    assert_eq!(h.state().background_ui().unwrap().paint.stamp.as_deref(), Some("stamps/ladder.png"));
-    assert!(shelved(&h).is_empty(), "stamps are never shelved");
-    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
-    h.run();
-    assert!(!h.state().project().files.contains_key("stamps/ladder.png"), "one undo step");
-}

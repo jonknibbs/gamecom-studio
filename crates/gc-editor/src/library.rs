@@ -669,37 +669,6 @@ fn fresh_if_taken(p: &Project, id: &str) -> String {
     if used { Fresh::new(p).like(id) } else { id.to_owned() }
 }
 
-/// A stamp of a library the project hasn't got.
-pub struct LibraryStamp {
-    /// Its set's heading ("Library · Cave", "My library · My stamps").
-    pub set: String,
-    /// The set's key, and the stamp's file in it.
-    pub asset: String,
-    pub file: String,
-    /// Its path in a project.
-    pub to: String,
-}
-
-/// The libraries' stamps the project hasn't got, the sets in the libraries' order.
-pub fn stamps_missing(p: &Project) -> Vec<LibraryStamp> {
-    let mut out = vec![];
-    for a in assets().into_iter().filter(|a| a.kind == "stamps") {
-        for (f, to) in &a.files {
-            if f.ends_with(".png") && !p.files.contains_key(to) {
-                let set = if a.mine { format!("My library · {}", a.name) } else { format!("Library · {}", a.name) };
-                out.push(LibraryStamp { set, asset: a.id.clone(), file: f.clone(), to: to.clone() });
-            }
-        }
-    }
-    out
-}
-
-/// Copy a library's stamp into the project at its path.
-pub fn add_stamp(p: &Project, s: &LibraryStamp) -> Option<Project> {
-    let a = asset(&s.asset)?;
-    Some(p.with_file(&s.to, Some(bytes(&a, &s.file)?)))
-}
-
 /// The sprite named as the library's asset `id` is (or as one of `also`, older names the
 /// kits gave it), added from the library if the project has none: the kits' sprites.
 pub fn sprite(p: &Project, id: &str, also: &[&str]) -> (Project, String) {

@@ -733,9 +733,9 @@ files that are taken). The kits' sprites come from it. What is built so far:
   changed outside; then the problem names it ("Old man is on the shelf") with **Add Old man
   to game** under it. An imported picture (PNG, JPEG or Aseprite; picked, pasted or
   dropped) lands on the shelf and its view opens, its row chosen. Stamps are
-  never shelved: the Stamp list has the library's stamps the game hasn't got under their
-  sets (Library · Cave), each with its picture, copied into `stamps/` and chosen when picked
-  (one undo step).
+  never shelved: the Stamp tool's palette (milestone 5a, `src/stamps.rs`) has the
+  library's stamps the game hasn't got under their sets (Library · Cave), and the first
+  stroke with one copies it into `stamps/` (the same undo step).
 - **My library** (milestone 3b, `src/mylib.rs`; the registry in `src/library.rs`, whose keys
   are the studio's ids and `mine:` + My library's). **Save to My library** in a sprite's,
   background's, song's or sound's menu writes it to the folder (`<kind>/<name>/`, its files
@@ -827,8 +827,8 @@ library, the shelf and props. What the editor will do with them:
 - `tests/shelf.rs`: the shelf in the window: Put on the shelf and its row added back (and
   Undo), a library sprite added from New sprite and its row's Take out of game (refused for
   a sprite in use), an actor
-  given a shelved sprite adding it, the problem's fix, and a library stamp picked from the
-  Stamp list. `tests/import.rs` checks an imported photo lands on the shelf.
+  given a shelved sprite adding it, and the problem's fix (a library stamp: `tests/stamps.rs`).
+  `tests/import.rs` checks an imported photo lands on the shelf.
 - `tests/library.rs`: the Library view in the window: opened from the sidebar, searched, a
   card opened and added to the game and undone, a heading narrowing the cards, a scene
   template added with its background and opened, and a sprite added and placed in the scene

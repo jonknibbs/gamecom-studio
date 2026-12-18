@@ -511,9 +511,9 @@ mod tests {
 
         let (p, path) = assets::add_stamp(&p, &gc_studio::image::Pens { w: 8, h: 8, px: vec![2; 64] });
         assert_eq!(save_stamp(&p, &path).unwrap(), "stamp 1");
-        let missing = library::stamps_missing(&crate::template::blank_project("Other"));
-        let s = missing.iter().find(|s| s.set == "My library · My stamps").expect("on the Stamp list");
-        assert_eq!(s.to, "stamps/stamp_1.png");
+        let sets = crate::stamps::palette(&crate::template::blank_project("Other"), "");
+        let s = sets.iter().find(|s| s.heading == "My library · My stamps").expect("in the Stamp palette");
+        assert_eq!(s.choices.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["stamps/stamp_1.png"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
