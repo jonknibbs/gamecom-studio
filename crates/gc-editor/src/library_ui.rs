@@ -303,7 +303,7 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
         }
         "music" | "sound" => {
             let wav = a.files.iter().find(|(f, _)| f.ends_with(".wav")).and_then(|(f, _)| library::bytes(a, f));
-            let length = crate::carousel::seconds(&v, wav.as_deref()).map_or("?".to_owned(), |s| format!("{}:{:02}", s as u64 / 60, s as u64 % 60));
+            let length = crate::picker::seconds(&v, wav.as_deref()).map_or("?".to_owned(), |s| format!("{}:{:02}", s as u64 / 60, s as u64 % 60));
             let what = if a.kind == "music" { "Music" } else { "A sound effect" };
             facts(ui, &[format!("{what}, {length} once through"), "Music and sounds are built only when something plays them.".into()]);
             if st.playing.as_deref() == Some(a.id.as_str()) {

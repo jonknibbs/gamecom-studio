@@ -13,8 +13,8 @@ it with. It opens ready to draw (see [Drawing](#drawing)).
 **Import a picture instead...** imports a PNG or a JPEG (a photo works), or paste a picture
 with Ctrl+V. Before anything is added, the **import window** shows the picture beside how the Game.com
 will show it, and both change as you adjust it. The background it makes goes **on the
-shelf**, in the strip above the Backgrounds list: it costs nothing until a scene uses it (pick it
-as a scene's background, or click its card to add it). Its view opens, so you can draw on it
+shelf**, listed with the Backgrounds and marked with a box: it costs nothing until a scene uses
+it (pick it as a scene's background, or right-click it and choose **Add to game**). Its view opens, so you can draw on it
 first. The adjustments:
 
 - **Size**: one screen (200 by 160), the picture's own size, or another size up to 2040
@@ -63,8 +63,8 @@ player, choose it as the **Player's sprite** in Game settings.
 
 **Import a picture instead...** imports either of the following. Like an imported background,
 it lands **on the shelf**: in your game's folder, but not in the cart until something uses it.
-Its card sits in the strip above the Sprites list; click the card, or choose the sprite for an
-actor, to add it to the game.
+It's listed with the Sprites, marked with a box; choose it for an actor, or right-click it and
+choose **Add to game**, to add it to the game.
 
 - **A PNG sheet**: frames in a grid. The import window asks for the frame size, and every
   cell with something drawn in it becomes a frame of the `idle` animation.
@@ -202,9 +202,9 @@ stamp chosen for every game of yours, under **My library · My stamps**.
 ### My library
 
 Right-click a sprite, background, song or sound and choose **Save to My library** to keep it
-for every game you make. Its card then comes first in the strip above its list, marked "in
-My library", and in the **Library** view under the **My library** heading; click the card to
-add a copy (a song's card has a Play button, so you can hear it first). Change it and save it
+for every game you make. It then comes first under that kind's **+**, marked "in My library",
+and in the **Library** view under the **My library** heading; click its card to add a copy (a
+song's card has a Play button, so you can hear it first). Change it and save it
 again, and the games that have the older copy mark it: **Update from My library** in its
 menu brings the change in. My library is a folder on your computer: the Library view shows
 where, with **Choose folder...** to keep it somewhere else, such as a synced folder.
@@ -213,14 +213,13 @@ Scripts, scenes and actors go there too: **Save to My library** in a script's or
 menu, or the books button at the top of an actor's inspector. What they use (sprites,
 sounds, backgrounds, the scripts they call) is saved with them. Adding one to another game
 brings all that along, and if it uses variables, a window asks what each should be: one of
-your game's own (one with the same name is chosen for you), or a new one. The **Actors**
-strip in the sidebar holds the library's actors, such as a shopkeeper and a locked door
-with its key: click one to put it in the scene that's open.
+your game's own (one with the same name is chosen for you), or a new one.
 
 The **+** beside each kind in the sidebar offers the library too: under the form for a new
 sprite, background, scene, script, song or sound are the library's own (and yours), and
 clicking one adds a copy to your game and opens it. The **+** beside **Actors** lists the
-library's actors to put in the scene that's open.
+library's actors, such as a shopkeeper and a locked door with its key, to put in the scene
+that's open.
 
 For backgrounds, **Screens** (in the **...** menu) shows where each screen ends, and **Show the walls of** draws a
 scene's walls over the picture in red. **Walls from the picture** makes that scene's walls

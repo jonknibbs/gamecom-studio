@@ -722,21 +722,17 @@ files that are taken). The kits' sprites come from it. What is built so far:
   actor chosen. The budget line says adding changes nothing until something uses it, and the
   image banks the game uses. **Put on the shelf** copies it (and what it needs) into the
   project, on the shelf.
-- **The shelf** (milestone 3a, `src/shelf.rs`, `src/carousel.rs`). Above Music, Sounds,
-  Sprites and Backgrounds in the sidebar, a strip of cards: the shelf's assets (marked with
-  a box), then the library's. A picture's card walks while pointed at; a song's or sound's
-  gives its name, length and Play. A card clicked, or dragged into the list, is added to the
-  game; a row dragged onto the strip, or **Take out of game** in its menu, goes onto the
-  shelf, refused while something uses it ("It's used by Room: Old man"). An empty strip
-  shows only while a row is dragged, as somewhere to drop it. A card's menu has Add to game,
-  Open (to edit it on the shelf) and, for the library's, Put on the shelf. Shelved scenes
-  and scripts stay in their lists, marked, with Add to game in their menu. Each move is one
-  undo step and keeps the files. Choosing a shelved asset anywhere (an actor's sprite, a
+- **The shelf** (milestone 3a, `src/shelf.rs`). Shelved things stay in their kinds' lists in
+  the sidebar, marked with a box, with **Add to game** in their menu; **Take out of game**
+  in a row's menu puts one on the shelf, refused while something uses it ("It's used by
+  Room: Old man"). Each move is one undo step and keeps the files. (Strips of cards above
+  the lists came first and were taken out on 2026-12-18: each kind's + offers the
+  libraries' instead, below.) Choosing a shelved asset anywhere (an actor's sprite, a
   song an event plays) adds it to the game in the same step (`shelf::settle`, run by
   `History::apply`), so the game never names something shelved unless its files were
   changed outside; then the problem names it ("Old man is on the shelf") with **Add Old man
   to game** under it. An imported picture (PNG, JPEG or Aseprite; picked, pasted or
-  dropped) lands on the shelf and its view opens, its card chosen while it is. Stamps are
+  dropped) lands on the shelf and its view opens, its row chosen. Stamps are
   never shelved: the Stamp list has the library's stamps the game hasn't got under their
   sets (Library · Cave), each with its picture, copied into `stamps/` and chosen when picked
   (one undo step).
@@ -747,7 +743,7 @@ files that are taken). The kits' sprites come from it. What is built so far:
   saves from the stamp options, into the My stamps set. Backgrounds with areas are refused
   for now. The folder is shown in the Library view's header, with **Choose folder...**
   (kept in the settings) and **Open folder**; its assets have their own heading there and
-  come first on the carousels, labelled "in My library". A song's or sound's card, and its
+  come first under each kind's +, labelled "in My library". A song's or sound's card, and its
   detail in the Library view, play it from a scratch project before it's added. A copy
   whose library has a newer revision is marked in the sidebar, and **Update from My
   library** (or **from the library**) replaces it, keeping its id, name and paths, one
@@ -765,17 +761,17 @@ files that are taken). The kits' sprites come from it. What is built so far:
   reused), every id in the copies is changed to the game's, the ids it defines are kept
   where free and made fresh where not, its local variables' names made free, its events
   numbered afresh: one undo step for the whole. A scene with a door to a scene the game
-  hasn't got says so in its notice. Actors are never in a list of their own: the sidebar's
-  **Actors** strip (a strip alone) and the Library view's **Actors** heading place one in
-  the scene open (or last open), at a free spot, chosen. Scenes and Scripts gain strips of
-  the libraries' too (a scene's card is its background, a script's its name and what it
-  brings). The studio's library has four actors in `library/actors/` (Key, Locked door,
+  hasn't got says so in its notice. Actors are never in a list of their own: the Actors
+  heading's + and the Library view's **Actors** heading place one in the scene open (or
+  last open), at a free spot, chosen. The studio's library has four actors in `library/actors/` (Key, Locked door,
   Slime that patrols, Shopkeeper), each a `gcs-actor` file and its `asset.json`.
-- **A kind's +** (2026-12-18, `carousel::grid`, `App::picked_in_new`). New scene, script,
+- **A kind's +** (2026-12-18, `src/picker.rs`, `App::picked_in_new`). New scene, script,
   music, sound, sprite and background have, under their form, **Or start from the
-  library**: the shelf's and the libraries' cards of that kind in a grid, a picture's name
-  under it; one clicked is added to the game (through the variables dialog when it uses
-  any) and opened, the dialog closed, one undo step; a song's Play is heard there. The
+  library**: the libraries' cards of that kind in a grid (My library's first), a picture's
+  name under it and walking while pointed at, a song's or sound's with its length and Play,
+  a script's with what it brings; one clicked is added to the game (through the variables dialog when it uses
+  any) and opened, the dialog closed, one undo step; a song's Play is heard there; a card's
+  menu has **Put on the shelf**. The
   Actors heading's + (**Place an actor**) is a dialog of the libraries' actors, placed in
   the scene open. `tests/library.rs` drives New sprite, New scene and Place an actor.
 
@@ -786,9 +782,7 @@ library, the shelf and props. What the editor will do with them:
   (`%APPDATA%\gcstudio\library` unless the settings choose another folder). The Library
   view lists both, each under its own heading; nothing in them is copied until it's added.
 - **The shelf.** Importing anything (from a library, a picture from another program, another
-  project's assets) puts it in the project's files and on the shelf. The carousels show the
-  shelf's assets and the libraries' together, each marked: In the game, On the shelf, or In
-  the library. **Add to game** and **Take out of game** are undo steps that keep the files.
+  project's assets) puts it in the project's files and on the shelf, marked in its list. **Add to game** and **Take out of game** are undo steps that keep the files.
   Taking out something in use is refused with what uses it named; the budget bar never
   counts the shelf.
 - **Adding** copies an asset's files to the paths its `asset.json` gives, renaming files and
@@ -813,9 +807,9 @@ library, the shelf and props. What the editor will do with them:
   further back; Go to anything finding by name and by words, running a command, Escape; the
   sheet listing every command and key; Tab through the New game dialog; the canvases' names.
   `tests/site.rs` checks the book's Keys table has every command's keys.
-- `tests/shelf.rs`: the shelf in the window: Put on the shelf and the card added back (and
-  Undo), a library card clicked into the game and its row's Take out of game (refused for
-  a sprite in use), a card dragged into the list and a row dragged onto the strip, an actor
+- `tests/shelf.rs`: the shelf in the window: Put on the shelf and its row added back (and
+  Undo), a library sprite added from New sprite and its row's Take out of game (refused for
+  a sprite in use), an actor
   given a shelved sprite adding it, the problem's fix, and a library stamp picked from the
   Stamp list. `tests/import.rs` checks an imported photo lands on the shelf.
 - `tests/library.rs`: the Library view in the window: opened from the sidebar, searched, a

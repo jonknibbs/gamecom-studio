@@ -32,9 +32,9 @@ impl App {
         // The Recover dialog's: Restore (true) or Discard (false).
         let mut recover: Option<bool> = None;
         // A library card picked in a New dialog.
-        let mut picked: Option<crate::carousel::Action> = None;
+        let mut picked: Option<crate::picker::Action> = None;
         let images = &mut self.images;
-        let cards = &mut self.sidebar.carousel;
+        let cards = &mut self.sidebar.picker;
         egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
             ui.set_width(320.0);
             match d {
@@ -593,7 +593,7 @@ impl App {
                         None => ui.label("Open a scene first: an actor is placed in the scene open."),
                     };
                     ui.add_space(crate::theme::space::XS);
-                    if let Some(Some(a)) = crate::carousel::grid(ui, images, cards, present, "actors", None) {
+                    if let Some(Some(a)) = crate::picker::grid(ui, images, cards, "actors", None) {
                         picked = Some(a);
                     }
                     if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
@@ -633,7 +633,7 @@ impl App {
                 crate::theme::group_label(ui, "Or start from the library");
                 ui.weak("Click one to add a copy to the game and open it.");
                 ui.add_space(crate::theme::space::XS);
-                match crate::carousel::grid(ui, images, cards, present, folder, playing.as_deref()) {
+                match crate::picker::grid(ui, images, cards, folder, playing.as_deref()) {
                     Some(Some(a)) => picked = Some(a),
                     Some(None) => {}
                     None => {
@@ -643,9 +643,9 @@ impl App {
             }
         });
         if let Some(a) = picked {
-            use crate::carousel::Action;
+            use crate::picker::Action;
             // Hearing one keeps the dialog open; adding one closes it.
-            if !matches!(a, Action::Play(_) | Action::Audition(_) | Action::Stop) {
+            if !matches!(a, Action::Audition(_) | Action::Stop) {
                 self.dialog = None;
             }
             self.picked_in_new(a);

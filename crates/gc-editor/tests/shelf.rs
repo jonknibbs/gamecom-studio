@@ -1,10 +1,9 @@
 //! The shelf driven in the window (phase 23, milestone 3a): Put on the shelf from the Library
-//! view, the carousel's cards added by a click and by a drag into the list, a row taken out
-//! by its menu and by a drag onto the strip (refused while it's used), choosing a shelved
-//! sprite for an actor, and a shelved asset in use fixed from the problems panel. Its pictures
-//! are saved to the temp folder.
+//! view, a shelved row (marked in its list) added by its menu, a row taken out by its menu
+//! (refused while it's used), choosing a shelved sprite for an actor, and a shelved asset in
+//! use fixed from the problems panel. Its pictures are saved to the temp folder.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2};
+use egui::{Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use gc_editor::app::App;
@@ -55,24 +54,19 @@ fn until(h: &mut Harness<App>, what: &str, done: impl Fn(&Harness<App>) -> bool)
     panic!("never: {what}");
 }
 
-/// Press at `a`, move to `b` in steps, let go.
-fn drag(h: &mut Harness<App>, a: Pos2, b: Pos2) {
-    h.event(Event::PointerMoved(a));
-    h.event(Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+/// Right-click the sidebar's row `name` (drawn before a view's card of that name), then
+/// choose `item`.
+fn row_menu(h: &mut Harness<App>, name: &str, item: &str) {
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, name).next().unwrap().click_secondary();
     h.run();
-    for k in 1..=6 {
-        h.event(Event::PointerMoved(a.lerp(b, k as f32 / 6.0)));
-        h.run();
-    }
-    h.event(Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.get_all_by_label(item).last().unwrap().click(); // the menu's, drawn last
     h.run();
 }
 
-/// Put on the shelf copies the Slime into the project but not the game: it's a card of the
-/// carousel, not a row of the list, and the game builds without it. Its card clicked adds
-/// it; Undo puts it back.
+/// Put on the shelf copies the Slime into the project but not the game: its row is marked,
+/// and the game builds without it. Add to game in its menu adds it; Undo puts it back.
 #[test]
-fn put_on_the_shelf_then_added_from_the_carousel() {
+fn put_on_the_shelf_then_added_from_its_row() {
     let mut h = harness();
     h.get_by_label("Library").click();
     h.run();
@@ -80,60 +74,40 @@ fn put_on_the_shelf_then_added_from_the_carousel() {
     button(&mut h, "Put on the shelf");
     let id = sprite(&h, "Slime").expect("the Slime's files are in the project");
     assert_eq!(shelved(&h), std::slice::from_ref(&id));
-    assert!(h.query_by_label("Slime, on the shelf").is_some(), "a card on the strip");
-    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Slime").is_none() || h.state().view() == "library", "not a row of the list");
+    h.get_by_label("World").click();
+    h.run();
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Slime").is_some(), "a row of the list, marked");
     shot(&mut h, "on-the-shelf");
 
-    button(&mut h, "Slime, on the shelf");
-    assert!(shelved(&h).is_empty(), "a click adds it to the game");
-    assert_eq!(h.state().notices().last().map(|n| n.1), Some("Added Slime to the game."));
+    row_menu(&mut h, "Slime", "Add to game");
+    assert!(shelved(&h).is_empty(), "added to the game");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run();
     assert_eq!(shelved(&h), [id], "one undo step puts it back");
 }
 
-/// A library card clicked (the first ones: the strip scrolls) is copied into the game; its row's menu takes it out, onto the
-/// shelf; a sprite something uses is refused, naming what uses it.
+/// A library sprite added from New sprite's cards; its row's menu takes it out, onto the
+/// shelf, its row staying; a sprite something uses is refused, naming what uses it.
 #[test]
 fn taken_out_of_the_game_from_the_list() {
     let mut h = harness();
-    button(&mut h, "Child, in the library");
+    h.get_by_label("New sprite").click();
+    h.run();
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Child, in the library").last().unwrap().click();
+    h.run();
     let child = sprite(&h, "Child").expect("the Child is added");
     assert!(shelved(&h).is_empty());
 
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Child").click_secondary();
-    h.run();
-    h.get_by_label("Take out of game").click();
-    h.run();
+    row_menu(&mut h, "Child", "Take out of game");
     assert_eq!(shelved(&h), std::slice::from_ref(&child));
-    assert!(h.query_by_label("Child, on the shelf").is_some());
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Child").is_some(), "still listed, marked");
 
     // The Old man is an actor of the Room.
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Old man").click_secondary();
-    h.run();
-    h.get_by_label("Take out of game").click();
-    h.run();
+    row_menu(&mut h, "Old man", "Take out of game");
     assert_eq!(shelved(&h), [child]);
     let (tone, text) = *h.state().notices().last().unwrap();
     assert_eq!(tone, Tone::Error);
     assert!(text.contains("Room: Old man"), "{text}");
-}
-
-/// A card dragged into the list is added; a row dragged onto the strip is taken out.
-#[test]
-fn dragged_between_the_strip_and_the_list() {
-    let mut h = harness();
-    let card = h.get_by_label("Guard, in the library").rect().center();
-    let list = h.get_by_role_and_label(egui::accesskit::Role::Button, "Hero").rect().center();
-    drag(&mut h, card, list);
-    let guard = sprite(&h, "Guard").expect("the Guard is added by the drag");
-    assert!(!shelved(&h).contains(&guard));
-
-    let row = h.get_by_role_and_label(egui::accesskit::Role::Button, "Guard").rect().center();
-    let strip = h.get_by_label("Child, in the library").rect().center();
-    drag(&mut h, row, strip);
-    assert_eq!(shelved(&h), [guard]);
-    shot(&mut h, "dragged-out");
 }
 
 /// Choosing a shelved sprite (here, placing an actor with it) adds it to the game in the

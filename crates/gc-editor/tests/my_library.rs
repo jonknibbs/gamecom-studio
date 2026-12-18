@@ -1,6 +1,6 @@
 //! My library driven in the window (phase 23, milestone 3b): Save to My library from the
-//! sidebar's menu, its asset under the Library view's My library heading and on the
-//! carousel, a copy added from it, saved again and the copy updated, and a song auditioned
+//! sidebar's menu, its asset under the Library view's My library heading and under its
+//! kind's + (the New dialog's cards), a copy added from it, saved again and the copy updated, and a song auditioned
 //! from its card and from the Library view before it's added. Scripts, actors and scenes
 //! (milestone 3c): a library actor placed through the variables dialog, and a scene and an
 //! actor of the game's saved and brought back. My library is a temp folder of each test's own (the
@@ -60,12 +60,27 @@ fn menu(h: &mut Harness<App>, row: &str, item: &str) {
     h.run();
 }
 
+/// Press the sidebar's + named `plus`, then its dialog's card `card`.
+fn from_plus(h: &mut Harness<App>, plus: &str, card: &str) {
+    h.get_by_label(plus).click();
+    h.run();
+    pick(h, card);
+}
+
+/// Click the open dialog's card `card` (drawn after anything else of that name).
+fn pick(h: &mut Harness<App>, card: &str) {
+    h.get_all_by_role_and_label(Role::Button, card).last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_role_and_label(Role::Button, card).last().unwrap().click();
+    h.run();
+}
+
 fn sprites_named(h: &Harness<App>, name: &str) -> Vec<serde_json::Value> {
     assets::all(h.state().project(), assets::Kind::Sprite).into_iter().filter(|a| a.name().starts_with(name)).map(|a| a.v).collect()
 }
 
-/// Saved from the sidebar, the Old man is in the Library view under My library and on the
-/// Sprites carousel; added from there, the copy remembers it.
+/// Saved from the sidebar, the Old man is in the Library view under My library and in New
+/// sprite's cards; added from there, the copy remembers it.
 #[test]
 fn saved_to_my_library_and_added_back() {
     let (mut h, mine) = start("save");
@@ -85,8 +100,8 @@ fn saved_to_my_library_and_added_back() {
     shot(&mut h, "view");
     assert!(h.query_by_label("Add to game").is_some());
 
-    // The Sprites carousel has it before the studio's cards.
-    button(&mut h, "Old man, in My library");
+    // New sprite's cards have it before the studio's.
+    from_plus(&mut h, "New sprite", "Old man, in My library");
     let copies = sprites_named(&h, "Old man");
     assert_eq!(copies.len(), 2, "a second copy");
     assert!(copies.iter().any(|v| v["name"] == "Old man 2" && v["from"]["asset"] == "sprites/old_man"));
@@ -108,7 +123,7 @@ fn button(h: &mut Harness<App>, label: &str) {
 fn an_older_copy_updates() {
     let (mut h, _mine) = start("update");
     menu(&mut h, "Old man", "Save to My library");
-    button(&mut h, "Old man, in My library"); // Old man 2: revision 1
+    from_plus(&mut h, "New sprite", "Old man, in My library"); // Old man 2: revision 1
     let old = sprites_named(&h, "Old man").into_iter().find(|v| v["name"] == "Old man").unwrap()["id"].as_str().unwrap().to_owned();
     let p = assets::set_all_origins(h.state().project(), &old, 2, 9);
     h.state_mut().apply(p);
@@ -127,8 +142,8 @@ fn an_older_copy_updates() {
     assert_eq!(sprites_named(&h, "Old man 2")[0]["from"]["revision"], 1, "one undo step");
 }
 
-/// A song saved to My library has a card on the Music carousel whose Play hears it before
-/// it's added; the game is unchanged until the card is clicked.
+/// A song saved to My library has a card in New music's dialog whose Play hears it before
+/// it's added (the dialog staying open); the game is unchanged until the card is clicked.
 #[test]
 fn a_song_is_heard_from_its_card() {
     let (mut h, _mine) = start("song");
@@ -141,6 +156,8 @@ fn a_song_is_heard_from_its_card() {
     h.state_mut().apply(p);
     h.run();
     let before = h.state().project().files.len();
+    h.get_by_label("New music").click();
+    h.run();
     // A preview keeps the window drawing: steps, not settling.
     h.get_by_role_and_label(Role::Button, "Play Theme").click();
     h.run_steps(4);
@@ -150,7 +167,7 @@ fn a_song_is_heard_from_its_card() {
     h.get_by_role_and_label(Role::Button, "Stop Theme").click();
     h.run_steps(4);
     assert!(h.state().preview().is_none());
-    button(&mut h, "Theme, in My library");
+    pick(&mut h, "Theme, in My library");
     assert_eq!(gc_editor::music::all(h.state().project(), true).len(), 1);
 }
 
@@ -179,7 +196,7 @@ fn a_song_plays_in_the_library_view() {
     assert!(h.state().preview().is_none());
 }
 
-/// The studio's Shopkeeper placed from the Actors strip into the open scene: the variables
+/// The studio's Shopkeeper placed from the Actors' + into the open scene: the variables
 /// dialog maps its coins to the game's talks and makes potions; one undo step takes it all.
 #[test]
 fn an_actor_is_placed_through_the_variables_dialog() {
@@ -187,7 +204,7 @@ fn an_actor_is_placed_through_the_variables_dialog() {
     first(&mut h, "Room"); // the scene, before the background
 
     let before = h.state().project().clone();
-    button(&mut h, "Shopkeeper, in the library");
+    from_plus(&mut h, "Place an actor", "Shopkeeper, in the library");
     assert!(h.query_by_label("Add Shopkeeper").is_some(), "the dialog");
     h.get_by_label("coins becomes").click();
     h.run();
@@ -205,15 +222,15 @@ fn an_actor_is_placed_through_the_variables_dialog() {
     assert!(h.state().project().files == before.files, "one undo step");
 }
 
-/// A scene saved from its menu is on the Scenes strip; added from there it's a scene of its
+/// A scene saved from its menu is in New scene's cards; added from there it's a scene of its
 /// own, its variables the game's (the dialog's defaults). An actor saved from its inspector
-/// is on the Actors strip.
+/// is in Place an actor's cards.
 #[test]
 fn a_scene_and_an_actor_are_saved_and_come_back() {
     let (mut h, mine) = start("scene");
     menu(&mut h, "Garden", "Save to My library");
     assert!(mine.dir.join("scenes/garden/asset.json").is_file());
-    first(&mut h, "Garden, in My library"); // the scene's card, before its background's
+    from_plus(&mut h, "New scene", "Garden, in My library");
     if h.query_by_label("Add Garden").is_some() {
         button(&mut h, "Add");
     }
@@ -227,7 +244,9 @@ fn a_scene_and_an_actor_are_saved_and_come_back() {
     h.run();
     button(&mut h, "Save to My library");
     assert!(mine.dir.join("actors/old_man/asset.json").is_file());
-    assert_eq!(h.query_all_by_label("Old man, in My library").count(), 2, "on the Actors strip, and its sprite on the Sprites strip");
+    h.get_by_label("Place an actor").click();
+    h.run();
+    assert!(h.query_by_label("Old man, in My library").is_some(), "in Place an actor's cards");
     shot(&mut h, "actor");
 }
 
