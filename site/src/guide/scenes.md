@@ -97,6 +97,13 @@ scene's own settings say what its props cost: nothing more when every scene with
 background has the same props, or an image bank for the picture with them drawn in when
 another scene shows the background without them.
 
+**Make it an actor**, beside a prop's Duplicate, puts an actor in its place showing the
+same picture, so you can give it a script: a sign that says something, a chest that opens.
+It takes one of the scene's 16 actor slots. The other way, an actor with no scripts that
+stays put has **Make it a prop**; when it would be still, the actor says so, as a prop it
+frees its slot. Both keep the picture where it is: a solid actor's prop adds walls, and the
+way it faces and its shades come along.
+
 ## Triggers and doors
 
 A **trigger** is an invisible rectangle. Its **On entering** script runs when the player walks

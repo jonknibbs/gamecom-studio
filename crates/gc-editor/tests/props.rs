@@ -164,3 +164,62 @@ fn a_sprite_dragged_from_the_sidebar_is_a_prop() {
     assert_eq!(props::at(&all[0]), (104, 64), "snapped");
     shot(&mut h, "dropped");
 }
+
+/// Drop the Old man from the sidebar on the Room as a prop (at 104, 64).
+fn drop_old_man(h: &mut Harness<App>) {
+    let row = h.get_by_label("Old man").rect().center();
+    h.event(Event::PointerMoved(row));
+    button(h, row, true, Modifiers::NONE);
+    h.run();
+    for i in 1..=10 {
+        h.event(Event::PointerMoved(row.lerp(on_canvas(h, 100.0, 60.0), i as f32 / 10.0)));
+        h.run();
+    }
+    button(h, on_canvas(h, 100.0, 60.0), false, Modifiers::NONE);
+    h.run();
+    h.run();
+}
+
+#[test]
+fn a_prop_becomes_an_actor_and_back() {
+    let mut h = harness();
+    drop_old_man(&mut h);
+    let prop = the_props(&h)[0]["id"].as_str().unwrap().to_owned();
+    // Selected with the Props tool.
+    click_canvas(&mut h, 2.0, 150.0);
+    press(&mut h, Key::R, Modifiers::NONE);
+    click_canvas(&mut h, 104.0, 61.0);
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Prop(prop)));
+    let actors = room(&h)["actors"].as_object().map_or(0, |o| o.len());
+    h.get_by_label("Make it an actor").click();
+    h.run();
+    assert!(the_props(&h).is_empty());
+    let after = room(&h)["actors"].as_object().unwrap().clone();
+    assert_eq!(after.len(), actors + 1);
+    let Some(gc_editor::scene::Sel::Actor(id)) = h.state().scene_ui().unwrap().sel.clone() else { panic!("the actor selected") };
+    assert_eq!((after[&id]["x"].as_i64(), after[&id]["y"].as_i64(), after[&id]["sprite"].as_str()), (Some(104), Some(64), Some("sp_old_man")), "in its place");
+    shot(&mut h, "actor");
+    // It has no scripts and stands still: it can be a prop again.
+    h.get_by_label("Make it a prop").click();
+    h.run();
+    assert_eq!(the_props(&h).len(), 1);
+    assert_eq!(props::at(&the_props(&h)[0]), (104, 64));
+    assert!(matches!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Prop(_))));
+    assert_eq!(room(&h)["actors"].as_object().map_or(0, |o| o.len()), actors);
+    // One undo step each.
+    press(&mut h, Key::Z, Modifiers::COMMAND);
+    assert!(the_props(&h).is_empty());
+    assert!(room(&h)["actors"].get(&id).is_some(), "the actor back");
+}
+
+#[test]
+fn an_actor_with_scripts_is_not_offered_as_a_prop() {
+    let mut h = harness();
+    // The Room's old man talks.
+    let room = room(&h);
+    let (id, _) = room["actors"].as_object().unwrap().iter().find(|(_, a)| a["scripts"].as_object().is_some_and(|s| !s.is_empty())).expect("an actor with scripts");
+    let a = &room["actors"][id];
+    click_canvas(&mut h, a["x"].as_f64().unwrap() as f32, a["y"].as_f64().unwrap() as f32 - 3.0);
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor(id.clone())));
+    assert!(h.query_by_label("Make it a prop").is_none());
+}

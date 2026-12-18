@@ -332,6 +332,194 @@ fn shows_plain(p: &Project, scene: &Value) -> bool {
     baked(p, scene).is_none()
 }
 
+// ------------------------------------------------------------------ actors and props (milestone 7)
+
+/// The facing set an animation shows for a direction, and whether it's mirrored, as the
+/// engine picks it (`gc_studio`'s sprite records): `all`; else `side` for right, `left` (or
+/// `side` mirrored) for left, and `down` or `up` when it has them, `side` when not.
+fn set_for(facings: &serde_json::Map<String, Value>, dir: &str) -> (String, bool) {
+    let has = |k: &str| facings.contains_key(k);
+    let (set, mirror) = if has("all") {
+        ("all", false)
+    } else {
+        match dir {
+            "left" if has("left") => ("left", false),
+            "left" => ("side", true),
+            "down" if has("down") => ("down", false),
+            "up" if has("up") => ("up", false),
+            _ => ("side", false),
+        }
+    };
+    (set.to_owned(), mirror)
+}
+
+/// The shades an actor's `palette` draws its pens 1-3 with; None for a flash, which a prop
+/// can't do.
+fn palette_shades(palette: &Value) -> Option<[u8; 3]> {
+    let pen = |v: &Value| v.as_u64().unwrap_or(0).min(3) as u8;
+    Some(match palette["effect"].as_str() {
+        None | Some("none") => gc_studio::props::SHADES,
+        Some("silhouette") => [pen(&palette["pen"]); 3],
+        Some("remap") => [1, 2, 3].map(|i| pen(&palette["map"][i])),
+        _ => return None,
+    })
+}
+
+/// The prop an actor would become, keeping its picture and place: its sprite, animation,
+/// facing (mirrored for a left without its own frames), palette as shades, and walls when
+/// solid. Err: why it can't be one, for people.
+fn prop_of(p: &Project, scene: &Value, id: &str) -> Result<Value, Vec<String>> {
+    let a = &scene["actors"][id];
+    let mut why = vec![];
+    if a["scripts"].as_object().is_some_and(|o| o.values().any(|l| l.as_array().is_some_and(|l| !l.is_empty()))) {
+        why.push("it has scripts".to_owned());
+    }
+    if a["movement"]["type"].as_str().is_some_and(|t| t != "static") {
+        why.push("it moves".to_owned());
+    }
+    if a["visible"] == false {
+        why.push("it starts hidden".to_owned());
+    }
+    if a["variables"].as_object().is_some_and(|o| !o.is_empty()) {
+        why.push("it has variables".to_owned());
+    }
+    if a["stompable"] == true {
+        why.push("it can be stomped".to_owned());
+    }
+    if a["collisionGroup"].is_string() {
+        why.push("it's in a collision group (touching it does something)".to_owned());
+    }
+    let shades = palette_shades(&a["palette"]);
+    if shades.is_none() {
+        why.push("it flashes".to_owned());
+    }
+    let uses = crate::events::uses(p, id);
+    if !uses.is_empty() {
+        let mut places: Vec<String> = uses.into_iter().map(|(place, _)| place).collect();
+        places.dedup();
+        why.push(format!("scripts name it ({})", places.join("; ")));
+    }
+    let sprite = model::sprites(p).into_iter().find(|s| s["id"] == a["sprite"]);
+    let anim = a["animation"].as_str().unwrap_or("idle");
+    let facings = sprite.as_ref().and_then(|s| s["animations"][anim]["facings"].as_object().cloned());
+    let Some(facings) = facings else {
+        why.push(format!("its sprite has no animation \"{anim}\""));
+        return Err(why);
+    };
+    let (set, flip) = set_for(&facings, a["direction"].as_str().unwrap_or("down"));
+    let mut prop = json!({ "id": "", "sprite": a["sprite"], "x": a["x"], "y": a["y"] });
+    if let Some(n) = a["animation"].as_str() {
+        prop["animation"] = n.into();
+    }
+    // The facing, unless it's the one a prop shows anyway.
+    if gc_studio::props::SETS.iter().find(|k| facings.contains_key(**k)).is_none_or(|k| *k != set) {
+        prop["facing"] = set.clone().into();
+    }
+    if flip {
+        prop["flip"] = true.into();
+    }
+    if a["solid"] != false {
+        prop["walls"] = true.into();
+    }
+    if let Some(s) = shades.filter(|s| *s != gc_studio::props::SHADES) {
+        prop["shades"] = json!(s);
+    }
+    let s = sprite.unwrap();
+    if animated(&s, &prop) && (prop.get("facing").is_some() || flip || prop.get("shades").is_some()) {
+        let what = if prop.get("shades").is_some() { "its palette" } else { "the way it faces" };
+        why.push(format!("it plays its animation, and an animated prop can't keep {what}"));
+    }
+    if why.is_empty() { Ok(prop) } else { Err(why) }
+}
+
+/// Why actor `id` of the scene can't be a prop (empty: it can).
+pub fn prop_blockers(p: &Project, scene: &Value, id: &str) -> Vec<String> {
+    prop_of(p, scene, id).err().unwrap_or_default()
+}
+
+/// Whether actor `id` would be a still prop: drawn into the background, its slot freed.
+pub fn would_be_still(p: &Project, scene: &Value, id: &str) -> bool {
+    let Ok(prop) = prop_of(p, scene, id) else { return false };
+    model::sprites(p).into_iter().find(|s| s["id"] == prop["sprite"]).is_some_and(|s| !animated(&s, &prop))
+}
+
+/// **Make it a prop**: actor `id` replaced by a prop showing the same picture in the same
+/// place, on top of the scene's props, in one step. Returns the prop's id; Err: why not.
+pub fn from_actor(p: &Project, scene: &str, id: &str) -> Result<(Project, String), Vec<String>> {
+    let s = model::scene_by_id(p, scene).ok_or_else(|| vec!["there's no such scene".to_owned()])?;
+    let mut prop = prop_of(p, &s.scene, id)?;
+    let new = model::new_id(p, "pr");
+    prop["id"] = new.clone().into();
+    let q = model::update_scene(p, scene, |s| {
+        if let Some(o) = s["actors"].as_object_mut() {
+            o.remove(id);
+        }
+        if !s["props"].is_array() {
+            s["props"] = json!([]);
+        }
+        s["props"].as_array_mut().unwrap().push(prop);
+    });
+    Ok((q, new))
+}
+
+/// What a prop loses as an actor (empty: nothing): a frame held still, a mirror its facing
+/// can't give.
+pub fn actor_changes(p: &Project, prop: &Value) -> Vec<String> {
+    let Some(s) = model::sprites(p).into_iter().find(|s| s["id"] == prop["sprite"]) else { return vec![] };
+    let Some((anim, set, frames)) = picture(&s, prop) else { return vec![] };
+    let mut out = vec![];
+    if prop["frame"].is_u64() && frames.len() > 1 {
+        out.push(format!("it will play \"{anim}\" rather than hold frame {}", prop["frame"].as_u64().unwrap_or(0) + 1));
+    }
+    let facings = s["animations"][&anim]["facings"].as_object().cloned().unwrap_or_default();
+    let flip = prop["flip"] == true;
+    let dir = actor_dir(&set, flip);
+    if set_for(&facings, dir) != (set.clone(), flip) {
+        out.push(if flip { "it won't be flipped".to_owned() } else { format!("it will show its {} frames", set_for(&facings, dir).0) });
+    }
+    out
+}
+
+/// The direction an actor faces to show facing set `set`, mirrored or not.
+fn actor_dir(set: &str, flip: bool) -> &'static str {
+    match set {
+        "up" => "up",
+        "left" => "left",
+        "side" if flip => "left",
+        "side" => "right",
+        _ => "down",
+    }
+}
+
+/// **Make it an actor**: prop `id` replaced by an actor showing the same picture in the same
+/// place (to give it a script), solid when the prop added walls, in one step. Returns the
+/// actor's id.
+pub fn to_actor(p: &Project, scene: &str, id: &str) -> Option<(Project, String)> {
+    let s = model::scene_by_id(p, scene)?;
+    let prop = get(&s.scene, id)?;
+    let sprite = prop["sprite"].as_str()?.to_owned();
+    // The animation named unless it's idle, which an actor shows anyway (a prop without one
+    // shows the sprite's first when it has no idle).
+    let (anim, set) = model::sprites(p).into_iter().find(|s| s["id"] == sprite.as_str()).and_then(|s| picture(&s, &prop)).map(|(a, set, _)| (a, set)).unwrap_or_default();
+    let (x, y) = at(&prop);
+    let (q, aid) = model::add_actor(&remove(p, scene, id), scene, &sprite, x, y);
+    let sh = shades(&prop);
+    let q = model::update_scene(&q, scene, |s| {
+        let a = &mut s["actors"][&aid];
+        a["direction"] = actor_dir(&set, prop["flip"] == true).into();
+        if !anim.is_empty() && anim != "idle" {
+            a["animation"] = anim.clone().into();
+        }
+        if prop["walls"] != true {
+            a["solid"] = false.into();
+        }
+        if sh != gc_studio::props::SHADES {
+            a["palette"] = json!({ "effect": "remap", "map": [0, sh[0], sh[1], sh[2]] });
+        }
+    });
+    Some((q, aid))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +569,79 @@ mod tests {
         assert_eq!(extra_banks(&p, &scene), 0, "no scene shows the room without them");
         let (p, _) = model::add_scene_on(&p, "Two", Some("bg_room"));
         assert_eq!(extra_banks(&p, &model::scene_by_id(&p, "sc_start").unwrap().scene), 1, "the room shown both ways");
+    }
+
+    fn scene(p: &Project) -> Value {
+        model::scene_by_id(p, "sc_start").unwrap().scene
+    }
+
+    fn actor(p: &Project, sprite: &str, (x, y): (i64, i64), f: impl FnOnce(&mut Value)) -> (Project, String) {
+        let (p, id) = model::add_actor(p, "sc_start", sprite, x, y);
+        let p = model::update_scene(&p, "sc_start", |s| f(&mut s["actors"][&id]));
+        (p, id)
+    }
+
+    #[test]
+    fn only_an_actor_that_just_stands_there_becomes_a_prop() {
+        let p = blank_project("T");
+        let (p, plain) = actor(&p, "sp_hero", (40, 40), |_| {});
+        assert!(prop_blockers(&p, &scene(&p), &plain).is_empty());
+        assert!(would_be_still(&p, &scene(&p), &plain));
+        let blocked = |f: fn(&mut Value), why: &str| {
+            let (p, id) = actor(&p, "sp_hero", (60, 40), f);
+            let b = prop_blockers(&p, &scene(&p), &id);
+            assert!(b.iter().any(|w| w.contains(why)), "{why}: {b:?}");
+            assert!(from_actor(&p, "sc_start", &id).is_err());
+        };
+        blocked(|a| a["scripts"] = json!({ "interact": [{ "id": "e_1", "type": "text.show", "text": "Hi" }] }), "scripts");
+        blocked(|a| a["movement"] = json!({ "type": "wander", "speed": 0.5 }), "moves");
+        blocked(|a| a["visible"] = false.into(), "hidden");
+        blocked(|a| a["collisionGroup"] = "enemy".into(), "collision group");
+        blocked(|a| a["palette"] = json!({ "effect": "flash", "pen": 3, "ticks": 8 }), "flashes");
+        // Named by the scene's script: something still drives it.
+        let q = model::update_scene(&p, "sc_start", |s| s["scripts"] = json!({ "init": [{ "id": "e_9", "type": "actor.hide", "actor": plain }] }));
+        assert!(prop_blockers(&q, &scene(&q), &plain).iter().any(|w| w.contains("scripts name it")));
+        // An animated one can't keep a mirror.
+        let (q, spin) = actor(&p, "sp_old_man", (40, 80), |a| a["palette"] = json!({ "effect": "silhouette", "pen": 3 }));
+        assert!(prop_blockers(&q, &scene(&q), &spin).iter().any(|w| w.contains("palette")));
+        let (q, spin) = actor(&p, "sp_old_man", (40, 80), |_| {});
+        assert!(prop_blockers(&q, &scene(&q), &spin).is_empty());
+        assert!(!would_be_still(&q, &scene(&q), &spin), "it plays: an animated area");
+    }
+
+    #[test]
+    fn actors_and_props_turn_into_each_other_keeping_their_picture() {
+        let p = blank_project("T");
+        // Left: the side frames mirrored. Solid (the default): walls.
+        let (p, left) = actor(&p, "sp_hero", (40, 40), |a| a["direction"] = "left".into());
+        let (p, up) = actor(&p, "sp_hero", (80, 40), |a| {
+            a["direction"] = "up".into();
+            a["solid"] = false.into();
+            a["palette"] = json!({ "effect": "remap", "map": [0, 3, 2, 1] });
+        });
+        let (p, l) = from_actor(&p, "sc_start", &left).unwrap();
+        let (p, u) = from_actor(&p, "sc_start", &up).unwrap();
+        let s = scene(&p);
+        assert!(s["actors"].as_object().unwrap().is_empty());
+        let lp = get(&s, &l).unwrap();
+        assert_eq!((lp["facing"].as_str(), lp["flip"].as_bool(), lp["walls"].as_bool(), at(&lp)), (Some("side"), Some(true), Some(true), (40, 40)));
+        let upp = get(&s, &u).unwrap();
+        assert_eq!((upp["facing"].as_str(), upp.get("flip"), upp.get("walls"), shades(&upp)), (Some("up"), None, None, [3, 2, 1]));
+        assert!(actor_changes(&p, &lp).is_empty() && actor_changes(&p, &upp).is_empty());
+        // And back.
+        let (p, a) = to_actor(&p, "sc_start", &l).unwrap();
+        let (p, b) = to_actor(&p, "sc_start", &u).unwrap();
+        let s = scene(&p);
+        assert!(s.get("props").is_none_or(|v| v.as_array().unwrap().is_empty()));
+        let (a, b) = (&s["actors"][&a], &s["actors"][&b]);
+        assert_eq!((a["direction"].as_str(), a.get("solid"), a["x"].as_i64()), (Some("left"), None, Some(40)));
+        assert_eq!((b["direction"].as_str(), b["solid"].as_bool(), &b["palette"]), (Some("up"), Some(false), &json!({ "effect": "remap", "map": [0, 3, 2, 1] })));
+        // What a prop can do that an actor can't.
+        let (p, f) = add(&p, "sc_start", "sp_old_man", (40, 80));
+        let p = set_flag(&p, "sc_start", &f, "flip", true);
+        let p = set_frame(&p, "sc_start", &f, Some(1));
+        let c = actor_changes(&p, &get(&scene(&p), &f).unwrap());
+        assert_eq!(c.len(), 2, "{c:?}");
     }
 
     #[test]

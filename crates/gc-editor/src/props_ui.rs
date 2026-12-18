@@ -174,6 +174,8 @@ pub enum Then {
     Select(String),
     /// Nothing is selected (the prop was deleted).
     Deselect,
+    /// Select this actor (the prop became one).
+    Actor(String),
 }
 
 /// A prop's inspector.
@@ -190,6 +192,16 @@ pub fn inspector(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &V
             if theme::danger(ui, "Delete prop").clicked() {
                 h.apply(props::remove(p, sid, id), None);
                 then = Some(Then::Deselect);
+            }
+            let mut tip = "An actor in its place, to give it a script. It takes one of the scene's 16 actor slots.".to_owned();
+            for c in props::actor_changes(p, &prop) {
+                tip += &format!(" Then {c}.");
+            }
+            if ui.button("Make it an actor").on_hover_text(tip).clicked()
+                && let Some((q, new)) = props::to_actor(p, sid, id)
+            {
+                h.apply(q, None);
+                then = Some(Then::Actor(new));
             }
             if ui.button("Duplicate").on_hover_text("A copy, 8 pixels right and down, just in front of it (Ctrl+D).").clicked()
                 && let Some((q, new)) = props::duplicate(p, sid, id)

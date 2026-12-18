@@ -810,8 +810,10 @@ library, the shelf and props. What the editor will do with them:
   **Adds walls** (the cells crossed in red), the order (To back, Back, Forward, To front) and
   **Shades** (Lighter, Darker, or a pen each). Ctrl+D copies one, Delete removes it. The
   canvas draws still props with the compiler's own drawing (`src/props.rs`, `baked`), and
-  the scene's inspector gives what the props cost. Still to come (milestone 7): **Make it a
-  prop** on an actor with no scripts that doesn't move, and **Make it an actor** on a prop.
+  the scene's inspector gives what the props cost. **Make it an actor** on a prop and **Make
+  it a prop** on an actor with no scripts that doesn't move (and that no script names) swap
+  one for the other in its place, picture and all (milestone 7, `props::from_actor`,
+  `to_actor`); an actor that would be a still prop says it would free a slot.
 
 ## Tests
 

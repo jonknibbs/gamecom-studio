@@ -1107,6 +1107,26 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     }
                 });
             });
+            // An actor that only stands there could be a prop, its slot freed.
+            if crate::props::prop_blockers(p, scene, &id).is_empty() {
+                let still = crate::props::would_be_still(p, scene, &id);
+                ui.horizontal_wrapped(|ui| {
+                    let tip = if still {
+                        "A prop in its place, drawn into the background: it frees one of the scene's 16 actor slots"
+                    } else {
+                        "A prop in its place. It plays its animation, so it still takes a slot, as an animated area"
+                    };
+                    if ui.button("Make it a prop").on_hover_text(tip).clicked()
+                        && let Ok((q, new)) = crate::props::from_actor(p, &sid, &id)
+                    {
+                        h.apply(q, None);
+                        st.sel = Some(Sel::Prop(new));
+                    }
+                    if still {
+                        ui.weak("Nothing runs on it and it doesn't move: as a prop it would free an actor slot.");
+                    }
+                });
+            }
             crate::theme::section(ui, "Actor", true, |ui| {
                 let mut name = a["name"].as_str().unwrap_or("").to_owned();
                 let nr = crate::theme::row(ui, "Name", |ui| ui.add(TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
@@ -1485,6 +1505,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             match crate::props_ui::inspector(ui, h, p, &sid, scene, &id) {
                 Some(crate::props_ui::Then::Select(new)) => st.sel = Some(Sel::Prop(new)),
                 Some(crate::props_ui::Then::Deselect) => st.sel = None,
+                Some(crate::props_ui::Then::Actor(new)) => st.sel = Some(Sel::Actor(new)),
                 None => {}
             }
             if st.tool == Tool::Props {
