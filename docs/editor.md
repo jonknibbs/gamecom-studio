@@ -774,6 +774,17 @@ files that are taken). The kits' sprites come from it. What is built so far:
   menu has **Put on the shelf**. The
   Actors heading's + (**Place an actor**) is a dialog of the libraries' actors, placed in
   the scene open. `tests/library.rs` drives New sprite, New scene and Place an actor.
+- **New game's starters** (2026-12-18, `src/starter.rs`). New game asks what to start from:
+  **One room** (the first choice: the walled room and the player, as before), or a game
+  from the library that plays at once: **Top-down** (the grass field, the hero, a sword on
+  B, a slime and a coin), **Platformer** (the cave, the platformer hero with the jump
+  settings, a slime to stomp on and a coin), **Shmup** (the scrolling starfield, the ship
+  firing lasers with A, a zigzagging raider and a coin; printing in light ink) and
+  **Point-and-click** (the house inside as a point-and-click scene, a villager to tap and a
+  key that a tap picks up). They are built from the kits (**+ Enemy**, **+ Coin**,
+  **+ Sword**) so they work as those do, and the rest of the library's characters,
+  enemies, collectables and scene templates tagged for that kind of game go on the shelf.
+  `tests/starters.rs` plays each in the emulator; `tests/library.rs` drives the dialog.
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
 library, the shelf and props. What the editor will do with them:

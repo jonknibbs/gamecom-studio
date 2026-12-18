@@ -561,6 +561,18 @@ asset('Raider', 'enemy', (16, 16), {
     ]},
 }, ('shmup',))
 
+# The player's ship for shmups, nose up: the Raider's shapes turned round, with a
+# flickering flame from each engine.
+_ship = [
+    ".......#", "......#1", "......#1", ".....#21",
+    ".....#21", "....#2##", "....#2#1", "...#22#1",
+    "..#222#1", ".#2222#2", "#22222#2", "#21122#2",
+    "#2##22##", "##..#2#.", "....#1#.", "........",
+]
+asset('Ship', 'character', (16, 16), {
+    'fly': {'all': [sym(_ship), sym(_ship[:14] + ["....#1#.", ".....1.."])]},
+}, ('shmup',))
+
 _golem = sym([
     "................", "................", "........########", "......##22222222",
     ".....#2222222222", "....#22221122222", "...#222211222222", "...#222222222222",
@@ -804,6 +816,14 @@ asset('Slash', 'effect', (8, 8), {
     ]},
 }, ('top-down', 'platformer'))
 
+# The ship's shot: a bolt, bright at its head.
+asset('Laser', 'effect', (8, 8), {
+    'idle': {'all': [
+        ["...11...", "...11...", "...11...", "...11...", "...22...", "...22...", "...##...", "........"],
+        ["...11...", "...11...", "...11...", "...12...", "...21...", "...22...", "...##...", "........"],
+    ]},
+}, ('shmup',))
+
 
 # --------------------------------------------- names, timing, origins, hitboxes
 # The engine picks idle, walk, jump, fall, climb and hurt by name, and an actor stands with
@@ -817,6 +837,7 @@ _RENAME = {
     'Beetle': {'walk': ['idle', 'walk']},
     'Snapper': {'snap': ['idle']},
     'Raider': {'fly': ['idle', 'walk']},
+    'Ship': {'fly': ['idle', 'walk']},
     'Chest': {'closed': ['idle']},
     'Door': {'closed': ['idle']},
     'Lever': {'left': ['idle'], 'right': ['on']},
@@ -840,6 +861,8 @@ DURATIONS = {
     ('Beetle', 'idle'): 8, ('Beetle', 'walk'): 8,
     ('Snapper', 'idle'): [40, 12],
     ('Raider', 'idle'): 4, ('Raider', 'walk'): 4,
+    ('Ship', 'idle'): 4, ('Ship', 'walk'): 4,
+    ('Laser', 'idle'): 4,
     ('Torch', 'idle'): 6,
     ('Coin', 'idle'): 6,
     ('Gem', 'idle'): [60, 8],
@@ -862,6 +885,8 @@ _PLACES = {
     'Ghost': ((8, 8), (-6, -6, 12, 12)),
     'Spider': ((8, 8), (-5, -3, 10, 8)),
     'Raider': ((8, 8), (-6, -6, 12, 12)),
+    'Ship': ((8, 8), (-6, -6, 12, 12)),
+    'Laser': ((4, 4), (-1, -4, 2, 8)),
     'Stone golem': ((16, 32), (-12, -26, 24, 24)),
     'Tree': ((16, 32), (-5, -6, 10, 6)),
     'Table': ((16, 32), (-15, -12, 30, 9)),

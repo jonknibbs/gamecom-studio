@@ -1,0 +1,48 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_laser",
+  "name": "Laser",
+  "source": "sprites/laser.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -1,
+    "y": -4,
+    "w": 2,
+    "h": 8
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 8,
+              "h": 8
+            },
+            "origin": {
+              "x": 4,
+              "y": 4
+            },
+            "duration": 4
+          },
+          {
+            "rect": {
+              "x": 8,
+              "y": 0,
+              "w": 8,
+              "h": 8
+            },
+            "origin": {
+              "x": 4,
+              "y": 4
+            },
+            "duration": 4
+          }
+        ]
+      }
+    }
+  }
+}

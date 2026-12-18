@@ -193,3 +193,29 @@ fn place_an_actor_from_its_plus() {
     assert!(placed, "placed: {}", room.scene["actors"]);
     assert!(h.query_by_label_contains("Click one to put it in Room").is_none(), "the dialog closed");
 }
+
+/// New game's starters: Platformer makes a game from the library, its start a platformer
+/// scene, its player the platformer hero, the rest of the platformer art on the shelf.
+#[test]
+fn new_game_starts_from_the_library() {
+    let mut h = harness();
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("New game...").click();
+    h.run();
+    assert!(h.query_by_label("One room").is_some() && h.query_by_label("Point-and-click").is_some(), "the starters are offered");
+    h.get_by_label("Platformer").click();
+    h.run();
+    shot(&mut h, "new-game");
+    h.get_by_label("Create").click();
+    h.run();
+    let p = h.state().project().clone();
+    let j = model::project_json(&p);
+    let start = model::scene_by_id(&p, j["start"]["scene"].as_str().unwrap()).unwrap();
+    assert_eq!((start.name(), &start.scene["type"]), ("Cave", &serde_json::json!("platformer")));
+    assert_eq!(gc_editor::starter::player_name(&p).as_deref(), Some("Hero (platformer)"));
+    assert!(sprite_names(&h).iter().any(|n| n == "Bat"), "the rest on the shelf");
+    assert!(gc_editor::shelf::on_shelf(&p, model::sprites(&p).iter().find(|s| s["name"] == "Bat").unwrap()["id"].as_str().unwrap()));
+    assert!(!h.state().unsaved_work(), "an untouched new game has nothing to lose");
+    shot(&mut h, "new-game-platformer");
+}

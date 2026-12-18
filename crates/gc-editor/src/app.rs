@@ -71,7 +71,7 @@ impl NewSprite {
 }
 
 enum Dialog {
-    NewProject(String),
+    NewProject(String, crate::starter::Starter),
     /// The new scene's name and background.
     /// Its name, picture, what it starts as, and (a title card) whether the game starts there.
     NewScene(String, Option<String>, template::Card, bool),

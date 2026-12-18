@@ -538,7 +538,13 @@ pub fn add_sword(p: &Project, id: &str) -> Project {
 /// it is removed. Touching the player is a hit (When the player is hit), which takes a life:
 /// the scene gets lives if it has none.
 pub fn add_enemy(p: &Project, id: &str, x: i64, y: i64) -> Project {
-    let (q, sprite) = crate::library::sprite(p, "sprites/enemies/slime", &[]);
+    add_enemy_of(p, id, x, y, "sprites/enemies/slime").0
+}
+
+/// `add_enemy` with the library's sprite `key` (made if the game has none). Also returns the
+/// actor's id.
+pub fn add_enemy_of(p: &Project, id: &str, x: i64, y: i64, key: &str) -> (Project, String) {
+    let (q, sprite) = crate::library::sprite(p, key, &[]);
     let q = match crate::model::scene_by_id(&q, id) {
         Some(s) if !has_lives(&q, &s.scene) => add_lives(&q, id),
         _ => q,
@@ -555,7 +561,7 @@ pub fn add_enemy(p: &Project, id: &str, x: i64, y: i64) -> Project {
     ]);
     number(&q, &mut hit);
     let actor_name = numbered(&q, id, &sprite, "Enemy");
-    crate::model::update_scene(&q, id, |s| {
+    let q = crate::model::update_scene(&q, id, |s| {
         let a = &mut s["actors"][&aid];
         a["name"] = actor_name.into();
         crate::model::set_movement(a, "wander");
@@ -563,11 +569,12 @@ pub fn add_enemy(p: &Project, id: &str, x: i64, y: i64) -> Project {
         a["hitBy"] = json!(["1"]);
         a["variables"] = json!({ health.clone(): { "name": name, "initial": 3 } });
         a["scripts"] = json!({ "hit": hit });
-    })
+    });
+    (q, aid)
 }
 
 /// The game's keys: `keys` (0), and "KEYS n" printed on the second row as scene `id` starts.
-fn keys_kit(p: &Project, id: &str) -> (Project, String, Value) {
+pub(crate) fn keys_kit(p: &Project, id: &str) -> (Project, String, Value) {
     let (q, keys) = global_or_new(p, "keys", 0, "Keys carried; each opens a locked door.");
     let q = reset_at_start(&q, &keys, 0);
     let print = json!({ "id": "", "type": "text.print", "text": format!("KEYS {{${keys}}}"), "row": 1, "column": 0 });

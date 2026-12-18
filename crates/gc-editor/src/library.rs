@@ -517,6 +517,11 @@ fn need_with(p: &Project, key: &str, ad: &mut Adding) -> Result<Project, String>
     Ok(add_with(p, key, ad)?.0)
 }
 
+/// Whether the game has a copy of the library's asset `key` (in it or on the shelf).
+pub fn has_copy(p: &Project, key: &str) -> bool {
+    asset(key).is_some_and(|a| copy_in(p, &a).is_some())
+}
+
 /// The id of the game's copy of `a` at its revision or newer, if it has one.
 fn copy_in(p: &Project, a: &Asset) -> Option<String> {
     let lib = if a.mine { "mine" } else { "studio" };

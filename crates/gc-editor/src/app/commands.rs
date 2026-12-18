@@ -127,7 +127,7 @@ impl App {
         }
         self.ran.push(cmd);
         match cmd {
-            Cmd::NewGame => self.dialog = Some(Dialog::NewProject("My game".into())),
+            Cmd::NewGame => self.dialog = Some(Dialog::NewProject("My game".into(), crate::starter::Starter::Room)),
             Cmd::Open => self.open(),
             Cmd::Save => self.save(),
             Cmd::SaveAs => self.save_as(),

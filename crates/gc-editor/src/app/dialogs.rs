@@ -38,18 +38,31 @@ impl App {
         egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
             ui.set_width(320.0);
             match d {
-                Dialog::NewProject(name) => {
+                Dialog::NewProject(name, starter) => {
                     ui.heading("New game");
                     let l = ui.label("What's your game called?").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     crate::theme::first_focus(&r);
+                    ui.add_space(6.0);
+                    ui.label("Start from:");
+                    for (s, label, what) in crate::starter::STARTERS {
+                        ui.radio_value(starter, s, label).on_hover_text(what);
+                    }
+                    if let Some((_, _, what)) = crate::starter::STARTERS.iter().find(|(s, ..)| s == starter) {
+                        ui.weak(*what);
+                    }
                     let ready = crate::theme::check_name(name, "game", []);
                     match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
                         Pressed::Primary => {
                             let name = name.trim().to_owned();
+                            let starter = *starter;
                             action = Some(Box::new(move |app: &mut App| {
-                                app.replace(template::blank_project(&name), None);
-                                app.say("A new game: one room and the player. Press Play to try it, Save to keep it.");
+                                app.replace(crate::starter::new_game(&name, starter), None);
+                                app.say(if starter == crate::starter::Starter::Room {
+                                    "A new game: one room and the player. Press Play to try it, Save to keep it."
+                                } else {
+                                    "A new game from the library: press Play to try it. More of the library is on the shelf (marked in the lists), and each + has the rest."
+                                });
                             }));
                         }
                         Pressed::Cancel => close = true,

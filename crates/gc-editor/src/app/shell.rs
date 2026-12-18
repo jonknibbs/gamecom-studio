@@ -354,7 +354,7 @@ impl App {
                     ui.add_space(theme::space::XL);
                     ui.horizontal(|ui| {
                         if theme::primary_icon(ui, icons::FILE_PLUS, "New game...").clicked() {
-                            self.dialog = Some(Dialog::NewProject("My game".into()));
+                            self.dialog = Some(Dialog::NewProject("My game".into(), crate::starter::Starter::Room));
                         }
                         if theme::icon_text(ui, icons::FOLDER_OPEN, "Open...").on_hover_text("Open a game's folder (Ctrl+O)").clicked() {
                             self.open();

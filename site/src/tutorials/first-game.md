@@ -7,7 +7,9 @@ minutes, and it covers the things almost every game needs: scenes, doors and cha
 ## 1. A new game
 
 Click **New game...** on the start screen (or choose **File › New game...**). Type a name for
-your game, such as *Key Quest*, and click **Create**.
+your game, such as *Key Quest*, leave **One room** chosen under **Start from**, and click
+**Create**. (The other choices start a game from the library: see
+[The editor](../guide/editor.md#starting-a-game).)
 
 ![The New game dialog](../images/first-01-new.png)
 

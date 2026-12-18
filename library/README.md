@@ -6,7 +6,8 @@ CC0 (`LICENSE`): use it in your games however you like.
 
 The editor has it built in (`crates/gc-editor/src/library.rs`): the kits' **+ Coin**, **+ Enemy**,
 **+ Key**, **+ Locked door**, **+ Heart** and **+ Sword** add their sprites from it, and the
-Library view and each sidebar kind's **+** browse it and add any asset (phase 23 in `docs/plan.md`).
+Library view and each sidebar kind's **+** browse it and add any asset, and New game's
+starters (`crates/gc-editor/src/starter.rs`) build a game from it (phase 23 in `docs/plan.md`).
 Each `asset.json` lists its files and where they go in a project.
 
 | Folder | What |

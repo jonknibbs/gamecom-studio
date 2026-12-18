@@ -1,7 +1,8 @@
 # Platformers and shoot-'em-ups
 
 A scene's **Kind** can make it a platformer or a shoot-'em-up. A game can mix kinds: a
-walk-around village with a platformer cave.
+walk-around village with a platformer cave. To start one ready to play, choose **Platformer**
+or **Shmup** in **New game** ([Starting a game](editor.md#starting-a-game)).
 
 ## Platformers
 
