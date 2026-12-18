@@ -65,6 +65,8 @@ pub struct PaintUi {
     bring: Option<crate::stamps::Choice>,
     /// The brush's size, 1-3 pixels.
     pub size: i64,
+    /// The pattern brush's size, one of `stamps::BRUSH_SIZES`.
+    pub pattern_size: i64,
     /// The pencil and eraser leave no doubled corners on curves.
     pub perfect: bool,
     /// Rectangles and ellipses drawn filled.
@@ -168,6 +170,7 @@ impl Default for PaintUi {
             stamp_variant: None,
             bring: None,
             size: 1,
+            pattern_size: 8,
             perfect: true,
             filled: false,
             dither: None,
@@ -223,6 +226,8 @@ enum Drag {
     Select { from: (i64, i64) },
     Move { from: (i64, i64), base: Pens, lifted: Pens, sel: Area },
     Stamp { last: (i64, i64) },
+    /// A pattern brush stroke: the last point painted.
+    Pattern { last: (i64, i64) },
     /// The origin, or the hitbox moved or (by its corner) resized.
     Origin,
     Hitbox { from: (i64, i64), start: Area, resize: bool },
@@ -357,11 +362,23 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 if fresh(crate::keys::paint::SWAP) {
                     std::mem::swap(&mut ps.pen, &mut ps.alt);
                 }
-                if i.key_pressed(egui::Key::OpenBracket) {
-                    ps.size = (ps.size - 1).max(1);
-                }
-                if i.key_pressed(egui::Key::CloseBracket) {
-                    ps.size = (ps.size + 1).min(3);
+                if ps.tool == Tool::PatternBrush {
+                    // The pattern brush steps through its own sizes.
+                    let sizes = crate::stamps::BRUSH_SIZES;
+                    let k = sizes.iter().position(|&n| n == ps.pattern_size).unwrap_or(0);
+                    if i.key_pressed(egui::Key::OpenBracket) {
+                        ps.pattern_size = sizes[k.saturating_sub(1)];
+                    }
+                    if i.key_pressed(egui::Key::CloseBracket) {
+                        ps.pattern_size = sizes[(k + 1).min(sizes.len() - 1)];
+                    }
+                } else {
+                    if i.key_pressed(egui::Key::OpenBracket) {
+                        ps.size = (ps.size - 1).max(1);
+                    }
+                    if i.key_pressed(egui::Key::CloseBracket) {
+                        ps.size = (ps.size + 1).min(3);
+                    }
                 }
             }
         });
@@ -383,6 +400,17 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.size == n, &name));
                 if r.clicked() {
                     ps.size = n;
+                }
+            }
+        }
+        if ps.tool == Tool::PatternBrush {
+            ui.label(egui::RichText::new("Brush").color(crate::theme::palette(ui).weak));
+            for n in crate::stamps::BRUSH_SIZES {
+                let r = ui.selectable_label(ps.pattern_size == n, format!("{n}")).on_hover_text("The brush's size in pixels (keys [ and ]); the pattern lines up however big");
+                let name = format!("Brush size {n}");
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.pattern_size == n, &name));
+                if r.clicked() {
+                    ps.pattern_size = n;
                 }
             }
         }
@@ -418,7 +446,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 }
             }
         }
-        if matches!(ps.tool, Tool::Stamp | Tool::Pattern) || !stamps.is_empty() && ps.stamp.is_some() {
+        if matches!(ps.tool, Tool::Stamp | Tool::Pattern | Tool::PatternBrush) || !stamps.is_empty() && ps.stamp.is_some() {
             let selected = ps.sel.map(|s| paint::copy(&pens, s));
             stamp_options(ui, h, images, ps, &p, &stamps, stamp.as_ref(), kind == Kind::Background, selected.as_ref());
         }
@@ -572,7 +600,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     ui.horizontal_top(|ui| {
         tool_palette(ui, ps);
         ui.add_space(4.0);
-        if matches!(ps.tool, Tool::Stamp | Tool::Pattern) {
+        if matches!(ps.tool, Tool::Stamp | Tool::Pattern | Tool::PatternBrush) {
             // The stamps beside the picture.
             let w = (ui.available_width() - STAMP_PALETTE_W - 12.0).max(120.0);
             ui.vertical(|ui| {
@@ -733,18 +761,21 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
             ui.weak("Pick a stamp beside the picture, or select part of the picture and Make a stamp.");
         }
     }
-    let l = ui.label("Snap").id;
-    let shown = |v: i64| if v == 0 { "Off".to_owned() } else { format!("{v} pixels") };
-    ComboBox::from_id_salt("stamp-snap")
-        .selected_text(shown(ps.stamp_snap))
-        .show_ui(ui, |ui| {
-            for v in [0, 8, 16] {
-                ui.selectable_value(&mut ps.stamp_snap, v, shown(v));
-            }
-        })
-        .response
-        .labelled_by(l)
-        .on_hover_text("Put stamps on a grid of 8 or 16 pixels, for tiles that line up");
+    // (Patterns line up with the picture's top-left anyway.)
+    if !matches!(ps.tool, Tool::Pattern | Tool::PatternBrush) {
+        let l = ui.label("Snap").id;
+        let shown = |v: i64| if v == 0 { "Off".to_owned() } else { format!("{v} pixels") };
+        ComboBox::from_id_salt("stamp-snap")
+            .selected_text(shown(ps.stamp_snap))
+            .show_ui(ui, |ui| {
+                for v in [0, 8, 16] {
+                    ui.selectable_value(&mut ps.stamp_snap, v, shown(v));
+                }
+            })
+            .response
+            .labelled_by(l)
+            .on_hover_text("Put stamps on a grid of 8 or 16 pixels, for tiles that line up");
+    }
     let r = ui.add(egui::Button::selectable(ps.stamp_flip, crate::theme::icon(crate::icons::FLIP).size(crate::theme::size::ICON)));
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, ps.stamp_flip, "Flip the stamp"));
     if r.on_hover_text("Flip the stamp: paint it mirrored left to right").clicked() {
@@ -1185,6 +1216,19 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
         let r = Rect::from_min_size(rect.min + vec2((sx - area.0) as f32 * z, (sy - area.1) as f32 * z), vec2(st.pens.w as f32 * z, st.pens.h as f32 * z));
         painter.image(t.id(), r, uv, Color32::from_white_alpha(150));
     }
+    // The pattern brush's square.
+    if ps.tool == Tool::PatternBrush
+        && !locked
+        && let Some(hp) = resp.hover_pos()
+    {
+        let (x, y) = at(hp);
+        let n = ps.pattern_size;
+        let lo = -(n - 1) / 2;
+        let r = Rect::from_min_size(rect.min + vec2((x + lo - area.0) as f32 * z, (y + lo - area.1) as f32 * z), vec2(n as f32 * z, n as f32 * z));
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Outside);
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
+    }
+    let pattern_size = ps.pattern_size;
     let released = ui.input(|i| i.pointer.any_released());
     let finish = |h: &mut History, ps: &mut PaintUi| {
         ps.drag = None;
@@ -1258,6 +1302,13 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                 }
                 None => need_stamp(ps),
             },
+            Tool::PatternBrush => match &stamp {
+                Some(st) => {
+                    crate::stamps::pattern_dab(&mut n, area, st, variant, px, pattern_size);
+                    bring(ps);
+                }
+                None => need_stamp(ps),
+            },
         }
         if n != pens {
             save(h, ps, kind, &id, &n, None);
@@ -1308,6 +1359,16 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                     None => need_stamp(ps),
                 }
                 Drag::Stamp { last: px }
+            }
+            Tool::PatternBrush => {
+                match &stamp {
+                    Some(st) => {
+                        crate::stamps::pattern_dab(&mut n, area, st, variant, px, pattern_size);
+                        bring(ps);
+                    }
+                    None => need_stamp(ps),
+                }
+                Drag::Pattern { last: px }
             }
             Tool::Pick => {
                 ps.pen = paint::get(&pens, px.0, px.1);
@@ -1375,6 +1436,16 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                         let m = crate::stamps::wall_marks(&one, at, (rows.first().map_or(0, |r| r.len()), rows.len()), *platformer);
                         ps.wall_marks.extend(m);
                     }
+                    *last = px;
+                    ps.work = Some(n);
+                }
+            }
+            Drag::Pattern { last } => {
+                if *last != px
+                    && let Some(st) = &stamp
+                {
+                    let mut n = base;
+                    crate::stamps::pattern_line(&mut n, area, st, variant, *last, px, pattern_size);
                     *last = px;
                     ps.work = Some(n);
                 }

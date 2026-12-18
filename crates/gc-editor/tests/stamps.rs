@@ -242,3 +242,53 @@ fn a_stamp_with_variants_paints_one_or_the_other() {
     assert_eq!(stamps::variants_of(h.state().project(), &path), 1);
     assert_eq!(stamps::find(h.state().project(), &path).unwrap().pens, corner);
 }
+
+#[test]
+fn the_pattern_brush_paints_the_pattern_lined_up() {
+    let mut h = harness();
+    // P is the pattern fill, and again the pattern brush.
+    let canvas = on(&h, 100, 100);
+    h.event(Event::PointerMoved(canvas));
+    h.key_press(Key::P);
+    h.run();
+    assert_eq!(h.state().background_ui().unwrap().paint.tool, gc_editor::paint::Tool::Pattern);
+    h.key_press(Key::P);
+    h.run();
+    assert_eq!(h.state().background_ui().unwrap().paint.tool, gc_editor::paint::Tool::PatternBrush);
+    assert!(h.query_by_label("Search the stamps").is_some(), "the palette is beside the picture");
+    h.get_by_label("Grass, in the library").click();
+    h.run();
+    h.get_by_label("Brush size 16").click();
+    h.run();
+    let before = pens(&h);
+    drag(&mut h, (20, 30), (90, 52));
+    shot(&mut h, "pattern-brush");
+    let grass = stamps::find(h.state().project(), "stamps/grass.png").expect("the stroke brought the grass in");
+    assert!(grass.add.is_none() && grass.variants == 3);
+    let after = pens(&h);
+    // Every pixel painted is the pattern's for its place: strokes meet seamlessly.
+    let mut changed = 0;
+    for y in 0..after.h {
+        for x in 0..after.w {
+            if after.at(x, y) != before.at(x, y) {
+                changed += 1;
+                assert_eq!(Some(after.at(x, y)), stamps::pattern_at(&grass, (x as i64, y as i64), None), "pixel {x}, {y}");
+            }
+        }
+    }
+    // (The garden is grass already in places, where nothing changes.)
+    assert!(changed > 300, "a broad stroke ({changed} pixels)");
+    // The whole brush where it began and ended.
+    for (cx, cy) in [(20, 30), (90, 52)] {
+        for y in cy - 7..cy + 9 {
+            for x in cx - 7..cx + 9 {
+                assert_eq!(Some(after.at(x as usize, y as usize)), stamps::pattern_at(&grass, (x, y), None), "pixel {x}, {y}");
+            }
+        }
+    }
+    // One undo step takes back both.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(pens(&h), before);
+    assert!(!h.state().project().files.contains_key("stamps/grass.png"));
+}

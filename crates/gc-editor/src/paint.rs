@@ -28,12 +28,14 @@ pub enum Tool {
     Stamp,
     /// Fill with the chosen stamp repeated, lined up from the picture's top-left.
     Pattern,
+    /// Paint with the chosen stamp as a ground pattern, lined up the same way.
+    PatternBrush,
     /// A sprite's origin and hitbox, dragged on the canvas.
     Origin,
 }
 
 /// Each tool, its name and its key.
-pub const TOOLS: [(Tool, &str, egui::Key, &str); 11] = [
+pub const TOOLS: [(Tool, &str, egui::Key, &str); 12] = [
     (Tool::Pencil, "Pencil", crate::keys::paint::PENCIL, crate::icons::PENCIL),
     (Tool::Eraser, "Eraser", crate::keys::paint::ERASER, crate::icons::ERASER),
     (Tool::Line, "Line", crate::keys::paint::LINE, crate::icons::LINE),
@@ -44,6 +46,7 @@ pub const TOOLS: [(Tool, &str, egui::Key, &str); 11] = [
     (Tool::Select, "Select", crate::keys::paint::SELECT, crate::icons::SELECTION),
     (Tool::Stamp, "Stamp", crate::keys::paint::STAMP, crate::icons::STAMP),
     (Tool::Pattern, "Pattern fill", crate::keys::paint::PATTERN, crate::icons::CHECKERBOARD),
+    (Tool::PatternBrush, "Pattern brush", crate::keys::paint::PATTERN_BRUSH, crate::icons::BRUSH),
     (Tool::Origin, "Origin and hitbox", crate::keys::paint::ORIGIN, crate::icons::CROSSHAIR),
 ];
 

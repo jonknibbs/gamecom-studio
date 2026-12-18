@@ -14,6 +14,10 @@
 //! one size side by side in its PNG, and `variants` (how many) beside its walls. Each stamp
 //! painted is one of them, chosen by where it lands, so a field doesn't look tiled and the
 //! ghost shows the one a click paints; a pattern fill chooses one a tile.
+//!
+//! The pattern brush paints a stamp as a ground pattern: each pixel under the brush takes
+//! the pattern's pixel for its place, tiled from the picture's top-left (and the tile's
+//! variant), so strokes line up with each other and with a pattern fill, seamlessly.
 
 use std::sync::Mutex;
 
@@ -106,6 +110,43 @@ pub fn pattern_fill(p: &mut Pens, area: crate::paint::Area, at: (i64, i64), c: &
         let (tx, ty) = ((x / w) * w, (y / h) * h);
         let piece = &pieces[fixed.unwrap_or_else(|| variant_at((tx as i64, ty as i64), pieces.len())) % pieces.len()];
         p.px[y * p.w + x] = piece.pens.at(x % w, y % h);
+    }
+}
+
+/// The pattern brush's sizes, in pixels.
+pub const BRUSH_SIZES: [i64; 5] = [1, 2, 3, 8, 16];
+
+/// The pixel of stamp `c`'s pattern at picture pixel (x, y): tiled from the picture's
+/// top-left, the tile's variant (`fixed`, or by its place); None where it's see-through.
+pub fn pattern_at(c: &Choice, (x, y): (i64, i64), fixed: Option<usize>) -> Option<u8> {
+    let (w, h) = c.size();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (w, h) = (w as i64, h as i64);
+    let tile = (x.div_euclid(w) * w, y.div_euclid(h) * h);
+    let k = fixed.unwrap_or_else(|| variant_at(tile, c.variants)) % c.variants.max(1);
+    let i = y.rem_euclid(h) as usize * c.pens.w + k * w as usize + x.rem_euclid(w) as usize;
+    c.mask[i].then(|| c.pens.px[i])
+}
+
+/// The pattern brush at (x, y): a square of `size` pixels centred on it, painted with the
+/// pattern (its see-through pixels left as they were).
+pub fn pattern_dab(p: &mut Pens, area: crate::paint::Area, c: &Choice, fixed: Option<usize>, (x, y): (i64, i64), size: i64) {
+    let lo = -(size.max(1) - 1) / 2;
+    for dy in lo..lo + size.max(1) {
+        for dx in lo..lo + size.max(1) {
+            if let Some(pen) = pattern_at(c, (x + dx, y + dy), fixed) {
+                crate::paint::put(p, area, x + dx, y + dy, pen);
+            }
+        }
+    }
+}
+
+/// The pattern brush along a stroke from `from` to `to` (every pixel between).
+pub fn pattern_line(p: &mut Pens, area: crate::paint::Area, c: &Choice, fixed: Option<usize>, from: (i64, i64), to: (i64, i64), size: i64) {
+    for pt in crate::paint::line_points(from, to) {
+        pattern_dab(p, area, c, fixed, pt, size);
     }
 }
 
@@ -544,6 +585,41 @@ mod tests {
         let mut one = Pens::new(8, 8);
         pattern_fill(&mut one, (0, 0, 8, 8), (0, 0), &strip(2), Some(1));
         assert!(one.px.iter().all(|&v| v == 2));
+    }
+
+    #[test]
+    fn the_pattern_brush_keeps_the_pattern_seamless() {
+        // A 4x2 checker of shades 1 and 2, two variants: the second all 3s.
+        let mut pens = Pens::new(8, 2);
+        pens.px = vec![1, 2, 1, 2, 3, 3, 3, 3, 2, 1, 2, 1, 3, 3, 3, 3];
+        let c = Choice { path: "s".into(), name: "s".into(), pens, mask: vec![true; 16], add: None, walls: vec![], variants: 2 };
+        // One variant: every pixel is the pattern's for its place, however it was painted.
+        let mut a = Pens::new(24, 12);
+        pattern_line(&mut a, (0, 0, 24, 12), &c, Some(0), (2, 3), (20, 8), 3);
+        pattern_dab(&mut a, (0, 0, 24, 12), &c, Some(0), (5, 9), 8);
+        let painted: Vec<(usize, usize)> = (0..12).flat_map(|y| (0..24).map(move |x| (x, y))).filter(|&(x, y)| a.at(x, y) != 0).collect();
+        assert!(painted.len() > 60);
+        for &(x, y) in &painted {
+            assert_eq!(Some(a.at(x, y)), pattern_at(&c, (x as i64, y as i64), Some(0)), "{x}, {y}");
+            assert_eq!(a.at(x, y), if (x + y) % 2 == 0 { 1 } else { 2 });
+        }
+        // The same as a pattern fill there.
+        let mut f = Pens::new(24, 12);
+        pattern_fill(&mut f, (0, 0, 24, 12), (0, 0), &c, None);
+        let mut b = Pens::new(24, 12);
+        pattern_dab(&mut b, (0, 0, 24, 12), &c, None, (11, 5), 16);
+        assert!((0..12).all(|y| (4..20).all(|x| b.at(x, y) == f.at(x, y))), "the brush and the fill agree, variants and all");
+        // Sizes: 1 is a pixel, 2 and 3 round it, 16 a block.
+        let mut one = Pens::new(24, 12);
+        pattern_dab(&mut one, (0, 0, 24, 12), &c, Some(1), (5, 5), 1);
+        assert_eq!(one.px.iter().filter(|&&v| v != 0).count(), 1);
+        // See-through pixels leave the picture.
+        let mut holey = c.clone();
+        holey.mask = vec![false; 16];
+        let mut d = Pens::new(4, 4);
+        d.px = vec![2; 16];
+        pattern_dab(&mut d, (0, 0, 4, 4), &holey, None, (1, 1), 3);
+        assert!(d.px.iter().all(|&v| v == 2));
     }
 
     #[test]

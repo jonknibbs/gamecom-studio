@@ -141,7 +141,9 @@ pub mod paint {
     pub const PICK: Key = Key::I;
     pub const SELECT: Key = Key::M;
     pub const STAMP: Key = Key::T;
+    /// Pattern fill, and again for the pattern brush.
     pub const PATTERN: Key = Key::P;
+    pub const PATTERN_BRUSH: Key = Key::P;
     pub const ORIGIN: Key = Key::H;
     pub const DITHER: Key = Key::D;
     /// With Shift (M alone is Select).

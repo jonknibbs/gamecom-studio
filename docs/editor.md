@@ -374,8 +374,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   updates actors that start in it and animations that go on to it.
 - **Draw** (a sprite's view, by the facing tabs; a background's view is always the editor):
   the pixel editor. Its tools in a column at the left: Pencil, Eraser, Line, Rectangle,
-  Ellipse, Fill, Pick a shade, Select, Stamp and Pattern fill (keys B, E, L, U and U again,
-  G, I, M, T, P), the four shades under them (keys 1-4; shade 0 is see-through in sprites;
+  Ellipse, Fill, Pick a shade, Select, Stamp, Pattern fill and Pattern brush (keys B, E, L,
+  U and U again, G, I, M, T, P and P again), the four shades under them (keys 1-4; shade 0 is see-through in sprites;
   a right-click sets the second shade, X swaps them). The bar above shows the chosen tool's
   settings: **Brush**: size 1-3 (keys [ and ]; a 2-pixel
   brush reaches right and down), **Pixel-perfect** (a 1-pixel pencil or eraser stroke drops
@@ -447,7 +447,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   (shared by every background and sprite, chosen in the Stamp list, renamed in Stamp name
   (its file becomes `stamps/<name>.png`, spaces as `_`; a name taken is refused), drawn centred on the
   pointer with a ghost of it); **Pattern fill** fills an area with the stamp, lined up from
-  the picture's top-left. **Screens** draws dashed lines at the screens' edges; **Show the
+  the picture's top-left; the **Pattern brush** paints with it as a ground pattern, sizes 1,
+  2, 3, 8 and 16 (keys [ and ], a square outline under the pointer), each pixel the
+  pattern's for its place (`stamps::pattern_at`: tiled from the top-left, a variant a tile
+  by its place, see-through pixels left alone), so strokes meet a fill and each other
+  seamlessly; it paints no walls, and Snap is hidden for both. **Screens** draws dashed lines at the screens' edges; **Show the
   walls of** a scene draws its walls in red on an 8-pixel grid, and **Walls from the
   picture** makes that scene's walls from the cells at least half of the chosen shade (one
   undo step). A picture of more than four colours, or one cropped or scaled, is shown as the

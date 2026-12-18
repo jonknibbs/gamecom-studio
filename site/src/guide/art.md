@@ -153,7 +153,7 @@ and key. The keys are the letters other paint programs use:
 | Pick a shade | I |
 | Select | M |
 | Stamp | T |
-| Pattern fill | P |
+| Pattern fill, and again for the pattern brush | P |
 | Origin and hitbox (sprites) | H |
 | The four shades, lightest to darkest | 1 to 4 |
 | Swap the shade and the second shade | X |
@@ -163,7 +163,8 @@ thin ring: X swaps the two, and dithering starts with it.
 
 The bar above the picture holds the chosen tool's settings:
 
-- **1**, **2** or **3**: the brush's size in pixels (keys [ and ]).
+- **1**, **2** or **3**: the brush's size in pixels (keys [ and ]). The pattern brush has
+  **8** and **16** too.
 - **Pixel-perfect**: a thin pencil line drawn by hand has no doubled corners on its curves.
 - **Filled**: rectangles and ellipses drawn solid.
 - **Dither** (key D) lays a checker of the chosen shade and the one picked beside **with**, which
@@ -193,20 +194,24 @@ menu holds the rest: pictures show in the greens of the console's screen, and un
 draws a grid of that many pixels; **Onion skin** shows a sprite's frames before and after.
 
 **Make a stamp** turns the selection into a stamp, kept with the project and shared by every
-picture. With **Stamp** or **Pattern fill** on, the stamps are beside the picture: your
+picture. With **Stamp**, **Pattern fill** or **Pattern brush** on, the stamps are beside the picture: your
 game's first, then the library's by set (**Library · Cave**, **Library · Outdoors**), then
 **Library · Objects** (a tree, a bush, a rock, a sign, a crate, a barrel, a table) and My
 library's; **Search** finds them by name. Pick one and draw: the **Stamp** tool draws it
-centred where you click, and **Pattern fill** fills an area with it, repeated. A library
+centred where you click, and **Pattern fill** fills an area with it, repeated. The
+**Pattern brush** paints with it as a ground pattern: grass, a path, water, a floor. However
+you brush, the pattern stays lined up with the picture's top-left, so strokes meet without a
+seam and you never match the tiles by hand. A library
 stamp needs no adding: the first time you draw with it, it's copied into your game, and
 Undo takes both back. An object paints only its own pixels, leaving the picture round it as
-it was. **Snap** puts stamps on a grid of 8 or 16 pixels, so tiles line up, and the flip
+it was. For the Stamp tool, **Snap** puts stamps on a grid of 8 or 16 pixels, so tiles line up, and the flip
 button draws the stamp mirrored.
 
 A stamp can have **variants**: other pictures of the same size, such as grass with its tufts
 in other places. Each stamp you paint is one of them, chosen by where it lands, so a field
-doesn't look tiled (the faint stamp under the pointer shows which); **Pattern fill** mixes
-them a tile at a time. **Variant** paints one of them only. To give one of your stamps a
+doesn't look tiled (the faint stamp under the pointer shows which); **Pattern fill** and
+the **Pattern brush** mix them a tile at a time, the same tile always the same one, so
+strokes that overlap agree. **Variant** paints one of them only. To give one of your stamps a
 variant, select a part of the picture the stamp's size and click **Add as a variant**;
 **Remove this variant** takes the one chosen away. A card in the palette shows how many a
 stamp has (×3).
