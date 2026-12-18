@@ -70,7 +70,7 @@ CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'object
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed.
-REVISIONS = {'stamps/outdoors': 5, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 5, 'stamps/castle': 2}  # 2: their walls; 3: variants; 4: terrains; 5: their walls
+REVISIONS = {'stamps/outdoors': 6, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 5, 'stamps/castle': 2}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles
 
 
 def sprite_rows(a):
@@ -338,6 +338,14 @@ def write_backgrounds():
                 said.setdefault(slug(n) + '.png', {})['walls'] = bg_art.STAMP_WALLS[n]
             if len(pics) > 1:
                 said.setdefault(slug(n) + '.png', {})['variants'] = len(pics)
+        # Its pictures: see-through round their edges.
+        for n, (pic, in_set, walls) in bg_art.PICTURES.items():
+            if in_set != set_name:
+                continue
+            grey_png(pic, os.path.join(folder, slug(n) + '.png'), transparent=False)
+            files[slug(n) + '.png'] = f'stamps/{slug(n)}.png'
+            if walls:
+                said[slug(n) + '.png'] = {'walls': walls}
         # Its terrains: see-through where the ground shows.
         for n, (pic, ground, in_set) in bg_art.TERRAINS.items():
             if in_set != set_name:

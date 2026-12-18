@@ -1,0 +1,44 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/houses",
+  "name": "Houses",
+  "kind": "stamps",
+  "tags": [
+    "top-down",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "roof.png": "stamps/roof.png",
+    "eaves.png": "stamps/eaves.png",
+    "house_wall.png": "stamps/house_wall.png",
+    "door.png": "stamps/door.png",
+    "window.png": "stamps/window.png"
+  },
+  "stamps": {
+    "roof.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "eaves.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "house_wall.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "window.png": {
+      "walls": [
+        "##",
+        "##"
+      ]
+    }
+  }
+}

@@ -46,6 +46,13 @@ DRIP = tile('stalactites', ["#22#.#2#", ".#2#.#2#", ".#2#..#.", "..#.....", "...
 CHECK = tile('checked floor', ["....1.1.", ".....1.1", "....1.1.", ".....1.1", "1.1.....", ".1.1....", "1.1.....", ".1.1...."])
 CARPET = tile('carpet', ["22222222", "22222222", "22212222", "22121222", "22212222", "22222222", "22222222", "22222222"])
 BLOCK = tile('castle wall', ["....1...", "....1...", "....1...", "11111111", "1.......", "1.......", "1.......", "11111111"])
+# A house from the outside, as the backgrounds' houses: shingles, the eaves' shadow, planks.
+ROOF = tile('roof', ["11111111", "22#22222", "22#22222", "########", "11111111", "222222#2", "222222#2", "########"])
+EAVES = tile('eaves', ["11111111", "22#22222", "22#22222", "########", "22222222", "22222222", "11112111", "11112111"])
+PLANKS = tile('house wall', ["11112111", "11112111", "11112111", "12112111", "11112111", "11112111", "11112121", "11112111"])
+DIRT = tile('dirt', ["22222222", "2#222222", "22222222", "222222#2", "22222222", "2222#222", "22222222", "#2222222"])
+DIRT_LEFT = tile('dirt left', ["#2222222", "#2#22222", "#2222222", "#22222#2", "#2222222", "#2222#22", "#2222222", "#2222222"])
+DIRT_RIGHT = tile('dirt right', [r[::-1] for r in ["#2222222", "#2#22222", "#2222222", "#22222#2", "#2222222", "#2222#22", "#2222222", "#2222222"]])
 
 
 def worked_edges(cells, kinds):
@@ -685,9 +692,59 @@ for x, y in [(37, 226), (43, 233), (36, 235)]:
     c.set(x, y, 2)
 finish('Starfield', c.g, ['shmup', 'space'], scene='shmup')
 
+# Picture stamps: bigger than a tile or see-through round their edges ('.'), each with its
+# set and its walls (a row of cells per 8 pixels; None: none).
+PICTURES = {}
+
+
+def picture(name, rows, in_set, walls=None):
+    g = grid(rows, name)
+    assert len(g) % 8 == 0 and len(g[0]) % 8 == 0, f'{name}: a multiple of 8 pixels'
+    if walls:
+        assert len(walls) == len(g) // 8 and all(len(r) == len(g[0]) // 8 for r in walls), f'{name}: a wall a cell'
+    PICTURES[name] = (g, in_set, walls)
+
+
+picture('small tree', sym([
+    "....####", "..##1111", ".#111111", ".#112111", "#1111111", "#1211111", "#1111121", "#1111111",
+    "#2111211", ".#211111", ".#222112", "..##2222", "....##22", "......#2", "......#2", "......##",
+]), 'Outdoors', ["..", "##"])
+picture('big tree', sym([
+    "........####", "......##1111", ".....#111111", "....#1111211", "...#11112111", "..#111111111",
+    "..#112111111", ".#1111111121", ".#1111211111", ".#1211111111", ".#1111111211", ".#2111111111",
+    ".#2211121111", "..#211111112", "..#222111122", "...#22222222", "....##222222", "......####22",
+    "..........#2", "..........#2", "..........#2", "........###2", "........#22#", "........####",
+]), 'Outdoors', ["...", "...", ".#."])
+picture('small bush', ["........", "..####..", ".#1111#.", "#112111#", "#111121#", "#211111#", ".#2222#.", "..####.."], 'Outdoors', ["#"])
+picture('boulder', [
+    "....########....", "..##11111111##..", ".#111111111112#.", ".#112111111122#.",
+    "#11111111111122#", "#11111121111222#", "#11111111112222#", "#21111111112222#",
+    "#22111111122222#", "#22211111222222#", "#22222222222222#", ".#222222222222#.",
+    "..############..", "................", "................", "................",
+], 'Outdoors', ["##", "##"])
+picture('pebbles', ["........", ".##.....", "#12#....", ".##..##.", "....#12#", "..#..##.", ".#2#....", "..#....."], 'Outdoors')
+picture('door', ["11############11"] + ["11#2222#22222#11"] * 7 + ["11#2222#22122#11"] + ["11#2222#22222#11"] * 6 + ["11############11"], 'Houses')
+picture('window', [
+    "1111211111112111", "1111211111112111", "1111211111112111", "11############11",
+    "11#1111#11111#11", "11#1222#12222#11", "11#2222#22222#11", "11############11",
+    "11#1222#12222#11", "11#2222#22222#11", "11#2222#22222#11", "11############11",
+    "1##############1", "1111211111112111", "1111211111112111", "1111211111112111",
+], 'Houses', ["##", "##"])
+# A platformer's ground: grass on dirt, with ends; a floating grass ledge and a rope bridge
+# to stand on from above.
+picture('grass top', ["........", "..#...#.", ".#1#.#1#", "#111#111", "11111111", "21212121", "22222222", "22#22222"], 'Platformer', ["#"])
+picture('grass top left', ["........", "......#.", "..##.#1#", ".#11#111", "#1111111", "#1212121", "#2222222", "#2#22222"], 'Platformer', ["#"])
+picture('grass top right', [r[::-1] for r in ["........", "......#.", "..##.#1#", ".#11#111", "#1111111", "#1212121", "#2222222", "#2#22222"]], 'Platformer', ["#"])
+picture('ledge', ["........", "..#...#.", ".#1#.#1#", "#111#111", "11111111", "21212121", "########", "........"], 'Platformer', ["-"])
+picture('ledge left', ["........", "......#.", "..##.#1#", ".#11#111", "#1111111", "#1212121", ".#######", "........"], 'Platformer', ["-"])
+picture('ledge right', [r[::-1] for r in ["........", "......#.", "..##.#1#", ".#11#111", "#1111111", "#1212121", ".#######", "........"]], 'Platformer', ["-"])
+picture('bridge', ["........", "........", "........", "########", "1#21#21#", "########", "..#...#.", "........"], 'Platformer', ["-"])
+
 # The stamps in sets, as the library offers them: each set one asset.
 STAMP_SETS = {
     'Outdoors': (['grass', 'tall grass', 'flowers', 'path', 'water', 'fence'], ['top-down', 'outdoors']),
+    'Houses': (['roof', 'eaves', 'house wall'], ['top-down', 'town']),
+    'Platformer': (['dirt', 'dirt left', 'dirt right'], ['platformer', 'outdoors']),
     'Indoors': (['wood floor', 'wallpaper', 'skirting', 'wall top'], ['top-down', 'indoors', 'town']),
     'Dungeon': (['stone floor', 'brick', 'wall top (stone)'], ['top-down', 'dungeon']),
     'Cave': (['cave back', 'rock', 'rock top', 'plank', 'ladder', 'spikes', 'stalactites'], ['platformer', 'cave']),
@@ -704,7 +761,9 @@ STAMP_WALLS = {
     'brick': ['#'], 'wall top (stone)': ['#'],
     'rock': ['#'], 'rock top': ['#'], 'plank': ['-'], 'ladder': ['H'],
     'castle wall': ['#'],
+    'roof': ['#'], 'eaves': ['#'], 'house wall': ['#'], 'dirt': ['#'], 'dirt left': ['#'], 'dirt right': ['#'],
 }
+assert all(s in STAMP_SETS for _, s, _ in PICTURES.values()), "a picture's set is one of the sets"
 assert set(STAMP_WALLS) <= set(STAMPS)
 
 # Variants: more pictures of a stamp, side by side after its own in its PNG, so a field
