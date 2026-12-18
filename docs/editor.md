@@ -801,13 +801,17 @@ library, the shelf and props. What the editor will do with them:
   the copies. A script, actor or scene brings what it `needs` and opens the variables dialog
   first. The copy remembers its library, asset and revision; **Update from the library**
   appears when the library's revision is higher.
-- **Props.** The Props tool (R) places pictures from the sidebar or the Library view on the
-  scene. A placed library picture adds its sprite to the game. Each prop is selected, moved,
-  flipped, ordered, duplicated and deleted like an actor; its inspector has the picture, the
-  frame (or **Animated**, which says it takes a slot), **Walls**, and **Shades** (Lighter,
-  Darker, or a pen each). The canvas draws still props as the baked background will look,
-  and the scene's inspector gives the props' cost in image banks. **Make it a prop** on an
-  actor with no scripts that doesn't move, and **Make it an actor** on a prop.
+- **Props** (done, milestone 5). The Props tool (R) shows a picker beside the canvas: the
+  game's sprites, then the library's (`src/props_ui.rs`). A click places the one picked, and
+  a library picture is added to the game in the same undo step; a sprite dragged from the
+  sidebar onto the canvas is placed too. A prop snaps to 8 pixels as it's dragged (Alt, or
+  the picker's checkbox, drags freely); its inspector has the picture, the animation and
+  facing, **Still** (a frame) or **Animated** (which takes a slot), x and y, **Flip**,
+  **Adds walls** (the cells crossed in red), the order (To back, Back, Forward, To front) and
+  **Shades** (Lighter, Darker, or a pen each). Ctrl+D copies one, Delete removes it. The
+  canvas draws still props with the compiler's own drawing (`src/props.rs`, `baked`), and
+  the scene's inspector gives what the props cost. Still to come (milestone 7): **Make it a
+  prop** on an actor with no scripts that doesn't move, and **Make it an actor** on a prop.
 
 ## Tests
 

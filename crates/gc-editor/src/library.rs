@@ -634,6 +634,7 @@ fn scene(p: &Project, a: &Asset, ad: &mut Adding) -> Result<(Project, String), S
     for map in ["triggers", "touchRegions", "animatedAreas"] {
         own.extend(keys(&file, map));
     }
+    own.extend(crate::duplicate::prop_ids(&file));
     let pairs = rekey(&mut Fresh::new(p), &own);
     let new = pairs[0].1.clone();
     let mut all = ad.ids.clone();

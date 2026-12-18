@@ -261,6 +261,10 @@ impl App {
         let label = if playing { format!("{} (playing)", it.name) } else { it.name.clone() };
         let r = row(ui, glyph, &it.name, &label, on || playing, it.mark);
         let r = theme::hint(r, "Click to open; double-click to rename; right-click for more");
+        // A sprite dragged onto a scene's canvas is placed there as a prop.
+        if let View::Sprite(sid) = &it.view {
+            r.interact(egui::Sense::drag()).dnd_set_drag_payload(crate::props_ui::Pick::Game(sid.clone()));
+        }
         let id = view_id(&it.view).map(str::to_owned);
         let shelved = id.as_deref().is_some_and(|id| crate::shelf::on_shelf(self.project(), id));
         let mut ask = None;

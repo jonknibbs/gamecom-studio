@@ -55,6 +55,8 @@ does there:
   through. Clicking a wall rubs it out. Walls are painted in cells of 8 by 8 pixels.
 - **Door / trigger** (D): drag out a rectangle for a new door or trigger.
 - **Touch** (T): drag over the cells of the touch grid for a new touch region.
+- **Props** (R): pictures on the background, such as trees, rocks and furniture (see
+  [Props](#props) below).
 - **New actor** (the figure, after the tools): adds a character (see [Characters](actors.md)).
 - **New area** (the film strip): plays any sprite's animation in a spot of this scene, over and over (water,
   a flag, a fire): pick the sprite and its animation, and drag it into place. It isn't
@@ -68,6 +70,32 @@ At the right are the view's buttons: the grid shows or hides the walls, and the 
 zoom out and in, with the zoom between them; the last button fits the scene to the space
 again. Ctrl and the mouse wheel zoom too, and holding Space while dragging moves round a
 scene bigger than the space.
+
+## Props
+
+A prop is a picture from your sprites, or the library's, put on a scene's background: a
+tree, a rock, a barrel, a table. Choose **Props** (R): beside the scene are the pictures,
+the game's first and then the library's. Click one, then click the scene where it goes;
+a picture from the library is added to your game as you place it. Dragging a sprite from
+the sidebar onto the scene places it too.
+
+Props are placed on the 8-pixel grid (untick **Snap to 8 pixels**, or hold **Alt** while
+dragging, to place them anywhere). Click one to select it, drag it to move it; **Delete**
+removes it and **Ctrl+D** copies it. Beside, a prop has:
+
+| Setting | What |
+|---|---|
+| Picture | the sprite it shows, and its animation, facing and frame |
+| Still or Animated | still: one frame, drawn into the background, costing nothing while the game runs; animated: its animation plays, as an animated area, taking one of the scene's 16 actor slots |
+| Flip | mirrored left to right |
+| Adds walls | the cells its hitbox covers become walls, shown crossed: move the prop and they move with it |
+| Order | to the back, back one, forward one, to the front: later props are drawn over earlier ones |
+| Shades | **Lighter**, **Darker**, or a shade for each of its own, so a picture drawn for a light floor reads on a dark one |
+
+A prop is part of the background, so actors and the player always walk in front of it. The
+scene's own settings say what its props cost: nothing more when every scene with that
+background has the same props, or an image bank for the picture with them drawn in when
+another scene shows the background without them.
 
 ## Triggers and doors
 

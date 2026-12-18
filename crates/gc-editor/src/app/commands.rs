@@ -90,7 +90,7 @@ impl App {
             Cmd::Redo => open && !self.history.future.is_empty(),
             Cmd::Play => editing,
             Cmd::Stop => self.console.is_some(),
-            Cmd::Duplicate => editing && self.scene_here().is_some_and(|s| matches!(s.sel, Some(scene::Sel::Actor(_)))),
+            Cmd::Duplicate => editing && self.scene_here().is_some_and(|s| matches!(s.sel, Some(scene::Sel::Actor(_) | scene::Sel::Prop(_)))),
             Cmd::Delete => editing && self.scene_here().is_some_and(|s| s.can_remove()),
             Cmd::Rename => editing && self.rename.is_some(),
             Cmd::ZoomIn | Cmd::ZoomOut | Cmd::ZoomFit => editing && self.zoomable(),
@@ -144,6 +144,11 @@ impl App {
                 {
                     self.history.apply(q, None);
                     st.sel = Some(scene::Sel::Actor(new));
+                } else if let Some(scene::Sel::Prop(a)) = st.sel.clone()
+                    && let Some((q, new)) = crate::props::duplicate(&self.history.present, &st.scene, &a)
+                {
+                    self.history.apply(q, None);
+                    st.sel = Some(scene::Sel::Prop(new));
                 }
             }
             Cmd::Delete => {

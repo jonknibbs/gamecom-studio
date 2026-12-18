@@ -131,6 +131,11 @@ fn keys(v: &Value, k: &str) -> Vec<String> {
     v[k].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
 }
 
+/// The ids of a scene's props (an array, each with its `id`).
+pub fn prop_ids(v: &Value) -> Vec<String> {
+    v["props"].as_array().into_iter().flatten().filter_map(|x| x["id"].as_str().map(str::to_owned)).collect()
+}
+
 /// A copy of scene `id`, right of the others in the world view. Returns the copy's id.
 pub fn scene(p: &Project, id: &str) -> Result<(Project, String), String> {
     let s = model::scene_by_id(p, id).ok_or("It's gone.")?;
@@ -156,6 +161,10 @@ pub fn scene(p: &Project, id: &str) -> Result<(Project, String), String> {
             let n = fresh.like(&k);
             ids.push((k, n));
         }
+    }
+    for k in prop_ids(v) {
+        let n = fresh.like(&k);
+        ids.push((k, n));
     }
     let mut copy = swap_ids(v, &ids);
     let names = fresh_var_names(p, &vars);

@@ -35,6 +35,8 @@ pub mod picker;
 pub mod play;
 pub mod preview;
 pub mod project;
+pub mod props;
+pub mod props_ui;
 pub mod recovery;
 pub mod roll;
 pub mod scene;
