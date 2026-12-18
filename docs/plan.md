@@ -24,7 +24,8 @@ puzzles, turn-based RPGs, virtual pets and rhythm games. Phase 22, the engine's 
 the BIOS's store, is done (2026-12-17): a studio game no longer wipes the console's battery RAM.
 Phase 23, a starter library for new users (assets to browse and add, props drawn into the
 background, example backgrounds), is planned (2026-12-17), and so is phase 24, particle
-effects (bursts, emitters and weather drawn by the engine, designed in the editor).
+effects (bursts, emitters and weather drawn by the engine, designed in the editor). Phase 26,
+link play and online play over the link port, is planned too (2026-12-17).
 
 | # | Phase | State |
 |---|---|---|
@@ -54,6 +55,7 @@ effects (bursts, emitters and weather drawn by the engine, designed in the edito
 | 23 | A starter library for new users | Started (2026-12-17; §4; milestones 0-3 done, on the `phase-23-library` branch): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them, a shelf (a carousel of anything a project holds, from sprites, backgrounds, music and sounds to scripts, actors and scenes, that the project can see but doesn't use, costing nothing until added to the game), **My library** (the user's own store of assets, shared by all their projects), and props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM. The art is drawn and approved (2026-12-17, `library/`) |
 | 24 | Particle effects | Planned (2026-12-17; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
 | 25 | A VS Code extension | Planned (2026-12-17; §4): highlighting for gc-asm's and Tiger's syntax, build and run tasks, `gcs lsp` (problems as you type, go to definition, hover with bytes and cycles) and `gcs dap` (F5 plays the cart in COMplete and stops on a line of the source, bank-aware, with steps, registers and memory), sharing phase 15's code view and breakpoints |
+| 26 | Link play and online play | Planned (2026-12-17; §4): two-player studio games over the Compete.com cable in lockstep (and over the network between two COMplete windows), and online play through a gateway on the link port (COMplete's, or an ESP32 adapter on a real console): score tables, echoes of other players, phrase chat and turn-based games against a server in this repo; Play two and Play online in the editor, offline with a local server |
 
 ## 1. What exists today
 
@@ -953,6 +955,105 @@ Milestone 1 can start at any time. Milestone 2 needs phase 15's line table and p
 file and line (milestone 1) and shares the code view's analysis (milestone 2); milestones 3
 and 4 share the editor's breakpoints and stepping (phase 15, milestone 4), so the editor
 and VS Code are built on the same core and stay in step.
+
+### Phase 26 milestones (planned 2026-12-17): link play and online play
+
+The Game.com's only way out is its link port: the SM8521's UART and two handshake lines
+each way. The console used it in two ways: the Compete.com cable joined two consoles for
+two-player games (Mortal Kombat Trilogy, Fighters MegaMix, Jeopardy!), and the Game.com
+Internet cart dialled out through a Hayes modem on the same port. Studio games use neither
+today. This phase lets them do both: **link play**, two people with a console each playing
+the same game together, and **online play**, a game that talks to a server on the internet.
+
+COMplete already has the hard half on its side (its `docs/link-play-research.md` and
+`docs/online-plan.md`): the UART, the handshake lines, timer 0's baud and overruns are
+modelled; two consoles can be joined by a cable in one window (`gc-cli link`, Link play >
+Play both here) or over the network, in real time or in lockstep (`gc_host::link::net`); the
+modem and a mock dial-up service drive the Internet cart; and its online plan already names
+studio games as the first users, with the studio's part (an engine UART driver, echoes,
+chat, the editor's settings and a server) in its section 7. This phase is that section,
+plus link play, which the online plan leaves out.
+
+**The pipe.** At the BIOS's fastest rate, about 22 kbaud, the port carries about 2,200 bytes
+a second each way, 37 a frame. That is plenty for two consoles side by side, and it shapes
+what online can be:
+- *Link play* sends each console's pad and stylus every frame (2-4 bytes) and both run the
+  same game in **lockstep**: the engine is made deterministic from inputs (a random seed
+  agreed at the handshake, no reads of the clock in game logic), so the two consoles never
+  disagree about the world and nothing else is sent. Player 2 is an actor driven by the far
+  pad. Over the network COMplete's own lockstep carries the cable, so two emulators on two
+  machines play a studio game exactly as two consoles on a cable would.
+- *Online play* is a thin client: the console never speaks TCP or TLS. A **gateway** at the
+  other end of the port (COMplete's `OnlineGateway`, or an ESP32 adapter on a real console)
+  holds the internet connection and passes small, checked messages through. The server
+  decides; the console only says what the player intends. What fits a few updates a second:
+  high-score tables, **echoes** (other players drawn as ghosts in the same room, live or
+  recorded), **chat** (phrases first, free text later), turn-based games against someone
+  far away (chess, a card game, a quiz), and slow shared worlds. Fast action online is out.
+- *The original modem*: the dial-up services it called are long gone, and a homebrew game
+  could only use it with something answering a phone line. COMplete's modem stays for the
+  Internet cart; studio games go online through the gateway. Milestone 0 says whether a game
+  should also be able to dial through the modem to a bridge, or leave it.
+
+**What the person making a game sees.** A game says in its settings whether it has link
+play, online play or both. Events: **Wait for player 2** (with the search and lost-connection
+screens drawn like a card), **Is player 2 here**, **Send** and **On received** (a value or a
+few bytes, for games that want their own messages), **Connect**, **Submit score** and
+**Show scores**, **Say** (a phrase). A scene sets how many echoes it shows. Play gains
+**Play two** (two consoles on a cable in the editor, COMplete's pair) and **Play online**
+(the gateway with a local, offline server: bots, recorded echoes and scripted chat), so
+everything is tried without an internet connection or a second person.
+
+Done when: someone makes a two-player game (a top-down game where two heroes share a room,
+and a turn-based one) with the events above and plays it with Play two; the same cart plays
+on two COMplete windows on two machines over the network; a game with a score table and
+echoes plays online against the local server in Play, and against a hosted server from two
+machines; the engine's own link driver has no overruns while the engine draws a full scene;
+and every link and online event is covered by emulator tests with two paired consoles and
+with the local gateway, under both BIOSes.
+
+**Milestone 0 first.**
+- (a) The UART driver: the engine's own, interrupt-driven with rings in a net bank of its
+  own, or the BIOS's services 3C-42 (the console's BIOS has them; the open BIOS doesn't, so
+  either it gains them or the engine drives the hardware itself). Measure with COMplete's
+  loopback peer: overruns and CPU cost at each baud while the engine blits, and whether DMA
+  holds off the UART interrupt as it holds off timer 0's (online plan, phase 0).
+- (b) The timer 0 clash: timer 0 is both the UART's baud clock and the engine's sample clock
+  (`docs/engine.md`, Sound). Samples off while linked, samples moved to another timer, or
+  one rate shared by both.
+- (c) Lockstep in the engine: what in the engine is not yet a pure function of the inputs
+  (the random number, the clock, Timer1-timed music only if it feeds game logic), the delay
+  of a frame or two that hides the cable, what happens when a byte is late (wait, as MKT
+  does), and a checksum of the game's variables sent now and then so a desync is caught.
+- (d) The messages: COMplete's `gc-link` online protocol (frames with a CRC, sequence
+  numbers, credits) for online play; for link play, the same framing or a bare input byte
+  stream; what the handshake carries (the cart's id and version, so different games or
+  builds refuse to pair).
+- (e) The server and hosting: a small Rust server in this repo (scores, recorded echoes and
+  chat over HTTP first, then live echoes over WebSocket), which kind of host is available
+  (shared web hosting covers scores and recorded echoes; live play needs one that runs a
+  program), and who runs the public one.
+- (f) Safety and moderation: phrases before free text, names, rate limits, block and report;
+  the UK's Online Safety Act for any user-to-user chat (check Ofcom's current guidance before
+  opening one); what a game made by someone else may send to the studio's server.
+- (g) Real hardware: the ESP32 adapter (COMplete's parked firmware, the link port's pinout
+  and voltage, a Compete.com plug) and the baud a real console runs reliably; whether the
+  original modem is worth supporting (above).
+
+| # | What | State |
+|---|---|---|
+| 0 | The driver, the timer 0 clash, lockstep, the messages, the server, safety and hardware: (a)-(g) above, written in a new `docs/link.md`, with COMplete's online plan updated to match | Planned |
+| 1 | The engine's link driver (milestone 0's choice), the cart's id and version in the handshake, **Wait for player 2**, **Is player 2 here**, the search and lost-connection screens; the open BIOS's UART services if milestone 0 puts them there | Planned |
+| 2 | Link play in lockstep: the far pad and stylus as player 2, a player 2 actor and its controls in the editor, the shared random seed, the desync check; **Send** and **On received** for games' own values; **Play two** in the editor; `examples/quest` gains a two-player mode, and a new turn-based example | Planned |
+| 3 | Online through the gateway with a local server: COMplete's `OnlineGateway` and `LocalBackend` (pinned by a new tag), **Connect**, **Submit score**, **Show scores**, echoes in a scene, **Say** with the game's phrase list; **Play online**; the online settings (server, phrases, rooms) in the editor | Planned |
+| 4 | The server: scores, recorded echoes and phrase chat over HTTP, then live echoes over WebSocket; COMplete's `NetBackend` reaching it; account pairing and rate limits; two emulators on two machines in the same room | Planned |
+| 5 | Hosting and free text, if milestone 0 says yes: a public test server, the keyboard on the 13x10 grid, the word filter, block and report, admin tools | Planned |
+| 6 | Real hardware: the ESP32 gateway on `gc-link` with its Wi-Fi setup page, and two consoles on a Compete.com cable playing a studio game | Planned |
+| 7 | Tests and the book: two paired consoles in emulator tests (both players move, a late byte waits, a desync is caught, a different game refuses to pair), the local gateway in scenarios (a score submitted and shown, an echo walking a path, a phrase sent and seen), the server's own tests with truncated and corrupt messages; the book's pages on two-player games and on going online | Planned |
+
+Milestones 1 and 2 need nothing from the emulator repo and no internet, so they can start
+first. Milestones 3 and 4 follow COMplete's online plan (its phases 1 and 2: the protocol
+and the gateway), released with a tag this repo pins.
 
 ## 5. Testing
 
