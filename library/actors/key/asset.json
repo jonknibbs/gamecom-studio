@@ -3,6 +3,7 @@
   "version": 1,
   "id": "actors/key",
   "name": "Key",
+  "about": "Picked up: one more key.",
   "kind": "actor",
   "tags": [
     "top-down",

@@ -512,6 +512,8 @@ fn tutorial_4_a_game_from_the_library() {
     h.run();
     h.get_all_by_label("Village").last().unwrap().click(); // the menu's
     h.run();
+    // Said before the shot: a passing notice lasts seconds, and a shot can take a while.
+    assert!(h.state().notices().iter().any(|(_, t)| *t == "Village came off the shelf: it's in the game now."), "and says so: {:?}", h.state().notices());
     shot(&mut h, "library-03-door");
     assert!(!gc_editor::shelf::on_shelf(h.state().project(), &village), "a door to it takes it off the shelf");
     let arrival = &gc_editor::model::arrivals(h.state().project(), &village)[0];

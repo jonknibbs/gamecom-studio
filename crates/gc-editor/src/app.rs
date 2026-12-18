@@ -1339,6 +1339,7 @@ impl eframe::App for App {
         }
         self.drops(ui);
         self.tell_instance();
+        self.tell_unshelved();
         self.show_whats_new();
         self.age_notices();
         let hint = crate::theme::take_hint(ui.ctx());

@@ -734,8 +734,9 @@ files that are taken). The kits' sprites come from it. What is built so far:
   once an actor uses it; a background's size and bytes; a stamp set's stamps; a scene
   template at twice its size with its walls over it. **Add to game** (one undo step; the view
   stays open, and a scene template opens once added) and, for a sprite, **Add and place in**
-  the scene last open: an actor in the middle of its first screen, the scene opened with the
-  actor chosen. The budget line says adding changes nothing until something uses it, and the
+  the scene last open: an actor on free floor (`model::free_spot`: clear across its width,
+  with room in front to talk to it), the scene opened with the actor chosen. Adding what the
+  game has on the shelf takes the shelf's copy off it instead of copying it again. The budget line says adding changes nothing until something uses it, and the
   image banks the game uses. **Put on the shelf** copies it (and what it needs) into the
   project, on the shelf.
 - **The shelf** (milestone 3a, `src/shelf.rs`). Shelved things stay in their kinds' lists in
@@ -748,7 +749,10 @@ files that are taken). The kits' sprites come from it. What is built so far:
   `History::apply`), so the game never names something shelved unless its files were
   changed outside; then the problem names it ("Old man is on the shelf") with **Add Old man
   to game** under it. An imported picture (PNG, JPEG or Aseprite; picked, pasted or
-  dropped) lands on the shelf and its view opens, its row chosen. Stamps are
+  dropped) lands on the shelf and its view opens, its row chosen. A shelved scene is dimmed
+  in the World view with "on the shelf" under its name, and its inspector says so with
+  **Add to game**; when a change brings something off the shelf (`History::unshelved`), a
+  notice says "Village came off the shelf" (milestone 9). Stamps are
   never shelved: the Stamp tool's palette (milestone 5a, `src/stamps.rs`) has the
   library's stamps the game hasn't got under their sets (Library · Cave), and the first
   stroke with one copies it into `stamps/` (the same undo step). A stamp's walls
@@ -794,8 +798,13 @@ files that are taken). The kits' sprites come from it. What is built so far:
   a script's with what it brings; one clicked is added to the game (through the variables dialog when it uses
   any) and opened, the dialog closed, one undo step; a song's Play is heard there; a card's
   menu has **Put on the shelf**. The
-  Actors heading's + (**Place an actor**) is a dialog of the libraries' actors, placed in
-  the scene open. `tests/library.rs` drives New sprite, New scene and Place an actor.
+  Actors heading's + (**Place an actor**) is the one place to put an actor in the scene open
+  (milestone 9): the scene's ready-made kits (Character, Enemy, Key, Locked door, Heart,
+  Coin: `scene::actor_kits`, the same as Add to the scene), the libraries' actors as rows
+  with their whole names and their `about` line (a library actor named like a kit offered
+  is left out), and the library's characters (sprites of category character, not tagged
+  `player`), placed saying Hello!. `tests/library.rs` drives New sprite, New scene and
+  Place an actor.
 - **New game's starters** (2026-12-18, `src/starter.rs`). New game asks what to start from:
   **One room** (the first choice: the walled room and the player, as before), or a game
   from the library that plays at once: **Top-down** (the grass field, the hero, a sword on

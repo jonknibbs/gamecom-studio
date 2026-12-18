@@ -3,6 +3,7 @@
   "version": 1,
   "id": "actors/patrolling_slime",
   "name": "Slime that patrols",
+  "about": "Walks to and fro; its touch takes a life.",
   "kind": "actor",
   "tags": [
     "top-down",

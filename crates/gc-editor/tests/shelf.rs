@@ -153,3 +153,35 @@ fn a_shelved_sprite_in_use_is_a_problem_with_a_fix() {
     assert!(shelved(&h).is_empty());
     until(&mut h, "the build fixed", |h| !h.state().building() && matches!(h.state().build_result(), Some(Ok(_))));
 }
+
+/// A shelved scene says so: dimmed and labelled in the World view, and a line in its
+/// inspector, whose Add to game puts it in the game.
+#[test]
+fn a_shelved_scene_says_so_in_the_world_and_its_inspector() {
+    let mut h = Harness::builder().with_size((1280.0, 900.0)).with_max_steps(16).wgpu().build_eframe(|_| {
+        let mut a = App::new(None);
+        a.without_speakers();
+        a
+    });
+    h.run();
+    h.get_by_label("New game...").click();
+    h.run();
+    h.get_by_label("Top-down").click();
+    h.run();
+    h.get_by_label("Create").click();
+    h.run();
+    let village = model::scenes(h.state().project()).into_iter().find(|s| s.name() == "Village").unwrap().id().to_owned();
+    assert!(shelf::on_shelf(h.state().project(), &village));
+    h.get_by_label("World").click();
+    h.run();
+    assert!(h.query_by_label_contains("Scene Village, on the shelf").is_some(), "the World view says so");
+    assert!(h.query_by_label_contains("Scene Grass field, on the shelf").is_none(), "and only of shelved scenes");
+    shot(&mut h, "world");
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Village").next().unwrap().click();
+    h.run();
+    assert!(h.query_by_label_contains("On the shelf: not in the game yet").is_some(), "its inspector says so");
+    shot(&mut h, "scene-line");
+    button(&mut h, "Add to game");
+    assert!(!shelf::on_shelf(h.state().project(), &village), "added");
+    assert!(h.query_by_label_contains("On the shelf: not in the game yet").is_none(), "the line gone");
+}

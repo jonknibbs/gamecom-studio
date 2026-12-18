@@ -37,18 +37,21 @@ edge: that's where the village will be.
 
 ![The door at the end of the road, leading to the Village](../images/library-03-door.png)
 
-The Village's box has gone from the scenes list: a door leads to it, so it's in the game now.
+The Village's box has gone from the scenes list, and a note says it came off the shelf: a
+door leads to it, so it's in the game now.
 The editor also picked where the player arrives, at the left edge of the village's road.
 
 ## 4. A shopkeeper
 
-Click **Village** in the list, then **Place an actor** in the tools above the scene. The
-window shows the library's actors, each with its scripts already written.
+Click **Village** in the list, then the **+** beside **Actors** in the sidebar. The **Place
+an actor** window has ready-made pieces first (a character who says Hello!, an enemy, a
+key...), then the library's actors, each with its scripts already written and a line on
+what it does, then the library's characters.
 
-![Place an actor, with the library's actors](../images/library-04-place-actor.png)
+![Place an actor: ready-made pieces, the library's actors and its characters](../images/library-04-place-actor.png)
 
-Click the **Shopkeeper**. He appears in the village. Drag him onto the road, a little to the
-right of the faint player labelled *from Grass field*.
+Click the **Shopkeeper**. He appears in the village, on a free spot. Drag him onto the road,
+a little to the right of the faint player labelled *from Grass field*.
 
 ![The shopkeeper on the road, with his script on the right](../images/library-05-shopkeeper.png)
 
@@ -97,7 +100,8 @@ you one. Press **Stop** to go back to editing.
   **on the shelf**: in the folder, free until you use it.
 - Using something on the shelf, such as leading a door to a shelved scene, adds it to the
   game.
-- **Place an actor** puts in one of the library's actors with its scripts.
+- **Place an actor** (the **+** beside Actors) puts in a ready-made piece, one of the
+  library's actors with its scripts, or one of its characters.
 - **Props** put pictures on the background; the **Terrain brush** paints paths and water that
   fit their own edges.
 

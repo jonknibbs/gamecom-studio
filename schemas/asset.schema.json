@@ -18,6 +18,11 @@
       "description": "What it is, and so which carousel it is on. stamps: a set of stamps, a PNG each.",
       "enum": ["sprite", "background", "stamps", "music", "sound", "script", "actor", "scene"]
     },
+    "about": {
+      "description": "One line on what it does, under its card where it's placed: an actor's \"Talks: sells a potion for 5 coins.\"",
+      "type": "string",
+      "minLength": 1
+    },
     "category": {
       "description": "For a sprite: the Library view's heading.",
       "enum": ["character", "enemy", "object", "collectable", "effect"]

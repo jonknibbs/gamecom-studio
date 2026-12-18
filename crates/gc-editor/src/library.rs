@@ -114,6 +114,8 @@ pub struct Asset {
     pub name: String,
     /// `sprite`, `background`, `stamps`, `scene`, `music` or `sound`.
     pub kind: String,
+    /// One line on what it does (an actor's), from `about`.
+    pub about: Option<String>,
     pub category: Option<String>,
     pub tags: Vec<String>,
     /// Each file in its folder, and where it goes in a project.
@@ -172,6 +174,7 @@ pub fn asset(key: &str) -> Option<Asset> {
         mine: mine_,
         name: v["name"].as_str()?.to_owned(),
         kind: v["kind"].as_str()?.to_owned(),
+        about: v["about"].as_str().map(str::to_owned),
         category: v["category"].as_str().map(str::to_owned),
         tags: strings("tags"),
         files: v["files"].as_object()?.iter().filter_map(|(k, to)| Some((k.clone(), to.as_str()?.to_owned()))).collect(),

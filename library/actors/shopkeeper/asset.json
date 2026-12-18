@@ -3,6 +3,7 @@
   "version": 1,
   "id": "actors/shopkeeper",
   "name": "Shopkeeper",
+  "about": "Talks: sells a potion for 5 coins.",
   "kind": "actor",
   "tags": [
     "top-down",

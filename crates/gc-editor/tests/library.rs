@@ -194,6 +194,48 @@ fn place_an_actor_from_its_plus() {
     assert!(h.query_by_label_contains("Click one to put it in Room").is_none(), "the dialog closed");
 }
 
+/// Place an actor is the one picker: the scene's ready-made kits, the library's actors with
+/// what each does, and its characters. A character is placed saying Hello!, a kit its actor,
+/// each one undo step with the new actor selected.
+#[test]
+fn place_an_actor_offers_kits_actors_and_characters() {
+    let mut h = harness();
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Room").next().unwrap().click();
+    h.run();
+    let actors = |h: &Harness<App>| model::scene_by_id(h.state().project(), "sc_room").unwrap().scene["actors"].as_object().unwrap().clone();
+    let before = actors(&h);
+    h.get_by_label("Place an actor").click();
+    h.run();
+    for name in ["Character", "Enemy", "Key", "Shopkeeper, in the library", "Villager, in the library"] {
+        assert!(h.query_by_label(name).is_some(), "{name} offered");
+    }
+    assert!(h.query_by_label("Slime that patrols, in the library").is_some(), "names in full");
+    assert!(h.query_by_label("Hero, in the library").is_none(), "not the player's sprites");
+    shot(&mut h, "place-actor-all");
+
+    // A character from the library: its sprite added, saying Hello!.
+    last_button(&mut h, "Villager, in the library");
+    let after = actors(&h);
+    let (id, v) = after.iter().find(|(k, _)| !before.contains_key(*k)).expect("placed");
+    assert_eq!(v["scripts"]["interact"][0]["pages"][0], "Hello!");
+    let sprite = v["sprite"].as_str().unwrap();
+    assert_eq!(model::sprites(h.state().project()).iter().find(|s| s["id"] == sprite).unwrap()["name"], "Villager");
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor(id.clone())), "selected");
+    assert!(h.query_by_label_contains("Click one to put it in Room").is_none(), "the dialog closed");
+
+    // A kit: the enemy.
+    h.get_by_label("Place an actor").click();
+    h.run();
+    last_button(&mut h, "Enemy");
+    let more = actors(&h);
+    assert_eq!(more.len(), after.len() + 1, "the slime placed");
+    let new = more.keys().find(|k| !after.contains_key(*k)).unwrap();
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor(new.clone())));
+    h.event(egui::Event::Key { key: Key::Z, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
+    h.run();
+    assert_eq!(actors(&h).len(), after.len(), "one undo step");
+}
+
 /// New game's starters: Platformer makes a game from the library, its start a platformer
 /// scene, its player the platformer hero, the rest of the platformer art on the shelf.
 #[test]

@@ -45,6 +45,10 @@ kind of game's art on the shelf, ready to use, and an imported picture lands the
 - A shelved thing that a scene or script still names shows up in the problems panel, with a
   button that adds it back.
 
+A shelved scene is dimmed in the World view and marked *on the shelf*, and its settings say
+so, with an **Add to game** button. When something you do brings a shelved thing into the
+game (a door to a shelved scene, say), a note at the bottom says so.
+
 ## Props
 
 A **prop** is a picture from the library (or one of your sprites) put on a scene's

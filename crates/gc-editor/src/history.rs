@@ -11,11 +11,14 @@ pub struct History {
     pub future: Vec<Project>,
     /// The last change's tag: a run of changes with one tag (a drag, typing) is one step.
     last_tag: Option<String>,
+    /// Shelved assets that changes since this was last taken brought into the game by naming
+    /// them (a door to a shelved scene): the window says so.
+    pub unshelved: Vec<String>,
 }
 
 impl History {
     pub fn new(p: Project) -> Self {
-        History { past: vec![], present: p, future: vec![], last_tag: None }
+        History { past: vec![], present: p, future: vec![], last_tag: None, unshelved: vec![] }
     }
 
     /// Record a change. Changes with the same `tag` in a row merge into one undo step.
@@ -24,7 +27,10 @@ impl History {
             return;
         }
         // Naming a shelved asset adds it to the game, in the same step.
+        let asked = crate::shelf::list(&next);
         let next = crate::shelf::settle(&self.present, next);
+        let after = crate::shelf::list(&next);
+        self.unshelved.extend(asked.into_iter().filter(|id| !after.contains(id)));
         self.future.clear();
         if tag.is_some() && tag == self.last_tag.as_deref() {
             self.present = next;

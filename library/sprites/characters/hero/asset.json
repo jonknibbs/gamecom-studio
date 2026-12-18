@@ -6,7 +6,8 @@
   "kind": "sprite",
   "category": "character",
   "tags": [
-    "top-down"
+    "top-down",
+    "player"
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",

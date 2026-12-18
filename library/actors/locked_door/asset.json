@@ -3,6 +3,7 @@
   "version": 1,
   "id": "actors/locked_door",
   "name": "Locked door",
+  "about": "Opens for a key; locked without one.",
   "kind": "actor",
   "tags": [
     "top-down",

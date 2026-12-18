@@ -106,7 +106,7 @@ def walker(name, heads, bodies, legs=LEGS, tags=('top-down',)):
     asset(name, 'character', (16, 16), anims, tags)
 
 
-walker('Hero', HERO_HEAD, TUNIC)
+walker('Hero', HERO_HEAD, TUNIC, tags=('top-down', 'player'))
 
 # The platformer's hero: the same hero, side on, with the moves a platformer needs.
 _hs, _ts = HERO_HEAD['side'], TUNIC['side']
@@ -167,7 +167,7 @@ asset('Hero (platformer)', 'character', (16, 16), {
     'fall': {'side': [_fall]},
     'climb': {'up': [_climb_a, _climb_b]},
     'hurt': {'side': [_hurt]},
-}, ('platformer',))
+}, ('platformer', 'player'))
 
 OLD_HEAD = {
     'down': [
@@ -571,7 +571,7 @@ _ship = [
 ]
 asset('Ship', 'character', (16, 16), {
     'fly': {'all': [sym(_ship), sym(_ship[:14] + ["....#1#.", ".....1.."])]},
-}, ('shmup',))
+}, ('shmup', 'player'))
 
 _golem = sym([
     "................", "................", "........########", "......##22222222",

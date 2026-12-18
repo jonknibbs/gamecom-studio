@@ -38,6 +38,25 @@ impl App {
         self.say(format!("Added {name} to the game."));
     }
 
+    /// Say what the last changes brought off the shelf by naming it: scenes first, a name
+    /// once (a scene and its background are often called the same).
+    pub(super) fn tell_unshelved(&mut self) {
+        let ids = std::mem::take(&mut self.history.unshelved);
+        let mut items: Vec<crate::shelf::Item> = ids.iter().filter(|id| !crate::shelf::on_shelf(self.project(), id)).filter_map(|id| crate::shelf::item(self.project(), id)).collect();
+        items.sort_by_key(|i| i.folder != "scenes");
+        let mut names: Vec<String> = vec![];
+        for i in items {
+            if !names.contains(&i.name) {
+                names.push(i.name);
+            }
+        }
+        match names.as_slice() {
+            [] => {}
+            [one] => self.say(format!("{one} came off the shelf: it's in the game now.")),
+            [first, rest @ ..] => self.say(format!("{first} and {} came off the shelf: they're in the game now.", crate::model::count(rest.len(), "other", "others"))),
+        }
+    }
+
     /// Put an asset of the game on the shelf, one undo step; refused, saying what uses it,
     /// while something does.
     pub fn take_out_of_game(&mut self, id: &str) {
@@ -211,6 +230,54 @@ impl App {
                 }
                 self.say(format!("Added {} to the game.{notes}", a.name));
             }
+        }
+    }
+
+    /// The scene open (or last open), if it's still there.
+    fn open_scene_id(&self) -> Option<String> {
+        self.scene_ui.as_ref().map(|s| s.scene.clone()).filter(|s| model::scene_by_id(self.project(), s).is_some())
+    }
+
+    /// Put a ready-made kit (Place an actor's) in the scene open, one undo step, the actor it
+    /// adds selected.
+    pub fn place_kit(&mut self, name: &str) {
+        let Some(sc) = self.open_scene_id() else { return self.say_error("Open a scene first: an actor is placed in it.") };
+        let before: Vec<String> = model::scene_by_id(self.project(), &sc).map(|s| s.scene["actors"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()).unwrap_or_default();
+        let q = crate::scene::apply_kit(self.project(), &sc, name);
+        self.history.apply(q, None);
+        self.select_new_actor(&sc, &before);
+        let scene = model::scene_by_id(self.project(), &sc).map(|s| s.name().to_owned()).unwrap_or_default();
+        self.say(format!("Placed a {} in {scene}.", name.to_lowercase()));
+    }
+
+    /// Put a library character (a sprite's key) in the scene open, saying Hello!, one undo
+    /// step: the game's copy of the sprite, or a new one.
+    pub fn place_character(&mut self, key: &str) {
+        let Some(a) = crate::library::asset(key) else { return };
+        let Some(sc) = self.open_scene_id() else { return self.say_error(format!("Open a scene first: {} is placed in it.", a.name)) };
+        let p = self.project().clone();
+        let (q, sprite, _) = match crate::library::add_mapped(&p, key, &crate::library::Mapping::new()) {
+            Ok(done) => done,
+            Err(e) => return self.say_error(format!("Couldn't add {}: {e}", a.name)),
+        };
+        let (x, y) = model::free_spot(&q, &sc);
+        let (q, actor) = model::add_actor(&q, &sc, &sprite, x, y);
+        let q = model::set_speech(&q, &sc, &actor, "Hello!");
+        self.history.apply(q, None);
+        self.go(View::Scene(sc.clone()));
+        if let Some(st) = &mut self.scene_ui {
+            st.sel = Some(scene::Sel::Actor(actor));
+        }
+        let scene = model::scene_by_id(self.project(), &sc).map(|s| s.name().to_owned()).unwrap_or_default();
+        self.say(format!("Placed {} in {scene}: they say Hello! when talked to. Change it in the inspector.", a.name));
+    }
+
+    /// Select the actor of `sc` that isn't among `before`, if one is new.
+    fn select_new_actor(&mut self, sc: &str, before: &[String]) {
+        let new = model::scene_by_id(self.project(), sc).and_then(|s| s.scene["actors"].as_object().and_then(|o| o.keys().find(|k| !before.contains(k)).cloned()));
+        self.go(View::Scene(sc.to_owned()));
+        if let (Some(st), Some(id)) = (&mut self.scene_ui, new) {
+            st.sel = Some(scene::Sel::Actor(id));
         }
     }
 

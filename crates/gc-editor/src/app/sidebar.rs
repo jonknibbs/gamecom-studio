@@ -117,7 +117,7 @@ impl App {
         };
         vec![
             Kind_ { title: "Scenes", glyph: icons::SCENE, add: Some(("New scene", "A new room, title card, intermission card or menu screen")), items: scenes, folder: "scenes" },
-            Kind_ { title: "Actors", glyph: icons::PERSON, add: Some(("Place an actor", "An actor from the library: placed in the scene open, with its sprite and scripts")), items: vec![], folder: "actors" },
+            Kind_ { title: "Actors", glyph: icons::PERSON, add: Some(("Place an actor", "A character, an enemy, a key and more, ready-made or from the library: placed in the scene open")), items: vec![], folder: "actors" },
             Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: Some(("New script", "A script any other script can call")), items: scripts, folder: "scripts" },
             Kind_ { title: "Music", glyph: icons::MUSIC, add: Some(("New music", "A tune: rows of notes on up to three channels")), items: sounds(true), folder: "music" },
             Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: Some(("New sound", "A sound effect: notes on one channel, or a recording")), items: sounds(false), folder: "sounds" },
@@ -349,6 +349,8 @@ impl App {
             Action::Shelve(key) => self.shelve_from_library(&key),
             Action::Audition(key) => self.audition_library(&key),
             Action::Stop => self.stop_preview(),
+            Action::Kit(name) => self.place_kit(&name),
+            Action::Character(key) => self.place_character(&key),
         }
     }
 

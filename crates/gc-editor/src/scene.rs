@@ -1597,6 +1597,15 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| kits_menu(ui, h, p, &sid, scene, &kind));
                 }
             });
+            if crate::shelf::on_shelf(p, &sid) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(crate::theme::icon(crate::icons::SHELF));
+                    ui.label("On the shelf: not in the game yet. A door to it, or Add to game, puts it in.");
+                    if ui.button("Add to game").clicked() {
+                        h.apply(crate::shelf::add_to_game(p, &sid), None);
+                    }
+                });
+            }
             if let Some(c) = crate::props_ui::cost(p, scene) {
                 ui.weak(c);
             }
@@ -1712,11 +1721,11 @@ const KINDS: [(&str, &str); 4] = [
 ];
 
 /// A kit: what it adds, its icon, a line about it and the whole story (its tooltip).
-struct Kit {
-    name: &'static str,
-    glyph: &'static str,
-    line: &'static str,
-    about: &'static str,
+pub struct Kit {
+    pub name: &'static str,
+    pub glyph: &'static str,
+    pub line: &'static str,
+    pub about: &'static str,
 }
 
 /// The kits of the Add to the scene menu: pieces made of ordinary events and scripts.
@@ -1729,7 +1738,7 @@ fn kits(kind: &str) -> Vec<Kit> {
     ];
     if kind == "topdown" || kind == "platformer" {
         out.splice(0..0, [
-            Kit { name: "Character", glyph: crate::icons::PERSON, line: "Someone who talks when the player talks to them", about: "A character with a sprite of the game's, who says Hello! when the player walks up and presses A. Change what they say, and their sprite, in the inspector. Drag them where you want them." },
+            Kit { name: "Character", glyph: crate::icons::PERSON, line: "Someone the player can talk to", about: "A character with a sprite of the game's, who says Hello! when the player walks up and presses A. Change what they say, and their sprite, in the inspector. Drag them where you want them." },
             Kit { name: "Door", glyph: crate::icons::DOOR, line: "A way to another scene", about: "A door: walking into it goes to another scene (the first other one; change it in the inspector), arriving by a door there if it has one. Drag it where you want it." },
         ]);
     }
@@ -1748,39 +1757,55 @@ fn kits(kind: &str) -> Vec<Kit> {
     out
 }
 
+/// The kits that put an actor in the scene: the ones Place an actor offers too.
+pub const ACTOR_KITS: [&str; 6] = ["Character", "Enemy", "Key", "Locked door", "Heart", "Coin"];
+
+/// The actor kits for a scene of `kind`, in the menu's order.
+pub fn actor_kits(kind: &str) -> Vec<Kit> {
+    kits(kind).into_iter().filter(|k| ACTOR_KITS.contains(&k.name)).collect()
+}
+
+/// Why the kit `name` is greyed in the scene, if it is.
+pub fn kit_has(p: &Project, scene: &Value, name: &str) -> Option<&'static str> {
+    match name {
+        "Pause menu" => crate::template::has_pause_menu(scene).then_some("The scene has one: Pause is attached in On entering the scene."),
+        "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
+        "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
+        "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
+        "Character" => model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
+        _ => None,
+    }
+}
+
+/// The game with the kit `name` put in scene `sid`, on free floor.
+pub fn apply_kit(p: &Project, sid: &str, name: &str) -> Project {
+    let (x, y) = model::free_spot(p, sid);
+    match name {
+        "Character" => match crate::template::add_character(p, sid, x, y) {
+            Some((q, _)) => q,
+            None => p.clone(), // no sprite: greyed, so not reached
+        },
+        "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
+        "Pause menu" => crate::template::add_pause_menu(p, sid),
+        "Lives" => crate::template::add_lives(p, sid),
+        "Coin" => crate::template::add_coin(p, sid, x, y),
+        "Checkpoint" => crate::template::add_checkpoint(p, sid, x - 8, y - 24),
+        "Sword" => crate::template::add_sword(p, sid),
+        "Enemy" => crate::template::add_enemy(p, sid, x, y),
+        "Key" => crate::template::add_key(p, sid, x, y),
+        "Locked door" => crate::template::add_locked_door(p, sid, x, y),
+        "Heart" => crate::template::add_heart(p, sid, x, y),
+        _ => crate::template::add_pit(p, sid),
+    }
+}
+
 /// Add to the scene: the kits, each with its icon and a line, greyed when the scene has it.
 fn kits_menu(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, kind: &str) {
     let m = ui.menu_button((crate::theme::icon(crate::icons::PLUS), "Add to the scene"), |ui| {
         ui.set_width(330.0);
         for k in kits(kind) {
-            let has = match k.name {
-                "Pause menu" => crate::template::has_pause_menu(scene).then_some("The scene has one: Pause is attached in On entering the scene."),
-                "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
-                "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
-                "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
-                "Character" => model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
-                _ => None,
-            };
-            if kit_row(ui, &k, has).clicked() {
-                let (x, y) = model::free_spot(p, sid);
-                let q = match k.name {
-                    "Character" => match crate::template::add_character(p, sid, x, y) {
-                        Some((q, _)) => q,
-                        None => p.clone(), // no sprite: greyed, so not reached
-                    },
-                    "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
-                    "Pause menu" => crate::template::add_pause_menu(p, sid),
-                    "Lives" => crate::template::add_lives(p, sid),
-                    "Coin" => crate::template::add_coin(p, sid, x, y),
-                    "Checkpoint" => crate::template::add_checkpoint(p, sid, x - 8, y - 24),
-                    "Sword" => crate::template::add_sword(p, sid),
-                    "Enemy" => crate::template::add_enemy(p, sid, x, y),
-                    "Key" => crate::template::add_key(p, sid, x, y),
-                    "Locked door" => crate::template::add_locked_door(p, sid, x, y),
-                    "Heart" => crate::template::add_heart(p, sid, x, y),
-                    _ => crate::template::add_pit(p, sid),
-                };
-                h.apply(q, None);
+            if kit_row(ui, &k, kit_has(p, scene, k.name)).clicked() {
+                h.apply(apply_kit(p, sid, k.name), None);
                 ui.close();
             }
         }
@@ -1790,7 +1815,7 @@ fn kits_menu(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value
 }
 
 /// A kit in the menu: its icon, its name and its line; `has` says why it's greyed.
-fn kit_row(ui: &mut Ui, k: &Kit, has: Option<&str>) -> egui::Response {
+pub fn kit_row(ui: &mut Ui, k: &Kit, has: Option<&str>) -> egui::Response {
     let pal = crate::theme::palette(ui);
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), if has.is_some() { Sense::hover() } else { Sense::click() });
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has.is_none(), k.name));
@@ -1802,7 +1827,9 @@ fn kit_row(ui: &mut Ui, k: &Kit, has: Option<&str>) -> egui::Response {
     ui.painter().text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, k.glyph, icon, if has.is_some() { weak } else { pal.accent });
     let semibold = FontId::new(crate::theme::size::BODY, egui::FontFamily::Name(crate::theme::SEMIBOLD.into()));
     ui.painter().text(rect.left_top() + vec2(38.0, 3.0), Align2::LEFT_TOP, k.name, semibold, text);
-    ui.painter().text(rect.left_top() + vec2(38.0, 20.0), Align2::LEFT_TOP, k.line, FontId::proportional(crate::theme::size::SMALL), weak);
+    let small = FontId::proportional(crate::theme::size::SMALL);
+    let line = crate::picker::fit(ui, k.line, rect.width() - 42.0, &small);
+    ui.painter().text(rect.left_top() + vec2(38.0, 20.0), Align2::LEFT_TOP, line, small, weak);
     match has {
         Some(why) => r.on_hover_text(why),
         None => r.on_hover_text(k.about),

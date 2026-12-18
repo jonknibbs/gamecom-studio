@@ -25,6 +25,10 @@ pub enum Action {
     /// Hear a song or sound before it's added.
     Audition(String),
     Stop,
+    /// Place an actor's ready-made kit (by name) in the scene open.
+    Kit(String),
+    /// Place a library character (a sprite's key) in the scene open, saying Hello!.
+    Character(String),
 }
 
 /// What the grids keep between frames: the library's JSON, read once.
@@ -32,6 +36,9 @@ pub enum Action {
 pub struct Picker {
     jsons: HashMap<String, Option<Value>>,
     read_at: usize,
+    /// Names left out of the next grids: Place an actor's ready-made kits, which the
+    /// library's actors of the same name would only repeat.
+    pub skip: Vec<String>,
 }
 
 impl Picker {
@@ -54,6 +61,7 @@ fn library_kind(folder: &str) -> Option<&'static str> {
         "scripts" => Some("script"),
         "scenes" => Some("scene"),
         "actors" => Some("actor"),
+        "characters" => Some("sprite"),
         _ => None,
     }
 }
@@ -61,7 +69,7 @@ fn library_kind(folder: &str) -> Option<&'static str> {
 /// The libraries' assets for `folder`: My library's first, then the studio's.
 fn cards(folder: &str) -> Vec<Asset> {
     let Some(kind) = library_kind(folder) else { return vec![] };
-    let mut all: Vec<Asset> = library::assets().into_iter().filter(|a| a.kind == kind).collect();
+    let mut all: Vec<Asset> = library::assets().into_iter().filter(|a| a.kind == kind && (folder != "characters" || (a.category.as_deref() == Some("character") && !a.tags.iter().any(|t| t == "player")))).collect();
     all.sort_by_key(|a| !a.mine);
     all
 }
@@ -76,6 +84,7 @@ fn card_size(folder: &str) -> egui::Vec2 {
     match folder {
         "music" | "sounds" | "scripts" => vec2(150.0, 44.0),
         "scenes" => vec2(88.0, 86.0),
+        "actors" | "characters" => vec2(250.0, 44.0),
         _ => vec2(64.0, 80.0),
     }
 }
@@ -83,7 +92,7 @@ fn card_size(folder: &str) -> egui::Vec2 {
 /// The cards for `folder`, wrapped in rows: what a card clicked asked for. None when the
 /// libraries have none of that kind.
 pub fn grid(ui: &mut Ui, images: &mut Images, st: &mut Picker, folder: &str, playing: Option<&str>) -> Option<Option<Action>> {
-    let all = cards(folder);
+    let all: Vec<Asset> = cards(folder).into_iter().filter(|a| a.mine || !st.skip.contains(&a.name)).collect();
     if all.is_empty() {
         return None;
     }
@@ -108,7 +117,7 @@ fn card(ui: &mut Ui, images: &mut Images, st: &mut Picker, a: &Asset, folder: &s
     let pal = theme::palette(ui);
     let mut act = None;
     let size = card_size(folder);
-    let actors = folder == "actors";
+    let actors = matches!(folder, "actors" | "characters");
     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
     let label = card_label(a);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
@@ -124,6 +133,21 @@ fn card(ui: &mut Ui, images: &mut Images, st: &mut Picker, a: &Asset, folder: &s
             ui.painter().text(rect.left_top() + vec2(36.0, 6.0), egui::Align2::LEFT_TOP, name, font, pal.text);
             let line = if a.needs.is_empty() { "Script".to_owned() } else { format!("Script, and {} more", a.needs.len()) };
             ui.painter().text(rect.left_top() + vec2(36.0, 24.0), egui::Align2::LEFT_TOP, line, small, pal.weak);
+        }
+        "actors" | "characters" => {
+            // A row: the picture, its whole name and what it does.
+            let pic = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(36.0, 36.0));
+            ui.painter().rect_filled(pic, 2.0, crate::images::shade(0));
+            let tick = r.hovered().then(|| {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+                ticks(ui)
+            });
+            paint_asset(ui, images, &mut |x| st.json(x), a, pic.shrink(2.0), tick, 2.0);
+            let semibold = egui::FontId::new(theme::size::BODY, egui::FontFamily::Name(theme::SEMIBOLD.into()));
+            let left = rect.left_top() + vec2(48.0, 4.0);
+            ui.painter().text(left, egui::Align2::LEFT_TOP, fit(ui, &a.name, rect.width() - 52.0, &semibold), semibold, pal.text);
+            let line = what_it_does(a, folder);
+            ui.painter().text(left + vec2(0.0, 19.0), egui::Align2::LEFT_TOP, fit(ui, &line, rect.width() - 52.0, &small), small.clone(), pal.weak);
         }
         _ => {
             // The picture, its name under it.
@@ -141,19 +165,33 @@ fn card(ui: &mut Ui, images: &mut Images, st: &mut Picker, a: &Asset, folder: &s
         }
     }
     let todo = if actors { "Click to place it in the scene open" } else { "Click to add it to the game and open it" };
-    let r = theme::hint(r, todo).on_hover_text(format!("{}: {}. {todo}", a.name, if a.mine { "in My library" } else { "in the library" }));
+    let r = if actors {
+        theme::hint(r, todo).on_hover_text(format!("{}: {} {todo}.", a.name, what_it_does(a, folder)))
+    } else {
+        theme::hint(r, todo).on_hover_text(format!("{}: {}. {todo}", a.name, if a.mine { "in My library" } else { "in the library" }))
+    };
+    let chosen = || if folder == "characters" { Action::Character(a.id.clone()) } else { Action::Add(a.id.clone()) };
     if r.clicked() && act.is_none() {
-        act = Some(Action::Add(a.id.clone()));
+        act = Some(chosen());
     }
     r.context_menu(|ui| {
         if ui.button(if actors { "Place in the scene" } else { "Add to game" }).clicked() {
-            act = Some(Action::Add(a.id.clone()));
+            act = Some(chosen());
         }
         if !actors && ui.button("Put on the shelf").on_hover_text("Copy it into the project but not the game").clicked() {
             act = Some(Action::Shelve(a.id.clone()));
         }
     });
     act
+}
+
+/// The line under an actor's or a character's name: what it does.
+fn what_it_does(a: &Asset, folder: &str) -> String {
+    match (&a.about, folder) {
+        (Some(about), _) => about.clone(),
+        (None, "characters") => "Talks: says Hello!".to_owned(),
+        (None, _) => if a.mine { "From My library, with its scripts.".to_owned() } else { "With its sprite and scripts.".to_owned() },
+    }
 }
 
 /// A song's or sound's card: its name, its length and Play (or Stop while it plays).
@@ -177,7 +215,7 @@ fn song_card(ui: &mut Ui, st: &mut Picker, a: &Asset, rect: Rect, playing: Optio
 }
 
 /// `text` cut with "…" to fit in `width` pixels.
-fn fit(ui: &Ui, text: &str, width: f32, font: &egui::FontId) -> String {
+pub fn fit(ui: &Ui, text: &str, width: f32, font: &egui::FontId) -> String {
     let w = |t: &str| ui.fonts_mut(|f| f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x);
     if w(text) <= width {
         return text.to_owned();

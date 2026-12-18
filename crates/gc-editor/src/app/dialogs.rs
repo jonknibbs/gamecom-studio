@@ -17,7 +17,16 @@ impl App {
         // For the New dialogs' library cards: the song being heard, and the scene an actor
         // goes into.
         let playing = self.preview().map(|pv| pv.id.clone());
-        let open_scene = self.scene_ui.as_ref().and_then(|s| model::scene_by_id(&self.history.present, &s.scene)).map(|s| s.name().to_owned());
+        let open = self.scene_ui.as_ref().and_then(|s| model::scene_by_id(&self.history.present, &s.scene));
+        let open_scene = open.as_ref().map(|s| s.name().to_owned());
+        // Its ready-made actors, each with why it's greyed: Place an actor's first section.
+        let kits: Vec<(crate::scene::Kit, Option<&str>)> = match &open {
+            Some(s) if s.scene["type"] != "pointclick" => crate::scene::actor_kits(s.scene["type"].as_str().unwrap_or("topdown")).into_iter().map(|k| {
+                let has = crate::scene::kit_has(&self.history.present, &s.scene, k.name);
+                (k, has)
+            }).collect(),
+            _ => vec![],
+        };
         let Some(d) = &mut self.dialog else { return };
         // The music a MIDI file can go into.
         let musics: Vec<(String, String)> = match d {
@@ -600,13 +609,34 @@ impl App {
                     }
                 }
                 Dialog::PlaceActor => {
+                    ui.set_width(508.0);
                     ui.heading("Place an actor");
                     match &open_scene {
                         Some(name) => ui.label(format!("Click one to put it in {name}, with its sprite and scripts.")),
                         None => ui.label("Open a scene first: an actor is placed in the scene open."),
                     };
-                    ui.add_space(crate::theme::space::XS);
+                    if !kits.is_empty() {
+                        ui.add_space(crate::theme::space::S);
+                        crate::theme::group_label(ui, "Ready-made");
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(crate::theme::space::XS, crate::theme::space::XS);
+                            for (k, has) in &kits {
+                                if ui.allocate_ui(egui::vec2(250.0, 38.0), |ui| crate::scene::kit_row(ui, k, *has)).inner.clicked() {
+                                    picked = Some(crate::picker::Action::Kit(k.name.to_owned()));
+                                }
+                            }
+                        });
+                    }
+                    ui.add_space(crate::theme::space::S);
+                    crate::theme::group_label(ui, "From the library");
+                    cards.skip = kits.iter().map(|(k, _)| k.name.to_owned()).collect();
                     if let Some(Some(a)) = crate::picker::grid(ui, images, cards, "actors", None) {
+                        picked = Some(a);
+                    }
+                    cards.skip.clear();
+                    ui.add_space(crate::theme::space::S);
+                    crate::theme::group_label(ui, "Characters from the library");
+                    if let Some(Some(a)) = crate::picker::grid(ui, images, cards, "characters", None) {
                         picked = Some(a);
                     }
                     if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
