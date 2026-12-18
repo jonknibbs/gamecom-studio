@@ -732,3 +732,72 @@ STAMP_VARIANTS = {
 }
 STAMP_VARIANTS = {n: [[[0 if v == T else v for v in r] for r in grid(rows, n, 8, 8)] for rows in vs] for n, vs in STAMP_VARIANTS.items()}
 assert set(STAMP_VARIANTS) <= set(STAMPS)
+
+# Terrains: paths, water and rock painted with the editor's terrain brush. Each is a sheet
+# of 5 by 3 cells of 8 pixels: on the left a 3x3 patch of it (the outer corners, the edges,
+# the middle), on the right, in the top two rows, 2x2 cells of it round a hole (the inner
+# corners). The editor draws every cell painted as four quarters taken from the sheet by
+# the cells beside it, so a patch's edge must sit the same distance in from a cell's side
+# everywhere: TERRAIN_REACH pixels of the ground show inside a terrain's edge cells, and
+# the patch is that far in from the 3x3 block's sides, the hole that far round its middle.
+# They're made from a shape, not drawn pixel by pixel, so the pieces always line up: the
+# inside is a stamp's pattern, the rim drawn by `edge` (ring 0 the outermost pixel; `up`
+# where the ground is above), '.' see-through for the ground (the terrain's ground stamp).
+TERRAIN_REACH = 1
+
+
+def terrain_sheet(fill, edge, n=8, reach=TERRAIN_REACH, round_by=2):
+    w, h = 5 * n, 3 * n
+    inside = [[False] * w for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            if x < 3 * n:
+                lo, hi = reach, 3 * n - reach - 1
+                cx = lo + round_by if x < lo + round_by else hi - round_by if x > hi - round_by else x
+                cy = lo + round_by if y < lo + round_by else hi - round_by if y > hi - round_by else y
+                inside[y][x] = lo <= x <= hi and lo <= y <= hi and (x - cx) ** 2 + (y - cy) ** 2 <= round_by ** 2 + 1
+            elif y < 2 * n:
+                hx = x - 3 * n
+                inside[y][x] = not (n - reach <= hx < n + reach and n - reach <= y < n + reach)
+
+    def ground_at(x, y, patch):
+        if patch:
+            return not (0 <= x < 3 * n and 0 <= y < 3 * n) or not inside[y][x]
+        # Round the hole the terrain goes on past the block's sides.
+        return 3 * n <= x < 5 * n and 0 <= y < 2 * n and not inside[y][x]
+
+    out = [[T] * w for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            patch = x < 3 * n
+            if not inside[y][x]:
+                continue
+            ring = next((k for k in range(3) if any(ground_at(x + dx, y + dy, patch) for dx in range(-k - 1, k + 2) for dy in range(-k - 1, k + 2) if max(abs(dx), abs(dy)) == k + 1)), None)
+            up = any(ground_at(x, y - k, patch) for k in range(1, 4))
+            v = edge(x % n, y % n, ring, up) if ring is not None else None
+            out[y][x] = fill[y % n][x % n] if v is None else v
+    return out
+
+
+def _path_edge(x, y, ring, up):
+    # Ragged, as the backgrounds' paths are.
+    return (T if (x + y) % 3 == 0 else 1) if ring == 0 else None
+
+
+def _pond_edge(x, y, ring, up):
+    # A dark shore, then a light bank.
+    return 3 if ring == 0 else (1 if (x + 2 * y) % 3 else 2) if ring == 1 else None
+
+
+def _rock_edge(x, y, ring, up):
+    # Outlined, lit along its top.
+    return 3 if ring == 0 else (2 if (x + y) % 4 == 1 else 1) if ring == 1 and up else None
+
+
+# Each terrain: its sheet, its ground (a stamp of the same set), its set.
+TERRAINS = {
+    'dirt path': (terrain_sheet(STAMPS['path'], _path_edge), 'grass', 'Outdoors'),
+    'pond': (terrain_sheet(STAMPS['water'], _pond_edge), 'grass', 'Outdoors'),
+    'rock face': (terrain_sheet(STAMPS['rock'], _rock_edge), 'cave back', 'Cave'),
+}
+assert all(g in STAMP_SETS[s][0] for _, g, s in TERRAINS.values()), "a terrain's ground is in its set"

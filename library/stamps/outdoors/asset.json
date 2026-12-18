@@ -10,14 +10,16 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 3,
+  "revision": 4,
   "files": {
     "grass.png": "stamps/grass.png",
     "tall_grass.png": "stamps/tall_grass.png",
     "flowers.png": "stamps/flowers.png",
     "path.png": "stamps/path.png",
     "water.png": "stamps/water.png",
-    "fence.png": "stamps/fence.png"
+    "fence.png": "stamps/fence.png",
+    "dirt_path.png": "stamps/dirt_path.png",
+    "pond.png": "stamps/pond.png"
   },
   "stamps": {
     "grass.png": {
@@ -41,6 +43,14 @@
       "walls": [
         "#"
       ]
+    },
+    "dirt_path.png": {
+      "terrain": true,
+      "ground": "grass.png"
+    },
+    "pond.png": {
+      "terrain": true,
+      "ground": "grass.png"
     }
   }
 }

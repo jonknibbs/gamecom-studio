@@ -944,6 +944,34 @@ mod tests {
     }
 
     #[test]
+    fn the_library_s_terrains_paint_and_read_back() {
+        let p = blank_project("T");
+        for (path, ground) in [("stamps/dirt_path.png", "stamps/grass.png"), ("stamps/pond.png", "stamps/grass.png"), ("stamps/rock_face.png", "stamps/cave_back.png")] {
+            let t = find(&p, path).unwrap_or_else(|| panic!("{path} in the library"));
+            assert_eq!((t.terrain, terrain_cell(&t), t.ground.as_deref()), (true, Some(8), Some(ground)), "{path}");
+            let g = find(&p, ground).unwrap();
+            // A shape with corners, a junction, a hole and a lone cell, on its ground.
+            let shape = ["##########", "#..#......", "#..####.#.", "####..#...", "...####...", "......#..#"];
+            let cells: Vec<(i64, i64)> = shape.iter().enumerate().flat_map(|(y, r)| r.chars().enumerate().filter(|c| c.1 == '#').map(move |(x, _)| (x as i64 + 1, y as i64 + 1))).collect();
+            let area = (0, 0, 96, 64);
+            let mut pic = Pens::new(96, 64);
+            pattern_fill(&mut pic, area, (0, 0), &g, None);
+            paint_terrain(&mut pic, area, &t, Some(&g), &cells, true);
+            for y in 0..8 {
+                for x in 0..12 {
+                    assert_eq!(is_terrain(&pic, area, &t, Some(&g), (x, y)), cells.contains(&(x, y)), "{path}: cell {x}, {y}");
+                }
+            }
+        }
+        // Brought in with its ground.
+        let q = bring(&p, &find(&p, "stamps/pond.png").unwrap());
+        assert!(find(&q, "stamps/pond.png").unwrap().terrain && q.files.contains_key("stamps/grass.png"));
+        // Only the terrain brush offers them: the palette's terrains are these.
+        let terrains: Vec<String> = palette(&p, "").into_iter().flat_map(|s| s.choices).filter(|c| c.terrain).map(|c| c.name).collect();
+        assert_eq!(terrains, ["Rock face", "Dirt path", "Pond"]);
+    }
+
+    #[test]
     fn a_terrain_brings_its_ground() {
         let (t, _) = terrain();
         let p = blank_project("T");

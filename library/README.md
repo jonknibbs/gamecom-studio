@@ -14,7 +14,7 @@ Each `asset.json` lists its files and where they go in a project.
 |---|---|
 | `sprites/<category>/<name>/` | a sprite: its PNG, its `gcs-sprite` JSON and `asset.json` |
 | `backgrounds/<name>/` | a background: its PNG, its `gcs-background` JSON and `asset.json` |
-| `stamps/<set>/` | a set of 8x8 stamps, a PNG each, and `asset.json` |
+| `stamps/<set>/` | a set of 8x8 stamps (some with variants side by side) and terrains (a sheet of 5x3 cells, drawn from a shape in `tools/bg_art.py`), a PNG each, and `asset.json` |
 | `scenes/<name>/` | a scene template for a background, its walls painted, and `asset.json` |
 | `actors/<name>/` | an actor to place in a scene: its `gcs-actor` JSON (written by hand, not by `build.py`) and `asset.json`, which `needs` its sprite and lists the game variables it uses |
 | `sheet/` | the whole library on review sheets, in the LCD's colours; `walls.png` the templates' walls |
