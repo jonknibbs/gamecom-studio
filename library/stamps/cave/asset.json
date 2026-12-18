@@ -10,7 +10,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 4,
+  "revision": 5,
   "files": {
     "cave_back.png": "stamps/cave_back.png",
     "rock.png": "stamps/rock.png",
@@ -47,7 +47,10 @@
     },
     "rock_face.png": {
       "terrain": true,
-      "ground": "cave_back.png"
+      "ground": "cave_back.png",
+      "walls": [
+        "#"
+      ]
     }
   }
 }

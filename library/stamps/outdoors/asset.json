@@ -10,7 +10,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 4,
+  "revision": 5,
   "files": {
     "grass.png": "stamps/grass.png",
     "tall_grass.png": "stamps/tall_grass.png",
@@ -50,7 +50,10 @@
     },
     "pond.png": {
       "terrain": true,
-      "ground": "grass.png"
+      "ground": "grass.png",
+      "walls": [
+        "#"
+      ]
     }
   }
 }

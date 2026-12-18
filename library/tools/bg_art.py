@@ -801,3 +801,6 @@ TERRAINS = {
     'rock face': (terrain_sheet(STAMPS['rock'], _rock_edge), 'cave back', 'Cave'),
 }
 assert all(g in STAMP_SETS[s][0] for _, g, s in TERRAINS.values()), "a terrain's ground is in its set"
+# The wall each cell of a terrain gives a scene (as STAMP_WALLS, one cell).
+TERRAIN_WALLS = {'pond': ['#'], 'rock face': ['#']}
+assert set(TERRAIN_WALLS) <= set(TERRAINS)

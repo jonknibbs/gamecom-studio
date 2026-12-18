@@ -384,3 +384,53 @@ fn the_terrain_brush_paints_a_path_with_its_edges_and_corners() {
     assert_eq!(pens(&h), before);
     assert!(!h.state().project().files.contains_key("stamps/grass.png"));
 }
+
+#[test]
+fn a_solid_terrain_paints_its_walls_into_the_scene_shown() {
+    let mut h = harness();
+    h.get_by_label("Show the walls of").click();
+    h.run();
+    h.get_all_by_label("Garden").last().unwrap().click();
+    h.run();
+    // T again: the terrain brush, and the library's pond.
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Terrain brush").click();
+    h.run();
+    h.get_by_label("Pond, in the library").click();
+    h.run();
+    assert!(h.query_by_label("Paint its walls into Garden").is_some(), "offered: the pond is solid");
+    let before = garden_walls(&h);
+    assert_eq!(&before[10][4..9], ".....");
+    drag(&mut h, (4 * 8 + 4, 10 * 8 + 4), (8 * 8 + 4, 10 * 8 + 4));
+    shot(&mut h, "pond");
+    assert_eq!(&garden_walls(&h)[10][4..9], "#####", "each cell of it a wall");
+    assert_eq!(stamps::walls_of(h.state().project(), "stamps/pond.png"), ["#"], "its walls came with it");
+    // Erased: open again.
+    h.get_by_label("Erase").click();
+    h.run();
+    click(&mut h, 6 * 8 + 4, 10 * 8 + 4);
+    assert_eq!(&garden_walls(&h)[10][4..9], "##.##");
+    // Undone, as it was: one step each.
+    for _ in 0..2 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run();
+    }
+    assert_eq!(garden_walls(&h), before);
+    assert!(!h.state().project().files.contains_key("stamps/pond.png"));
+}
+
+#[test]
+fn the_pattern_tools_list_the_grounds_first() {
+    let mut h = harness();
+    // (Headings are shown in capitals.)
+    let y = |h: &Harness<App>, heading: &str| h.get_by_label(&heading.to_uppercase()).rect().min.y;
+    // The game's one stamp a tree: no ground in it.
+    let tree = stamps::find(h.state().project(), "stamps/tree.png").unwrap();
+    let p = stamps::bring(h.state().project(), &tree);
+    h.state_mut().apply(p);
+    h.run();
+    assert!(y(&h, "In the game") < y(&h, "Library · Outdoors"), "the Stamp tool: the game's first");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Pattern brush").click();
+    h.run();
+    assert!(y(&h, "In the game") > y(&h, "Library · Outdoors"), "the pattern brush: the grounds first");
+    assert!(y(&h, "Library · Objects") > y(&h, "Library · Outdoors"));
+}

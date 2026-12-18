@@ -28,6 +28,8 @@
 //! terrain's `ground` (a stamp, as a pattern) fills its see-through pixels and the cells it's
 //! erased from. Which cells are terrain is read from the picture (each quarter one of the
 //! terrain's), so nothing more is kept: drawn over by hand, a cell isn't terrain any more.
+//! A terrain's `walls` is one cell: the wall each cell painted gives the scene shown (a pond
+//! or a rock face solid), and erasing it opens them again.
 
 use std::sync::Mutex;
 
@@ -316,6 +318,42 @@ pub fn paint_terrain(p: &mut Pens, area: crate::paint::Area, t: &Choice, ground:
             }
         }
     }
+}
+
+/// Whether a stamp is ground to paint a pattern with (grass, a path, a floor): not a
+/// terrain, and every pixel painted.
+pub fn is_ground(c: &Choice) -> bool {
+    !c.terrain && c.mask.iter().all(|m| *m)
+}
+
+/// The wall a terrain gives each of its cells: its `walls`' one cell (`.`: none).
+pub fn terrain_wall(t: &Choice) -> char {
+    t.walls.first().and_then(|r| r.chars().next()).unwrap_or('.')
+}
+
+/// The scene cells (column, row, cell) a terrain painted (`on`) or erased on `cells` marks:
+/// the 8-pixel cells each covers, its wall or open. None for a terrain without walls (or
+/// whose wall is one-way or a ladder, outside a platformer).
+pub fn terrain_marks(t: &Choice, cells: &[(i64, i64)], on: bool, (cols, rows): (usize, usize), platformer: bool) -> Vec<(usize, usize, char)> {
+    let wall = terrain_wall(t);
+    let Some(n) = terrain_cell(t) else { return vec![] };
+    if wall == '.' || (!platformer && wall != '#') || cols == 0 || rows == 0 {
+        return vec![];
+    }
+    let k = (n / 8).max(1);
+    let mut out = vec![];
+    for &(cx, cy) in cells {
+        // Clamped as `paint_terrain` clamps the cells it paints.
+        let (cx, cy) = (cx.clamp(0, (cols as i64 - 1) / k), cy.clamp(0, (rows as i64 - 1) / k));
+        for y in cy * k..(cy + 1) * k {
+            for x in cx * k..(cx + 1) * k {
+                if (x as usize) < cols && (y as usize) < rows {
+                    out.push((x as usize, y as usize, if on { wall } else { '.' }));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The cells a terrain brush stroke from `a` to `b` (pixels) passes through, in order.
@@ -963,12 +1001,38 @@ mod tests {
                 }
             }
         }
+        // The pond and the rock face are solid, the path isn't.
+        assert_eq!(terrain_wall(&find(&p, "stamps/pond.png").unwrap()), '#');
+        assert_eq!(terrain_wall(&find(&p, "stamps/rock_face.png").unwrap()), '#');
+        assert_eq!(terrain_wall(&find(&p, "stamps/dirt_path.png").unwrap()), '.');
         // Brought in with its ground.
         let q = bring(&p, &find(&p, "stamps/pond.png").unwrap());
+        assert_eq!(walls_of(&q, "stamps/pond.png"), ["#"], "and its walls");
         assert!(find(&q, "stamps/pond.png").unwrap().terrain && q.files.contains_key("stamps/grass.png"));
         // Only the terrain brush offers them: the palette's terrains are these.
         let terrains: Vec<String> = palette(&p, "").into_iter().flat_map(|s| s.choices).filter(|c| c.terrain).map(|c| c.name).collect();
         assert_eq!(terrains, ["Rock face", "Dirt path", "Pond"]);
+    }
+
+    #[test]
+    fn a_terrain_s_walls_land_on_its_cells() {
+        let (mut t, _) = terrain();
+        assert!(terrain_marks(&t, &[(1, 1)], true, (25, 20), false).is_empty(), "no walls, no marks");
+        t.walls = vec!["#".into()];
+        assert_eq!(terrain_marks(&t, &[(1, 1), (2, 1)], true, (25, 20), false), [(1, 1, '#'), (2, 1, '#')]);
+        assert_eq!(terrain_marks(&t, &[(1, 1)], false, (25, 20), false), [(1, 1, '.')], "erased: open");
+        // Beyond the scene: its edge cell, as the picture's.
+        assert_eq!(terrain_marks(&t, &[(-3, 30)], true, (25, 20), false), [(0, 19, '#')]);
+        // A one-way terrain only in a platformer.
+        t.walls = vec!["-".into()];
+        assert!(terrain_marks(&t, &[(1, 1)], true, (25, 20), false).is_empty());
+        assert_eq!(terrain_marks(&t, &[(1, 1)], true, (25, 20), true), [(1, 1, '-')]);
+        // 16-pixel cells cover four.
+        let mut big = t.clone();
+        big.pens = Pens::new(80, 48);
+        big.mask = vec![true; 80 * 48];
+        big.walls = vec!["#".into()];
+        assert_eq!(terrain_marks(&big, &[(1, 0)], true, (25, 20), false), [(2, 0, '#'), (3, 0, '#'), (2, 1, '#'), (3, 1, '#')]);
     }
 
     #[test]

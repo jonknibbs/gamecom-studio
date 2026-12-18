@@ -285,7 +285,9 @@ strokes makes no difference. `ground` names a stamp (in a project its path, in a
 file) painted as a pattern under the sheet's see-through pixels and where the terrain is
 erased; it comes into the game with the terrain. Which cells are terrain is read back from
 the picture (a cell each of whose quarters is one the sheet draws there), so nothing else is
-kept, and a cell drawn over by hand stops being terrain.
+kept, and a cell drawn over by hand stops being terrain. A terrain's `walls` is one cell
+(`["#"]`): the wall each cell painted gives the scene whose walls are shown (a pond or a
+rock face is solid; a 16-pixel cell covers four), and erasing opens them again.
 
 The pictures are drawn as text in `library/tools/` (`sprites_art.py`, `bg_art.py`) and
 `python library/tools/build.py` writes every folder and the review sheets in

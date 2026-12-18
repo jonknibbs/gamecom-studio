@@ -774,7 +774,7 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
         }
     }
     if let Some(c) = stamp {
-        terrain_options(ui, h, ps, p, c);
+        terrain_options(ui, h, ps, p, c, background);
     }
     if ps.tool == Tool::Terrain {
         // The rest is for stamps: a terrain paints on its own grid, its pieces as they are.
@@ -809,7 +809,7 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
 
 /// A terrain's options, or the switch that makes one of the game's stamps a terrain (when
 /// its picture is a sheet of 5 by 3 cells): ticked, the terrain brush takes it up.
-fn terrain_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate::project::Project, c: &crate::stamps::Choice) {
+fn terrain_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate::project::Project, c: &crate::stamps::Choice, background: bool) {
     let mine = !c.from_library();
     if mine && crate::stamps::terrain_sheet(c.size()) {
         let mut on = c.terrain;
@@ -821,6 +821,18 @@ fn terrain_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate::pr
     if !c.terrain || ps.tool != Tool::Terrain {
         return;
     }
+    // Its walls: solid or not, for the game's own; painted into the scene shown.
+    let wall = crate::stamps::terrain_wall(c);
+    if mine {
+        let mut solid = wall != '.';
+        if ui.checkbox(&mut solid, "Solid").on_hover_text("Each cell of it is a wall in the scene whose walls are shown, as water or rock is").changed() {
+            let walls: Vec<String> = if solid { vec!["#".into()] } else { vec![] };
+            h.apply(crate::stamps::set_walls(p, &c.path, &walls), None);
+        }
+    }
+    if wall != '.' {
+        walls_into(ui, ps, p, background);
+    }
     // Its ground: one of the stamps to hand that isn't a terrain and paints every pixel, its
     // own set's first.
     let mut sets = crate::stamps::palette(p, "");
@@ -828,7 +840,7 @@ fn terrain_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate::pr
         let own = sets.remove(k);
         sets.insert(0, own);
     }
-    let grounds: Vec<(String, String)> = sets.into_iter().flat_map(|s| s.choices).filter(|g| !g.terrain && g.mask.iter().all(|m| *m)).map(|g| (g.path.clone(), if g.from_library() { format!("{}, in the library", g.name) } else { g.name.clone() })).collect();
+    let grounds: Vec<(String, String)> = sets.into_iter().flat_map(|s| s.choices).filter(crate::stamps::is_ground).map(|g| (g.path.clone(), if g.from_library() { format!("{}, in the library", g.name) } else { g.name.clone() })).collect();
     let shown = |g: Option<&str>| g.map_or("None".to_owned(), |g| grounds.iter().find(|(p, _)| p == g).map_or_else(|| crate::stamps::find(p, g).map_or(g.to_owned(), |c| c.name), |(_, n)| n.clone()));
     if !mine {
         ui.label(format!("Ground: {}", shown(c.ground.as_deref()))).on_hover_text("The ground it lies on: painted round its edges and where it's erased");
@@ -969,9 +981,13 @@ fn stamp_walls(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Paint
         }
     });
     m.0.on_hover_text("The walls the stamp brings: stamped in a background shown with a scene's walls, it paints them into that scene");
-    if !has {
-        return;
+    if has {
+        walls_into(ui, ps, p, background);
     }
+}
+
+/// Whether painting with a stamp or terrain paints its walls into the scene shown.
+fn walls_into(ui: &mut Ui, ps: &mut PaintUi, p: &crate::project::Project, background: bool) {
     match &ps.walls_scene {
         Some((sid, _)) => {
             let name = crate::model::scene_by_id(p, sid).map_or(sid.clone(), |s| s.name().to_owned());
@@ -1020,10 +1036,19 @@ fn stamp_palette(ui: &mut Ui, images: &mut Images, ps: &mut PaintUi, p: &crate::
         let pal = crate::theme::palette(ui);
         // The terrain brush's terrains; the other tools' stamps.
         let mut sets = crate::stamps::palette(p, &ps.stamp_search);
+        let patterns = matches!(ps.tool, Tool::Pattern | Tool::PatternBrush);
         for set in &mut sets {
             set.choices.retain(|c| c.terrain == terrains);
+            // The pattern tools' grounds first: those that paint every pixel.
+            if patterns {
+                set.choices.sort_by_key(|c| !crate::stamps::is_ground(c));
+            }
         }
         sets.retain(|s| !s.choices.is_empty());
+        if patterns {
+            // And the sets with grounds before those without (the objects).
+            sets.sort_by_key(|s| !s.choices.iter().any(crate::stamps::is_ground));
+        }
         if sets.is_empty() {
             ui.weak(if terrains && ps.stamp_search.trim().is_empty() { "No terrains yet. A stamp drawn as a sheet of 5 by 3 cells can be one: tick Terrain beside it." } else { "No stamp has that name." });
         }
@@ -1322,14 +1347,14 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
     }
     // What a terrain stroke from `a` to `b` paints, or why it can't.
-    let terrain_stroke = |n: &mut Pens, a: (i64, i64), b: (i64, i64)| -> Result<(), &'static str> {
+    let terrain_stroke = |n: &mut Pens, a: (i64, i64), b: (i64, i64)| -> Result<Vec<(i64, i64)>, &'static str> {
         let Some(t) = terrain else { return Err("Choose a terrain first: pick one beside the picture.") };
         if erase && ground.is_none() {
             return Err("This terrain has no ground to put back where it's erased: choose one under Ground.");
         }
         let cells = crate::stamps::terrain_line(a, b, crate::stamps::terrain_cell(t).unwrap_or(8));
         crate::stamps::paint_terrain(n, area, t, ground.as_ref(), &cells, !erase);
-        Ok(())
+        Ok(cells)
     };
     // A terrain's ground comes into the game with it too.
     let needs_bring = stamp.is_some_and(|c| c.from_library() || c.ground.as_deref().is_some_and(|g| ps.tool == Tool::Terrain && !h.present.files.contains_key(g)));
@@ -1378,6 +1403,13 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
             ps.wall_marks.extend(m);
         }
     };
+    // A terrain's walls on the cells it's painted on (or open where it's erased).
+    let terrain_mark = |ps: &mut PaintUi, cells: &[(i64, i64)]| {
+        if let (true, Some((_, platformer)), Some(rows), Some(t)) = (ps.stamp_walls, &ps.walls_scene, &ps.walls, terrain) {
+            let m = crate::stamps::terrain_marks(t, cells, !erase, (rows.first().map_or(0, |r| r.len()), rows.len()), *platformer);
+            ps.wall_marks.extend(m);
+        }
+    };
     if resp.clicked() && ps.drag.is_none() {
         // A press and release in one frame.
         let mut n = pens.clone();
@@ -1414,7 +1446,10 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                 None => need_stamp(ps),
             },
             Tool::Terrain => match terrain_stroke(&mut n, px, px) {
-                Ok(()) => bring(ps),
+                Ok(cells) => {
+                    bring(ps);
+                    terrain_mark(ps, &cells);
+                }
                 Err(e) => ps.problem = Some(e.into()),
             },
         }
@@ -1480,7 +1515,10 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
             }
             Tool::Terrain => {
                 match terrain_stroke(&mut n, px, px) {
-                    Ok(()) => bring(ps),
+                    Ok(cells) => {
+                        bring(ps);
+                        terrain_mark(ps, &cells);
+                    }
                     Err(e) => ps.problem = Some(e.into()),
                 }
                 Drag::Terrain { last: px }
@@ -1567,7 +1605,14 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
             }
             Drag::Terrain { last } => {
                 let mut n = base;
-                if *last != px && terrain_stroke(&mut n, *last, px).is_ok() {
+                if *last != px
+                    && let Ok(cells) = terrain_stroke(&mut n, *last, px)
+                {
+                    // (`terrain_mark`, field by field: the drag holds `ps.drag`.)
+                    if let (true, Some((_, platformer)), Some(rows), Some(t)) = (ps.stamp_walls, &ps.walls_scene, &ps.walls, terrain) {
+                        let m = crate::stamps::terrain_marks(t, &cells, !erase, (rows.first().map_or(0, |r| r.len()), rows.len()), *platformer);
+                        ps.wall_marks.extend(m);
+                    }
                     *last = px;
                     ps.work = Some(n);
                 }

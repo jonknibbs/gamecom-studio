@@ -459,7 +459,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the other tools' none. A game's stamp whose picture is a 5x3 sheet has a **Terrain**
   switch (ticked, the terrain brush takes it up) and, as a terrain, a **Ground** of the
   stamps that paint every pixel (its own set's first); a library terrain shows its ground,
-  brought in with it by the first stroke. Save to My library takes a terrain's ground too. **Screens** draws dashed lines at the screens' edges; **Show the
+  brought in with it by the first stroke. Save to My library takes a terrain's ground too.
+  A terrain's walls (**Solid**, for the game's own) go into the scene shown as it's painted
+  (**Paint its walls into**, `stamps::terrain_marks`), opened where it's erased. With Pattern
+  fill or the pattern brush on, the palette puts each set's grounds (`stamps::is_ground`:
+  not terrains, every pixel painted) first and the sets without any (the objects) last. **Screens** draws dashed lines at the screens' edges; **Show the
   walls of** a scene draws its walls in red on an 8-pixel grid, and **Walls from the
   picture** makes that scene's walls from the cells at least half of the chosen shade (one
   undo step). A picture of more than four colours, or one cropped or scaled, is shown as the

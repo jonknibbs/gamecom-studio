@@ -70,7 +70,7 @@ CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'object
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed.
-REVISIONS = {'stamps/outdoors': 4, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 4, 'stamps/castle': 2}  # 2: their walls; 3: variants; 4: terrains
+REVISIONS = {'stamps/outdoors': 5, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 5, 'stamps/castle': 2}  # 2: their walls; 3: variants; 4: terrains; 5: their walls
 
 
 def sprite_rows(a):
@@ -345,6 +345,8 @@ def write_backgrounds():
             grey_png(pic, os.path.join(folder, slug(n) + '.png'), transparent=False)
             files[slug(n) + '.png'] = f'stamps/{slug(n)}.png'
             said[slug(n) + '.png'] = {'terrain': True, 'ground': slug(ground) + '.png'}
+            if n in bg_art.TERRAIN_WALLS:
+                said[slug(n) + '.png']['walls'] = bg_art.TERRAIN_WALLS[n]
         a = asset_json(f'stamps/{sl}', set_name, 'stamps', files, tags)
         if said:
             a['stamps'] = said

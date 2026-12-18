@@ -228,7 +228,9 @@ cells of 8 (or 16) pixels:
 - see-through where the ground shows (or draw the ground in).
 
 Select the sheet, **Make a stamp** and tick **Terrain**; **Ground** chooses the stamp
-painted round it and where it's erased, such as grass.
+painted round it and where it's erased, such as grass. A pond or a rock face is solid:
+with a scene's walls shown, painting it makes those cells walls too, and erasing it opens
+them again (tick **Solid** to make your own terrain one).
 
 A stamp can bring walls: a rock or a brick is solid, a plank is a one-way platform, a ladder
 is a ladder. When the background shows a scene's walls (**Show the walls of**, beside),
