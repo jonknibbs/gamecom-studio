@@ -241,21 +241,10 @@ game with platformers, one-way or ladder). Type a new name in **Stamp name** to 
 game's stamps. **Save to My library** keeps it for every game of yours, under **My library ·
 My stamps**.
 
-### My library
+### The library
 
-Right-click a sprite, background, song or sound and choose **Save to My library** to keep it
-for every game you make. It then comes first under that kind's **+**, marked "in My library",
-and in the **Library** view under the **My library** heading; click its card to add a copy (a
-song's card has a Play button, so you can hear it first). Change it and save it
-again, and the games that have the older copy mark it: **Update from My library** in its
-menu brings the change in. My library is a folder on your computer: the Library view shows
-where, with **Choose folder...** to keep it somewhere else, such as a synced folder.
-
-Scripts, scenes and actors go there too: **Save to My library** in a script's or a scene's
-menu, or the books button at the top of an actor's inspector. What they use (sprites,
-sounds, backgrounds, the scripts they call) is saved with them. Adding one to another game
-brings all that along, and if it uses variables, a window asks what each should be: one of
-your game's own (one with the same name is chosen for you), or a new one.
+The studio's library, the shelf and My library (your own pieces, for every game you make)
+have a page of their own: [The library](library.md).
 
 The **+** beside each kind in the sidebar offers the library too: under the form for a new
 sprite, background, scene, script, song or sound are the library's own (and yours), and
