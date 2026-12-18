@@ -771,6 +771,13 @@ files that are taken). The kits' sprites come from it. What is built so far:
   the libraries' too (a scene's card is its background, a script's its name and what it
   brings). The studio's library has four actors in `library/actors/` (Key, Locked door,
   Slime that patrols, Shopkeeper), each a `gcs-actor` file and its `asset.json`.
+- **A kind's +** (2026-12-18, `carousel::grid`, `App::picked_in_new`). New scene, script,
+  music, sound, sprite and background have, under their form, **Or start from the
+  library**: the shelf's and the libraries' cards of that kind in a grid, a picture's name
+  under it; one clicked is added to the game (through the variables dialog when it uses
+  any) and opened, the dialog closed, one undo step; a song's Play is heard there. The
+  Actors heading's + (**Place an actor**) is a dialog of the libraries' actors, placed in
+  the scene open. `tests/library.rs` drives New sprite, New scene and Place an actor.
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
 library, the shelf and props. What the editor will do with them:

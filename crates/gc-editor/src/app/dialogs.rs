@@ -14,6 +14,10 @@ impl App {
             _ => {}
         }
         let logo = self.logo(ui);
+        // For the New dialogs' library cards: the song being heard, and the scene an actor
+        // goes into.
+        let playing = self.preview().map(|pv| pv.id.clone());
+        let open_scene = self.scene_ui.as_ref().and_then(|s| model::scene_by_id(&self.history.present, &s.scene)).map(|s| s.name().to_owned());
         let Some(d) = &mut self.dialog else { return };
         // The music a MIDI file can go into.
         let musics: Vec<(String, String)> = match d {
@@ -27,6 +31,10 @@ impl App {
         let mut unsaved: Option<bool> = None;
         // The Recover dialog's: Restore (true) or Discard (false).
         let mut recover: Option<bool> = None;
+        // A library card picked in a New dialog.
+        let mut picked: Option<crate::carousel::Action> = None;
+        let images = &mut self.images;
+        let cards = &mut self.sidebar.carousel;
         egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
             ui.set_width(320.0);
             match d {
@@ -578,6 +586,20 @@ impl App {
                         close = true;
                     }
                 }
+                Dialog::PlaceActor => {
+                    ui.heading("Place an actor");
+                    match &open_scene {
+                        Some(name) => ui.label(format!("Click one to put it in {name}, with its sprite and scripts.")),
+                        None => ui.label("Open a scene first: an actor is placed in the scene open."),
+                    };
+                    ui.add_space(crate::theme::space::XS);
+                    if let Some(Some(a)) = crate::carousel::grid(ui, images, cards, present, "actors", None) {
+                        picked = Some(a);
+                    }
+                    if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
+                        close = true;
+                    }
+                }
                 Dialog::Recover(f) => {
                     ui.heading("Recovered work");
                     let when = crate::recovery::ago(f.saved_at, crate::recovery::now());
@@ -595,7 +617,40 @@ impl App {
                     }
                 }
             }
+            // The New dialogs, and the Actors' +: the shelf's and the libraries' of that kind.
+            let folder = match d {
+                Dialog::NewScene(..) => Some("scenes"),
+                Dialog::NewScript(_) => Some("scripts"),
+                Dialog::NewSound(true, ..) => Some("music"),
+                Dialog::NewSound(false, ..) => Some("sounds"),
+                Dialog::NewSprite(_) => Some("sprites"),
+                Dialog::NewBackground(..) => Some("backgrounds"),
+                _ => None,
+            };
+            if let Some(folder) = folder {
+                ui.add_space(crate::theme::space::S);
+                ui.separator();
+                crate::theme::group_label(ui, "Or start from the library");
+                ui.weak("Click one to add a copy to the game and open it.");
+                ui.add_space(crate::theme::space::XS);
+                match crate::carousel::grid(ui, images, cards, present, folder, playing.as_deref()) {
+                    Some(Some(a)) => picked = Some(a),
+                    Some(None) => {}
+                    None => {
+                        ui.weak("Nothing in the libraries yet. Save to My library (right-click one) to keep your own here.");
+                    }
+                }
+            }
         });
+        if let Some(a) = picked {
+            use crate::carousel::Action;
+            // Hearing one keeps the dialog open; adding one closes it.
+            if !matches!(a, Action::Play(_) | Action::Audition(_) | Action::Stop) {
+                self.dialog = None;
+            }
+            self.picked_in_new(a);
+            return;
+        }
         if let Some(a) = action {
             // Closed first: the action may open another dialog (New asking about unsaved work).
             self.dialog = None;

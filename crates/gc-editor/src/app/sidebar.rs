@@ -25,7 +25,7 @@ pub struct Sidebar {
     renaming: Option<(View, String)>,
     /// The rename field is new: give it the keyboard, the name selected.
     focus: bool,
-    carousel: crate::carousel::Carousel,
+    pub(super) carousel: crate::carousel::Carousel,
 }
 
 /// Things in a game before the filter box shows.
@@ -46,8 +46,8 @@ struct Kind_ {
     title: &'static str,
     glyph: &'static str,
     add: Option<(&'static str, &'static str)>,
+    /// Empty for Actors, which has no list of its own.
     items: Vec<Item>,
-    /// None: it has no list of its own (Actors).
     /// The kind's folder, and whether it has a carousel (its shelved assets are there,
     /// not in the list).
     folder: &'static str,
@@ -121,7 +121,7 @@ impl App {
         };
         vec![
             Kind_ { title: "Scenes", glyph: icons::SCENE, add: Some(("New scene", "A new room, title card, intermission card or menu screen")), items: scenes, folder: "scenes", strip: true },
-            Kind_ { title: "Actors", glyph: icons::PERSON, add: None, items: vec![], folder: "actors", strip: true },
+            Kind_ { title: "Actors", glyph: icons::PERSON, add: Some(("Place an actor", "An actor from the library: placed in the scene open, with its sprite and scripts")), items: vec![], folder: "actors", strip: true },
             Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: Some(("New script", "A script any other script can call")), items: scripts, folder: "scripts", strip: true },
             Kind_ { title: "Music", glyph: icons::MUSIC, add: Some(("New music", "A tune: rows of notes on up to three channels")), items: sounds(true), folder: "music", strip: true },
             Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: Some(("New sound", "A sound effect: notes on one channel, or a recording")), items: sounds(false), folder: "sounds", strip: true },
@@ -164,7 +164,8 @@ impl App {
             for k in kinds {
                 ui.add_space(theme::space::S);
                 let items: Vec<&Item> = k.items.iter().filter(|i| filter.is_empty() || i.name.to_lowercase().contains(&filter)).collect();
-                if !filter.is_empty() && (items.is_empty() || k.add.is_none()) {
+                let actors = k.folder == "actors"; // no list of its own: a strip alone
+                if !filter.is_empty() && (items.is_empty() || actors) {
                     continue;
                 }
                 let id = ui.make_persistent_id(("sidebar", k.title));
@@ -174,7 +175,9 @@ impl App {
                         ui.label(theme::icon(k.glyph).color(pal.weak));
                         theme::group_label(ui, k.title);
                         if let Some(add) = k.add {
-                            ui.label(RichText::new(k.items.len().to_string()).size(theme::size::SMALL).color(pal.weak));
+                            if !actors {
+                                ui.label(RichText::new(k.items.len().to_string()).size(theme::size::SMALL).color(pal.weak));
+                            }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if theme::icon_button_tip(ui, icons::PLUS, add.0, add.1).clicked() {
                                     ask = Some(Ask::New(add.0));
@@ -192,7 +195,7 @@ impl App {
                             }
                         }
                         let top = ui.cursor().min;
-                        if k.add.is_none() {
+                        if actors {
                             ui.label(RichText::new("Click one to place it in the scene open.").size(theme::size::SMALL).color(pal.weak));
                             return;
                         }
@@ -360,21 +363,43 @@ impl App {
             Action::Shelve(id) => self.shelve_from_library(&id),
             Action::TakeOut(id) => self.take_out_of_game(&id),
             Action::Open(id) => {
-                let view = crate::shelf::item(self.project(), &id).and_then(|i| match i.folder {
-                    "sprites" => Some(View::Sprite(id.clone())),
-                    "backgrounds" => Some(View::Background(id.clone())),
-                    "music" | "sounds" => Some(View::Music(id.clone())),
-                    "scripts" => Some(View::Script(id.clone())),
-                    "scenes" => Some(View::Scene(id.clone())),
-                    _ => None,
-                });
-                if let Some(v) = view {
+                if let Some(v) = self.view_of(&id) {
                     self.go(v);
                 }
             }
             Action::Play(id) => self.start_preview(&id, 0, None),
             Action::Audition(key) => self.audition_library(&key),
             Action::Stop => self.stop_preview(),
+        }
+    }
+
+    /// The view that edits the project's asset `id`.
+    pub(super) fn view_of(&self, id: &str) -> Option<View> {
+        let id = id.to_owned();
+        crate::shelf::item(self.project(), &id).and_then(|i| match i.folder {
+            "sprites" => Some(View::Sprite(id)),
+            "backgrounds" => Some(View::Background(id)),
+            "music" | "sounds" => Some(View::Music(id)),
+            "scripts" => Some(View::Script(id)),
+            "scenes" => Some(View::Scene(id)),
+            _ => None,
+        })
+    }
+
+    /// A card picked in a New dialog's library grid: added to the game and opened (an actor
+    /// placed in the scene open); the rest as the strip does it.
+    pub(super) fn picked_in_new(&mut self, a: crate::carousel::Action) {
+        use crate::carousel::{Action, Source};
+        match a {
+            Action::Add(Source::Shelf(id)) => {
+                self.add_to_game(&id);
+                if let Some(v) = self.view_of(&id) {
+                    self.go(v);
+                }
+            }
+            Action::Add(Source::Library(key)) if crate::library::asset(&key).is_some_and(|a| a.kind == "actor") => self.add_from_library(&key, None),
+            Action::Add(Source::Library(key)) => self.library_add(&key, LibThen::Open),
+            other => self.carousel_action(other),
         }
     }
 
@@ -390,6 +415,7 @@ impl App {
                 let n = assets::all(p, Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v)).count() + 1;
                 Dialog::NewSprite(NewSprite::new(&format!("Sprite {n}")))
             }
+            "Place an actor" => Dialog::PlaceActor,
             _ => Dialog::NewBackground(format!("Background {}", assets::all(p, Kind::Background).len() + 1), 1, 1, 0),
         });
     }

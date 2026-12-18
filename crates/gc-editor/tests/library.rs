@@ -131,3 +131,65 @@ fn a_sprite_is_added_and_placed() {
     assert!(matches!(&h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor(id)) if id == placed.0));
     shot(&mut h, "placed");
 }
+
+/// The last button named `label`: a New dialog's card, drawn after the sidebar's strip.
+fn last_button(h: &mut Harness<App>, label: &str) {
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, label).last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, label).last().unwrap().click();
+    h.run();
+}
+
+/// A kind's + offers the libraries' too: New sprite's dialog has the library's sprites, and
+/// one clicked is added to the game and opened, the dialog closed; Undo takes it out again.
+#[test]
+fn new_sprite_offers_the_library() {
+    let mut h = harness();
+    let before = sprite_names(&h);
+    h.get_by_label("New sprite").click();
+    h.run();
+    assert!(h.query_by_label_contains("Click one to add a copy").is_some());
+    shot(&mut h, "new-sprite");
+    last_button(&mut h, "Slime, in the library");
+    assert!(sprite_names(&h).contains(&"Slime".to_owned()), "{:?}", sprite_names(&h));
+    assert!(h.state().view().starts_with("sprite"), "opened: {}", h.state().view());
+    assert!(h.query_by_label_contains("Click one to add a copy").is_none(), "the dialog closed");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(sprite_names(&h), before);
+}
+
+/// New scene's dialog has the scene templates: one clicked comes with its background, opened.
+#[test]
+fn new_scene_offers_the_templates() {
+    let mut h = harness();
+    h.get_by_label("New scene").click();
+    h.run();
+    last_button(&mut h, "Cave, in the library");
+    let p = h.state().project();
+    let cave = model::scenes(p).into_iter().find(|s| s.name() == "Cave").expect("added");
+    assert_eq!(h.state().view(), format!("scene:{}", cave.id()));
+}
+
+/// The Actors' + lists the library's actors; one clicked is placed in the scene open,
+/// through the variables dialog when it uses any.
+#[test]
+fn place_an_actor_from_its_plus() {
+    let mut h = harness();
+    // The scene's row, before the background's.
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Room").next().unwrap().click();
+    h.run();
+    h.get_by_label("Place an actor").click();
+    h.run();
+    assert!(h.query_by_label_contains("Click one to put it in Room").is_some());
+    shot(&mut h, "place-actor");
+    last_button(&mut h, "Slime that patrols, in the library");
+    if h.query_by_label("Add Slime that patrols").is_some() {
+        card(&mut h, "Add");
+        h.run();
+    }
+    let room = model::scene_by_id(h.state().project(), "sc_room").unwrap();
+    let placed = room.scene["actors"].as_object().unwrap().values().any(|a| a["from"]["asset"] == "actors/patrolling_slime");
+    assert!(placed, "placed: {}", room.scene["actors"]);
+    assert!(h.query_by_label_contains("Click one to put it in Room").is_none(), "the dialog closed");
+}

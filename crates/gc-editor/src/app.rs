@@ -99,6 +99,8 @@ enum Dialog {
     ImportAs(String, Vec<u8>, Kind),
     /// What's new in this version (once after an update; Help).
     WhatsNew,
+    /// The Actors' +: the libraries' actors, to place in the scene open.
+    PlaceActor,
     /// A library asset that uses game variables, before it's added: each matched to one of
     /// the game's or made new.
     LibraryVars(Box<LibAdd>),
@@ -108,6 +110,8 @@ enum Dialog {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LibThen {
     Game,
+    /// Into the game, and opened (from a New dialog).
+    Open,
     Shelf,
     /// Placed in this scene (an actor, or a sprite as an actor).
     Place(String),

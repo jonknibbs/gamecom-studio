@@ -143,14 +143,7 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
     if all.is_empty() && !dragging_row {
         return None;
     }
-    let song = matches!(folder, "music" | "sounds");
-    let named = folder == "scripts";
-    let size = match folder {
-        "music" | "sounds" | "scripts" => SONG,
-        "scenes" => vec2(56.0, 44.0),
-        _ => PICTURE,
-    };
-    let actors = folder == "actors";
+    let size = card_size(folder, false);
     let top = ui.cursor().min;
     egui::ScrollArea::horizontal().id_salt(("carousel", folder)).auto_shrink([false, true]).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -163,73 +156,11 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
                 ui.painter().galley(r.left_top() + vec2(0.0, (r.height() - galley.size().y) / 2.0), galley, pal.weak);
             }
             for c in &all {
-                let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
-                let label = card_label(&c.name, &c.source);
-                // A shelved asset open in its editor is chosen, as its row would be.
-                let on = matches!(&c.source, Source::Shelf(id) if Some(id.as_str()) == open);
-                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &label));
-                let fill = if on { pal.selection } else if r.hovered() { pal.hover } else { pal.field };
-                ui.painter().rect_filled(rect, theme::RADIUS, fill);
-                // A shelved asset's card has a corner mark, the library's none.
-                if c.shelved.is_some() {
-                    let at = rect.right_top() + vec2(-7.0, 7.0);
-                    let font = egui::FontId::new(theme::size::SMALL, egui::FontFamily::Name(theme::ICONS.into()));
-                    ui.painter().text(at, egui::Align2::CENTER_CENTER, icons::SHELF, font, pal.weak);
+                if let Some(a) = card(ui, images, st, p, c, folder, false, playing, open)
+                    && act.is_none()
+                {
+                    act = Some(a);
                 }
-                if song {
-                    if let Some(a) = song_card(ui, st, p, c, rect, playing) {
-                        act = Some(a);
-                    }
-                } else if named {
-                    let glyph = egui::FontId::new(20.0, egui::FontFamily::Name(theme::ICONS.into()));
-                    ui.painter().text(rect.left_center() + vec2(18.0, 0.0), egui::Align2::CENTER_CENTER, icons::SCRIPT, glyph, pal.weak);
-                    let font = egui::FontId::proportional(theme::size::SMALL + 1.0);
-                    let name = fit(ui, &c.name, rect.width() - 48.0, &font);
-                    ui.painter().text(rect.left_top() + vec2(36.0, 6.0), egui::Align2::LEFT_TOP, name, font, pal.text);
-                    let what = c.asset.as_ref().map_or(0, |a| a.needs.len());
-                    let line = if what == 0 { "Script".to_owned() } else { format!("Script, and {what} more") };
-                    ui.painter().text(rect.left_top() + vec2(36.0, 24.0), egui::Align2::LEFT_TOP, line, egui::FontId::proportional(theme::size::SMALL), pal.weak);
-                } else {
-                    let pic = Rect::from_center_size(rect.center(), size - vec2(8.0, 8.0));
-                    ui.painter().rect_filled(pic, 2.0, crate::images::shade(0));
-                    let tick = r.hovered().then(|| {
-                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
-                        ticks(ui)
-                    });
-                    draw(ui, images, st, p, c, pic.shrink(2.0), tick);
-                }
-                let todo = if actors { "Click to place it in the scene open" } else { "Click or drag it into the list to add it to the game" };
-                let tip = match &c.source {
-                    Source::Shelf(_) => format!("{}: on the shelf. {todo}", c.name),
-                    Source::Library(key) if key.starts_with(library::MINE) => format!("{}: in My library. {todo}", c.name),
-                    Source::Library(_) => format!("{}: in the library. {todo}", c.name),
-                };
-                let short = if actors { "Click to place it in the scene open" } else { "Click to add it to the game; right-click for more" };
-                let r = theme::hint(r, short).on_hover_text(tip);
-                if r.drag_started() {
-                    egui::DragAndDrop::set_payload(ui.ctx(), CardDrag(c.source.clone()));
-                }
-                if r.clicked() && act.is_none() {
-                    act = Some(Action::Add(c.source.clone()));
-                }
-                r.context_menu(|ui| {
-                    if ui.button(if actors { "Place in the scene" } else { "Add to game" }).clicked() {
-                        act = Some(Action::Add(c.source.clone()));
-                    }
-                    match &c.source {
-                        Source::Library(_) if actors => {}
-                        Source::Shelf(id) => {
-                            if ui.button("Open").on_hover_text("Edit it on the shelf").clicked() {
-                                act = Some(Action::Open(id.clone()));
-                            }
-                        }
-                        Source::Library(id) => {
-                            if ui.button("Put on the shelf").on_hover_text("Copy it into the project but not the game").clicked() {
-                                act = Some(Action::Shelve(id.clone()));
-                            }
-                        }
-                    }
-                });
             }
         });
     });
@@ -244,6 +175,131 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
             act = Some(Action::TakeOut(row.0.clone()));
         }
     }
+    act
+}
+
+/// A card's size for `folder`: in the sidebar's strip, or (`grid`) in a New dialog, where a
+/// picture's card is bigger and has its name under it.
+fn card_size(folder: &str, grid: bool) -> egui::Vec2 {
+    match (folder, grid) {
+        ("music" | "sounds" | "scripts", _) => SONG,
+        ("scenes", false) => vec2(56.0, 44.0),
+        ("scenes", true) => vec2(88.0, 86.0),
+        (_, false) => PICTURE,
+        (_, true) => vec2(64.0, 80.0),
+    }
+}
+
+/// The cards for `folder` in a New dialog (the sidebar's +), wrapped in rows: what the
+/// shelf and the libraries hold of that kind, to click and add. None when there are none.
+pub fn grid(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, folder: &str, playing: Option<&str>) -> Option<Option<Action>> {
+    let all = cards(p, folder);
+    if all.is_empty() {
+        return None;
+    }
+    let mut act = None;
+    egui::ScrollArea::vertical().id_salt(("library-grid", folder)).max_height(260.0).min_scrolled_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(theme::space::XS, theme::space::XS);
+            for c in &all {
+                if let Some(a) = card(ui, images, st, p, c, folder, true, playing, None)
+                    && act.is_none()
+                {
+                    act = Some(a);
+                }
+            }
+        });
+    });
+    Some(act)
+}
+
+/// One card, in the strip or (`grid`) a New dialog's grid: what it asks for.
+#[allow(clippy::too_many_arguments)]
+fn card(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, c: &Card, folder: &str, grid: bool, playing: Option<&str>, open: Option<&str>) -> Option<Action> {
+    let pal = theme::palette(ui);
+    let mut act = None;
+    let size = card_size(folder, grid);
+    let song = matches!(folder, "music" | "sounds");
+    let named = folder == "scripts";
+    let actors = folder == "actors";
+    let sense = if grid { Sense::click() } else { Sense::click_and_drag() };
+    let (rect, r) = ui.allocate_exact_size(size, sense);
+    let label = card_label(&c.name, &c.source);
+    // A shelved asset open in its editor is chosen, as its row would be.
+    let on = matches!(&c.source, Source::Shelf(id) if Some(id.as_str()) == open);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &label));
+    let fill = if on { pal.selection } else if r.hovered() { pal.hover } else { pal.field };
+    ui.painter().rect_filled(rect, theme::RADIUS, fill);
+    // A shelved asset's card has a corner mark, the library's none.
+    if c.shelved.is_some() {
+        let at = rect.right_top() + vec2(-7.0, 7.0);
+        let font = egui::FontId::new(theme::size::SMALL, egui::FontFamily::Name(theme::ICONS.into()));
+        ui.painter().text(at, egui::Align2::CENTER_CENTER, icons::SHELF, font, pal.weak);
+    }
+    if song {
+        act = song_card(ui, st, p, c, rect, playing);
+    } else if named {
+        let glyph = egui::FontId::new(20.0, egui::FontFamily::Name(theme::ICONS.into()));
+        ui.painter().text(rect.left_center() + vec2(18.0, 0.0), egui::Align2::CENTER_CENTER, icons::SCRIPT, glyph, pal.weak);
+        let font = egui::FontId::proportional(theme::size::SMALL + 1.0);
+        let name = fit(ui, &c.name, rect.width() - 48.0, &font);
+        ui.painter().text(rect.left_top() + vec2(36.0, 6.0), egui::Align2::LEFT_TOP, name, font, pal.text);
+        let what = c.asset.as_ref().map_or(0, |a| a.needs.len());
+        let line = if what == 0 { "Script".to_owned() } else { format!("Script, and {what} more") };
+        ui.painter().text(rect.left_top() + vec2(36.0, 24.0), egui::Align2::LEFT_TOP, line, egui::FontId::proportional(theme::size::SMALL), pal.weak);
+    } else {
+        // In the grid the name goes under the picture.
+        let below = if grid { 16.0 } else { 0.0 };
+        let area = Rect::from_min_size(rect.min, vec2(size.x, size.y - below));
+        let pic = Rect::from_center_size(area.center(), area.size() - vec2(8.0, 8.0));
+        ui.painter().rect_filled(pic, 2.0, crate::images::shade(0));
+        let tick = r.hovered().then(|| {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+            ticks(ui)
+        });
+        draw(ui, images, st, p, c, pic.shrink(2.0), tick);
+        if grid {
+            let font = egui::FontId::proportional(theme::size::SMALL);
+            let name = fit(ui, &c.name, size.x - 4.0, &font);
+            ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - 3.0), egui::Align2::CENTER_BOTTOM, name, font, pal.text);
+        }
+    }
+    let todo = match (actors, grid) {
+        (true, _) => "Click to place it in the scene open",
+        (false, true) => "Click to add it to the game and open it",
+        (false, false) => "Click or drag it into the list to add it to the game",
+    };
+    let tip = match &c.source {
+        Source::Shelf(_) => format!("{}: on the shelf. {todo}", c.name),
+        Source::Library(key) if key.starts_with(library::MINE) => format!("{}: in My library. {todo}", c.name),
+        Source::Library(_) => format!("{}: in the library. {todo}", c.name),
+    };
+    let short = if actors || grid { todo } else { "Click to add it to the game; right-click for more" };
+    let r = theme::hint(r, short).on_hover_text(tip);
+    if r.drag_started() {
+        egui::DragAndDrop::set_payload(ui.ctx(), CardDrag(c.source.clone()));
+    }
+    if r.clicked() && act.is_none() {
+        act = Some(Action::Add(c.source.clone()));
+    }
+    r.context_menu(|ui| {
+        if ui.button(if actors { "Place in the scene" } else { "Add to game" }).clicked() {
+            act = Some(Action::Add(c.source.clone()));
+        }
+        match &c.source {
+            Source::Library(_) if actors => {}
+            Source::Shelf(id) => {
+                if ui.button("Open").on_hover_text("Edit it on the shelf").clicked() {
+                    act = Some(Action::Open(id.clone()));
+                }
+            }
+            Source::Library(id) => {
+                if ui.button("Put on the shelf").on_hover_text("Copy it into the project but not the game").clicked() {
+                    act = Some(Action::Shelve(id.clone()));
+                }
+            }
+        }
+    });
     act
 }
 

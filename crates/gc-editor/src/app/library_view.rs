@@ -139,7 +139,7 @@ impl App {
     }
 
     /// Add a library asset: at once, or after the variables dialog when it uses any.
-    fn library_add(&mut self, key: &str, then: LibThen) {
+    pub(super) fn library_add(&mut self, key: &str, then: LibThen) {
         let Some(a) = crate::library::asset(key) else { return };
         let vars = crate::library::variables_of(key);
         if vars.is_empty() {
@@ -191,6 +191,13 @@ impl App {
                 }
                 let name = model::scene_by_id(self.project(), &sc).map(|s| s.name().to_owned()).unwrap_or_default();
                 self.say(format!("Placed {} in {name}.{notes}", a.name));
+            }
+            LibThen::Open => {
+                self.history.apply(q, None);
+                if let Some(v) = self.view_of(&new) {
+                    self.go(v);
+                }
+                self.say(format!("Added {} to the game.{notes}", a.name));
             }
             LibThen::Game => {
                 self.history.apply(q, None);
