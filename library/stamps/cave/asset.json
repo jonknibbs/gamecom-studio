@@ -10,7 +10,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 2,
+  "revision": 3,
   "files": {
     "cave_back.png": "stamps/cave_back.png",
     "rock.png": "stamps/rock.png",
@@ -21,6 +21,9 @@
     "stalactites.png": "stamps/stalactites.png"
   },
   "stamps": {
+    "cave_back.png": {
+      "variants": 2
+    },
     "rock.png": {
       "walls": [
         "#"

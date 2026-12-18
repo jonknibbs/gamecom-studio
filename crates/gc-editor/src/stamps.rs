@@ -448,7 +448,9 @@ mod tests {
 
         // Brought into the game: listed there, no more under the library.
         let grass = find(&p, "stamps/grass.png").expect("the library's grass");
+        assert_eq!((grass.variants, grass.size()), (3, (8, 8)), "three pictures of grass");
         let q = bring(&p, &grass);
+        assert_eq!(variants_of(&q, "stamps/grass.png"), 3, "brought with its variants");
         let sets = palette(&q, "");
         assert_eq!(sets[0].heading, "In the game");
         assert_eq!(sets[0].choices.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["grass"]);
@@ -485,7 +487,7 @@ mod tests {
         assert!(!q.files.contains_key("stamps/rock.json"));
         let q = set_walls(&q, &new, &cycle(&walls_of(&q, &new), (8, 8), (0, 0), false));
         assert!(!q.files.contains_key(&beside(&new)), "open: no file");
-        assert!(!bring(&p, &find(&p, "stamps/grass.png").unwrap()).files.contains_key("stamps/grass.json"));
+        assert!(!bring(&p, &find(&p, "stamps/carpet.png").unwrap()).files.contains_key("stamps/carpet.json"), "no walls or variants: no file");
 
         // Cycling a cell: open, solid, one-way, ladder (the last two for platformers).
         let w = cycle(&[], (16, 8), (1, 0), true);

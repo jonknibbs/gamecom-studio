@@ -70,7 +70,7 @@ CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'object
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed.
-REVISIONS = {'stamps/outdoors': 2, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 2, 'stamps/castle': 2}  # 2: their walls
+REVISIONS = {'stamps/outdoors': 3, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 3, 'stamps/castle': 2}  # 2: their walls; 3: variants
 
 
 def sprite_rows(a):
@@ -327,13 +327,20 @@ def write_backgrounds():
         sl = slug(set_name)
         folder = os.path.join(ROOT, 'stamps', sl)
         files = {}
+        said = {}
         for n in names:
-            grey_png(bg_art.STAMPS[n], os.path.join(folder, slug(n) + '.png'), transparent=False)
+            # Its variants side by side after it.
+            pics = [bg_art.STAMPS[n]] + bg_art.STAMP_VARIANTS.get(n, [])
+            strip = [sum((pic[y] for pic in pics), []) for y in range(len(pics[0]))]
+            grey_png(strip, os.path.join(folder, slug(n) + '.png'), transparent=False)
             files[slug(n) + '.png'] = f'stamps/{slug(n)}.png'
+            if n in bg_art.STAMP_WALLS:
+                said.setdefault(slug(n) + '.png', {})['walls'] = bg_art.STAMP_WALLS[n]
+            if len(pics) > 1:
+                said.setdefault(slug(n) + '.png', {})['variants'] = len(pics)
         a = asset_json(f'stamps/{sl}', set_name, 'stamps', files, tags)
-        walls = {slug(n) + '.png': {'walls': bg_art.STAMP_WALLS[n]} for n in names if n in bg_art.STAMP_WALLS}
-        if walls:
-            a['stamps'] = walls
+        if said:
+            a['stamps'] = said
         write_json(os.path.join(folder, 'asset.json'), a)
 
 
