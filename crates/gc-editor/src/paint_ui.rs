@@ -59,6 +59,8 @@ pub struct PaintUi {
     pub stamp_snap: i64,
     /// Stamps are painted mirrored left to right.
     pub stamp_flip: bool,
+    /// The variant painted (None: one chosen by the place).
+    pub stamp_variant: Option<usize>,
     /// A library's stamp the stroke under way paints with, to bring into the game with it.
     bring: Option<crate::stamps::Choice>,
     /// The brush's size, 1-3 pixels.
@@ -163,6 +165,7 @@ impl Default for PaintUi {
             stamp_search: String::new(),
             stamp_snap: 0,
             stamp_flip: false,
+            stamp_variant: None,
             bring: None,
             size: 1,
             perfect: true,
@@ -296,6 +299,9 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         ps.stamp = None;
     }
     let stamp = stamp.map(|c| if ps.stamp_flip { c.flipped() } else { c });
+    if ps.stamp_variant.is_some_and(|k| stamp.as_ref().is_none_or(|c| k >= c.variants)) {
+        ps.stamp_variant = None;
+    }
 
     // A picture that isn't kept as shades is turned into them before it's drawn on.
     let locked = !paint::exact(&p, owner);
@@ -413,7 +419,8 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             }
         }
         if matches!(ps.tool, Tool::Stamp | Tool::Pattern) || !stamps.is_empty() && ps.stamp.is_some() {
-            stamp_options(ui, h, images, ps, &p, &stamps, stamp.as_ref(), kind == Kind::Background);
+            let selected = ps.sel.map(|s| paint::copy(&pens, s));
+            stamp_options(ui, h, images, ps, &p, &stamps, stamp.as_ref(), kind == Kind::Background, selected.as_ref());
         }
         ui.separator();
         // What acts on the selection (or everything): the transforms in a menu.
@@ -711,12 +718,13 @@ fn view_bar(ui: &mut Ui, ps: &mut PaintUi, kind: Kind, area: Area, onions: bool)
 /// The stamp chosen, its picture, snap and flip, and for one of the game's, its name
 /// (renamed as typed), Save to My library and Delete stamp.
 #[allow(clippy::too_many_arguments)]
-fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project, stamps: &[assets::Stamp], stamp: Option<&crate::stamps::Choice>, background: bool) {
+fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project, stamps: &[assets::Stamp], stamp: Option<&crate::stamps::Choice>, background: bool, selected: Option<&Pens>) {
     match stamp {
         Some(c) => {
-            let t = images.texture(ui.ctx(), &format!("stamp:{}", c.path), choice_hash(c), || choice_image(c));
-            let z = (24.0 / c.pens.w.max(c.pens.h) as f32).clamp(1.0, 4.0);
-            ui.image((t.id(), vec2(c.pens.w as f32 * z, c.pens.h as f32 * z)));
+            let one = c.piece(ps.stamp_variant.unwrap_or(0));
+            let t = images.texture(ui.ctx(), &format!("stamp:{}", c.path), choice_hash(&one), || choice_image(&one));
+            let z = (24.0 / one.pens.w.max(one.pens.h) as f32).clamp(1.0, 4.0);
+            ui.image((t.id(), vec2(one.pens.w as f32 * z, one.pens.h as f32 * z)));
             if c.from_library() {
                 ui.label(format!("{}, from the library", c.name)).on_hover_text("Painting with it copies it into the game's stamps");
             }
@@ -743,6 +751,7 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
         ps.stamp_flip = !ps.stamp_flip;
     }
     if let Some(c) = stamp {
+        stamp_variants(ui, h, ps, p, c, selected);
         stamp_walls(ui, h, images, ps, p, c, background);
     }
     // The game's own: its name, renamed when typed (as the field is left or Enter pressed).
@@ -776,6 +785,43 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
     }
 }
 
+/// The chosen stamp's variants: which is painted (any, chosen by the place, or one), and for
+/// the game's stamps, the selection added as one or the one chosen removed.
+fn stamp_variants(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate::project::Project, c: &crate::stamps::Choice, selected: Option<&Pens>) {
+    if c.variants > 1 {
+        let l = ui.label("Variant").id;
+        let shown = |v: Option<usize>| v.map_or(format!("Any of {}", c.variants), |k| format!("{}", k + 1));
+        ComboBox::from_id_salt("stamp-variant")
+            .selected_text(shown(ps.stamp_variant))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut ps.stamp_variant, None, shown(None));
+                for k in 0..c.variants {
+                    ui.selectable_value(&mut ps.stamp_variant, Some(k), shown(Some(k)));
+                }
+            })
+            .response
+            .labelled_by(l)
+            .on_hover_text("Any: each stamp is one of its pictures, chosen by where it lands, so a field doesn't look tiled");
+    }
+    if c.from_library() {
+        return;
+    }
+    if let Some(k) = ps.stamp_variant
+        && crate::theme::danger(ui, "Remove this variant").clicked()
+        && let Some(q) = crate::stamps::remove_variant(p, &c.path, k)
+    {
+        h.apply(q, None);
+        ps.stamp_variant = None;
+    }
+    if let Some(sel) = selected
+        && (sel.w, sel.h) == c.size()
+        && ui.button("Add as a variant").on_hover_text("Keep the selection as another picture of this stamp: stamps then paint one or the other").clicked()
+        && let Some(q) = crate::stamps::add_variant(p, &c.path, sel)
+    {
+        h.apply(q, None);
+    }
+}
+
 /// The chosen stamp's walls: the **Stamp walls** menu (its cells, a click changing one, for the
 /// game's stamps), and whether stamping paints them into the scene shown over the picture.
 fn stamp_walls(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project, c: &crate::stamps::Choice, background: bool) {
@@ -783,7 +829,7 @@ fn stamp_walls(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Paint
     let stay = egui::containers::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let m = egui::containers::menu::MenuButton::new("Stamp walls").config(stay).ui(ui, |ui| {
         // The game's own, as stored (the flip is only how it's painted).
-        let base = crate::stamps::find(p, &c.path).unwrap_or_else(|| c.clone());
+        let base = crate::stamps::find(p, &c.path).unwrap_or_else(|| c.clone()).piece(0);
         let walls = if base.walls.is_empty() { crate::stamps::open_walls((base.pens.w, base.pens.h)) } else { base.walls.clone() };
         let editable = !base.from_library();
         // One-way and ladder cells only matter in a game with a platformer.
@@ -888,11 +934,22 @@ fn stamp_palette(ui: &mut Ui, images: &mut Images, ps: &mut PaintUi, p: &crate::
                         ui.painter().rect_filled(rect, crate::theme::RADIUS, fill);
                         let pic = rect.shrink(4.0);
                         ui.painter().rect_filled(pic, 2.0, crate::images::shade(0));
+                        let shown = c.piece(0);
+                        let c = &shown;
                         let t = images.texture(ui.ctx(), &format!("stamp-card:{}", c.path), choice_hash(c), || choice_image(c));
                         let z = (pic.width() / c.pens.w.max(c.pens.h) as f32).min(4.0);
                         let z = if z >= 1.0 { z.floor() } else { z };
                         let size = vec2(c.pens.w as f32 * z, c.pens.h as f32 * z);
                         ui.painter().image(t.id(), Rect::from_center_size(pic.center(), size), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                        let variants = set.choices.iter().find(|x| x.path == c.path).map_or(1, |x| x.variants);
+                        if variants > 1 {
+                            let small = egui::FontId::proportional(crate::theme::size::SMALL);
+                            // On a badge: the picture's ground is light.
+                            let galley = ui.painter().layout_no_wrap(format!("×{variants}"), small, pal.text);
+                            let badge = Rect::from_min_size(rect.right_bottom() - galley.size() - vec2(5.0, 3.0), galley.size() + vec2(4.0, 2.0));
+                            ui.painter().rect_filled(badge, 3.0, pal.field);
+                            ui.painter().galley(badge.min + vec2(2.0, 1.0), galley, pal.text);
+                        }
                         let tip = if c.from_library() { format!("{label} ({}x{}): painting with it copies it into the game", c.pens.w, c.pens.h) } else { format!("{label} ({}x{})", c.pens.w, c.pens.h) };
                         if r.on_hover_text(tip).clicked() {
                             ps.stamp = Some(c.path.clone());
@@ -1114,13 +1171,16 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
     // The pointer.
     let at = |pos: Pos2| (area.0 + ((pos.x - rect.min.x) / z).floor() as i64, area.1 + ((pos.y - rect.min.y) / z).floor() as i64);
     let snap = ps.stamp_snap;
-    let stamp_at = |px: (i64, i64), st: &crate::stamps::Choice| crate::stamps::place(px, (st.pens.w, st.pens.h), snap);
+    let stamp_at = |px: (i64, i64), st: &crate::stamps::Choice| crate::stamps::place(px, st.size(), snap);
+    let variant = ps.stamp_variant;
     // Where the stamp would go, faintly.
     if ps.tool == Tool::Stamp
         && !locked
         && let (Some(st), Some(hp)) = (&stamp, resp.hover_pos())
     {
         let (sx, sy) = stamp_at(at(hp), st);
+        // The very variant a click there paints.
+        let st = &st.pick((sx, sy), variant);
         let t = images.texture(ui.ctx(), "stamp:ghost", choice_hash(st), || choice_image(st));
         let r = Rect::from_min_size(rect.min + vec2((sx - area.0) as f32 * z, (sy - area.1) as f32 * z), vec2(st.pens.w as f32 * z, st.pens.h as f32 * z));
         painter.image(t.id(), r, uv, Color32::from_white_alpha(150));
@@ -1183,15 +1243,17 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
             Tool::Origin => ps.new_origin = Some(px),
             Tool::Stamp => match &stamp {
                 Some(st) => {
-                    crate::stamps::paint(&mut n, area, st, stamp_at(px, st));
+                    let at = stamp_at(px, st);
+                    let one = st.pick(at, variant);
+                    crate::stamps::paint(&mut n, area, &one, at);
                     bring(ps);
-                    mark(ps, st, stamp_at(px, st));
+                    mark(ps, &one, at);
                 }
                 None => need_stamp(ps),
             },
             Tool::Pattern => match &stamp {
                 Some(st) => {
-                    paint::pattern_fill(&mut n, area, px, &st.pens);
+                    crate::stamps::pattern_fill(&mut n, area, px, st, variant);
                     bring(ps);
                 }
                 None => need_stamp(ps),
@@ -1226,7 +1288,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
             Tool::Pattern => {
                 match &stamp {
                     Some(st) => {
-                        paint::pattern_fill(&mut n, area, px, &st.pens);
+                        crate::stamps::pattern_fill(&mut n, area, px, st, variant);
                         bring(ps);
                     }
                     None => need_stamp(ps),
@@ -1237,9 +1299,11 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
             Tool::Stamp => {
                 match &stamp {
                     Some(st) => {
-                        crate::stamps::paint(&mut n, area, st, stamp_at(px, st));
+                        let at = stamp_at(px, st);
+                        let one = st.pick(at, variant);
+                        crate::stamps::paint(&mut n, area, &one, at);
                         bring(ps);
-                        mark(ps, st, stamp_at(px, st));
+                        mark(ps, &one, at);
                     }
                     None => need_stamp(ps),
                 }
@@ -1303,10 +1367,12 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                     && let Some(st) = &stamp
                 {
                     let mut n = base;
-                    crate::stamps::paint(&mut n, area, st, stamp_at(px, st));
+                    let at = stamp_at(px, st);
+                    let one = st.pick(at, variant);
+                    crate::stamps::paint(&mut n, area, &one, at);
                     // (`mark`, field by field: the drag holds `ps.drag`.)
                     if let (true, Some((_, platformer)), Some(rows)) = (ps.stamp_walls, &ps.walls_scene, &ps.walls) {
-                        let m = crate::stamps::wall_marks(st, stamp_at(px, st), (rows.first().map_or(0, |r| r.len()), rows.len()), *platformer);
+                        let m = crate::stamps::wall_marks(&one, at, (rows.first().map_or(0, |r| r.len()), rows.len()), *platformer);
                         ps.wall_marks.extend(m);
                     }
                     *last = px;

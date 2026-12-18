@@ -739,7 +739,9 @@ files that are taken). The kits' sprites come from it. What is built so far:
   (`stamps/<name>.json`, `docs/studio.md`) are painted into the scene shown over the
   background (**Show the walls of**) as it's stamped, in the same step, unless **Paint its
   walls into** is unticked; **Stamp walls** shows them and, for the game's stamps, changes
-  a cell with a click.
+  a cell with a click. A stamp's variants (side by side in its PNG, `variants` beside it)
+  are painted one a stamp by place (`stamps::variant_at`) unless **Variant** chooses one;
+  **Add as a variant** adds a selection of its size, **Remove this variant** takes one out.
 - **My library** (milestone 3b, `src/mylib.rs`; the registry in `src/library.rs`, whose keys
   are the studio's ids and `mine:` + My library's). **Save to My library** in a sprite's,
   background's, song's or sound's menu writes it to the folder (`<kind>/<name>/`, its files

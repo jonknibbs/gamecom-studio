@@ -368,9 +368,9 @@ pub fn save_stamp(p: &Project, path: &str) -> Result<String, String> {
     });
     asset["revision"] = (asset["revision"].as_u64().unwrap_or(0) + 1).into();
     asset["files"][&name] = path.into();
-    // Its walls, as a set says them.
-    let walls = crate::stamps::walls_of(p, path);
-    if walls.is_empty() {
+    // Its walls and variants, as a set says them.
+    let (walls, variants) = (crate::stamps::walls_of(p, path), crate::stamps::variants_of(p, path));
+    if walls.is_empty() && variants <= 1 {
         if let Some(o) = asset["stamps"].as_object_mut() {
             o.remove(&name);
         }
@@ -378,7 +378,14 @@ pub fn save_stamp(p: &Project, path: &str) -> Result<String, String> {
         if !asset["stamps"].is_object() {
             asset["stamps"] = json!({});
         }
-        asset["stamps"][&name] = json!({ "walls": walls });
+        let mut said = json!({});
+        if !walls.is_empty() {
+            said["walls"] = json!(walls);
+        }
+        if variants > 1 {
+            said["variants"] = variants.into();
+        }
+        asset["stamps"][&name] = said;
     }
     write(&dir, &format!("{STAMP_SET}/{name}"), data)?;
     write(&dir, &format!("{STAMP_SET}/asset.json"), &pretty(&asset))?;

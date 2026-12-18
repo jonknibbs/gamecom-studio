@@ -48,7 +48,10 @@
       "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+\\.png$" },
       "additionalProperties": {
         "type": "object",
-        "properties": { "walls": { "$ref": "common.schema.json#/$defs/stampWalls" } },
+        "properties": {
+          "walls": { "$ref": "common.schema.json#/$defs/stampWalls" },
+          "variants": { "$ref": "common.schema.json#/$defs/stampVariants" }
+        },
         "additionalProperties": false
       }
     },

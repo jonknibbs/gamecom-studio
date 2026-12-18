@@ -203,6 +203,14 @@ Undo takes both back. An object paints only its own pixels, leaving the picture 
 it was. **Snap** puts stamps on a grid of 8 or 16 pixels, so tiles line up, and the flip
 button draws the stamp mirrored.
 
+A stamp can have **variants**: other pictures of the same size, such as grass with its tufts
+in other places. Each stamp you paint is one of them, chosen by where it lands, so a field
+doesn't look tiled (the faint stamp under the pointer shows which); **Pattern fill** mixes
+them a tile at a time. **Variant** paints one of them only. To give one of your stamps a
+variant, select a part of the picture the stamp's size and click **Add as a variant**;
+**Remove this variant** takes the one chosen away. A card in the palette shows how many a
+stamp has (×3).
+
 A stamp can bring walls: a rock or a brick is solid, a plank is a one-way platform, a ladder
 is a ladder. When the background shows a scene's walls (**Show the walls of**, beside),
 stamping one paints its walls into that scene too, in the same step; untick **Paint its

@@ -166,3 +166,79 @@ fn a_stamp_paints_its_walls_into_the_scene_shown() {
     assert!(stamps::walls_of(h.state().project(), "stamps/rock.png").is_empty(), "open: no walls");
     assert!(!h.state().project().files.contains_key("stamps/rock.json"));
 }
+
+fn drag(h: &mut Harness<App>, a: (i64, i64), b: (i64, i64)) {
+    let pa = on(h, a.0, a.1);
+    h.event(Event::PointerMoved(pa));
+    h.event(Event::PointerButton { pos: pa, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    for k in 1..=4 {
+        h.event(Event::PointerMoved(pa.lerp(on(h, b.0, b.1), k as f32 / 4.0)));
+        h.run();
+    }
+    let pb = on(h, b.0, b.1);
+    h.event(Event::PointerButton { pos: pb, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+}
+
+/// The 8x8 pixels of `p` with their top-left at `at`.
+fn block(p: &Pens, at: (i64, i64)) -> Pens {
+    p.crop(at.0 as usize, at.1 as usize, 8, 8)
+}
+
+#[test]
+fn a_stamp_with_variants_paints_one_or_the_other() {
+    let mut h = harness();
+    // A stamp of the garden's wall corner, and the grass beside it as its variant.
+    h.get_by_label("Select").click();
+    h.run();
+    drag(&mut h, (0, 0), (7, 7));
+    h.get_by_label("Make a stamp").click();
+    h.run();
+    let path = h.state().background_ui().unwrap().paint.stamp.clone().unwrap();
+    let corner = block(&pens(&h), (0, 0));
+    let grass = block(&pens(&h), (40, 40));
+    assert_ne!(corner, grass);
+    h.get_by_label("Select").click();
+    h.run();
+    drag(&mut h, (40, 40), (47, 47));
+    h.get_by_label("Add as a variant").click();
+    h.run();
+    assert_eq!(stamps::variants_of(h.state().project(), &path), 2);
+    assert!(h.query_by_label("Variant").is_some());
+
+    // Stamped on the grid across the middle: each is one of the two, and both turn up.
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Stamp").click();
+    h.run();
+    h.get_by_label("Snap").click();
+    h.run();
+    h.get_by_label("8 pixels").click();
+    h.run();
+    let mut seen = std::collections::HashSet::new();
+    for k in 0..8 {
+        let at = (48 + k * 8, 64);
+        click(&mut h, at.0 + 4, at.1 + 4);
+        let b = block(&pens(&h), at);
+        assert!(b == corner || b == grass, "stamp {k} is a variant");
+        assert_eq!(b == corner, stamps::variant_at(at, 2) == 0, "chosen by its place");
+        seen.insert(b == corner);
+    }
+    assert_eq!(seen.len(), 2, "both variants painted");
+    shot(&mut h, "variants");
+
+    // One chosen: only it.
+    h.get_by_label("Variant").click();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "2").click();
+    h.run();
+    for k in 0..4 {
+        let at = (48 + k * 8, 96);
+        click(&mut h, at.0 + 4, at.1 + 4);
+        assert_eq!(block(&pens(&h), at), grass);
+    }
+    // And taken away.
+    h.get_by_label("Remove this variant").click();
+    h.run();
+    assert_eq!(stamps::variants_of(h.state().project(), &path), 1);
+    assert_eq!(stamps::find(h.state().project(), &path).unwrap().pens, corner);
+}

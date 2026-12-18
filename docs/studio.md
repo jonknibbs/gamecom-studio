@@ -251,7 +251,7 @@ placing one copies `actor` into a scene, at the place chosen.
 | `revision` | raised when the asset changes, so a copy knows a newer one is there |
 | `files` | each file in the folder and its path in a project (`"slime.png": "sprites/slime.png"`) |
 | `needs`, `variables` | for scripts, actors and scenes (My library, below) |
-| `stamps` | for a set of stamps: what each says beside its picture (`"rock.png": {"walls": ["#"]}`) |
+| `stamps` | for a set of stamps: what each says beside its picture (`"rock.png": {"walls": ["#"]}`, `"grass.png": {"variants": 3}`) |
 
 **A stamp's walls.** A stamp can bring walls: `walls`, a row of cells per 8 pixels of its
 height and a cell per 8 pixels of its width, written as a scene's collision is (`.` open,
@@ -263,6 +263,13 @@ kind) has the cells its hitbox covers at least half of. Stamping in a background
 a scene's walls paints them into that scene's collision, each of the stamp's cells into the
 scene cell its middle lands in (one-way and ladder cells in platformers only). Stamps never
 reach the cart, and the compiler never reads `stamps/`.
+
+**Variants.** A stamp can hold several pictures of one size side by side in its PNG, with
+`variants` (2 to 32) saying how many, beside its walls (which are each one's). Each stamp
+painted is one of them, chosen by a hash of where its top-left lands, so a field of grass
+doesn't look tiled, the same place always gets the same one and the ghost shows it; a
+pattern fill chooses one a tile. A picture whose width doesn't divide by `variants` is one
+stamp.
 
 The pictures are drawn as text in `library/tools/` (`sprites_art.py`, `bg_art.py`) and
 `python library/tools/build.py` writes every folder and the review sheets in

@@ -9,6 +9,11 @@
 //! them (`#` solid, `-` one-way, `H` ladder), in `stamps/<name>.json` beside its picture (a
 //! library set's in its `asset.json`, an object's from its sprite's hitbox). Stamping in a
 //! background shown with a scene's walls paints them into that scene's collision too.
+//!
+//! A stamp can have variants (grass with its tufts in other places, stones): pictures of
+//! one size side by side in its PNG, and `variants` (how many) beside its walls. Each stamp
+//! painted is one of them, chosen by where it lands, so a field doesn't look tiled and the
+//! ghost shows the one a click paints; a pattern fill chooses one a tile.
 
 use std::sync::Mutex;
 
@@ -29,8 +34,10 @@ pub struct Choice {
     pub mask: Vec<bool>,
     /// What the first stroke adds to the game (its PNG), when it isn't in the game yet.
     pub add: Option<Vec<u8>>,
-    /// The walls it brings, a row per 8 pixels (empty: none).
+    /// The walls it brings, a row per 8 pixels of one variant (empty: none).
     pub walls: Vec<String>,
+    /// How many pictures side by side in `pens`, at least 1.
+    pub variants: usize,
 }
 
 impl Choice {
@@ -39,18 +46,66 @@ impl Choice {
         self.add.is_some()
     }
 
-    /// It mirrored left to right.
+    /// The size of one of its pictures.
+    pub fn size(&self) -> (usize, usize) {
+        (self.pens.w / self.variants.max(1), self.pens.h)
+    }
+
+    /// Its variant `k`, alone.
+    pub fn piece(&self, k: usize) -> Choice {
+        let (w, h) = self.size();
+        let x0 = (k % self.variants.max(1)) * w;
+        let mask = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| self.mask[y * self.pens.w + x0 + x]).collect();
+        Choice { pens: self.pens.crop(x0, 0, w, h), mask, variants: 1, ..self.clone() }
+    }
+
+    /// The variant painted with its top-left at `at`: `fixed`, or one chosen by the place.
+    pub fn pick(&self, at: (i64, i64), fixed: Option<usize>) -> Choice {
+        self.piece(fixed.unwrap_or_else(|| variant_at(at, self.variants)))
+    }
+
+    /// It mirrored left to right (each variant in its place).
     pub fn flipped(&self) -> Choice {
         let (w, h) = (self.pens.w, self.pens.h);
+        let pw = self.size().0.max(1);
         let mut c = self.clone();
         for y in 0..h {
             for x in 0..w {
-                c.pens.px[y * w + x] = self.pens.px[y * w + w - 1 - x];
-                c.mask[y * w + x] = self.mask[y * w + w - 1 - x];
+                let from = x / pw * pw + pw - 1 - x % pw;
+                c.pens.px[y * w + x] = self.pens.px[y * w + from];
+                c.mask[y * w + x] = self.mask[y * w + from];
             }
         }
         c.walls = self.walls.iter().map(|r| r.chars().rev().collect()).collect();
         c
+    }
+}
+
+/// The variant (of `n`) a stamp with its top-left at `at` paints: the same place always the
+/// same one, neighbours scattered.
+pub fn variant_at(at: (i64, i64), n: usize) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let mut h = (at.0 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (at.1 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    h ^= h >> 29;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 32;
+    (h % n as u64) as usize
+}
+
+/// Pattern fill with a stamp: the area of one shade at `at` filled with it, tiled from the
+/// picture's top-left, each tile a variant (`fixed`, or by its place).
+pub fn pattern_fill(p: &mut Pens, area: crate::paint::Area, at: (i64, i64), c: &Choice, fixed: Option<usize>) {
+    let (w, h) = c.size();
+    if w == 0 || h == 0 {
+        return;
+    }
+    let pieces: Vec<Choice> = (0..c.variants.max(1)).map(|k| c.piece(k)).collect();
+    for (x, y) in crate::paint::fill_region(p, area, at) {
+        let (tx, ty) = ((x / w) * w, (y / h) * h);
+        let piece = &pieces[fixed.unwrap_or_else(|| variant_at((tx as i64, ty as i64), pieces.len())) % pieces.len()];
+        p.px[y * p.w + x] = piece.pens.at(x % w, y % h);
     }
 }
 
@@ -82,8 +137,9 @@ pub fn in_game(p: &Project) -> Vec<Choice> {
         .into_iter()
         .filter_map(|s| {
             let (pens, mask) = decode(p.files.get(&s.path)?)?;
-            let walls = walls_of(p, &s.path);
-            Some(Choice { name: s.name, path: s.path, pens, mask, add: None, walls })
+            let meta = p.read_json(&beside(&s.path)).unwrap_or(Value::Null);
+            let variants = variants_in(&meta, pens.w);
+            Some(Choice { name: s.name, path: s.path, pens, mask, add: None, walls: rows(&meta["walls"]), variants })
         })
         .collect()
 }
@@ -119,7 +175,7 @@ fn object(a: &Asset) -> Option<Choice> {
     let solid = if hb.is_object() { gc_studio::props::wall_cells((g("x"), g("y"), g("w"), g("h")), origin, false, cols, rows) } else { vec![] };
     let walls = if solid.is_empty() { vec![] } else { (0..rows).map(|r| (0..cols).map(|c| if solid.contains(&(c, r)) { '#' } else { '.' }).collect()).collect() };
     let slug = a.local.rsplit('/').next().unwrap_or(&a.local);
-    Some(Choice { path: format!("stamps/{slug}.png"), name: a.name.clone(), pens, mask, add: Some(gc_studio::image::encode_rgba(&png)), walls })
+    Some(Choice { path: format!("stamps/{slug}.png"), name: a.name.clone(), pens, mask, add: Some(gc_studio::image::encode_rgba(&png)), walls, variants: 1 })
 }
 
 /// The libraries' sets, studio's first: each stamp set, then the objects; then My
@@ -145,7 +201,9 @@ fn library_sets() -> Vec<Set> {
                 .filter_map(|(f, to)| {
                     let data = library::bytes(a, f)?;
                     let (pens, mask) = decode(&data)?;
-                    Some(Choice { path: to.clone(), name: name_of(f), pens, mask, add: Some(data), walls: rows(&said[f.as_str()]["walls"]) })
+                    let meta = &said[f.as_str()];
+                    let variants = variants_in(meta, pens.w);
+                    Some(Choice { path: to.clone(), name: name_of(f), pens, mask, add: Some(data), walls: rows(&meta["walls"]), variants })
                 })
                 .collect();
             out.push(Set { heading: format!("{from} · {}", a.name), choices });
@@ -201,7 +259,7 @@ pub fn find(p: &Project, path: &str) -> Option<Choice> {
 /// stroke does.
 pub fn bring(p: &Project, c: &Choice) -> Project {
     match &c.add {
-        Some(data) if !p.files.contains_key(&c.path) => set_walls(&p.with_file(&c.path, Some(data.clone())), &c.path, &c.walls),
+        Some(data) if !p.files.contains_key(&c.path) => write_meta(&p.with_file(&c.path, Some(data.clone())), &c.path, &c.walls, c.variants),
         _ => p.clone(),
     }
 }
@@ -216,17 +274,78 @@ fn rows(v: &Value) -> Vec<String> {
     v.as_array().map_or(vec![], |a| a.iter().filter_map(|r| r.as_str().map(str::to_owned)).collect())
 }
 
+/// How many variants a stamp's `variants` says, if its picture's width divides by it (else 1).
+fn variants_in(meta: &Value, w: usize) -> usize {
+    match meta["variants"].as_u64() {
+        Some(n) if n >= 2 && w.is_multiple_of(n as usize) => n as usize,
+        _ => 1,
+    }
+}
+
 /// The walls of the game's stamp at `path`.
 pub fn walls_of(p: &Project, path: &str) -> Vec<String> {
     p.read_json(&beside(path)).map_or(vec![], |v| rows(&v["walls"]))
 }
 
-/// The game's stamp at `path` given `walls` (none, or all open: its file beside goes).
-pub fn set_walls(p: &Project, path: &str, walls: &[String]) -> Project {
-    if walls.iter().all(|r| r.chars().all(|c| c == '.')) {
+/// How many variants the game's stamp at `path` has.
+pub fn variants_of(p: &Project, path: &str) -> usize {
+    p.read_json(&beside(path)).map_or(1, |v| v["variants"].as_u64().unwrap_or(1).max(1) as usize)
+}
+
+/// The file beside the game's stamp at `path`: its walls and variants (when it has none of
+/// either, the file goes).
+fn write_meta(p: &Project, path: &str, walls: &[String], variants: usize) -> Project {
+    let open = walls.iter().all(|r| r.chars().all(|c| c == '.'));
+    if open && variants <= 1 {
         return if p.files.contains_key(&beside(path)) { p.with_file(&beside(path), None) } else { p.clone() };
     }
-    p.with_json(&beside(path), &serde_json::json!({ "format": "gcs-stamp", "version": 1, "walls": walls }))
+    let mut v = serde_json::json!({ "format": "gcs-stamp", "version": 1 });
+    if !open {
+        v["walls"] = serde_json::json!(walls);
+    }
+    if variants > 1 {
+        v["variants"] = variants.into();
+    }
+    p.with_json(&beside(path), &v)
+}
+
+/// The game's stamp at `path` given `walls` (none, or all open: none).
+pub fn set_walls(p: &Project, path: &str, walls: &[String]) -> Project {
+    write_meta(p, path, walls, variants_of(p, path))
+}
+
+/// The game's stamp at `path` with `pens` (its size, every pixel painted) added as a variant.
+/// None when the sizes differ.
+pub fn add_variant(p: &Project, path: &str, pens: &Pens) -> Option<Project> {
+    let c = in_game(p).into_iter().find(|c| c.path == path)?;
+    if (pens.w, pens.h) != c.size() {
+        return None;
+    }
+    let mut img = gc_studio::image::decode_image(p.files.get(path)?).ok()?;
+    let (w, h) = (img.w, img.h);
+    let grey = |v: u8| [[255, 255, 255, 255], [170, 170, 170, 255], [85, 85, 85, 255], [0, 0, 0, 255]][v as usize & 3];
+    let mut px = Vec::with_capacity((w + pens.w) * h);
+    for y in 0..h {
+        px.extend_from_slice(&img.px[y * w..(y + 1) * w]);
+        px.extend((0..pens.w).map(|x| grey(pens.at(x, y))));
+    }
+    img = gc_studio::image::Rgba { w: w + pens.w, h, px };
+    let q = p.with_file(path, Some(gc_studio::image::encode_rgba(&img)));
+    Some(write_meta(&q, path, &c.walls, c.variants + 1))
+}
+
+/// The game's stamp at `path` without its variant `k` (the last one stays).
+pub fn remove_variant(p: &Project, path: &str, k: usize) -> Option<Project> {
+    let c = in_game(p).into_iter().find(|c| c.path == path)?;
+    if c.variants <= 1 || k >= c.variants {
+        return None;
+    }
+    let img = gc_studio::image::decode_image(p.files.get(path)?).ok()?;
+    let (pw, h) = c.size();
+    let w = img.w - pw;
+    let px = (0..h).flat_map(|y| (0..img.w).filter(move |x| x / pw != k).map(move |x| (x, y))).map(|(x, y)| img.px[y * img.w + x]).collect();
+    let q = p.with_file(path, Some(gc_studio::image::encode_rgba(&gc_studio::image::Rgba { w, h, px })));
+    Some(write_meta(&q, path, &c.walls, c.variants - 1))
 }
 
 /// The blank walls a stamp of `w` by `h` pixels can have: a `.` for each of its cells.
@@ -379,7 +498,7 @@ mod tests {
 
     #[test]
     fn a_stamp_s_walls_land_on_the_scene_s_cells() {
-        let c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(16, 16), mask: vec![true; 256], add: None, walls: vec!["#.".into(), "-H".into()] };
+        let c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(16, 16), mask: vec![true; 256], add: None, walls: vec!["#.".into(), "-H".into()], variants: 1 };
         // On the grid: cell for cell.
         assert_eq!(wall_marks(&c, (16, 8), (25, 20), true), [(2, 1, '#'), (2, 2, '-'), (3, 2, 'H')]);
         // Off it: the cell each cell's middle is in.
@@ -393,9 +512,68 @@ mod tests {
         assert_eq!(paint_walls(&rows, &[(1, 0, '#'), (3, 2, 'H'), (9, 9, '#')]), [".#..", "....", "...H"]);
     }
 
+    /// A 2x1 stamp of `n` variants, variant k all pen k + 1 (but its right pixel see-through).
+    fn strip(n: usize) -> Choice {
+        let mut pens = Pens::new(2 * n, 1);
+        pens.px = (0..2 * n).map(|x| (x / 2 + 1) as u8).collect();
+        Choice { path: "s".into(), name: "s".into(), pens, mask: (0..2 * n).map(|x| x % 2 == 0).collect(), add: None, walls: vec![], variants: n }
+    }
+
+    #[test]
+    fn a_stamp_s_variants_are_chosen_by_place() {
+        let c = strip(3);
+        assert_eq!(c.size(), (2, 1));
+        assert_eq!((c.piece(2).pens.px.clone(), c.piece(2).mask.clone(), c.piece(2).variants), (vec![3, 3], vec![true, false], 1));
+        // The same place, the same one; over a field, every one.
+        let seen: std::collections::HashSet<usize> = (0..10).flat_map(|y| (0..10).map(move |x| variant_at((x * 8, y * 8), 3))).collect();
+        assert_eq!(seen.len(), 3);
+        assert!((0..50).all(|i| variant_at((i, 7), 3) == variant_at((i, 7), 3) && variant_at((i, 7), 3) < 3));
+        assert_eq!(c.pick((5, 5), Some(1)).pens.px, [2, 2]);
+        assert_eq!(c.pick((5, 5), None).pens.px[0] as usize, variant_at((5, 5), 3) + 1);
+        // Flipped, each in its place.
+        let f = c.flipped();
+        assert_eq!((f.pens.px.clone(), f.mask.clone()), (vec![1, 1, 2, 2, 3, 3], vec![false, true, false, true, false, true]));
+        // Pattern fill: a tile each, each a variant, both of two used.
+        let mut dst = Pens::new(40, 40);
+        pattern_fill(&mut dst, (0, 0, 40, 40), (3, 3), &strip(2), None);
+        let tiles: std::collections::HashSet<u8> = (0..40).step_by(1).flat_map(|y| (0..40).step_by(2).map(move |x| (x, y))).map(|(x, y)| dst.at(x, y)).collect();
+        assert_eq!(tiles, [1, 2].into());
+        assert!((0..40).all(|y| (0..40).step_by(2).all(|x| dst.at(x, y) == dst.at(x + 1, y))), "a tile is one variant");
+        let mut one = Pens::new(8, 8);
+        pattern_fill(&mut one, (0, 0, 8, 8), (0, 0), &strip(2), Some(1));
+        assert!(one.px.iter().all(|&v| v == 2));
+    }
+
+    #[test]
+    fn variants_are_added_and_removed() {
+        let p = blank_project("T");
+        let mut grey = Pens::new(8, 8);
+        grey.px = vec![1; 64];
+        let (p, path) = crate::assets::add_stamp(&p, &grey);
+        let p = set_walls(&p, &path, &["#".to_owned()]);
+        let mut dark = Pens::new(8, 8);
+        dark.px = vec![3; 64];
+        assert!(add_variant(&p, &path, &Pens::new(16, 8)).is_none(), "another size");
+        let q = add_variant(&p, &path, &dark).unwrap();
+        let c = find(&q, &path).unwrap();
+        assert_eq!((c.variants, c.size(), c.walls.clone()), (2, (8, 8), vec!["#".to_owned()]));
+        assert_eq!((c.piece(0).pens, c.piece(1).pens), (grey.clone(), dark.clone()));
+        // Renamed: still two.
+        let (r, new) = crate::assets::rename_stamp(&q, &path, "Tiles").unwrap();
+        assert_eq!(find(&r, &new).unwrap().variants, 2);
+        // The first taken away: the dark one alone, its file beside it for the walls only.
+        let q = remove_variant(&q, &path, 0).unwrap();
+        let c = find(&q, &path).unwrap();
+        assert_eq!((c.variants, c.pens.clone()), (1, dark));
+        assert!(remove_variant(&q, &path, 0).is_none(), "the last stays");
+        assert_eq!(q.read_json(&beside(&path)).unwrap().get("variants"), None);
+        let q = set_walls(&q, &path, &[]);
+        assert!(!q.files.contains_key(&beside(&path)));
+    }
+
     #[test]
     fn stamps_paint_their_own_pixels_snapped_and_flipped() {
-        let mut c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(2, 1), mask: vec![true, false], add: None, walls: vec![] };
+        let mut c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(2, 1), mask: vec![true, false], add: None, walls: vec![], variants: 1 };
         c.pens.px = vec![3, 2];
         let mut dst = Pens::new(4, 2);
         dst.px = vec![1; 8];

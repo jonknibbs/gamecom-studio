@@ -2,13 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.gcstudio.invalid/v1/stamp.schema.json",
   "title": "GC COMplete Studio stamp (stamps/*.json)",
-  "description": "What a project's stamp says beside its picture (stamps/<name>.png, the same name): the walls it brings. Stamps never reach the cart; the editor reads this when painting with it. docs/studio.md, The library, the shelf and props.",
+  "description": "What a project's stamp says beside its picture (stamps/<name>.png, the same name): the walls it brings and how many variants its picture holds. Stamps never reach the cart; the editor reads this when painting with it. docs/studio.md, The library, the shelf and props.",
   "type": "object",
   "properties": {
     "$schema": { "type": "string" },
     "format": { "const": "gcs-stamp" },
     "version": { "const": 1 },
-    "walls": { "$ref": "common.schema.json#/$defs/stampWalls" }
+    "walls": { "$ref": "common.schema.json#/$defs/stampWalls" },
+    "variants": { "$ref": "common.schema.json#/$defs/stampVariants" }
   },
   "required": ["format", "version"],
   "additionalProperties": false

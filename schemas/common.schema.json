@@ -91,6 +91,12 @@
       "minItems": 1,
       "items": { "type": "string", "pattern": "^[.#H-]+$" }
     },
+    "stampVariants": {
+      "description": "How many pictures of one size a stamp's PNG holds side by side (its width divides by it). Each stamp painted is one of them, chosen by where it lands, so a field doesn't look tiled.",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 32
+    },
     "actorRef": {
       "description": "An actor id in the current scene, or $self (the actor whose script this is) or $player.",
       "type": "string",

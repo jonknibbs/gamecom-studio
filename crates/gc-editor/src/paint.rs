@@ -355,8 +355,18 @@ pub fn outline(p: &mut Pens, area: Area, sel: Area, pen: u8) {
 /// Fill the run of same-pen pixels around `at` with `pat` repeated, lined up so its top-left
 /// falls on multiples of its size (so fills next to each other join up).
 pub fn pattern_fill(p: &mut Pens, area: Area, at: (i64, i64), pat: &Pens) {
-    if !inside(p, area, at.0, at.1) || pat.w == 0 || pat.h == 0 {
+    if pat.w == 0 || pat.h == 0 {
         return;
+    }
+    for (x, y) in fill_region(p, area, at) {
+        p.px[y * p.w + x] = pat.at(x % pat.w, y % pat.h);
+    }
+}
+
+/// The pixels a fill at `at` reaches: those of its shade joined to it, in `area`.
+pub fn fill_region(p: &Pens, area: Area, at: (i64, i64)) -> Vec<(usize, usize)> {
+    if !inside(p, area, at.0, at.1) {
+        return vec![];
     }
     let from = get(p, at.0, at.1);
     let mut seen = vec![false; p.w * p.h];
@@ -368,12 +378,7 @@ pub fn pattern_fill(p: &mut Pens, area: Area, at: (i64, i64), pat: &Pens) {
         seen[y as usize * p.w + x as usize] = true;
         todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
     }
-    for (i, s) in seen.iter().enumerate() {
-        if *s {
-            let (x, y) = (i % p.w, i / p.w);
-            p.px[i] = pat.at(x % pat.w, y % pat.h);
-        }
-    }
+    seen.iter().enumerate().filter(|(_, s)| **s).map(|(i, _)| (i % p.w, i / p.w)).collect()
 }
 
 /// Collision rows (`#` a wall, `.` open) for a picture: a cell is a wall when at least half
