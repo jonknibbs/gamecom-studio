@@ -240,7 +240,9 @@ pub fn free_spot(p: &Project, scene: &str) -> (i64, i64) {
     for a in s["actors"].as_object().into_iter().flatten().map(|(_, a)| a) {
         taken.push((a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0)));
     }
-    let floor = |x: i64, y: i64| [y - 1, y - 12].iter().all(|&py| !is_solid(s, x as usize / 8, py as usize / 8));
+    // Clear across the sprite's width, from its head to a sprite's height below its feet:
+    // where the player stands to talk to it.
+    let floor = |x: i64, y: i64| [x - 6, x + 5].iter().all(|&px| ((y - 12) / 8..=(y + 14) / 8).all(|cy| !is_solid(s, px as usize / 8, cy as usize)));
     let mut spots: Vec<(i64, i64)> = (2..24).flat_map(|cx| (3..20).map(move |cy| (cx * 8 + 4, cy * 8))).collect();
     spots.sort_by_key(|&(x, y)| ((x - 100).pow(2) + (y - 80).pow(2), x, y));
     spots

@@ -223,3 +223,24 @@ fn an_actor_with_scripts_is_not_offered_as_a_prop() {
     assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor(id.clone())));
     assert!(h.query_by_label("Make it a prop").is_none());
 }
+
+#[test]
+fn choosing_props_with_an_actor_selected_shows_the_pictures() {
+    let mut h = harness();
+    // The Old man selected, then the Props tool: by its button, and by R.
+    for by_key in [false, true] {
+        h.get_by_label("Select").click();
+        h.run();
+        click_canvas(&mut h, 146.0, 58.0);
+        assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor("a_old_man".into())));
+        if by_key {
+            press(&mut h, Key::R, Modifiers::NONE);
+        } else {
+            h.get_by_label("Props").click();
+            h.run();
+        }
+        assert_eq!(h.state().scene_ui().unwrap().sel, None, "the actor let go");
+        assert!(h.query_by_label("Barrel, in the library").is_some(), "the pictures beside at once");
+    }
+    shot(&mut h, "from-an-actor");
+}

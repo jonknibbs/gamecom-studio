@@ -19,7 +19,8 @@ finds things by name. The headings at the left (Characters, Enemies, Backgrounds
 templates, Actors and the rest) show one kind at a time. Click a card to see it large,
 with what it brings with it and what it costs. From there:
 
-- **Add to game** copies it into your game (Undo takes it out again).
+- **Add to game** copies it into your game (Undo takes it out again). If your game already
+  has it on the shelf, that copy is added instead.
 - **Add and place in** the scene you last had open puts it straight into that scene as an
   actor, or **Place in** for one of the library's actors.
 - **Put on the shelf** copies it into your game's folder without adding it to the game:

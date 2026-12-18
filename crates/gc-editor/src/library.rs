@@ -388,6 +388,12 @@ pub fn add(p: &Project, id: &str) -> Result<(Project, String), String> {
 
 /// `add`, its variables matched by `mapping`. Also returns what's worth telling people.
 pub fn add_mapped(p: &Project, id: &str, mapping: &Mapping) -> Result<(Project, String, Vec<String>), String> {
+    // The game's copy on the shelf (a starter's) is taken off it, not copied again.
+    if let Some(a) = asset(id)
+        && let Some(copy) = copy_in(p, &a).filter(|c| crate::shelf::on_shelf(p, c))
+    {
+        return Ok((crate::shelf::add_to_game(p, &copy), copy, vec!["It was on the shelf: the game's copy is in the game now.".to_owned()]));
+    }
     let mut ad = Adding::default();
     let q = settle_vars(p, &variables_of(id), mapping, &mut ad);
     let (q, new) = add_with(&q, id, &mut ad)?;
@@ -401,6 +407,12 @@ pub fn add_to_shelf(p: &Project, id: &str) -> Result<(Project, String), String> 
 
 /// `add_to_shelf`, its variables matched by `mapping`.
 pub fn add_to_shelf_mapped(p: &Project, id: &str, mapping: &Mapping) -> Result<(Project, String, Vec<String>), String> {
+    // Already on the shelf: nothing to copy.
+    if let Some(a) = asset(id)
+        && let Some(copy) = copy_in(p, &a).filter(|c| crate::shelf::on_shelf(p, c))
+    {
+        return Ok((p.clone(), copy, vec!["The game already had it on the shelf.".to_owned()]));
+    }
     let mut ad = Adding::default();
     let q = settle_vars(p, &variables_of(id), mapping, &mut ad);
     let (q, new) = add_with(&q, id, &mut ad)?;
@@ -835,6 +847,51 @@ mod tests {
         let local = second["variables"].as_object().unwrap().values().next().unwrap()["name"].as_str().unwrap().to_owned();
         assert_eq!(local, "choice_2");
         gc_studio::build(&r.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
+    #[test]
+    fn adding_what_the_shelf_has_takes_it_off_the_shelf() {
+        let p = crate::starter::new_game("T", crate::starter::Starter::TopDown);
+        let old_man = copy_in(&p, &asset("sprites/characters/old_man").unwrap()).expect("the starter shelved the Old man");
+        let house = copy_in(&p, &asset("scenes/house_inside").unwrap()).expect("and House inside");
+        assert!(crate::shelf::on_shelf(&p, &old_man) && crate::shelf::on_shelf(&p, &house));
+        let (sprites, scenes, files) = (model::sprites(&p).len(), model::scenes(&p).len(), p.files.len());
+        // Added: the shelf's copy, no second one.
+        let (q, id, notes) = add_mapped(&p, "sprites/characters/old_man", &Mapping::new()).unwrap();
+        assert_eq!(id, old_man);
+        assert!(!crate::shelf::on_shelf(&q, &old_man));
+        assert_eq!(model::sprites(&q).len(), sprites, "no Old man 2");
+        assert_eq!(notes.len(), 1, "it says so");
+        let (q, id) = add(&q, "scenes/house_inside").unwrap();
+        assert_eq!(id, house);
+        assert!(!crate::shelf::on_shelf(&q, &house));
+        assert_eq!(model::scenes(&q).len(), scenes, "no House inside 2");
+        assert_eq!(q.files.len(), files, "nothing copied");
+        // Shelving what's already shelved changes nothing.
+        let bat = copy_in(&p, &asset("sprites/enemies/bat").unwrap()).expect("the starter shelved the Bat");
+        let (r, id) = add_to_shelf(&p, "sprites/enemies/bat").unwrap();
+        assert_eq!((id, r.files), (bat, p.files.clone()));
+        // Something already in the game is copied again, to change on its own.
+        let (r, id) = add(&q, "sprites/characters/old_man").unwrap();
+        assert_ne!(id, old_man);
+        assert_eq!(model::sprites(&r).len(), sprites + 1);
+    }
+
+    #[test]
+    fn a_placed_actor_stands_where_it_can_be_talked_to() {
+        let p = crate::starter::new_game("T", crate::starter::Starter::TopDown);
+        let (p, house) = add(&p, "scenes/house_inside").unwrap();
+        let (x, y) = model::free_spot(&p, &house);
+        let s = model::scene_by_id(&p, &house).unwrap().scene;
+        // Not behind the table (it's at cells 10-14, rows 9-10): the floor in front is clear.
+        for px in [x - 6, x + 5] {
+            for py in [y - 12, y - 1, y + 4, y + 14] {
+                assert!(!model::is_solid(&s, px as usize / 8, py as usize / 8), "({x}, {y}): a wall at ({px}, {py})");
+            }
+        }
+        let (p, keeper, _) = place_actor(&p, "actors/shopkeeper", &house, (x, y), &Mapping::new()).unwrap();
+        let (x2, y2) = model::free_spot(&p, &house);
+        assert!((x2 - x).abs().max((y2 - y).abs()) >= 28, "the next one clear of {keeper}: ({x2}, {y2})");
     }
 
     #[test]

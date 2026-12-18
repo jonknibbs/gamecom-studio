@@ -122,7 +122,7 @@ impl App {
     }
 
     /// Add the library's asset `id` to the game, one undo step; a sprite with `scene` is
-    /// placed there too as an actor, in the middle of its first screen, and the scene opened
+    /// placed there too as an actor, on free floor near the middle, and the scene opened
     /// with it chosen. An actor is placed in `scene`, else the scene open (or last open). A
     /// scene template is opened once added.
     pub fn add_from_library(&mut self, id: &str, scene: Option<String>) {
@@ -183,7 +183,12 @@ impl App {
                 self.say(format!("Put {} on the shelf: it costs nothing until it's added to the game.{notes}", a.name));
             }
             LibThen::Place(sc) => {
-                let (q, actor) = if a.kind == "actor" { (q, new) } else { model::add_actor(&q, &sc, &new, 100, 88) };
+                let (q, actor) = if a.kind == "actor" {
+                    (q, new)
+                } else {
+                    let (x, y) = model::free_spot(&q, &sc);
+                    model::add_actor(&q, &sc, &new, x, y)
+                };
                 self.history.apply(q, None);
                 self.go(View::Scene(sc.clone()));
                 if let Some(st) = &mut self.scene_ui {

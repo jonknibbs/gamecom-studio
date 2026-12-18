@@ -244,7 +244,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         if crate::theme::keys_free(ui.ctx()) {
             for (t, _, _, key) in TOOLS {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
-                    st.tool = t;
+                    choose_tool(st, t);
                 }
             }
         }
@@ -252,7 +252,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
             ui.spacing_mut().item_spacing.x = 2.0;
             for (t, name, glyph, key) in TOOLS {
                 if crate::theme::icon_toggle(ui, st.tool == t, glyph, name, &format!("{name} ({}): {}", key.name(), help(t))).clicked() {
-                    st.tool = t;
+                    choose_tool(st, t);
                 }
             }
             ui.add_space(6.0);
@@ -433,6 +433,14 @@ const MOVES: [(&str, &str); 7] = [
 ];
 
 const PLATFORM_WALLS_HELP: &str = "Pick Wall, One-way or Ladder above, then click or drag to paint cells; on a cell of that kind, it rubs them out. A jumps, B talks.";
+
+/// Choose a tool. Props drops a selection that isn't a prop, so its pictures show beside.
+fn choose_tool(st: &mut SceneUi, t: Tool) {
+    if t == Tool::Props && !matches!(st.sel, Some(Sel::Prop(_))) {
+        st.sel = None;
+    }
+    st.tool = t;
+}
 
 fn help(t: Tool) -> &'static str {
     match t {
