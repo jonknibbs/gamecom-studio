@@ -1,0 +1,41 @@
+{
+  "format": "gcs-actor",
+  "version": 1,
+  "id": "a_patrolling_slime",
+  "name": "Slime that patrols",
+  "actor": {
+    "name": "Slime",
+    "sprite": "sp_slime",
+    "x": 100,
+    "y": 88,
+    "direction": "right",
+    "movement": {
+      "type": "patrol",
+      "speed": 0.5
+    },
+    "solid": false,
+    "hitBy": [
+      "player"
+    ],
+    "scripts": {
+      "hit": [
+        {
+          "id": "e_1",
+          "type": "actor.set_palette",
+          "actor": "$player",
+          "effect": {
+            "effect": "flash",
+            "pen": 0,
+            "ticks": 20
+          }
+        },
+        {
+          "id": "e_2",
+          "type": "var.add",
+          "var": "v_lives",
+          "value": -1
+        }
+      ]
+    }
+  }
+}

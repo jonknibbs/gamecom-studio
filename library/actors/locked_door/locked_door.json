@@ -1,0 +1,55 @@
+{
+  "format": "gcs-actor",
+  "version": 1,
+  "id": "a_locked_door",
+  "name": "Locked door",
+  "actor": {
+    "name": "Locked door",
+    "sprite": "sp_door",
+    "x": 100,
+    "y": 88,
+    "solid": true,
+    "hitBy": [
+      "player"
+    ],
+    "scripts": {
+      "hit": [
+        {
+          "id": "e_1",
+          "type": "control.if",
+          "condition": {
+            "op": ">",
+            "args": [
+              {
+                "var": "v_keys"
+              },
+              0
+            ]
+          },
+          "then": [
+            {
+              "id": "e_2",
+              "type": "var.add",
+              "var": "v_keys",
+              "value": -1
+            },
+            {
+              "id": "e_3",
+              "type": "actor.remove",
+              "actor": "$self"
+            }
+          ],
+          "else": [
+            {
+              "id": "e_4",
+              "type": "text.show",
+              "pages": [
+                "Locked. Find a key."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

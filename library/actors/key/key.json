@@ -1,0 +1,31 @@
+{
+  "format": "gcs-actor",
+  "version": 1,
+  "id": "a_key",
+  "name": "Key",
+  "actor": {
+    "name": "Key",
+    "sprite": "sp_key",
+    "x": 100,
+    "y": 88,
+    "solid": false,
+    "hitBy": [
+      "player"
+    ],
+    "scripts": {
+      "hit": [
+        {
+          "id": "e_1",
+          "type": "var.add",
+          "var": "v_keys",
+          "value": 1
+        },
+        {
+          "id": "e_2",
+          "type": "actor.remove",
+          "actor": "$self"
+        }
+      ]
+    }
+  }
+}

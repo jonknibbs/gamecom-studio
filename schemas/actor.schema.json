@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/actor.schema.json",
+  "title": "GC COMplete Studio library actor (actors/*.json in a library)",
+  "description": "An actor kept in a library, to be placed in any scene: what a scene's actors hold, under the id its scripts use for it. Only libraries have these files; in a project an actor lives in its scene. docs/studio.md, My library.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-actor" },
+    "version": { "const": 1 },
+    "id": { "$ref": "common.schema.json#/$defs/id" },
+    "name": { "$ref": "common.schema.json#/$defs/name" },
+    "actor": { "$ref": "scene.schema.json#/$defs/actor" }
+  },
+  "required": ["format", "version", "id", "name", "actor"],
+  "additionalProperties": false
+}

@@ -1,8 +1,10 @@
-//! The carousel (phase 23, milestone 3a): a strip of cards above the sidebar's Sprites,
-//! Backgrounds, Music and Sounds, holding what the project can see but the game doesn't use:
-//! the shelf's assets first, then the library's. A picture's card plays its walk while the
-//! pointer is on it; a song's or sound's gives its name, its length and Play. My library's
-//! cards come before the studio's.
+//! The carousel (phase 23, milestones 3a and 3c): a strip of cards above the sidebar's
+//! Sprites, Backgrounds, Music and Sounds, holding what the project can see but the game
+//! doesn't use: the shelf's assets first, then the library's. A picture's card plays its walk
+//! while the pointer is on it; a song's or sound's gives its name, its length and Play. My
+//! library's cards come before the studio's. Scripts and Scenes have strips of the
+//! libraries' only (their shelved ones stay in their lists, marked), a scene's card its
+//! background with its actors; the Actors strip's cards are placed in the scene open.
 //!
 //! A card clicked, or dragged into the list below, is added to the game; a row of the list
 //! dragged onto the strip is taken out of the game, onto the shelf. Each is one undo step
@@ -15,7 +17,7 @@ use serde_json::Value;
 
 use crate::images::Images;
 use crate::library::{self, Asset};
-use crate::library_ui::{card_pose, frame_of, paint_fit, ticks, whole_of};
+use crate::library_ui::{card_pose, frame_of, paint_asset, paint_fit, ticks, whole_of};
 use crate::project::Project;
 use crate::shelf::{self, Item};
 use crate::{icons, music, theme};
@@ -83,6 +85,9 @@ fn library_kind(folder: &str) -> Option<&'static str> {
         "backgrounds" => Some("background"),
         "music" => Some("music"),
         "sounds" => Some("sound"),
+        "scripts" => Some("script"),
+        "scenes" => Some("scene"),
+        "actors" => Some("actor"),
         _ => None,
     }
 }
@@ -96,7 +101,9 @@ struct Card {
 }
 
 fn cards(p: &Project, folder: &str) -> Vec<Card> {
-    let mut out: Vec<Card> = shelf::shelved_in(p, folder)
+    // Shelved scripts and scenes stay in their lists.
+    let shelved = if matches!(folder, "scripts" | "scenes" | "actors") { vec![] } else { shelf::shelved_in(p, folder) };
+    let mut out: Vec<Card> = shelved
         .into_iter()
         .filter(|i| p.read_json(&i.path).is_none_or(|v| !crate::areas::is_area(&v)))
         .map(|i| Card { source: Source::Shelf(i.id.clone()), name: i.name.clone(), shelved: Some(i), asset: None })
@@ -130,13 +137,20 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
     let pal = theme::palette(ui);
     let mut act = None;
     let all = cards(p, folder);
-    let dragging_row = egui::DragAndDrop::has_payload_of_type::<RowDrag>(ui.ctx());
+    // A row of this kind being dragged (only this kind's strip takes it).
+    let dragging_row = egui::DragAndDrop::payload::<RowDrag>(ui.ctx()).is_some_and(|r| shelf::item(p, &r.0).is_some_and(|i| i.folder == folder));
     // An empty strip shows only while a row is dragged, as somewhere to drop it.
     if all.is_empty() && !dragging_row {
         return None;
     }
     let song = matches!(folder, "music" | "sounds");
-    let size = if song { SONG } else { PICTURE };
+    let named = folder == "scripts";
+    let size = match folder {
+        "music" | "sounds" | "scripts" => SONG,
+        "scenes" => vec2(56.0, 44.0),
+        _ => PICTURE,
+    };
+    let actors = folder == "actors";
     let top = ui.cursor().min;
     egui::ScrollArea::horizontal().id_salt(("carousel", folder)).auto_shrink([false, true]).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -166,8 +180,17 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
                     if let Some(a) = song_card(ui, st, p, c, rect, playing) {
                         act = Some(a);
                     }
+                } else if named {
+                    let glyph = egui::FontId::new(20.0, egui::FontFamily::Name(theme::ICONS.into()));
+                    ui.painter().text(rect.left_center() + vec2(18.0, 0.0), egui::Align2::CENTER_CENTER, icons::SCRIPT, glyph, pal.weak);
+                    let font = egui::FontId::proportional(theme::size::SMALL + 1.0);
+                    let name = fit(ui, &c.name, rect.width() - 48.0, &font);
+                    ui.painter().text(rect.left_top() + vec2(36.0, 6.0), egui::Align2::LEFT_TOP, name, font, pal.text);
+                    let what = c.asset.as_ref().map_or(0, |a| a.needs.len());
+                    let line = if what == 0 { "Script".to_owned() } else { format!("Script, and {what} more") };
+                    ui.painter().text(rect.left_top() + vec2(36.0, 24.0), egui::Align2::LEFT_TOP, line, egui::FontId::proportional(theme::size::SMALL), pal.weak);
                 } else {
-                    let pic = Rect::from_center_size(rect.center(), vec2(36.0, 36.0));
+                    let pic = Rect::from_center_size(rect.center(), size - vec2(8.0, 8.0));
                     ui.painter().rect_filled(pic, 2.0, crate::images::shade(0));
                     let tick = r.hovered().then(|| {
                         ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
@@ -175,12 +198,14 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
                     });
                     draw(ui, images, st, p, c, pic.shrink(2.0), tick);
                 }
+                let todo = if actors { "Click to place it in the scene open" } else { "Click or drag it into the list to add it to the game" };
                 let tip = match &c.source {
-                    Source::Shelf(_) => format!("{}: on the shelf. Click or drag it into the list to add it to the game", c.name),
-                    Source::Library(key) if key.starts_with(library::MINE) => format!("{}: in My library. Click or drag it into the list to add it to the game", c.name),
-                    Source::Library(_) => format!("{}: in the library. Click or drag it into the list to add it to the game", c.name),
+                    Source::Shelf(_) => format!("{}: on the shelf. {todo}", c.name),
+                    Source::Library(key) if key.starts_with(library::MINE) => format!("{}: in My library. {todo}", c.name),
+                    Source::Library(_) => format!("{}: in the library. {todo}", c.name),
                 };
-                let r = theme::hint(r, "Click to add it to the game; right-click for more").on_hover_text(tip);
+                let short = if actors { "Click to place it in the scene open" } else { "Click to add it to the game; right-click for more" };
+                let r = theme::hint(r, short).on_hover_text(tip);
                 if r.drag_started() {
                     egui::DragAndDrop::set_payload(ui.ctx(), CardDrag(c.source.clone()));
                 }
@@ -188,10 +213,11 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
                     act = Some(Action::Add(c.source.clone()));
                 }
                 r.context_menu(|ui| {
-                    if ui.button("Add to game").clicked() {
+                    if ui.button(if actors { "Place in the scene" } else { "Add to game" }).clicked() {
                         act = Some(Action::Add(c.source.clone()));
                     }
                     match &c.source {
+                        Source::Library(_) if actors => {}
                         Source::Shelf(id) => {
                             if ui.button("Open").on_hover_text("Edit it on the shelf").clicked() {
                                 act = Some(Action::Open(id.clone()));
@@ -286,9 +312,8 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut Carousel, p: &Project, c: &Card, 
             (p, format!("shelf:{}", i.id), v, src)
         }
         (None, Some(a)) => {
-            let Some(v) = st.json(a) else { return };
-            let Some(src) = library::pictures(a).into_iter().next() else { return };
-            (&library::project_of(a), format!("library:{}", a.id), v, src)
+            let most = if a.kind == "sprite" || a.kind == "actor" { 2.0 } else { 1.0 };
+            return paint_asset(ui, images, &mut |x| st.json(x), a, rect, tick, most);
         }
         _ => return,
     };

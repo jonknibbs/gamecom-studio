@@ -446,6 +446,53 @@ impl App {
                         _ => {}
                     }
                 }
+                Dialog::LibraryVars(add) => {
+                    ui.set_width(380.0);
+                    ui.heading(format!("Add {}", add.name));
+                    ui.label("It uses these. Use your game's own, or make new ones:");
+                    ui.add_space(crate::theme::space::S);
+                    egui::Grid::new("library-vars").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                        for (i, row) in add.rows.iter_mut().enumerate() {
+                            let what = match row.kind.as_str() {
+                                "flag" => "flag",
+                                "constant" => "constant",
+                                _ => "number",
+                            };
+                            ui.label(format!("{} ({what})", row.name));
+                            let shown = |c: &crate::library::Choice| match c {
+                                crate::library::Choice::New => format!("Make new: {}", row.name),
+                                crate::library::Choice::Use(id) => format!("Use {}", row.options.iter().find(|(o, _)| o == id).map_or(id.as_str(), |(_, n)| n.as_str())),
+                            };
+                            let r = egui::ComboBox::from_id_salt(("library-var", i)).width(200.0).selected_text(shown(&row.choice)).show_ui(ui, |ui| {
+                                let new = crate::library::Choice::New;
+                                let text = shown(&new);
+                                ui.selectable_value(&mut row.choice, new, text);
+                                for (id, _) in row.options.clone() {
+                                    let c = crate::library::Choice::Use(id);
+                                    let text = shown(&c);
+                                    ui.selectable_value(&mut row.choice, c, text);
+                                }
+                            });
+                            let label = format!("{} becomes", row.name);
+                            r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &label));
+                            ui.end_row();
+                        }
+                    });
+                    match crate::theme::dialog_buttons(ui, "Add", Ok(()), &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let mut mapping = crate::library::Mapping::new();
+                            for row in &add.rows {
+                                for id in &row.ids {
+                                    mapping.insert(id.clone(), row.choice.clone());
+                                }
+                            }
+                            let (key, then) = (add.key.clone(), add.then.clone());
+                            action = Some(Box::new(move |app: &mut App| app.finish_library_add(&key, then, &mapping)));
+                        }
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
+                }
                 Dialog::About => {
                     ui.set_width(440.0);
                     ui.horizontal(|ui| {

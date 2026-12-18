@@ -118,46 +118,100 @@ impl App {
 
     /// Copy the library's asset `id` into the project on the shelf, one undo step.
     pub fn shelve_from_library(&mut self, id: &str) {
-        let Some(a) = crate::library::asset(id) else { return };
-        match crate::library::add_to_shelf(self.project(), id) {
-            Ok((q, _)) => {
-                self.history.apply(q, None);
-                self.say(format!("Put {} on the shelf: it costs nothing until it's added to the game.", a.name));
-            }
-            Err(e) => self.say_error(format!("Couldn't add {}: {e}", a.name)),
-        }
+        self.library_add(id, LibThen::Shelf);
     }
 
     /// Add the library's asset `id` to the game, one undo step; a sprite with `scene` is
     /// placed there too as an actor, in the middle of its first screen, and the scene opened
-    /// with it chosen. A scene template is opened once added.
+    /// with it chosen. An actor is placed in `scene`, else the scene open (or last open). A
+    /// scene template is opened once added.
     pub fn add_from_library(&mut self, id: &str, scene: Option<String>) {
         let Some(a) = crate::library::asset(id) else { return };
-        let (q, new) = match crate::library::add(self.project(), id) {
-            Ok(done) => done,
-            Err(e) => {
-                self.say_error(format!("Couldn't add {}: {e}", a.name));
-                return;
-            }
+        let then = match (a.kind.as_str(), scene) {
+            ("actor", scene) => match scene.or_else(|| self.scene_ui.as_ref().map(|s| s.scene.clone())).filter(|s| model::scene_by_id(self.project(), s).is_some()) {
+                Some(s) => LibThen::Place(s),
+                None => return self.say_error(format!("Open a scene first: {} is placed in it.", a.name)),
+            },
+            ("sprite", Some(s)) => LibThen::Place(s),
+            _ => LibThen::Game,
         };
-        match scene {
-            Some(sc) if a.kind == "sprite" => {
-                let (q, actor) = model::add_actor(&q, &sc, &new, 100, 88);
+        self.library_add(id, then);
+    }
+
+    /// Add a library asset: at once, or after the variables dialog when it uses any.
+    fn library_add(&mut self, key: &str, then: LibThen) {
+        let Some(a) = crate::library::asset(key) else { return };
+        let vars = crate::library::variables_of(key);
+        if vars.is_empty() {
+            return self.finish_library_add(key, then, &crate::library::Mapping::new());
+        }
+        let p = self.project();
+        let mut rows: Vec<VarRow> = vec![];
+        for v in vars {
+            if let Some(r) = rows.iter_mut().find(|r| r.name == v.name && r.kind == v.kind) {
+                r.ids.push(v.id);
+                continue;
+            }
+            rows.push(VarRow {
+                choice: crate::library::default_choice(p, &v),
+                options: crate::library::game_vars(p, &v.kind),
+                name: v.name,
+                kind: v.kind,
+                ids: vec![v.id],
+            });
+        }
+        self.dialog = Some(Dialog::LibraryVars(Box::new(LibAdd { key: key.to_owned(), name: a.name, then, rows })));
+    }
+
+    /// Add a library asset with its variables matched by `mapping`, one undo step.
+    pub fn finish_library_add(&mut self, key: &str, then: LibThen, mapping: &crate::library::Mapping) {
+        let Some(a) = crate::library::asset(key) else { return };
+        let p = self.project().clone();
+        let done = match &then {
+            LibThen::Shelf => crate::library::add_to_shelf_mapped(&p, key, mapping),
+            LibThen::Place(sc) if a.kind == "actor" => crate::library::place_actor(&p, key, sc, model::free_spot(&p, sc), mapping),
+            _ => crate::library::add_mapped(&p, key, mapping),
+        };
+        let (q, new, notes) = match done {
+            Ok(done) => done,
+            Err(e) => return self.say_error(format!("Couldn't add {}: {e}", a.name)),
+        };
+        let notes = notes.iter().map(|n| format!(" {n}")).collect::<String>();
+        match then {
+            LibThen::Shelf => {
+                self.history.apply(q, None);
+                self.say(format!("Put {} on the shelf: it costs nothing until it's added to the game.{notes}", a.name));
+            }
+            LibThen::Place(sc) => {
+                let (q, actor) = if a.kind == "actor" { (q, new) } else { model::add_actor(&q, &sc, &new, 100, 88) };
                 self.history.apply(q, None);
                 self.go(View::Scene(sc.clone()));
                 if let Some(st) = &mut self.scene_ui {
                     st.sel = Some(scene::Sel::Actor(actor));
                 }
                 let name = model::scene_by_id(self.project(), &sc).map(|s| s.name().to_owned()).unwrap_or_default();
-                self.say(format!("Placed {} in {name}.", a.name));
+                self.say(format!("Placed {} in {name}.{notes}", a.name));
             }
-            _ => {
+            LibThen::Game => {
                 self.history.apply(q, None);
                 if a.kind == "scene" {
                     self.go(View::Scene(new));
                 }
-                self.say(format!("Added {} to the game.", a.name));
+                self.say(format!("Added {} to the game.{notes}", a.name));
             }
+        }
+    }
+
+    /// Save an actor of a scene to My library, with what it uses.
+    pub fn save_actor_to_my_library(&mut self, scene: &str, actor: &str) {
+        let name = model::scene_by_id(self.project(), scene).and_then(|s| s.scene["actors"][actor]["name"].as_str().map(str::to_owned)).unwrap_or_else(|| actor.to_owned());
+        match crate::mylib::save_actor(self.project(), scene, actor) {
+            Ok((q, key)) => {
+                self.history.apply(q, None);
+                let again = crate::library::asset(&key).is_some_and(|a| a.revision > 1);
+                self.say_done(if again { format!("Saved {name} to My library again.") } else { format!("Saved {name} to My library, with its sprite and scripts: place it in any game of yours.") });
+            }
+            Err(e) => self.say_error(format!("Couldn't save {name} to My library. {e}")),
         }
     }
 }

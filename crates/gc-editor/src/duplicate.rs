@@ -36,6 +36,15 @@ impl Fresh {
         self.given.insert(id.clone());
         id
     }
+
+    /// Keep `id` as it is if no file uses it and it wasn't handed out: whether it was kept.
+    pub(crate) fn keep(&mut self, id: &str) -> bool {
+        if self.given.contains(id) || self.text.contains(&format!("\"{id}\"")) {
+            return false;
+        }
+        self.given.insert(id.to_owned());
+        true
+    }
 }
 
 /// "Cave" -> "Cave 2", "Level 3" -> "Level 4": the next number not in `taken`.
@@ -48,19 +57,47 @@ pub fn copy_name(name: &str, taken: &[String]) -> String {
     (from..).map(|n| format!("{base} {n}")).find(|n| !taken.iter().any(|t| t == n)).unwrap()
 }
 
-/// `v` with each old id of `ids` changed to its new one, wherever a string is exactly it
-/// or text prints it (`{$id}`).
+/// `v` with each old id of `ids` changed to its new one, wherever a string or a key is
+/// exactly it or text prints it (`{$id}`). All at once, so an id changed to one that is
+/// itself changed (a library's `v_2` to the game's `v_3`, its `v_3` to `v_4`) isn't changed
+/// twice.
 pub(crate) fn swap_ids(v: &Value, ids: &[(String, String)]) -> Value {
-    let mut text = v.to_string();
-    for (old, new) in ids {
-        text = text.replace(&format!("\"{old}\""), &format!("\"{new}\"")).replace(&format!("{{${old}}}"), &format!("{{${new}}}"));
+    let map: std::collections::HashMap<&str, &str> = ids.iter().rev().map(|(o, n)| (o.as_str(), n.as_str())).collect();
+    fn text(s: &str, map: &std::collections::HashMap<&str, &str>) -> String {
+        if let Some(n) = map.get(s) {
+            return (*n).to_owned();
+        }
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(i) = rest.find("{$") {
+            out.push_str(&rest[..i + 2]);
+            let after = &rest[i + 2..];
+            match after.find('}') {
+                Some(j) => {
+                    let id = &after[..j];
+                    out.push_str(map.get(id).copied().unwrap_or(id));
+                    rest = &after[j..];
+                }
+                None => rest = after,
+            }
+        }
+        out.push_str(rest);
+        out
     }
-    serde_json::from_str(&text).unwrap_or_else(|_| v.clone())
+    fn walk(v: &Value, map: &std::collections::HashMap<&str, &str>) -> Value {
+        match v {
+            Value::String(s) => Value::String(text(s, map)),
+            Value::Array(a) => Value::Array(a.iter().map(|x| walk(x, map)).collect()),
+            Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (map.get(k.as_str()).map_or_else(|| k.clone(), |n| (*n).to_owned()), walk(x, map))).collect()),
+            _ => v.clone(),
+        }
+    }
+    walk(v, &map)
 }
 
 /// Fresh names for the variables or parameters in `names` (id, name), none taken in `p` nor
 /// by each other: `talks` -> `talks_2`.
-fn fresh_var_names(p: &Project, names: &[(String, String)]) -> Vec<(String, String)> {
+pub(crate) fn fresh_var_names(p: &Project, names: &[(String, String)]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
     for (id, name) in names {
         let base = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_');
@@ -72,7 +109,7 @@ fn fresh_var_names(p: &Project, names: &[(String, String)]) -> Vec<(String, Stri
 }
 
 /// Every event in `v` (each object with a type and an id) given a fresh id.
-fn renumber_events(p: &Project, v: &mut Value) {
+pub(crate) fn renumber_events(p: &Project, v: &mut Value) {
     fn blank(v: &mut Value) {
         match v {
             Value::Object(o) => {

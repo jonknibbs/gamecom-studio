@@ -7,7 +7,9 @@
 //!
 //! Above Music, Sounds, Sprites and Backgrounds, the carousel (`carousel.rs`): what the
 //! shelf and the library hold, added by a click or a drag into the list; a row dragged onto
-//! it is taken out of the game. Shelved scenes and scripts stay in their lists, marked.
+//! it is taken out of the game. Scenes and Scripts have the libraries' strips too (their
+//! shelved ones stay in their lists, marked), and Actors is a strip alone: the libraries'
+//! actors, placed in the scene open.
 
 use std::path::Path;
 
@@ -43,8 +45,9 @@ struct Item {
 struct Kind_ {
     title: &'static str,
     glyph: &'static str,
-    add: (&'static str, &'static str),
+    add: Option<(&'static str, &'static str)>,
     items: Vec<Item>,
+    /// None: it has no list of its own (Actors).
     /// The kind's folder, and whether it has a carousel (its shelved assets are there,
     /// not in the list).
     folder: &'static str,
@@ -117,19 +120,20 @@ impl App {
                 .collect::<Vec<_>>()
         };
         vec![
-            Kind_ { title: "Scenes", glyph: icons::SCENE, add: ("New scene", "A new room, title card, intermission card or menu screen"), items: scenes, folder: "scenes", strip: false },
-            Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: ("New script", "A script any other script can call"), items: scripts, folder: "scripts", strip: false },
-            Kind_ { title: "Music", glyph: icons::MUSIC, add: ("New music", "A tune: rows of notes on up to three channels"), items: sounds(true), folder: "music", strip: true },
-            Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: ("New sound", "A sound effect: notes on one channel, or a recording"), items: sounds(false), folder: "sounds", strip: true },
+            Kind_ { title: "Scenes", glyph: icons::SCENE, add: Some(("New scene", "A new room, title card, intermission card or menu screen")), items: scenes, folder: "scenes", strip: true },
+            Kind_ { title: "Actors", glyph: icons::PERSON, add: None, items: vec![], folder: "actors", strip: true },
+            Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: Some(("New script", "A script any other script can call")), items: scripts, folder: "scripts", strip: true },
+            Kind_ { title: "Music", glyph: icons::MUSIC, add: Some(("New music", "A tune: rows of notes on up to three channels")), items: sounds(true), folder: "music", strip: true },
+            Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: Some(("New sound", "A sound effect: notes on one channel, or a recording")), items: sounds(false), folder: "sounds", strip: true },
             Kind_ {
                 title: "Sprites",
                 glyph: icons::SPRITE,
-                add: ("New sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file"),
+                add: Some(("New sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file")),
                 items: pictures(Kind::Sprite),
                 folder: "sprites",
                 strip: true,
             },
-            Kind_ { title: "Backgrounds", glyph: icons::IMAGE, add: ("New background", "A new background to draw, or import a picture"), items: pictures(Kind::Background), folder: "backgrounds", strip: true },
+            Kind_ { title: "Backgrounds", glyph: icons::IMAGE, add: Some(("New background", "A new background to draw, or import a picture")), items: pictures(Kind::Background), folder: "backgrounds", strip: true },
         ]
     }
 
@@ -160,7 +164,7 @@ impl App {
             for k in kinds {
                 ui.add_space(theme::space::S);
                 let items: Vec<&Item> = k.items.iter().filter(|i| filter.is_empty() || i.name.to_lowercase().contains(&filter)).collect();
-                if !filter.is_empty() && items.is_empty() {
+                if !filter.is_empty() && (items.is_empty() || k.add.is_none()) {
                     continue;
                 }
                 let id = ui.make_persistent_id(("sidebar", k.title));
@@ -169,12 +173,14 @@ impl App {
                     .show_header(ui, |ui| {
                         ui.label(theme::icon(k.glyph).color(pal.weak));
                         theme::group_label(ui, k.title);
-                        ui.label(RichText::new(k.items.len().to_string()).size(theme::size::SMALL).color(pal.weak));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if theme::icon_button_tip(ui, icons::PLUS, k.add.0, k.add.1).clicked() {
-                                ask = Some(Ask::New(k.add.0));
-                            }
-                        });
+                        if let Some(add) = k.add {
+                            ui.label(RichText::new(k.items.len().to_string()).size(theme::size::SMALL).color(pal.weak));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if theme::icon_button_tip(ui, icons::PLUS, add.0, add.1).clicked() {
+                                    ask = Some(Ask::New(add.0));
+                                }
+                            });
+                        }
                     })
                     .body(|ui| {
                         if k.strip && filter.is_empty() {
@@ -186,6 +192,10 @@ impl App {
                             }
                         }
                         let top = ui.cursor().min;
+                        if k.add.is_none() {
+                            ui.label(RichText::new("Click one to place it in the scene open.").size(theme::size::SMALL).color(pal.weak));
+                            return;
+                        }
                         if items.is_empty() {
                             ui.label(RichText::new("None yet").size(theme::size::SMALL).color(pal.weak));
                         }
@@ -303,14 +313,19 @@ impl App {
             if theme::menu_item(ui, "Show in Explorer", "", saved).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 ask = Some(Ask::Show(it.path.clone()));
             }
-            // My library: sprites, backgrounds, songs and sounds.
-            if let Some(id) = id.as_ref().filter(|_| matches!(it.view, View::Sprite(_) | View::Background(_) | View::Music(_))) {
+            // My library: sprites, backgrounds, songs, sounds, scripts and scenes.
+            if let Some(id) = id.as_ref().filter(|_| matches!(it.view, View::Sprite(_) | View::Background(_) | View::Music(_) | View::Script(_) | View::Scene(_))) {
                 ui.separator();
-                let tip = "Keep a copy in My library, for every game of yours (in the Library view and the carousels)";
+                let tip = if matches!(it.view, View::Script(_) | View::Scene(_)) {
+                    "Keep a copy in My library, with what it uses, for every game of yours (in the Library view and the carousels)"
+                } else {
+                    "Keep a copy in My library, for every game of yours (in the Library view and the carousels)"
+                };
                 if theme::menu_item(ui, "Save to My library", "", true).on_hover_text(tip).clicked() {
                     ask = Some(Ask::SaveToMyLibrary(id.clone()));
                 }
-                let from = self.project().read_json(&it.path).and_then(|v| crate::mylib::newer(&v));
+                let updates = matches!(it.view, View::Sprite(_) | View::Background(_) | View::Music(_));
+                let from = self.project().read_json(&it.path).filter(|_| updates).and_then(|v| crate::mylib::newer(&v));
                 if let Some(a) = from {
                     let what = if a.mine { "Update from My library" } else { "Update from the library" };
                     if theme::menu_item(ui, what, "", true).on_hover_text("Replace it with the library's newer copy, keeping its name and what uses it").clicked() {

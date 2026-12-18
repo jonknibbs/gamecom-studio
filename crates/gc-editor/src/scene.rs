@@ -69,6 +69,8 @@ pub struct SceneUi {
     /// Play here's starting values: variable id to the value it starts at (the game's, and
     /// the scene's), kept from scene to scene.
     pub start_with: std::collections::BTreeMap<String, i32>,
+    /// Set by the actor's Save to My library: its id, for the app to save.
+    pub save_actor: Option<String>,
 }
 
 impl SceneUi {
@@ -88,6 +90,7 @@ impl SceneUi {
             canvas: None,
             play_from: None,
             start_with: Default::default(),
+            save_actor: None,
         }
     }
 
@@ -989,6 +992,10 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     {
                         h.apply(q, None);
                         st.sel = Some(Sel::Actor(new));
+                    }
+                    let tip = "Keep it in My library, with its sprite and scripts, to place in any game of yours";
+                    if crate::theme::icon_button_tip(ui, crate::icons::BOOKS, "Save to My library", tip).clicked() {
+                        st.save_actor = Some(id.clone());
                     }
                 });
             });

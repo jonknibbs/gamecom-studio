@@ -225,13 +225,22 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
             }
         });
     });
-    let mut kind = one(library::heading(a)).to_owned();
+    let mut kind = if a.mine { format!("My library · {}", kind_word(&a.kind)) } else { one(library::heading(a)).to_owned() };
     if !a.tags.is_empty() {
         kind = format!("{kind} · {}", a.tags.join(", "));
     }
     ui.label(RichText::new(kind).color(pal.weak));
     ui.add_space(theme::space::S);
     ui.horizontal(|ui| {
+        if a.kind == "actor" {
+            let label = place_in.map_or("Place in a scene".to_owned(), |(_, name)| format!("Place in {name}"));
+            let r = ui.add_enabled(place_in.is_some(), theme::primary_button(ui, label));
+            let r = r.on_hover_text("Put it in the scene, with what it uses (Undo takes it out)").on_disabled_hover_text("Open a scene first: then it's placed there");
+            if r.clicked() {
+                act = Some(Action::Place(a.id.clone()));
+            }
+            return;
+        }
         if theme::primary_icon(ui, icons::PLUS, "Add to game").on_hover_text("Copy it into the game (Undo takes it out)").clicked() {
             act = Some(Action::Add(a.id.clone()));
         }
@@ -255,6 +264,43 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
     };
     let tick = ticks(ui);
     match a.kind.as_str() {
+        "actor" => {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+            let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
+            ui.painter().rect_filled(r, 2.0, images::shade(0));
+            draw(ui, images, st, a, r.shrink(8.0), Some(tick), 4.0);
+            let actor = &v["actor"];
+            let moves = actor["movement"]["type"].as_str().unwrap_or("static");
+            let scripts: Vec<&str> = actor["scripts"]
+                .as_object()
+                .map_or(vec![], |o| o.keys().map(String::as_str).collect())
+                .into_iter()
+                .map(|k| match k {
+                    "interact" => "when talked to",
+                    "hit" => "when hit",
+                    "init" => "at the start",
+                    "update" => "every tick",
+                    "animationEnd" => "when an animation ends",
+                    "stomped" => "when stomped",
+                    k => k,
+                })
+                .collect();
+            let mut lines = vec![format!("An actor: {}", if moves == "static" { "it stays where it's put".to_owned() } else { format!("it moves ({moves})") })];
+            if !scripts.is_empty() {
+                lines.push(format!("It does things {}.", scripts.join(", ")));
+            }
+            lines.push("It takes one of the scene's 15 actor slots.".into());
+            facts(ui, &lines);
+        }
+        "script" => {
+            let params: Vec<&str> = v["params"].as_array().map_or(vec![], |a| a.iter().filter_map(|x| x["name"].as_str()).collect());
+            let events = v["script"].as_array().map_or(0, |a| a.len());
+            let mut lines = vec![format!("A script any other script can call: {}.", count(events, "event"))];
+            if !params.is_empty() {
+                lines.push(format!("It's called with {}.", params.join(", ")));
+            }
+            facts(ui, &lines);
+        }
         "music" | "sound" => {
             let wav = a.files.iter().find(|(f, _)| f.ends_with(".wav")).and_then(|(f, _)| library::bytes(a, f));
             let length = crate::carousel::seconds(&v, wav.as_deref()).map_or("?".to_owned(), |s| format!("{}:{:02}", s as u64 / 60, s as u64 % 60));
@@ -299,7 +345,7 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
         }
         "background" | "scene" => {
             let (bg, bv) = if a.kind == "scene" {
-                match a.needs.first().and_then(|n| library::asset(n)) {
+                match need_of(a, "background", v["background"].as_str(), &mut |x| st.json(x)) {
                     Some(b) => {
                         let bv = st.json(&b);
                         (b, bv)
@@ -319,10 +365,12 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
             draw(ui, images, st, a, r, None, z);
             if a.kind == "scene" {
                 walls(ui, &v, r);
-                facts(ui, &[
-                    format!("A {} scene, {w}x{h}, its walls painted (shown red; lines are one-way, H ladders).", v["type"].as_str().unwrap_or("topdown")),
-                    format!("It brings its background, {}.", bg.name),
-                ]);
+                let actors = v["actors"].as_object().map_or(0, |o| o.len());
+                let mut lines = vec![format!("A {} scene, {w}x{h}, its walls painted (shown red; lines are one-way, H ladders).", v["type"].as_str().unwrap_or("topdown"))];
+                if actors > 0 {
+                    lines.push(format!("{}, with their scripts.", count(actors, "actor")));
+                }
+                facts(ui, &lines);
             } else {
                 let screens = (w.div_ceil(200), h.div_ceil(160));
                 facts(ui, &[
@@ -348,6 +396,17 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
         }
         _ => {}
     }
+    // What comes with it, and the variables it asks about.
+    let brings: Vec<String> = a.needs.iter().filter_map(|n| library::asset(n)).map(|n| n.name).collect();
+    if !brings.is_empty() {
+        facts(ui, &[format!("It brings: {}.", brings.join(", "))]);
+    }
+    let vars: Vec<String> = library::variables_of(&a.id).into_iter().map(|v| v.name).collect();
+    if !vars.is_empty() {
+        let mut vars = vars;
+        vars.dedup();
+        facts(ui, &[format!("It uses {}: your game's own, or new ones (you choose as it's added).", vars.join(", "))]);
+    }
     ui.add_space(theme::space::S);
     let budget = match banks {
         Some((used, limit)) if !matches!(a.kind.as_str(), "music" | "sound") => format!(" The game uses {used} of its {limit} image banks."),
@@ -355,6 +414,21 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
     };
     ui.label(RichText::new(format!("Adding it changes nothing in the cart until something uses it.{budget}")).size(theme::size::SMALL).color(pal.weak));
     act
+}
+
+/// What an asset of a kind is called.
+fn kind_word(kind: &str) -> &str {
+    match kind {
+        "sprite" => "Sprite",
+        "background" => "Background",
+        "music" => "Music",
+        "sound" => "Sound effect",
+        "script" => "Script",
+        "actor" => "Actor",
+        "scene" => "Scene",
+        "stamps" => "Stamp set",
+        k => k,
+    }
 }
 
 /// What one of a heading's assets is called.
@@ -368,6 +442,7 @@ fn one(heading: &str) -> &str {
         "Backgrounds" => "Background",
         "Stamps" => "Stamp set",
         "Scene templates" => "Scene template",
+        "Actors" => "Actor",
         h => h,
     }
 }
@@ -459,14 +534,37 @@ pub(crate) fn card_pose(v: &Value, moving: bool) -> Option<(String, String)> {
 /// (playing at `tick`, else standing), a background, a scene's background, or a stamp set's
 /// first stamps.
 fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect, tick: Option<u64>, most: f32) {
+    paint_asset(ui, images, &mut |x| st.json(x), a, rect, tick, most);
+}
+
+/// What an asset needs of a kind: the one whose file has id `id` if it says, else the first.
+pub(crate) fn need_of(a: &Asset, kind: &str, id: Option<&str>, json: &mut dyn FnMut(&Asset) -> Option<Value>) -> Option<Asset> {
+    let all: Vec<Asset> = a.needs.iter().filter_map(|n| library::asset(n)).filter(|n| n.kind == kind).collect();
+    all.iter().find(|n| id.is_some() && json(n).is_some_and(|v| v["id"].as_str() == id)).or(all.first()).cloned()
+}
+
+/// `paint_asset` for callers that keep their own JSON (`json` reads an asset's, cached): a
+/// sprite's frame, a background, a scene's background with its actors standing on it, an
+/// actor's sprite, a stamp set's first stamps, a note or a script's glyph.
+pub(crate) fn paint_asset(ui: &Ui, images: &mut Images, json: &mut dyn FnMut(&Asset) -> Option<Value>, a: &Asset, rect: Rect, tick: Option<u64>, most: f32) {
     match a.kind.as_str() {
+        "script" => {
+            let font = egui::FontId::new(rect.height() * 0.5, egui::FontFamily::Name(theme::ICONS.into()));
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, icons::SCRIPT, font, images::shade(3));
+        }
+        "actor" => {
+            let Some(v) = json(a) else { return };
+            if let Some(sprite) = need_of(a, "sprite", v["actor"]["sprite"].as_str(), json) {
+                paint_asset(ui, images, json, &sprite, rect, tick, most);
+            }
+        }
         "music" | "sound" => {
             let glyph = if a.kind == "music" { icons::MUSIC } else { icons::SPEAKER };
             let font = egui::FontId::new(rect.height() * 0.5, egui::FontFamily::Name(theme::ICONS.into()));
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, font, images::shade(3));
         }
         "sprite" => {
-            let Some(v) = st.json(a) else { return };
+            let Some(v) = json(a) else { return };
             let Some(pic) = picture(images, a, &v) else { return };
             let pic = pens(&pic);
             let Some((anim, set)) = card_pose(&v, tick.is_some()) else { return };
@@ -475,13 +573,28 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect,
             }
         }
         "background" | "scene" => {
-            let bg = if a.kind == "scene" { a.needs.first().and_then(|n| library::asset(n)) } else { Some(a.clone()) };
+            let scene = if a.kind == "scene" { json(a) } else { None };
+            let bg = match &scene {
+                Some(sv) => need_of(a, "background", sv["background"].as_str(), json),
+                None => Some(a.clone()),
+            };
             let Some(bg) = bg else { return };
-            let Some(v) = st.json(&bg) else { return };
-            if let Some(path) = library::pictures(&bg).first()
-                && let Some((t, size)) = whole(ui, images, &bg, path, &v)
-            {
-                paint_fit(ui, &t, size, rect, most);
+            let Some(v) = json(&bg) else { return };
+            let Some(path) = library::pictures(&bg).into_iter().next() else { return };
+            let Some((t, size)) = whole(ui, images, &bg, &path, &v) else { return };
+            let at = paint_fit(ui, &t, size, rect, most);
+            // A scene's actors, standing where they are.
+            let z = at.width() / size[0].max(1) as f32;
+            for actor in scene.iter().flat_map(|sv| sv["actors"].as_object().into_iter().flatten().map(|(_, x)| x.clone()).collect::<Vec<_>>()) {
+                let Some(sprite) = need_of(a, "sprite", actor["sprite"].as_str(), json) else { continue };
+                let Some(sv) = json(&sprite) else { continue };
+                let Some(pic) = picture(images, &sprite, &sv) else { continue };
+                let Some((anim, set)) = card_pose(&sv, false) else { continue };
+                if let Some((t, [w, h])) = sprite_frame(ui, images, &sprite, &sv, pens(&pic), &anim, &set, 0) {
+                    let (x, y) = (actor["x"].as_f64().unwrap_or(0.0) as f32, actor["y"].as_f64().unwrap_or(0.0) as f32);
+                    let r = Rect::from_min_size(at.min + vec2((x - w as f32 / 2.0) * z, (y - h as f32) * z), vec2(w as f32 * z, h as f32 * z));
+                    ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
             }
         }
         "stamps" => {
@@ -500,12 +613,13 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect,
 
 /// A texture centred in `rect` at the largest whole scale that fits (up to `most`), or
 /// smaller than its size when even that doesn't.
-pub(crate) fn paint_fit(ui: &Ui, t: &TextureHandle, size: [usize; 2], rect: Rect, most: f32) {
+pub(crate) fn paint_fit(ui: &Ui, t: &TextureHandle, size: [usize; 2], rect: Rect, most: f32) -> Rect {
     let (w, h) = (size[0].max(1) as f32, size[1].max(1) as f32);
     let fit = (rect.width() / w).min(rect.height() / h);
     let z = if fit >= 1.0 { fit.floor().min(most) } else { fit };
     let at = Rect::from_center_size(rect.center(), vec2(w * z, h * z));
     ui.painter().image(t.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    at
 }
 
 /// A scene template's walls over its picture (drawn in `r`): solid cells
@@ -558,7 +672,8 @@ mod tests {
         assert!(enemies.contains(&"sprites/enemies/slime".to_owned()) && enemies.iter().all(|i| i.starts_with("sprites/enemies/")), "{enemies:?}");
         st.heading = None;
         st.search = "slime".into();
-        assert_eq!(ids(&mut st), ["sprites/enemies/slime"]);
+        let slimes = ids(&mut st);
+        assert!(slimes.contains(&"sprites/enemies/slime".to_owned()) && slimes.contains(&"actors/patrolling_slime".to_owned()) && slimes.len() == 2, "{slimes:?}");
         st.search = "cave".into();
         let caves = ids(&mut st);
         assert!(caves.contains(&"backgrounds/cave".to_owned()) && caves.contains(&"scenes/cave".to_owned()), "{caves:?}");

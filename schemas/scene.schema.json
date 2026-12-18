@@ -150,7 +150,8 @@
             "stomped": { "description": "Platformers, stompable: the player lands on its top (each time). None: it is removed.", "$ref": "common.schema.json#/$defs/script" }
           },
           "additionalProperties": false
-        }
+        },
+        "from": { "$ref": "common.schema.json#/$defs/from" }
       },
       "required": ["name", "sprite", "x", "y"],
       "additionalProperties": false

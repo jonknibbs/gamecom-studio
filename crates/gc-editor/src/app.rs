@@ -99,6 +99,36 @@ enum Dialog {
     ImportAs(String, Vec<u8>, Kind),
     /// What's new in this version (once after an update; Help).
     WhatsNew,
+    /// A library asset that uses game variables, before it's added: each matched to one of
+    /// the game's or made new.
+    LibraryVars(Box<LibAdd>),
+}
+
+/// Where a library asset goes once its variables are chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LibThen {
+    Game,
+    Shelf,
+    /// Placed in this scene (an actor, or a sprite as an actor).
+    Place(String),
+}
+
+/// The variables dialog: the asset (its key and name), where it goes, and a row a variable.
+pub struct LibAdd {
+    key: String,
+    name: String,
+    then: LibThen,
+    rows: Vec<VarRow>,
+}
+
+/// One of the asset's variables (by name and kind; the library's ids with them), the
+/// choice, and the game's of the same kind to choose from.
+struct VarRow {
+    name: String,
+    kind: String,
+    ids: Vec<String>,
+    choice: crate::library::Choice,
+    options: Vec<(String, String)>,
 }
 
 /// What waits on the Unsaved changes dialog.
@@ -1413,6 +1443,9 @@ impl eframe::App for App {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
+                    if let Some(actor) = st.save_actor.take() {
+                        self.save_actor_to_my_library(&id, &actor);
+                    }
                     if note.is_some() {
                         self.deleted(&View::Scene(id));
                     } else if let Some((x, y)) = from {

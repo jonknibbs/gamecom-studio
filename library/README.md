@@ -1,13 +1,13 @@
 # The studio's library
 
 Ready-made art for Game.com games: characters, enemies, objects, collectables, effects,
-backgrounds, stamps and scene templates, all original and drawn for the console's 200x160 screen and four shades. It is
+backgrounds, stamps, scene templates and actors with their scripts, all original and drawn for the console's 200x160 screen and four shades. It is
 CC0 (`LICENSE`): use it in your games however you like.
 
 The editor has it built in (`crates/gc-editor/src/library.rs`): the kits' **+ Coin**, **+ Enemy**,
-**+ Key**, **+ Locked door**, **+ Heart** and **+ Sword** add their sprites from it. A Library view
-to browse it and add any asset is coming (phase 23 in `docs/plan.md`). Until then, an asset
-can be copied in by hand: its `asset.json` lists each file and where it goes in a project.
+**+ Key**, **+ Locked door**, **+ Heart** and **+ Sword** add their sprites from it, and the
+Library view and the sidebar's strips browse it and add any asset (phase 23 in `docs/plan.md`).
+Each `asset.json` lists its files and where they go in a project.
 
 | Folder | What |
 |---|---|
@@ -15,6 +15,7 @@ can be copied in by hand: its `asset.json` lists each file and where it goes in 
 | `backgrounds/<name>/` | a background: its PNG, its `gcs-background` JSON and `asset.json` |
 | `stamps/<set>/` | a set of 8x8 stamps, a PNG each, and `asset.json` |
 | `scenes/<name>/` | a scene template for a background, its walls painted, and `asset.json` |
+| `actors/<name>/` | an actor to place in a scene: its `gcs-actor` JSON (written by hand, not by `build.py`) and `asset.json`, which `needs` its sprite and lists the game variables it uses |
 | `sheet/` | the whole library on review sheets, in the LCD's colours; `walls.png` the templates' walls |
 | `tools/` | the text art and the script that builds everything above from it |
 

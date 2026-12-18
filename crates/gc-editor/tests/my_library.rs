@@ -1,7 +1,9 @@
 //! My library driven in the window (phase 23, milestone 3b): Save to My library from the
 //! sidebar's menu, its asset under the Library view's My library heading and on the
 //! carousel, a copy added from it, saved again and the copy updated, and a song auditioned
-//! from its card and from the Library view before it's added. My library is a temp folder of each test's own (the
+//! from its card and from the Library view before it's added. Scripts, actors and scenes
+//! (milestone 3c): a library actor placed through the variables dialog, and a scene and an
+//! actor of the game's saved and brought back. My library is a temp folder of each test's own (the
 //! process has one, so the tests take turns). Pictures go to the temp folder.
 
 use std::path::PathBuf;
@@ -90,6 +92,12 @@ fn saved_to_my_library_and_added_back() {
     assert!(copies.iter().any(|v| v["name"] == "Old man 2" && v["from"]["asset"] == "sprites/old_man"));
 }
 
+/// Click the first button labelled `label`.
+fn first(h: &mut Harness<App>, label: &str) {
+    h.get_all_by_role_and_label(Role::Button, label).next().unwrap().click();
+    h.run();
+}
+
 fn button(h: &mut Harness<App>, label: &str) {
     h.get_by_role_and_label(Role::Button, label).click();
     h.run();
@@ -169,4 +177,77 @@ fn a_song_plays_in_the_library_view() {
     h.get_by_role_and_label(Role::Button, "Stop").click();
     h.run_steps(4);
     assert!(h.state().preview().is_none());
+}
+
+/// The studio's Shopkeeper placed from the Actors strip into the open scene: the variables
+/// dialog maps its coins to the game's talks and makes potions; one undo step takes it all.
+#[test]
+fn an_actor_is_placed_through_the_variables_dialog() {
+    let (mut h, _mine) = start("actor");
+    first(&mut h, "Room"); // the scene, before the background
+
+    let before = h.state().project().clone();
+    button(&mut h, "Shopkeeper, in the library");
+    assert!(h.query_by_label("Add Shopkeeper").is_some(), "the dialog");
+    h.get_by_label("coins becomes").click();
+    h.run();
+    h.get_by_label("Use talks").click();
+    h.run();
+    shot(&mut h, "dialog");
+    button(&mut h, "Add");
+    let scene = gc_editor::model::scene_by_id(h.state().project(), "sc_room").unwrap();
+    let keeper = scene.scene["actors"].as_object().unwrap().values().find(|a| a["name"] == "Shopkeeper").expect("placed").to_string();
+    assert!(keeper.contains("\"v_talks\""), "coins is talks: {keeper}");
+    assert!(library::game_vars(h.state().project(), "number").iter().any(|(_, n)| n == "potions"));
+    shot(&mut h, "placed");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run();
+    assert!(h.state().project().files == before.files, "one undo step");
+}
+
+/// A scene saved from its menu is on the Scenes strip; added from there it's a scene of its
+/// own, its variables the game's (the dialog's defaults). An actor saved from its inspector
+/// is on the Actors strip.
+#[test]
+fn a_scene_and_an_actor_are_saved_and_come_back() {
+    let (mut h, mine) = start("scene");
+    menu(&mut h, "Garden", "Save to My library");
+    assert!(mine.dir.join("scenes/garden/asset.json").is_file());
+    first(&mut h, "Garden, in My library"); // the scene's card, before its background's
+    if h.query_by_label("Add Garden").is_some() {
+        button(&mut h, "Add");
+    }
+    let names: Vec<String> = gc_editor::model::scenes(h.state().project()).iter().map(|s| s.name().to_owned()).collect();
+    assert!(names.contains(&"Garden 2".to_owned()), "{names:?}");
+    shot(&mut h, "scene");
+
+    first(&mut h, "Room"); // the scene, before the background
+
+    h.state_mut().scene_ui_mut().expect("the scene is open").sel = Some(gc_editor::scene::Sel::Actor("a_old_man".into()));
+    h.run();
+    button(&mut h, "Save to My library");
+    assert!(mine.dir.join("actors/old_man/asset.json").is_file());
+    assert_eq!(h.query_all_by_label("Old man, in My library").count(), 2, "on the Actors strip, and its sprite on the Sprites strip");
+    shot(&mut h, "actor");
+}
+
+/// The Library view's Actors: an actor's detail says what it brings and uses, and places it
+/// in the scene last open.
+#[test]
+fn the_library_view_places_an_actor() {
+    let (mut h, _mine) = start("view-actor");
+    first(&mut h, "Room");
+    h.get_by_label("Library").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Actors").click();
+    h.run();
+    h.get_all_by_role_and_label(Role::Button, "Locked door").last().unwrap().click();
+    h.run();
+    assert!(h.query_by_label_contains("It brings: Door").is_some());
+    assert!(h.query_by_label_contains("It uses keys").is_some());
+    shot(&mut h, "view-actor");
+    button(&mut h, "Place in Room");
+    button(&mut h, "Add"); // the dialog: keys made new
+    let scene = gc_editor::model::scene_by_id(h.state().project(), "sc_room").unwrap();
+    assert!(scene.scene["actors"].as_object().unwrap().values().any(|a| a["name"] == "Locked door"));
 }

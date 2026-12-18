@@ -219,7 +219,8 @@ only the animations it has), animations, frames, frame events, the scenes' and c
 
 Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist and
 the compiler reads the shelf (milestone 3a); the editor has My library (milestone 3b) for
-sprites, backgrounds, songs, sounds and stamps; props are a format a later milestone builds. Nothing here changes the engine.
+sprites, backgrounds, songs, sounds and stamps, and for scripts, actors and scenes with what
+they use (milestone 3c); props are a format a later milestone builds. Nothing here changes the engine.
 
 ### The library's files
 
@@ -232,12 +233,17 @@ library/sprites/<category>/<name>/   <name>.png, <name>.json (gcs-sprite), asset
 library/backgrounds/<name>/          <name>.png, <name>.json (gcs-background), asset.json
 library/stamps/<set>/                a PNG a stamp, asset.json
 library/scenes/<name>/               <name>.json (gcs-scene: a background's template, its walls painted), asset.json
+library/actors/<name>/               <name>.json (gcs-actor: an actor to place in any scene), asset.json
 ```
+
+A `gcs-actor` file (`schemas/actor.schema.json`) holds an `id`, a `name` and `actor`: what a
+scene's `actors` holds for one, under the id its own scripts use. Only libraries have them;
+placing one copies `actor` into a scene, at the place chosen.
 
 | `asset.json` | What |
 |---|---|
 | `id` | its folder from the library's root (`sprites/enemies/slime`), never changed |
-| `kind` | `sprite`, `background`, `stamps`; My library adds `music`, `sound`, `script`, `actor`, `scene` |
+| `kind` | `sprite`, `background`, `stamps`, `scene`, `actor`; My library adds `music`, `sound`, `script` |
 | `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable`, `effect` |
 | `tags` | kinds of game (`top-down`, `platformer`, `shmup`, `touch`) and places (`forest`, `dungeon`, `town`, `space`) |
 | `credit`, `licence` | who made it, and its SPDX licence (`CC0-1.0` for the studio's) |
@@ -298,9 +304,21 @@ writes an asset's files and its `asset.json`, with:
 - `needs`: the assets it uses, saved beside it if My library hasn't got them (a script's
   sprites and sounds and the scripts it calls; an actor's sprite and scripts; a scene's
   background, sprites, music and scripts, its actors held in its own file).
-- `variables`: the game variables and flags it uses, by name, with their kinds and starting
-  values. Adding it lists them in a dialog, each matched to the project's of the same name,
-  made new, or mapped to another, before anything changes.
+- `variables`: the game variables, flags and constants it uses (not its needs', which list
+  their own): the `id` its files use, the `name`, the `kind` (`number`, `flag`, `constant`)
+  and what a new one starts as (`initial`, `min`, `max`, a constant's `value`,
+  `description`). Adding it lists them in a dialog, each matched to the project's of the
+  same name and kind, made new (named as the library's, numbered if that's taken), or
+  mapped to another, before anything changes; then every id in the copies is changed to
+  the project's at once.
+
+What a copy defines (a scene's actors, triggers, areas and variables; an actor's
+variables; a script's parameters) keeps its id where the project hasn't got it and gets a
+fresh one where it has, its local variables' names are made free, and its events are
+numbered afresh. A need the project already has a copy of (the same asset, at its revision
+or newer) is used, not copied again. An actor whose scripts name another thing of its
+scene (an actor, a trigger, an area, a scene variable, the scene) can't be saved alone:
+the editor names them, and saving the whole scene is the way.
 
 A copy in a project remembers where it came from: its file gains
 `"from": {"library": "studio" | "mine", "asset": <id>, "revision": <n>}` (`$defs.from` in

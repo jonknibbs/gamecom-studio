@@ -49,16 +49,21 @@
       "uniqueItems": true
     },
     "variables": {
-      "description": "The game variables and flags a script, actor or scene uses, by name: adding it matches each to one of the project's by name, makes it, or maps it to another.",
+      "description": "The game variables, flags and constants a script, actor or scene uses (not its needs', which list their own): adding it matches each to one of the project's by name and kind, makes it, or maps it to another, then changes the id its files use to the project's.",
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "name": { "$ref": "common.schema.json#/$defs/name" },
-          "kind": { "enum": ["number", "flag"] },
-          "initial": { "type": "integer" }
+          "id": { "description": "The id the asset's files use for it.", "$ref": "common.schema.json#/$defs/id" },
+          "name": { "$ref": "common.schema.json#/$defs/identifier" },
+          "kind": { "enum": ["number", "flag", "constant"] },
+          "initial": { "description": "A new variable's or flag's starting value." },
+          "min": { "$ref": "common.schema.json#/$defs/int16" },
+          "max": { "$ref": "common.schema.json#/$defs/int16" },
+          "value": { "description": "A constant's value.", "$ref": "common.schema.json#/$defs/int16" },
+          "description": { "type": "string", "maxLength": 256 }
         },
-        "required": ["name", "kind"],
+        "required": ["id", "name", "kind"],
         "additionalProperties": false
       }
     }

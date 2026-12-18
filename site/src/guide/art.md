@@ -209,6 +209,14 @@ again, and the games that have the older copy mark it: **Update from My library*
 menu brings the change in. My library is a folder on your computer: the Library view shows
 where, with **Choose folder...** to keep it somewhere else, such as a synced folder.
 
+Scripts, scenes and actors go there too: **Save to My library** in a script's or a scene's
+menu, or the books button at the top of an actor's inspector. What they use (sprites,
+sounds, backgrounds, the scripts they call) is saved with them. Adding one to another game
+brings all that along, and if it uses variables, a window asks what each should be: one of
+your game's own (one with the same name is chosen for you), or a new one. The **Actors**
+strip in the sidebar holds the library's actors, such as a shopkeeper and a locked door
+with its key: click one to put it in the scene that's open.
+
 For backgrounds, **Screens** (in the **...** menu) shows where each screen ends, and **Show the walls of** draws a
 scene's walls over the picture in red. **Walls from the picture** makes that scene's walls
 from the picture: every 8 by 8 cell that's at least half the chosen shade becomes a wall.

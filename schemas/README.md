@@ -13,6 +13,8 @@ has no art yet: it exists to test the schemas.
 | `backgrounds/*.json` | `background.schema.json` | `gcs-background` |
 | `scripts/*.json` | `script.schema.json` | `gcs-script` |
 | `music/*.json`, `sounds/*.json` | `music.schema.json` | `gcs-music`, `gcs-sound` |
+| a library's `*/asset.json` | `asset.schema.json` | `gcs-asset` |
+| a library's `actors/*/*.json` | `actor.schema.json` | `gcs-actor` |
 | (shared definitions) | `common.schema.json` | |
 
 `cargo test` checks them: `crates/gc-studio/tests/schemas.rs` validates the schemas

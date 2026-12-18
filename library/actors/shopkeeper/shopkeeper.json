@@ -1,0 +1,100 @@
+{
+  "format": "gcs-actor",
+  "version": 1,
+  "id": "a_shopkeeper",
+  "name": "Shopkeeper",
+  "actor": {
+    "name": "Shopkeeper",
+    "sprite": "sp_villager",
+    "x": 100,
+    "y": 88,
+    "direction": "down",
+    "variables": {
+      "v_choice": {
+        "name": "choice"
+      }
+    },
+    "scripts": {
+      "interact": [
+        {
+          "id": "e_1",
+          "type": "text.choice",
+          "var": "v_choice",
+          "prompt": "A potion for 5 coins?",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "cancel": 1
+        },
+        {
+          "id": "e_2",
+          "type": "control.if",
+          "condition": {
+            "op": "==",
+            "args": [
+              {
+                "var": "v_choice"
+              },
+              0
+            ]
+          },
+          "then": [
+            {
+              "id": "e_3",
+              "type": "control.if",
+              "condition": {
+                "op": ">=",
+                "args": [
+                  {
+                    "var": "v_coins"
+                  },
+                  5
+                ]
+              },
+              "then": [
+                {
+                  "id": "e_4",
+                  "type": "var.add",
+                  "var": "v_coins",
+                  "value": -5
+                },
+                {
+                  "id": "e_5",
+                  "type": "var.add",
+                  "var": "v_potions",
+                  "value": 1
+                },
+                {
+                  "id": "e_6",
+                  "type": "text.show",
+                  "pages": [
+                    "Thank you!\nYou have {$v_potions} now."
+                  ]
+                }
+              ],
+              "else": [
+                {
+                  "id": "e_7",
+                  "type": "text.show",
+                  "pages": [
+                    "You need 5 coins.\nYou have {$v_coins}."
+                  ]
+                }
+              ]
+            }
+          ],
+          "else": [
+            {
+              "id": "e_8",
+              "type": "text.show",
+              "pages": [
+                "Come back soon!"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

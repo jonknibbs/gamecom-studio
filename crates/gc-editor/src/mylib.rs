@@ -8,6 +8,7 @@
 //! The folder is `%APPDATA%\gcstudio\library` unless the editor's config chooses another
 //! (`App::set_my_library`); `library.rs` reads it.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ fn kind_of(folder: &str) -> Option<&'static str> {
         "backgrounds" => Some("background"),
         "music" => Some("music"),
         "sounds" => Some("sound"),
+        "scripts" => Some("script"),
+        "scenes" => Some("scene"),
         _ => None,
     }
 }
@@ -47,75 +50,308 @@ fn pretty(v: &Value) -> Vec<u8> {
     t.into_bytes()
 }
 
-/// The revision My library's asset `local` has, if it's there.
-fn revision_in(dir: &Path, local: &str) -> Option<u64> {
-    let v: Value = serde_json::from_slice(&std::fs::read(dir.join(local).join("asset.json")).ok()?).ok()?;
-    v["revision"].as_u64()
+fn read_json(path: &Path) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-/// Save the project's sprite, background, song or sound effect `id` to My library. A copy
-/// from My library replaces its asset there (one revision on); anything else becomes a new
-/// asset named after it. Returns the project with the copy's `from` pointing at the saved
-/// asset (so it's up to date) and the asset's key.
+/// My library's asset `local` as it is on disk: its `asset.json` and its JSON file.
+fn on_disk(dir: &Path, local: &str) -> Option<(Value, Value)> {
+    let asset = read_json(&dir.join(local).join("asset.json"))?;
+    let name = asset["files"].as_object()?.keys().find(|f| f.ends_with(".json"))?.clone();
+    Some((asset.clone(), read_json(&dir.join(local).join(name))?))
+}
+
+/// The revision My library's asset `local` has, if it's there.
+fn revision_in(dir: &Path, local: &str) -> Option<u64> {
+    read_json(&dir.join(local).join("asset.json"))?["revision"].as_u64()
+}
+
+/// Every string in `v`, keys too, and the ids text prints (`{$v_gold}`).
+fn strings(v: &Value, out: &mut BTreeSet<String>) {
+    match v {
+        Value::String(s) => {
+            out.insert(s.clone());
+            let mut rest = s.as_str();
+            while let Some(i) = rest.find("{$") {
+                let after = &rest[i + 2..];
+                let Some(j) = after.find('}') else { break };
+                out.insert(after[..j].to_owned());
+                rest = &after[j..];
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+        Value::Object(o) => {
+            for (k, x) in o {
+                out.insert(k.clone());
+                strings(x, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The game variables, flags and constants `v` uses, as `asset.json` lists them.
+fn variables(p: &Project, v: &Value) -> Vec<Value> {
+    let mut used = BTreeSet::new();
+    strings(v, &mut used);
+    let pj = crate::model::project_json(p);
+    let mut out = vec![];
+    for (table, constant) in [("variables", false), ("constants", true)] {
+        for (id, x) in pj[table].as_object().into_iter().flatten().filter(|(id, _)| used.contains(*id)) {
+            let mut e = json!({ "id": id, "name": x["name"], "kind": if constant { "constant" } else { x["kind"].as_str().unwrap_or("number") } });
+            for k in ["initial", "min", "max", "value", "description"] {
+                if !x[k].is_null() {
+                    e[k] = x[k].clone();
+                }
+            }
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// Ids changed, old to new.
+type IdChanges = Vec<(String, String)>;
+
+/// An asset saved, or found already saved, this time: the game's id, My library's folder
+/// for it, and the id its file there has.
+#[derive(Clone)]
+struct Done {
+    id: String,
+    local: String,
+    lib_id: String,
+}
+
+/// A save to My library: the asset asked for and what it needs, each once.
+struct Saving {
+    dir: std::path::PathBuf,
+    p: Project,
+    done: Vec<Done>,
+}
+
+impl Saving {
+    /// My library's folder for an asset of the game: the one it came from if that's still
+    /// there, else a new one named after it.
+    fn local_for(&self, v: &Value, folder: &str, name: &str) -> String {
+        match (&v["from"]["library"], v["from"]["asset"].as_str()) {
+            (l, Some(a)) if l == "mine" && revision_in(&self.dir, a).is_some() && a.starts_with(&format!("{folder}/")) => a.to_owned(),
+            _ => {
+                let stem = assets::stem_of(name);
+                (1..)
+                    .map(|n| if n == 1 { format!("{folder}/{stem}") } else { format!("{folder}/{stem}_{n}") })
+                    .find(|l| !self.dir.join(l).exists() && !self.done.iter().any(|d| d.local == *l))
+                    .unwrap()
+            }
+        }
+    }
+
+    /// What `v` (an asset of the game, or an actor) uses of the game's assets, each saved or
+    /// found in My library: their folders there, and the game's ids changed to theirs.
+    fn needs_of(&mut self, v: &Value, own: &str) -> Result<(Vec<String>, IdChanges), String> {
+        let mut used = BTreeSet::new();
+        strings(v, &mut used);
+        let items: Vec<shelf::Item> = shelf::items(&self.p).into_iter().filter(|i| i.folder != "scenes" && i.id != own && used.contains(&i.id)).collect();
+        // What can't be saved is said before anything is written.
+        for i in &items {
+            let v = self.p.read_json(&i.path).unwrap_or(Value::Null);
+            if crate::areas::is_area(&v) || (i.folder == "backgrounds" && !crate::areas::sprites_of(&self.p, &i.id).is_empty()) {
+                return Err(format!("It uses {}, which has animated areas: those can't be saved to My library yet.", i.name));
+            }
+        }
+        let (mut needs, mut ids) = (vec![], vec![]);
+        for i in items {
+            let d = self.need(&i.id)?;
+            if !needs.contains(&d.local) {
+                needs.push(d.local.clone());
+            }
+            if d.lib_id != d.id {
+                ids.push((d.id.clone(), d.lib_id.clone()));
+            }
+        }
+        Ok((needs, ids))
+    }
+
+    /// An asset something needs: one that came from My library and hasn't changed since is
+    /// used as it is there; anything else is saved.
+    fn need(&mut self, id: &str) -> Result<Done, String> {
+        if let Some(d) = self.done.iter().find(|d| d.id == id) {
+            return Ok(d.clone());
+        }
+        let item = shelf::item(&self.p, id).ok_or("Something it uses isn't in the game's files.")?;
+        let v = self.p.read_json(&item.path).ok_or("A file it uses can't be read.")?;
+        if v["from"]["library"] == "mine"
+            && let Some(local) = v["from"]["asset"].as_str()
+            && let Some((_, lib)) = on_disk(&self.dir, local)
+            && self.unchanged(&v, local, &lib)
+        {
+            let d = Done { id: id.to_owned(), local: local.to_owned(), lib_id: lib["id"].as_str().unwrap_or(id).to_owned() };
+            self.done.push(d.clone());
+            return Ok(d);
+        }
+        self.save(id)?;
+        Ok(self.done.iter().find(|d| d.id == id).cloned().expect("saved"))
+    }
+
+    /// Whether a picture's or sound's copy `v` is as My library's `local` (file `lib`) has
+    /// it, its id, name and paths aside.
+    fn unchanged(&self, v: &Value, local: &str, lib: &Value) -> bool {
+        if !v["animations"].is_object() && v["source"].is_null() && v["sample"].is_null() && v["format"] != "gcs-music" && v["format"] != "gcs-sound" {
+            return false; // scripts are saved again
+        }
+        let strip = |x: &Value| {
+            let mut x = x.clone();
+            if let Some(o) = x.as_object_mut() {
+                for k in ["from", "id", "name", "source", "sample", "$schema"] {
+                    o.remove(k);
+                }
+            }
+            x
+        };
+        if strip(v) != strip(lib) {
+            return false;
+        }
+        let Some((asset, _)) = on_disk(&self.dir, local) else { return false };
+        ["source", "sample"].iter().all(|k| match (v[*k].as_str(), lib[*k].as_str()) {
+            (None, None) => true,
+            (Some(ours), Some(theirs)) => {
+                let file = asset["files"].as_object().and_then(|o| o.iter().find(|(_, to)| *to == theirs).map(|(f, _)| f.clone()));
+                let data = file.and_then(|f| std::fs::read(self.dir.join(local).join(f)).ok());
+                data.is_some_and(|d| self.p.files.get(ours).is_some_and(|b| **b == d))
+            }
+            _ => false,
+        })
+    }
+
+    /// Save the game's asset `id` (a sprite, background, song, sound, script or scene) and
+    /// what it needs. Returns its key.
+    fn save(&mut self, id: &str) -> Result<String, String> {
+        let p = self.p.clone();
+        let item = shelf::item(&p, id).ok_or("It isn't in the game's files.")?;
+        let kind = kind_of(item.folder).ok_or("Only sprites, backgrounds, music, sound effects, scripts and scenes are saved to My library.")?;
+        let v = p.read_json(&item.path).ok_or("Its file can't be read.")?;
+        if crate::areas::is_area(&v) {
+            return Err("An animated area is saved with its background.".into());
+        }
+        if kind == "background" && !crate::areas::sprites_of(&p, id).is_empty() {
+            return Err(format!("{} has animated areas, and backgrounds with them can't be saved to My library yet.", item.name));
+        }
+        let local = self.local_for(&v, item.folder, &item.name);
+        let lib_id = on_disk(&self.dir, &local).and_then(|(_, f)| f["id"].as_str().map(str::to_owned)).unwrap_or_else(|| id.to_owned());
+        self.done.push(Done { id: id.to_owned(), local: local.clone(), lib_id: lib_id.clone() });
+        let (needs, ids) = if matches!(kind, "script" | "scene") { self.needs_of(&v, id)? } else { (vec![], vec![]) };
+        let vars = if matches!(kind, "script" | "scene") { variables(&p, &v) } else { vec![] };
+        let mut saved = crate::duplicate::swap_ids(&v, &ids);
+        if let Some(o) = saved.as_object_mut() {
+            o.remove("from");
+        }
+        saved["id"] = lib_id.into();
+        self.write_asset(&local, &item.name, kind, item.folder, saved, Some(&v), needs, vars)?;
+        // The game's copy is now the saved one.
+        let mut copy = v;
+        copy["from"] = json!({ "library": "mine", "asset": local, "revision": revision_in(&self.dir, &local).unwrap_or(1) });
+        self.p = self.p.with_json(&item.path, &copy);
+        Ok(format!("{MINE}{local}"))
+    }
+
+    /// Write an asset's folder: its JSON file `saved` (its picture or recording beside it,
+    /// from the game's file `game`), and its `asset.json` one revision on.
+    #[allow(clippy::too_many_arguments)]
+    fn write_asset(&self, local: &str, name: &str, kind: &str, folder: &str, mut saved: Value, game: Option<&Value>, needs: Vec<String>, vars: Vec<Value>) -> Result<(), String> {
+        let leaf = local.rsplit('/').next().unwrap_or(local).to_owned();
+        let revision = revision_in(&self.dir, local).map_or(1, |r| r + 1);
+        let mut files = serde_json::Map::new();
+        let mut out: Vec<(String, Vec<u8>)> = vec![];
+        for key in ["source", "sample"] {
+            let Some(path) = game.and_then(|g| g[key].as_str()) else { continue };
+            let data = self.p.files.get(path).ok_or_else(|| format!("{path} is missing"))?;
+            let ext = path.rsplit_once('.').map_or("png", |(_, e)| e);
+            let file = format!("{leaf}.{ext}");
+            let to = format!("{}/{file}", path.rsplit_once('/').map_or(folder, |(d, _)| d));
+            saved[key] = to.clone().into();
+            files.insert(file.clone(), to.into());
+            out.push((file, data.to_vec()));
+        }
+        let json_name = format!("{leaf}.json");
+        files.insert(json_name.clone(), format!("{folder}/{json_name}").into());
+        out.push((json_name, pretty(&saved)));
+        let mut asset = json!({
+            "format": "gcs-asset", "version": 1, "id": local, "name": name, "kind": kind,
+            "revision": revision, "files": files,
+        });
+        if !needs.is_empty() {
+            asset["needs"] = needs.into();
+        }
+        if !vars.is_empty() {
+            asset["variables"] = vars.into();
+        }
+        // A folder saved again holds only this revision's files.
+        let dir = self.dir.join(local);
+        if dir.is_dir() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        for (f, data) in &out {
+            write(&self.dir, &format!("{local}/{f}"), data)?;
+        }
+        write(&self.dir, &format!("{local}/asset.json"), &pretty(&asset))
+    }
+}
+
+fn start() -> Result<std::path::PathBuf, String> {
+    library::my_library_dir().ok_or_else(|| "Choose My library's folder first (the Library view).".into())
+}
+
+/// Save the project's sprite, background, song, sound effect, script or scene `id` to My
+/// library, with what it uses (a script's or scene's sprites, sounds and scripts, saved too
+/// unless they came from My library unchanged; the game variables it uses listed by name). A
+/// copy from My library replaces its asset there (one revision on); anything else becomes a
+/// new asset named after it. Returns the project with each saved copy's `from` pointing at
+/// its asset (so it's up to date) and the asset's key.
 pub fn save(p: &Project, id: &str) -> Result<(Project, String), String> {
-    let dir = library::my_library_dir().ok_or("Choose My library's folder first (the Library view).")?;
-    let item = shelf::item(p, id).ok_or("It isn't in the game's files.")?;
-    let kind = kind_of(item.folder).ok_or("Only sprites, backgrounds, music and sound effects are saved to My library.")?;
-    let v = p.read_json(&item.path).ok_or("Its file can't be read.")?;
-    if crate::areas::is_area(&v) {
-        return Err("An animated area is saved with its background.".into());
+    let mut s = Saving { dir: start()?, p: p.clone(), done: vec![] };
+    let key = s.save(id);
+    library::reload_my_library();
+    Ok((s.p, key?))
+}
+
+/// Save the actor `actor` of `scene` to My library, with what it uses. Refused when its
+/// scripts name other things of its scene (they can't go with it).
+pub fn save_actor(p: &Project, scene: &str, actor: &str) -> Result<(Project, String), String> {
+    let mut s = Saving { dir: start()?, p: p.clone(), done: vec![] };
+    let sc = crate::model::scene_by_id(p, scene).ok_or("The scene is gone.")?;
+    let v = sc.scene["actors"].get(actor).cloned().ok_or("The actor is gone.")?;
+    let name = v["name"].as_str().unwrap_or("Actor").to_owned();
+    // The scene's own things it names: other actors, triggers, areas, the scene's variables.
+    let mut used = BTreeSet::new();
+    strings(&v, &mut used);
+    let mut theirs: Vec<String> = vec![];
+    for (map, what) in [("actors", "the actor"), ("triggers", "the trigger"), ("touchRegions", "the touch region"), ("animatedAreas", "the area"), ("variables", "the scene variable")] {
+        for (k, x) in sc.scene[map].as_object().into_iter().flatten() {
+            if k != actor && used.contains(k) {
+                theirs.push(format!("{what} {}", x["name"].as_str().unwrap_or(k)));
+            }
+        }
     }
-    if kind == "background" && !crate::areas::sprites_of(p, id).is_empty() {
-        return Err("Backgrounds with animated areas can't be saved to My library yet.".into());
+    if used.contains(sc.id()) {
+        theirs.push(format!("the scene {}", sc.name()));
     }
-    let stem = assets::stem_of(&item.name);
-    // The same asset again when it came from My library and is still there.
-    let local = match (&v["from"]["library"], v["from"]["asset"].as_str()) {
-        (l, Some(a)) if l == "mine" && revision_in(&dir, a).is_some() && a.starts_with(&format!("{}/", item.folder)) => a.to_owned(),
-        _ => (1..)
-            .map(|n| if n == 1 { format!("{}/{stem}", item.folder) } else { format!("{}/{stem}_{n}", item.folder) })
-            .find(|l| !dir.join(l).exists())
-            .unwrap(),
-    };
-    let leaf = local.rsplit('/').next().unwrap_or(&stem).to_owned();
-    let revision = revision_in(&dir, &local).map_or(1, |r| r + 1);
-    // The asset's own copy of the file: no `from`, and its other files at their project paths.
-    let mut saved = v.clone();
+    if !theirs.is_empty() {
+        return Err(format!("{name}'s scripts use {} in {}, which can't go with it. Use $self, or save the whole scene.", theirs.join(", "), sc.name()));
+    }
+    let local = s.local_for(&v, "actors", &name);
+    let lib_id = on_disk(&s.dir, &local).and_then(|(_, f)| f["id"].as_str().map(str::to_owned)).unwrap_or_else(|| actor.to_owned());
+    let (needs, ids) = s.needs_of(&v, actor)?;
+    let vars = variables(p, &v);
+    let mut saved = crate::duplicate::swap_ids(&v, &ids);
     if let Some(o) = saved.as_object_mut() {
         o.remove("from");
     }
-    let mut files = serde_json::Map::new();
-    let mut out: Vec<(String, Vec<u8>)> = vec![];
-    for key in ["source", "sample"] {
-        let Some(path) = v[key].as_str() else { continue };
-        let data = p.files.get(path).ok_or_else(|| format!("{path} is missing"))?;
-        let ext = path.rsplit_once('.').map_or("png", |(_, e)| e);
-        let name = format!("{leaf}.{ext}");
-        let to = format!("{}/{name}", path.rsplit_once('/').map_or(item.folder, |(d, _)| d));
-        saved[key] = to.clone().into();
-        files.insert(name.clone(), to.into());
-        out.push((name, data.to_vec()));
-    }
-    let json_name = format!("{leaf}.json");
-    files.insert(json_name.clone(), format!("{}/{json_name}", item.folder).into());
-    out.push((json_name, pretty(&saved)));
-    let asset = json!({
-        "format": "gcs-asset", "version": 1, "id": local, "name": item.name, "kind": kind,
-        "revision": revision, "files": files,
-    });
-    // A folder saved again holds only this revision's files.
-    let folder = dir.join(&local);
-    if folder.is_dir() {
-        let _ = std::fs::remove_dir_all(&folder);
-    }
-    for (name, data) in &out {
-        write(&dir, &format!("{local}/{name}"), data)?;
-    }
-    write(&dir, &format!("{local}/asset.json"), &pretty(&asset))?;
+    let file = json!({ "format": "gcs-actor", "version": 1, "id": lib_id, "name": name, "actor": saved });
+    let written = s.write_asset(&local, &name, "actor", "actors", file, None, needs, vars);
     library::reload_my_library();
-    let mut copy = v;
-    copy["from"] = json!({ "library": "mine", "asset": local, "revision": revision });
-    Ok((p.with_json(&item.path, &copy), format!("{MINE}{local}")))
+    written?;
+    let revision = revision_in(&s.dir, &local).unwrap_or(1);
+    let q = crate::model::update_scene(&s.p, scene, |sc| sc["actors"][actor]["from"] = json!({ "library": "mine", "asset": local, "revision": revision }));
+    Ok((q, format!("{MINE}{local}")))
 }
 
 /// The set My library's stamps are saved in.
@@ -278,6 +514,93 @@ mod tests {
         let missing = library::stamps_missing(&crate::template::blank_project("Other"));
         let s = missing.iter().find(|s| s.set == "My library · My stamps").expect("on the Stamp list");
         assert_eq!(s.to, "stamps/stamp_1.png");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn builds(p: &Project) -> Result<(), String> {
+        gc_studio::build(&p.mem_files()).map(|_| ()).map_err(|f| f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n"))
+    }
+
+    /// The demo's room with the old man calling a script `Greet` of the game's.
+    fn room_with_a_script() -> (Project, String) {
+        let (p, scr) = crate::model::add_custom_script(&demo(), "Greet");
+        let p = crate::model::update_custom_script(&p, &scr, |s| s["script"] = json!([{ "id": "e_lib1", "type": "var.add", "var": "v_talks", "value": 1 }]));
+        let call = json!({ "id": "e_lib2", "type": "control.call", "script": scr });
+        let p = crate::model::update_scene(&p, "sc_room", |s| s["actors"]["a_old_man"]["scripts"]["interact"].as_array_mut().unwrap().insert(0, call));
+        builds(&p).unwrap();
+        (p, scr)
+    }
+
+    /// A scene saved with what it uses (its background, the old man's sprite, the script he
+    /// calls) and the game variables, listed by name; added to another game it builds there
+    /// but for its door to a scene that game hasn't got, which adding says.
+    #[test]
+    fn a_scene_goes_with_what_it_uses() {
+        let (_g, dir) = mine("scene");
+        let (p, scr) = room_with_a_script();
+        let (p, key) = save(&p, "sc_room").unwrap();
+        assert_eq!(key, "mine:scenes/room");
+        let a = library::asset(&key).unwrap();
+        let mut needs = a.needs.clone();
+        needs.sort();
+        assert_eq!(needs, ["mine:backgrounds/room", "mine:scripts/greet", "mine:sprites/old_man"]);
+        let mut names: Vec<String> = a.variables.iter().map(|v| v.name.clone()).collect();
+        names.sort();
+        assert_eq!(names, ["answer", "met_old_man", "talks", "visits"]);
+        assert_eq!(library::variables_of(&key).len(), 4, "the script's talks is the scene's");
+        assert!(dir.join("scripts/greet/greet.json").is_file());
+        // Each saved copy in the game remembers its asset.
+        let script = crate::model::custom_scripts(&p).into_iter().find(|s| s.id() == scr).unwrap();
+        assert_eq!(script.value["from"]["asset"], "scripts/greet");
+
+        // Into a new game: everything comes, the variables made, the ids its own.
+        let other = crate::template::blank_project("Other");
+        let (q, sc, notes) = library::add_mapped(&other, &key, &library::Mapping::new()).unwrap();
+        assert!(notes.iter().any(|n| n.contains("this game hasn't got")), "{notes:?}");
+        let errs = builds(&q).unwrap_err();
+        assert!(errs.lines().all(|l| l.contains("sc_garden")), "only the door to the garden: {errs}");
+        let room = crate::model::scene_by_id(&q, &sc).unwrap();
+        assert_eq!(room.name(), "Room");
+        assert_eq!(library::game_vars(&q, "number").len(), 3);
+        assert_eq!(crate::model::custom_scripts(&q).len(), 1);
+        // With its door pointed home, it plays.
+        let q = crate::model::update_scene(&q, &sc, |s| s["triggers"] = json!({}));
+        builds(&q).unwrap();
+
+        // Saved again unchanged, the pictures are used as they are; the scene and the script
+        // are saved again.
+        let (_, _) = save(&p, "sc_room").unwrap();
+        assert_eq!(library::asset("mine:sprites/old_man").unwrap().revision, 1);
+        assert_eq!(library::asset(&key).unwrap().revision, 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An actor saved alone, with its sprite and the script it calls, placed in another
+    /// game's scene; one that names another of its scene's actors is refused.
+    #[test]
+    fn an_actor_is_saved_and_placed() {
+        let (_g, dir) = mine("actor");
+        let (p, _) = room_with_a_script();
+        let (p, key) = save_actor(&p, "sc_room", "a_old_man").unwrap();
+        assert_eq!(key, "mine:actors/old_man");
+        let a = library::asset(&key).unwrap();
+        assert_eq!(a.kind, "actor");
+        assert_eq!(library::heading(&a), "My library");
+        let actor = &crate::model::scene_by_id(&p, "sc_room").unwrap().scene["actors"]["a_old_man"];
+        assert_eq!(actor["from"]["asset"], "actors/old_man");
+        builds(&p).unwrap();
+
+        let other = crate::template::blank_project("Other");
+        let (q, id, _) = library::place_actor(&other, &key, "sc_start", (50, 60), &library::Mapping::new()).unwrap();
+        let placed = &crate::model::scene_by_id(&q, "sc_start").unwrap().scene["actors"][&id];
+        assert_eq!(placed["name"], "Old man");
+        builds(&q).unwrap();
+
+        let (p, guard) = crate::model::add_actor(&p, "sc_room", "sp_old_man", 30, 30);
+        let mv = json!({ "id": "e_lib3", "type": "actor.move_to", "actor": guard, "x": 10, "y": 10 });
+        let p = crate::model::update_scene(&p, "sc_room", |s| s["actors"]["a_old_man"]["scripts"]["interact"].as_array_mut().unwrap().push(mv));
+        let e = save_actor(&p, "sc_room", "a_old_man").unwrap_err();
+        assert!(e.contains("the actor ") && e.contains("$self"), "{e}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

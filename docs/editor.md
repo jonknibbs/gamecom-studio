@@ -711,8 +711,8 @@ files that are taken). The kits' sprites come from it. What is built so far:
 
 - **The Library view** (milestone 3, `src/library_ui.rs`, `src/app/library_view.rs`), under
   Variables in the sidebar, in the View menu and in Go to anything. Cards under their
-  headings (Characters, Enemies, Objects, Collectables, Effects, Backgrounds, Stamps, Scene
-  templates), narrowed by a heading, a tag and a search of names, headings and tags; a card
+  headings (Characters, Enemies, Objects, Collectables, Effects, Actors, Backgrounds, Stamps,
+  Scene templates), narrowed by a heading, a tag and a search of names, headings and tags; a card
   plays its walk while the pointer is on it. A card clicked opens the asset beside the cards:
   a sprite's every animation playing in each facing, its size, frames and the bytes it costs
   once an actor uses it; a background's size and bytes; a stamp set's stamps; a scene
@@ -752,6 +752,25 @@ files that are taken). The kits' sprites come from it. What is built so far:
   whose library has a newer revision is marked in the sidebar, and **Update from My
   library** (or **from the library**) replaces it, keeping its id, name and paths, one
   undo step. `tests/my_library.rs` drives it in the window.
+- **Scripts, actors and scenes** (milestone 3c, `src/library.rs`, `src/mylib.rs`). **Save
+  to My library** is in a custom script's and a scene's menu, and an actor's inspector has
+  it as a button (books). What it uses is saved beside it (`needs`: the sprites, sounds,
+  music, backgrounds and scripts its file names; one that came from My library unchanged is
+  used as it is there) and the game variables, flags and constants it uses are listed by
+  name in its `asset.json` (`variables`). An actor whose scripts name another of its
+  scene's things (an actor, a trigger, a scene variable) is refused, naming them. Adding
+  one with variables opens the variables dialog first: a row a variable, **Use** one of the
+  game's of the same kind or **Make new** (the default: the game's of the same name, else
+  new); then what it needs comes with it (each once, a need the game already has a copy of
+  reused), every id in the copies is changed to the game's, the ids it defines are kept
+  where free and made fresh where not, its local variables' names made free, its events
+  numbered afresh: one undo step for the whole. A scene with a door to a scene the game
+  hasn't got says so in its notice. Actors are never in a list of their own: the sidebar's
+  **Actors** strip (a strip alone) and the Library view's **Actors** heading place one in
+  the scene open (or last open), at a free spot, chosen. Scenes and Scripts gain strips of
+  the libraries' too (a scene's card is its background, a script's its name and what it
+  brings). The studio's library has four actors in `library/actors/` (Key, Locked door,
+  Slime that patrols, Shopkeeper), each a `gcs-actor` file and its `asset.json`.
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
 library, the shelf and props. What the editor will do with them:

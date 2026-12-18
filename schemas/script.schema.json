@@ -24,7 +24,8 @@
       },
       "maxItems": 4
     },
-    "script": { "$ref": "common.schema.json#/$defs/script" }
+    "script": { "$ref": "common.schema.json#/$defs/script" },
+    "from": { "$ref": "common.schema.json#/$defs/from" }
   },
   "required": ["format", "version", "id", "name", "script"],
   "additionalProperties": false
