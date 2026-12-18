@@ -25,7 +25,10 @@ the BIOS's store, is done (2026-12-17): a studio game no longer wipes the consol
 Phase 23, a starter library for new users (assets to browse and add, props drawn into the
 background, example backgrounds), is planned (2026-12-17), and so is phase 24, particle
 effects (bursts, emitters and weather drawn by the engine, designed in the editor). Phase 26,
-link play and online play over the link port, is planned too (2026-12-17).
+link play and online play over the link port, is planned too (2026-12-17), and so is phase 27,
+a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18), and phase
+28, drawing walls faster (shapes, copy and paste, wall stamps, and the wall grid over a
+background while it's drawn).
 
 | # | Phase | State |
 |---|---|---|
@@ -45,17 +48,19 @@ link play and online play over the link port, is planned too (2026-12-17).
 | 13 | Platformer pieces, debugging, programmers' tools, housekeeping | Done (2026-12-09; §4): platformer pieces (stomping, moving platforms, coins, pits, checkpoints), debugging (scene and actor variables in the watch, starting values, a script trace), Tiger syntax, a save bank, the biggest code split, a newcomer's check and the top-down kit, the newcomer's snags, and CI. Left: the standalone release of the assembler and calibration ROM |
 | 14 | A commercial-quality editor | Done (2026-12-08; §4): never losing work, the design system (`theme.rs`, dark and light), the shell (menus, start screen, recent projects), feedback (notices, the problems panel, the status bar), the keyboard (one shortcut table, Go to anything), the per-view passes, and the portable zip (`docs/release.md`). Left: a person's sign-off and the zip on a clean machine |
 | 15 | Assembly in the studio | Planned (2026-12-16; §4): hand-written assembly in studio games (a user bank, a Call routine event, hooks) and assembly projects in the editor (a code view, breakpoints on lines, the editor's assets as labels, its music through the engine's sound driver, tests as panels); the tools for assembly games folded in |
-| 16 | Adventures: items and puzzles across a world | Planned (2026-12-13; §4): objects that stay where they were left in every room, an inventory, using an item on something, the genre's platforming, and touch for the inventory (the stylus held and let go) |
+| 16 | Adventures: items and puzzles across a world | Planned (2026-12-13; §4): objects that stay where they were left in every room, an inventory, using an item on something, the genre's platforming, touch for the inventory (the stylus held and let go), and collectables counted across the world in every kind of scene |
 | 17 | Touch-heavy games: tower defence | Planned (2026-12-13; §4): dragging the stylus; a board scene with its own native loop for many enemies, towers and shots; waves, an item bar and a currency. The yardstick is the Ants vs Marbles port |
 | 18 | Grid puzzles | Planned (2026-12-13; §4): picross, Lights Out, sliding blocks, Sokoban and match-3 on phase 17's board, with cell rules, undo and levels |
 | 19 | Turn-based RPGs | Planned (2026-12-13; §4): stats and level-ups, the battle screen, enemies and encounters, magic, shops and the status screen, on phase 16's items |
 | 20 | Virtual pets | Planned (2026-12-13; §4): the BIOS's real-time clock in the engine, needs that change over real hours, times of day, a pet template |
 | 21 | Rhythm games | Planned (2026-12-13; §4): charts of notes timed to the music driver, hits judged in ticks, the score, a chart view beside the piano roll |
 | 22 | The engine's RAM around the BIOS's store | Done (2026-12-17; §4): the engine's RAM in `E004-F3FB`, boot keeps the store empty and signed, a warning before erasing data in it, the open BIOS signs it too; a save lasts a power cycle under the console's BIOS |
-| 23 | A starter library for new users | Started (2026-12-17; §4; milestones 0-3 and most of 3a done, on the `phase-23-library` branch): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them, a shelf (a carousel of anything a project holds, from sprites, backgrounds, music and sounds to scripts, actors and scenes, that the project can see but doesn't use, costing nothing until added to the game), **My library** (the user's own store of assets, shared by all their projects), and props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM. The art is drawn and approved (2026-12-17, `library/`) |
+| 23 | A starter library for new users | Started (2026-12-17; §4; milestones 0-3 and most of 3a done, on the `phase-23-library` branch): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them, a shelf (a carousel of anything a project holds, from sprites, backgrounds, music and sounds to scripts, actors and scenes, that the project can see but doesn't use, costing nothing until added to the game), **My library** (the user's own store of assets, shared by all their projects), props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM, and the library's stamps (ground, paths with their edges, trees, blocks) on a palette beside the background editor's canvas. The art is drawn and approved (2026-12-17, `library/`) |
 | 24 | Particle effects | Planned (2026-12-17; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
 | 25 | A VS Code extension | Planned (2026-12-17; §4): highlighting for gc-asm's and Tiger's syntax, build and run tasks, `gcs lsp` (problems as you type, go to definition, hover with bytes and cycles) and `gcs dap` (F5 plays the cart in COMplete and stops on a line of the source, bank-aware, with steps, registers and memory), sharing phase 15's code view and breakpoints |
 | 26 | Link play and online play | Planned (2026-12-17; §4): two-player studio games over the Compete.com cable in lockstep (and over the network between two COMplete windows), and online play through a gateway on the link port (COMplete's, or an ESP32 adapter on a real console): score tables, echoes of other players, phrase chat and turn-based games against a server in this repo; Play two and Play online in the editor, offline with a local server |
+| 27 | A HUD | Planned (2026-12-18; §4): a heads-up display laid out in the editor, for the game or a scene: text, numbers, bars (a variable out of its maximum, so health becomes a bar) and icons repeated (hearts for lives), each tied to a variable and redrawn by the engine when it changes, with no script; a band the camera doesn't scroll, or over the scene; shown, hidden and changed from events |
+| 28 | Drawing walls faster | Planned (2026-12-18; §4): the Walls tool gains shapes (rectangle, line, fill, brush sizes), a selection to copy, cut, paste, move and flip, within a scene and between scenes, and wall stamps (saved shapes, with presets); the background view shows the 8-pixel wall grid and a scene's walls by kind while the picture is drawn, and can paint the walls there |
 
 ## 1. What exists today
 
@@ -501,7 +506,8 @@ the emulator.
   which needs no engine code but more script and variables.
 - (b) How many objects a world can have, and how many in one room (actor slots).
 - (c) What fits the 64-byte save: scenes and positions in cells, or only the objects that
-  moved. Passwords are probably out for these games.
+  moved, and a bit for each collectable (milestone 8), so how many a world can have.
+  Passwords are probably out for these games.
 - (d) The genre's jump (a fixed arc, no steering once started, a roll animation) as an
   option of platformer scenes, and whether the motion bank has room for it.
 
@@ -511,10 +517,11 @@ the emulator.
 | 1 | Objects that persist: `objects` in project.json (a sprite, a name, a home scene and position), their place kept across scenes and saved; the events `object.move` (to a scene and position, or out of the world), `If object is in` (a scene, near the player, carried) | Planned |
 | 2 | The inventory: carry up to N (1-8, 3 by default), pick up (A, or a tap, near an object), drop where you stand, and a full-hands choice (swap or leave it). The inventory screen as a menu (phase 11) of the carried objects with their pictures; the engine values `carried` and the object last used | Planned |
 | 3 | Using an object: each object has Use scripts keyed by what it is used on (an actor, a trigger region, or anywhere), and a default line when nothing fits ("That doesn't help."); using one can take it, swap it for another, or keep it. Talking characters can take and give objects | Planned |
-| 4 | The genre's platforming: the fixed-arc jump and roll (milestone 0d), hazards that kill and put the player back where they came into the room, an energy bar as the other choice to lives, a count of collectables across the world, and the room's name printed at the screen's bottom | Planned |
+| 4 | The genre's platforming: the fixed-arc jump and roll (milestone 0d), hazards that kill and put the player back where they came into the room, an energy bar as the other choice to lives (a HUD bar, phase 27), the world's collectables (milestone 8) counted on the screen, and the room's name printed at the screen's bottom | Planned |
 | 5 | Touch: first the stylus held and let go (the cell under the stylus every tick, `PAD2_TAP` for the press and a release bit, the engine value `touch.held`, the events When the stylus is let go and Wait for the stylus). Then the carried objects on a strip of touch cells (or a pull-up strip), a tap to pick one, then a tap on something in the room to use it there, or on the player to drop it. A tap on a character near the player to talk. Phase 17 builds its drag on this | Planned |
 | 6 | The editor: Objects in the sidebar, placed on their home scene's canvas; each object's Use table; the world view showing where every object starts and where it is used; a build check that each puzzle can be solved (no object needed behind the door it opens) | Planned |
 | 7 | An example and the book: `examples/adventure`, an original six-room adventure, played through by its tests under both BIOSes; a tutorial, "Items and puzzles", played by `tests/tutorials.rs`; the book's page on objects | Planned |
+| 8 | Collectables across the world, in every kind of scene (platformer, top-down, adventure, shmup): kinds of collectable (a coin, a gem, a heart, from the library's collectables), each one placed in a scene stays taken once taken, across scenes, in the save, and after a Game over unless the game says to reset them; a bit each in the save, beside milestone 1's object table. The engine values the count of each kind taken and in the world; an On collect script for each kind (a sound, a score, an extra life at 100); the events `If all collected` (a kind, in this scene or the world) and `Reset collectables`; a counter printed on the screen ("Gems 3/20"). Phase 13's **+ Coin** becomes a collectable with an option to come back each time the scene starts, as coins do today. The editor: **+ Collectable** on every scene's canvas, the kinds in Game settings, each scene's count in the world view and the scene list, and the build's warning past the save's limit. Tests: taken in one scene, still gone after leaving and coming back, after a save and power cycle, and counted, under both BIOSes | Planned |
 
 It comes before phase 17, the tower defence, because it is the smaller of the two: most of
 it is data and templates over what the engine already has. Its milestone 5 gives the stylus
@@ -741,7 +748,8 @@ everything else: drawn for this project, never taken from Tiger's carts, and und
 that lets people ship it in their games (CC0, decided in milestone 0).
 
 Done when: someone new starts a game from the start screen, picks a hero, an enemy, coins
-and a background from the library, dresses the room with props, and plays it, without
+and a background from the library, paints a path, water and trees into a new background
+with the library's stamps, dresses the room with props, and plays it, without
 drawing a pixel and without reading any docs; assets on the shelf cost nothing in the
 budget until they're added to the game; a scene with twenty props uses no more actor
 slots or RAM than the same scene without them, and its build draws them exactly where the
@@ -787,9 +795,10 @@ editor showed them.
 | 3c | Scripts, actors and scenes in the libraries: **Save to My library** on a custom script, an actor and a scene, with what each needs saved beside it; adding one brings its needs (onto the shelf or into the game with it) and opens the variables dialog (match by name, make new, or map to another), one undo step for the whole; carousels for Scripts, Actors and Scenes (a scene's thumbnail its background with its actors); the studio library gains a few (an enemy that patrols, a door that opens with a key, a shopkeeper) | Planned |
 | 4 | Starting from the library: New game offers starters (Top-down, Platformer, Shmup, Point-and-click) that bring a hero, an enemy, a collectable and a background from the library into the game, with the rest of their kind on the shelf, with the player's sprite set in Game settings; New sprite and New background gain **From the library...** | Planned |
 | 5 | Props in the scene editor: a **Props** tool (key R) and a props layer; library and project pictures dragged from the Library view or the sidebar onto the canvas; move, flip, order (in front, behind), snap to 8 pixels, duplicate, delete, each an undo step; the props drawn on the canvas as the console will show them, the background's file untouched; **Adds walls** to put a prop's hitbox in the collision grid; a prop with an animation shown playing and counted as an animated area | Planned |
+| 5a | Stamps from the library: with the Stamp tool (T) on, a palette beside the canvas of every stamp to hand, by set (the project's own, then the studio library's sets by theme, then My library's), with a search; a stamp picked from the library paints at once, and the first stroke copies it into `stamps/` in the same undo step (the rest of its set onto the shelf), so nothing has to be added first. The library's objects (tree, bush, rock, sign, crate, barrel) are stamps too, a frame of the sprite painted into the picture (a stamp is painted in for good; a prop stays movable, milestone 5; both cost nothing at run time). More stamp art for each theme, drawn and approved like the rest: trees and bushes in sizes, rocks, platformer blocks and ground (top, fill, ends, one-way platforms, ladders, bridges), houses (wall, roof, door, window), and paths, water, ground and cave edges with their corners. Paths and water made easy: a set can name **terrains** in its `asset.json` (the middle, the edges and the corners), and a terrain brush paints on the 8- or 16-pixel grid and picks the edge and corner pieces from the cells around, redrawing its neighbours as it goes; a stamp with variants (grass, flowers, stones) paints one of them at random, so a field doesn't look tiled. Snap to the grid, flip, and walls: a stamp can say which of its cells are solid or one-way (a block, a tree's trunk, a platform), and stamping in a scene's background offers to paint those walls into the scene's collision grid too, one undo step | Planned |
 | 6 | Props in the build: the compiler draws each scene's props into a baked copy of its background (shared between scenes with the same background and props), animated props become the scene's animated areas, walls from props merge into the grid; the budget bar's banks count the baked copies; a problem when a prop is off the scene or an animated prop passes the area slots | Planned |
 | 7 | Turning one into the other: **Make it a prop** on an actor that has no scripts and doesn't move, and **Make it an actor** on a prop (to give it a script), keeping its place; a hint on an actor that could be a prop, saying the slot it would free | Planned |
-| 8 | Tests and the book: the library's every asset loads, matches its `asset.json`, has only the four shades and fits its kind's sizes (a test over `library/`); a scene with props builds to the same screen pixels in the emulator as the editor's canvas (`crates/gc-studio/tests/props.rs`, both BIOSes), uses no more actors or RAM than without them, and walks into a prop's walls; a shelved asset changes neither the cart nor the budget, Take out and Add to game round-trip the files and an edited copy, and taking out something in use is refused (unit tests in gc-studio); a song saved to My library from one project is added to a second and plays the same in both, and a scene with an actor and a script carried the same way, its variables mapped, plays the same too (`tests/library.rs`); the Library view, the shelf's carousel and the Props tool driven in the window (`tests/library.rs`); the zip carries `library/` and its credits; a tutorial, "A game from the library", played by `tests/tutorials.rs`, the book's pages on the library and props, and the first-time tester making a game from the library alone | Planned |
+| 8 | Tests and the book: the library's every asset loads, matches its `asset.json`, has only the four shades and fits its kind's sizes (a test over `library/`); a scene with props builds to the same screen pixels in the emulator as the editor's canvas (`crates/gc-studio/tests/props.rs`, both BIOSes), uses no more actors or RAM than without them, and walks into a prop's walls; a shelved asset changes neither the cart nor the budget, Take out and Add to game round-trip the files and an edited copy, and taking out something in use is refused (unit tests in gc-studio); a song saved to My library from one project is added to a second and plays the same in both, and a scene with an actor and a script carried the same way, its variables mapped, plays the same too (`tests/library.rs`); the Library view, the shelf's carousel, the Props tool and the stamp palette driven in the window (`tests/library.rs`: a library stamp painted and copied in one undo step, a path drawn with the terrain brush getting its corners, a stamp's walls in the scene's grid); the zip carries `library/` and its credits; a tutorial, "A game from the library", played by `tests/tutorials.rs`, the book's pages on the library and props, and the first-time tester making a game from the library alone | Planned |
 
 It doesn't depend on phases 15-21 and helps every one of them, so it can go first among the
 planned phases. Phase 16's objects, phase 17's towers and enemies, phase 19's battle sprites
@@ -1054,6 +1063,101 @@ with the local gateway, under both BIOSes.
 Milestones 1 and 2 need nothing from the emulator repo and no internet, so they can start
 first. Milestones 3 and 4 follow COMplete's online plan (its phases 1 and 2: the protocol
 and the gateway), released with a tag this repo pins.
+
+### Phase 27 milestones (planned 2026-12-18): a HUD
+
+Almost every game shows a score, lives or health while it plays. Today that takes a script:
+`text.print` with `{$var}` values (phase 11), printed again whenever the value changes, in
+every scene, and there is no way to draw a bar or a row of hearts. This phase gives games a
+HUD (heads-up display) that is laid out once, kept up to date by the engine and drawn in the
+editor where it will appear.
+
+**What a HUD is.** A list of elements, each at a place on the screen:
+- **Text**: fixed words, or words with values (`Score {$v_score}`), as `text.print` formats
+  them.
+- **A number**: a variable with a set number of digits, padded with zeros or spaces, so it
+  doesn't move as it grows.
+- **A bar**: a variable out of a maximum (a number, or another variable), drawn as a bar of a
+  set length and height, in the shades picked, with a border or without, filling from the
+  left, the right or the bottom, solid or in segments. Health becomes a bar, and so do
+  energy, a timer or a boss's life.
+- **Icons**: a small picture repeated for a variable's value (three hearts for three lives),
+  with an empty picture up to a maximum (half hearts as a choice), or one picture beside a
+  number ("x 12").
+- **A picture**: a fixed frame from the project's sprites or the library (phase 23), such
+  as a coin beside the coin count.
+
+The game has a HUD, set in Game settings, that every scene of the kinds picked shows; a scene
+can hide it or use one of its own. An element can be shown only while a condition holds (a
+boss's bar while the boss is alive).
+
+**How the engine keeps it.** Each element remembers the value it last drew. Each tick the
+engine compares and redraws only the elements whose values changed, as printed text does today
+for its rows, so a HUD costs nothing while nothing changes. A script never has to print the
+score again.
+
+Done when: someone new adds a score, three hearts for lives and a health bar to a platformer
+in the HUD view without reading any docs, and plays it; in the emulator the hearts and the
+bar change when the player is hurt, the score when a coin is taken, and the screen matches
+the editor's preview pixel for pixel; a scrolling scene with the HUD stays within the frame.
+
+**Milestone 0 first.**
+- (a) Where the HUD is drawn: over the scene like printed text (the actors restored around
+  it, and every element redrawn on a full redraw while the camera scrolls), or in a band at
+  the top or bottom that the camera never covers, so a scroll redraws a shorter view and the
+  band only when it changes. Measure both in the emulator's DMA model, on the shmup and the
+  scrolling platformer.
+- (b) How bars and icons are drawn: blits from a small HUD sheet in ROM (the DMA blitter, as
+  for actors), or glyphs in the studio font's spare codes (as printed text), and what a bar
+  that changes by one pixel costs.
+- (c) The RAM: an element's record (its kind, place, variable, maximum and last value, about
+  8 bytes), how many a HUD can have, and where it lives; whether printed text's cells
+  (`EF00-F0DE`) can hold the text elements.
+- (d) The code's place: the text bank (about 3.9 KB of 5,376 bytes used) or another, the VM
+  opcodes (HUDSHOW, HUDHIDE, HUDSET) and the project files (`hud` in project.json and in a
+  scene, and its schema).
+- (e) What it replaces: phase 12's lives, phase 13's coin score, phase 16's energy bar,
+  collectables counter (milestone 8) and room name, phase 17's currency and item bar, and
+  phase 19's party health, all built as HUD elements instead of their own printing.
+
+| # | What | State |
+|---|---|---|
+| 0 | Where it's drawn, bars and icons, the RAM, the code's place and what it replaces: (a)-(e) above, written in `docs/engine.md` and `docs/studio.md` | Planned |
+| 1 | Text and numbers: the HUD's elements in the engine, each redrawn when its value changes, drawn on both pages and kept while the camera scrolls, the text box opens and closes, a menu or the pause menu covers it, and the scene changes; the band or over the scene (milestone 0a) | Planned |
+| 2 | Bars and icons: a bar from a variable and a maximum (lengths, shades, border, direction, segments), icons repeated up to a maximum with empty and half pictures, a picture beside a number | Planned |
+| 3 | The compiler and events: `hud` in project.json and in scenes, its errors (a variable that isn't there, an element off the screen or over another); **Show HUD**, **Hide HUD**, **Show element** and **Hide element**, and an element's condition; the budget bar counts its RAM and its draws a frame at the worst | Planned |
+| 4 | The editor: a HUD view (the game's, or a scene's) with the elements placed on the console's screen by dragging, a property for each setting, and values to try (sliders for each variable, so the bar and hearts can be seen full and empty); the HUD drawn on every scene canvas that shows it; **+ Score**, **+ Lives as hearts** and **+ Health bar** as starting points; HUD pictures from the library (phase 23) | Planned |
+| 5 | The kits use it: the platformer, top-down and shmup templates and **+ Lives** gain a HUD in place of their printing; `examples/quest` and the shmup example move their scores and lives to it | Planned |
+| 6 | Tests and the book: each element in the emulator against the editor's preview pixel for pixel (`crates/gc-studio/tests/hud.rs`, both BIOSes); values changing (hurt, healed, a coin, a life lost), a scrolling scene, the text box and pause menu over the HUD, a scene with its own HUD and one with none; the frame budget in the emulator's DMA model; the HUD view driven in the window (`tests/hud.rs` in gc-editor); a tutorial, "Score, lives and health", played by `tests/tutorials.rs`, and the book's page on the HUD | Planned |
+
+It needs nothing from the other planned phases, so it can come before them; phases 16, 17
+and 19 then build their counters and bars on it (milestone 0e).
+
+### Phase 28 milestones (planned 2026-12-18): drawing walls faster
+
+A scene's walls are painted a cell at a time with the Walls tool, so a room's outline, a row
+of platforms or the same staircase in five scenes is a lot of clicking, and there is no way
+to take the walls of one room into the next. Drawing a background is the other half: its
+art has to line up with the 8-pixel cells the walls will fill, and today the grid shows only
+through **Show the walls of** a scene, which needs a scene using the background already.
+This phase is editor work only: the walls are the same collision grid, so the engine and the
+cart don't change.
+
+Done when: someone new draws a room's outline, copies a row of platforms from one scene into
+another, and places a ladder and a one-way ledge from the wall stamps without reading any
+docs; and draws a new background with the wall grid over it, painting its walls in the same
+view, so they line up with the art when the scene is played.
+
+| # | What | State |
+|---|---|---|
+| 1 | Wall shapes: with the Walls tool, a rectangle (filled or an outline), a line, a fill of the area enclosed, and brush sizes of 1, 2 and 4 cells, each in the kind picked (solid, one-way, ladder and the rest the scene's kind has), each one undo step; the cell under the pointer ghosted before it's painted; the same keys as the pixel editor's tools | Planned |
+| 2 | Select, copy and paste walls: a rectangle of cells selected with the Walls tool, then Ctrl+C, Ctrl+X, Ctrl+V and Delete; the pasted cells follow the pointer as a ghost until clicked, snapped to the grid, flipped across or down first; a selection dragged to move it; pasting into another scene (the clipboard keeps the cells and their kinds); the scene's actors, triggers and areas inside the selection carried too, as a choice | Planned |
+| 3 | Wall stamps: **Make a wall stamp** from a selection (named, in the project, shared by its scenes), a palette of them beside the canvas, with presets to start from (a room's outline for one screen, a doorway gap, a platform, a one-way ledge, stairs, a ladder); wall stamps on the shelf and in My library like other assets (phase 23); phase 23's picture stamps that carry walls (milestone 5a) listed beside them | Planned |
+| 4 | The wall grid over a background: a **Wall grid** choice in the background view that draws the 8-pixel cells (and the 16-pixel touch grid as another choice) whether or not a scene uses the picture, so the art can be drawn to the cells; **Show the walls of** a scene drawing each kind in its own colour and pattern, with a slider for how see-through they are; the Walls tool there too, painting the chosen scene's walls over the picture, with milestones 1-3's shapes, selection and stamps; **Walls from the picture** shown as a ghost before it's applied | Planned |
+| 5 | Tests and the book: each shape, a copy and paste between two scenes, a wall stamp made and placed, and the walls painted from the background view, driven in the window (`tests/walls.rs` in gc-editor), with the built scene's grid checked; one undo step each; the book's pages on scenes and backgrounds updated | Planned |
+
+It needs nothing from the other planned phases and is small, so it can go at any time;
+milestone 3's library half waits for phase 23's My library (milestone 3b).
 
 ## 5. Testing
 
