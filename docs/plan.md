@@ -61,6 +61,7 @@ background while it's drawn).
 | 26 | Link play and online play | Planned (2026-12-17; §4): two-player studio games over the Compete.com cable in lockstep (and over the network between two COMplete windows), and online play through a gateway on the link port (COMplete's, or an ESP32 adapter on a real console): score tables, echoes of other players, phrase chat and turn-based games against a server in this repo; Play two and Play online in the editor, offline with a local server |
 | 27 | A HUD | Planned (2026-12-18; §4): a heads-up display laid out in the editor, for the game or a scene: text, numbers, bars (a variable out of its maximum, so health becomes a bar) and icons repeated (hearts for lives), each tied to a variable and redrawn by the engine when it changes, with no script; a band the camera doesn't scroll, or over the scene; shown, hidden and changed from events |
 | 28 | Drawing walls faster | Planned (2026-12-18; §4): the Walls tool gains shapes (rectangle, line, fill, brush sizes), a selection to copy, cut, paste, move and flip, within a scene and between scenes, and wall stamps (saved shapes, with presets); the background view shows the 8-pixel wall grid and a scene's walls by kind while the picture is drawn, and can paint the walls there |
+| 29 | Background layers | Planned (2026-12-18; §4): a background drawn as layers (the ground, then paths, buildings, scenery), each its own picture with see-through pixels, so drawing, stamping, erasing or moving on one never touches the others; layers shown and hidden, locked, reordered, renamed, merged; stamp layers that keep each stamp placed as an item to move or remove later; the build flattens them, so the cart and its cost don't change |
 
 ## 1. What exists today
 
@@ -1158,6 +1159,37 @@ view, so they line up with the art when the scene is played.
 
 It needs nothing from the other planned phases and is small, so it can go at any time;
 milestone 3's library half waits for phase 23's My library (milestone 3b).
+
+### Phase 29 milestones (planned 2026-12-18): background layers
+
+A background is one picture today, so a stamp painted on the grass replaces the grass under
+it, and moving a tree or a house means painting the ground back where it was and drawing it
+again somewhere else. With layers, a background is drawn as a stack of pictures: the ground
+pattern at the bottom, then paths, then buildings and scenery, each its own picture whose
+unpainted pixels are see-through. Drawing, stamping, erasing and moving on one layer never
+touch the others, so a house can be moved across the field and the grass is still there
+under where it stood. The console still sees one picture: the build flattens the layers into
+the four shades it always had, so the cart, the engine and the background's cost don't
+change. Props (phase 23) stay what they are: sprites placed in one scene and drawn in by the
+build. Layers are part of the background, shared by every scene that uses it.
+
+Done when: someone new fills a background with a grass pattern, stamps a path, trees and a
+house on a layer above it, then moves the house and deletes a tree, and the grass is whole
+under both, without reading any docs; and the scene in Play shows exactly what the canvas
+showed.
+
+| # | What | State |
+|---|---|---|
+| 0 | Decide the format, written into `docs/studio.md` and the schemas: `layers` in a background's JSON (bottom first: a name, a PNG with alpha, shown or hidden, locked); whether the editor also writes the flattened picture as the background's `source` on each save (the compiler, `gcs img` and older tools unchanged; a `source` changed outside the editor detected and offered as a new layer) or the compiler flattens the layers itself; what a hidden layer means to the build (left out, so a layer can hold notes or a guide); how an imported picture, **Replace picture** and **Adjust the picture** apply (to the layer they made); and how animated areas, which are cut from the background, read a layered one | Planned |
+| 1 | Layers in the background view: a Layers list in the inspector (an eye to show or hide, a lock, the name renamed in place, dragged to reorder), **+ Layer**, Duplicate, Merge down, Delete, each an undo step; the chosen layer is the one drawn on; the canvas draws the stack as the cart will show it, the chosen layer's own pixels outlined on request. A background made before this phase opens as one layer, and saving it unchanged leaves its files as they were | Planned |
+| 2 | The tools on a layer: the pencil, shapes, fills, stamps, pattern fill and paste draw on the chosen layer; the eraser on a layer above the bottom makes pixels see-through, on the bottom one paints the lightest shade; Fill and Pick a shade choose between the layer's own pixels and what's seen (a **Sample all layers** choice); a selection lifts the chosen layer's pixels only, so dragging it moves a house and leaves the grass; **Move layer** (the whole layer dragged, or nudged with the arrows); **Make a stamp** takes what's seen or the layer alone | Planned |
+| 3 | Stamp layers: a layer kind that keeps each stamp painted on it as an item (the stamp, where, flipped, which variant), drawn from them each time, so a stamp is selected, dragged, flipped, put in front or behind, copied or deleted long after it was painted, and a stamp changed in the game changes everywhere it was placed; the stamp's walls (milestone 5a of phase 23) moved with it in the scene shown, as a choice; **Turn into pixels** to make it an ordinary layer | Planned |
+| 4 | The build: the layers flattened (as milestone 0 decided), shown ones only, into the picture the compiler banks; the baked copies with props (phase 23) made from the flattened picture; the budget bar unchanged by layers; the library's backgrounds rebuilt as layers (the ground, then paths and water, then scenery), so a library background's trees and houses can be moved once it's in a game | Planned |
+| 5 | Tests and the book: the canvas's stack against the build's picture, pixel for pixel, and the scene played in the emulator under both BIOSes; each tool on a layer leaving the others untouched; a stamp layer's item moved and deleted with the ground whole under it; an old background opened and saved unchanged; the book's backgrounds page with a layers section and a tutorial step | Planned |
+
+It needs phase 23's stamp palette (milestone 5a) for its stamp layers; the rest can go at
+any time. Phase 28's wall grid over the background (milestone 4) draws over the stack the
+same way.
 
 ## 5. Testing
 
