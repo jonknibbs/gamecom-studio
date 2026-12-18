@@ -261,6 +261,44 @@ mod tests {
         assert!(q.files.keys().eq(p.files.keys()), "the files are kept both ways");
     }
 
+    /// A shelved asset costs nothing: the cart and the budget are as if it weren't there.
+    #[test]
+    fn a_shelved_asset_changes_neither_the_cart_nor_the_budget() {
+        let p = demo();
+        let (q, slime) = crate::library::add(&p, "sprites/enemies/slime").unwrap();
+        let (q, cave) = crate::library::add(&q, "scenes/cave").unwrap();
+        let bg = model::scene_by_id(&q, &cave).unwrap().scene["background"].as_str().unwrap().to_owned();
+        let shelved = put(&q, &[slime, cave, bg]);
+        let (a, b) = (builds(&p).unwrap(), builds(&shelved).unwrap());
+        assert!(a.rom == b.rom, "the same cart");
+        assert_eq!(a.usage, b.usage, "the same budget");
+        // Not shelved, they cost something.
+        assert_ne!(builds(&q).unwrap().usage, a.usage);
+    }
+
+    /// Take out, then Add to game: the files come back as they were, an edit and all.
+    #[test]
+    fn taken_out_and_added_back_an_edited_copy_is_kept() {
+        let (p, id) = crate::library::add(&demo(), "sprites/enemies/slime").unwrap();
+        let p = crate::assets::set_all_origins(&p, &id, 3, 4);
+        let png = model::sprites(&p).into_iter().find(|s| s["id"] == id.as_str()).unwrap()["source"].as_str().unwrap().to_owned();
+        // Its picture changed too (the old man's in its place).
+        let old = model::sprites(&p).into_iter().find(|s| s["name"] == "Old man").unwrap()["source"].as_str().unwrap().to_owned();
+        let p = p.with_file(&png, Some(p.files[&old].to_vec()));
+        assert_ne!(p.files[&png], crate::library::add(&demo(), "sprites/enemies/slime").unwrap().0.files[&png]);
+        let out = take_out(&p, &id).unwrap();
+        assert!(on_shelf(&out, &id));
+        let back = add_to_game(&out, &id);
+        for (k, v) in p.files.iter().filter(|(k, _)| k.as_str() != "project.json") {
+            assert!(back.files.get(k) == Some(v), "{k} as it was");
+        }
+        assert_eq!(back.files.len(), p.files.len());
+        assert_eq!(model::project_json(&back), model::project_json(&p), "the shelf empty again, the rest as it was");
+        let sprite = model::sprites(&back).into_iter().find(|s| s["id"] == id.as_str()).unwrap();
+        let frame = &sprite["animations"].as_object().unwrap().values().next().unwrap()["facings"].as_object().unwrap().values().next().unwrap()[0];
+        assert_eq!(frame["origin"], serde_json::json!({ "x": 3, "y": 4 }), "the edit kept");
+    }
+
     #[test]
     fn choosing_a_shelved_sprite_adds_it() {
         let (p, id) = crate::library::add(&demo(), "sprites/enemies/slime").unwrap();

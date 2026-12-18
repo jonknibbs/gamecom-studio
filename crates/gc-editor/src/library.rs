@@ -702,6 +702,49 @@ mod tests {
         }
     }
 
+    /// Every picture of the studio's library is the console's: only the four shades (each
+    /// pixel one of the four greys, fully solid or fully clear), and its kind's sizes: a
+    /// sprite's frames inside its picture, 8 to 64 pixels in steps of 8; a background 200x160
+    /// or more, in steps of 8; a stamp whole 8-pixel cells, a terrain a sheet of 5 by 3.
+    #[test]
+    fn every_picture_has_the_four_shades_and_fits_its_kind() {
+        let greys = [0u8, 85, 170, 255];
+        let mut pictures = 0;
+        for a in assets().iter().filter(|a| !a.mine) {
+            let json = json(a);
+            for (f, _) in a.files.iter().filter(|(f, _)| f.ends_with(".png")) {
+                let what = format!("{}/{f}", a.id);
+                let img = gc_studio::image::decode_image(&bytes(a, f).unwrap()).unwrap_or_else(|e| panic!("{what}: {e}"));
+                pictures += 1;
+                for px in &img.px {
+                    assert!(px[3] == 0 || (px[3] == 255 && px[0] == px[1] && px[1] == px[2] && greys.contains(&px[0])), "{what}: {px:?} isn't one of the four shades");
+                }
+                let (w, h) = (img.w, img.h);
+                match a.kind.as_str() {
+                    "sprite" => {
+                        let v = json.as_ref().unwrap_or_else(|| panic!("{what}: no sprite file"));
+                        let frames = v["animations"].as_object().unwrap().values().flat_map(|an| an["facings"].as_object().into_iter().flat_map(|f| f.values())).flat_map(|l| l.as_array().into_iter().flatten());
+                        for fr in frames {
+                            let (x, y, fw, fh) = crate::assets::frame_rect(fr, None);
+                            assert!(x + fw <= w && y + fh <= h, "{what}: a frame outside the picture");
+                            assert!((8..=64).contains(&fw) && (8..=64).contains(&fh) && fw % 8 == 0 && fh % 8 == 0, "{what}: a {fw}x{fh} frame");
+                        }
+                    }
+                    "background" => assert!(w >= 200 && h >= 160 && w % 8 == 0 && h % 8 == 0, "{what}: {w}x{h}"),
+                    "stamps" => {
+                        assert!(w % 8 == 0 && h % 8 == 0, "{what}: {w}x{h}");
+                        let c = crate::stamps::find(&crate::template::blank_project("T"), &a.files.iter().find(|(g, _)| g == f).unwrap().1);
+                        if let Some(c) = c.filter(|c| c.terrain) {
+                            assert!(crate::stamps::terrain_cell(&c).is_some(), "{what}: a terrain's sheet is 5 by 3 cells");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(pictures >= 80, "only {pictures} pictures");
+    }
+
     /// Every sprite and every scene template added to the demo: each lands under a name and
     /// id of its own, and the game still builds.
     #[test]

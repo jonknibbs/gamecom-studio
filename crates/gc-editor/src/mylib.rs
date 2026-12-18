@@ -540,6 +540,10 @@ mod tests {
         let (q, new) = library::add(&crate::template::blank_project("Other"), &key).unwrap();
         assert_eq!(crate::music::find(&q, &new).unwrap().name(), "Theme");
         gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        // It plays the same in both: the same notes and instruments in each cart.
+        let (here, there) = (song_data(&playing(&p, &id), &id), song_data(&playing(&q, &new), &new));
+        assert!(here.len() > 4, "{here:?}");
+        assert_eq!(here, there);
 
         let (p, path) = assets::add_stamp(&p, &gc_studio::image::Pens { w: 8, h: 8, px: vec![2; 64] });
         let p = crate::stamps::set_walls(&p, &path, &["#".to_owned()]);
@@ -556,6 +560,25 @@ mod tests {
     }
 
     /// The demo's room with the old man calling a script `Greet` of the game's.
+    /// `p` built with song `id` playing as its first scene starts.
+    fn playing(p: &Project, id: &str) -> gc_studio::Build {
+        let start = crate::model::project_json(p)["start"]["scene"].as_str().unwrap().to_owned();
+        let play = json!({ "id": "e_song", "type": "sound.music", "music": id });
+        let p = crate::model::update_scene(p, &start, |s| {
+            let init = s["scripts"]["init"].as_array().cloned().unwrap_or_default();
+            s["scripts"]["init"] = json!([play].into_iter().chain(init).collect::<Vec<_>>());
+        });
+        gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors))
+    }
+
+    /// A song's data in a build's assembly (its own labels, its id taken out).
+    fn song_data(b: &gc_studio::Build, id: &str) -> Vec<String> {
+        let me = format!("g_mu_{id}");
+        let lines: Vec<&str> = b.source.lines().map(str::trim).collect();
+        let start = lines.iter().position(|l| *l == format!("{me}__d:")).unwrap_or_else(|| panic!("{me} isn't in the build"));
+        lines[start..].iter().take_while(|l| !l.ends_with(':') || l.starts_with(&me)).map(|l| l.replace(&me, "SONG")).collect()
+    }
+
     fn room_with_a_script() -> (Project, String) {
         let (p, scr) = crate::model::add_custom_script(&demo(), "Greet");
         let p = crate::model::update_custom_script(&p, &scr, |s| s["script"] = json!([{ "id": "e_lib1", "type": "var.add", "var": "v_talks", "value": 1 }]));
@@ -606,6 +629,40 @@ mod tests {
         let (_, _) = save(&p, "sc_room").unwrap();
         assert_eq!(library::asset("mine:sprites/old_man").unwrap().revision, 1);
         assert_eq!(library::asset(&key).unwrap().revision, 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A scene carried to another game plays the same there: the player below the old man
+    /// walks up to him and presses A; his talk counts in the scene's `talks` (his own event and the
+    /// Greet script's), and his words open the text box, in both games alike.
+    #[test]
+    fn a_carried_scene_plays_the_same() {
+        let (_g, dir) = mine("plays");
+        let (p, _) = room_with_a_script();
+        let (_, key) = save(&p, "sc_room").unwrap();
+        let (q, sc, _) = library::add_mapped(&crate::template::blank_project("Other"), &key, &library::Mapping::new()).unwrap();
+        let q = crate::model::update_scene(&q, &sc, |s| s["triggers"] = json!({}));
+        let talk = |p: &Project, scene: &str| -> (i32, bool) {
+            let p = crate::model::play_from(p, scene, 146, 84);
+            let p = crate::model::update_project_json(&p, |j| j["start"]["direction"] = "up".into());
+            let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+            let w = crate::play::watch_list(&b.map, &p);
+            let mut c = crate::play::Console::new(&crate::play::BiosChoice::find(None), &b.rom).unwrap();
+            while !c.launched() {
+                c.launch_step();
+            }
+            (0..30).for_each(|_| c.frame());
+            // Up against him, then A.
+            (0..20).for_each(|_| c.step(gc_core::button::UP));
+            (0..2).for_each(|_| c.step(0));
+            (0..2).for_each(|_| c.step(gc_core::button::A));
+            (0..30).for_each(|_| c.step(0));
+            let talks = c.read(w.iter().find(|w| w.name == "talks").expect("the scene's talks"));
+            (talks, c.sys.peek(b.label("text_open").unwrap()) != 0)
+        };
+        let here = talk(&p, "sc_room");
+        assert_eq!(here, (2, true), "talked to: counted twice, his words shown");
+        assert_eq!(talk(&q, &sc), here, "the same in the other game");
         let _ = std::fs::remove_dir_all(dir);
     }
 

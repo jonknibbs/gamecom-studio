@@ -16,7 +16,8 @@ cargo run -p xtask -- dist
 2. builds the book with mdBook (`site/book`);
 3. writes `target/zip/gc-complete-studio-VERSION-windows.zip`, with one folder holding
    `gcstudio.exe`, `gcs.exe`, `book/`, `examples/` (without their `build/` folders and
-   carts), `licences/` (the fonts'), `LICENSE.txt` and `README.txt` (`crates/xtask/README-zip.txt`,
+   carts), `licences/` (the fonts', and the library's licence and credits: the library itself is
+   built into `gcstudio.exe`), `LICENSE.txt` and `README.txt` (`crates/xtask/README-zip.txt`,
    with Windows line ends);
 4. unzips it away from the checkout and builds `examples/demo` with the zip's own `gcs`, so a
    zip that needs anything from the checkout fails here.
