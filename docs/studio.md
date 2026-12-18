@@ -220,7 +220,8 @@ only the animations it has), animations, frames, frame events, the scenes' and c
 Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist and
 the compiler reads the shelf (milestone 3a); the editor has My library (milestone 3b) for
 sprites, backgrounds, songs, sounds and stamps, and for scripts, actors and scenes with what
-they use (milestone 3c); props are a format a later milestone builds. Nothing here changes the engine.
+they use (milestone 3c); the compiler builds props (milestone 6, `src/props.rs`), and the
+editor places them (milestone 5). Nothing here changes the engine.
 
 ### The library's files
 
@@ -360,6 +361,8 @@ the same still props share one baked background, and a background no scene uses 
 built. Blocks (256x256, an image bank each) are compared by their pixels, so a scrolling
 scene's props cost only the blocks they touch, and identical blocks anywhere are stored
 once. The baked pictures go into the build folder (`build/baked/<scene>.png`) for checking.
+A background that only scenes with props use isn't built as it is: the baked copy takes its
+place and costs nothing more.
 
 What a baked background costs, measured on 2026-12-17: a one-screen background is one 16 KiB
 image bank, of the 110 a 2 MiB cart has (`DEMO`: 2 scenes, 2 image banks, 4 of 110 cart

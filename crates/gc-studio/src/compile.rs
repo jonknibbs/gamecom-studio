@@ -14,14 +14,23 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     }
     let img = images(files, p, r)?;
     let names = names(p, r);
-    let Images { sheets, backgrounds, scene_size, scene_grid, icon } = img;
+    let Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon } = img;
+    let baked: Vec<(String, Pens)> = p
+        .scenes
+        .iter()
+        .zip(&scene_bg)
+        .filter(|(s, key)| **key != s.background)
+        .filter_map(|(s, key)| backgrounds.iter().find(|(k, _)| k == key).map(|(_, px)| (s.id.clone(), px.clone())))
+        .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, r)?;
     let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), r)?;
-    let world = World { scene_size, scene_grid, scene_actors: spr.scene_actors };
+    let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, r);
     let (s, data) = banks_and_data(p, s, chunks, &sv, &mut ib, r)?;
-    finish(p, s, &sy, &sv, &spr.t, &ib, data, r)
+    let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
+    b.baked = baked;
+    Some(b)
 }
 
 /// What the scripts and data name: ids to symbols, and how many variables and flags.
@@ -196,7 +205,10 @@ fn check_project(p: &Project, r: &mut Report) {
 /// The pictures: sprite sheets, backgrounds, each scene's size and collision, the menu icon.
 struct Images {
     sheets: HashMap<String, SpriteSheet>,
+    /// The pictures scenes show, by key: a background's id, or a baked one's (`bg~scene`).
     backgrounds: Vec<(String, Pens)>,
+    /// Each scene's picture's key.
+    scene_bg: Vec<String>,
     scene_size: Vec<(usize, usize)>,
     scene_grid: Vec<Vec<u8>>,
     icon: Option<Pens>,
@@ -243,6 +255,47 @@ fn images(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Images> {
     let bg_size: HashMap<String, (usize, usize)> = backgrounds.iter().map(|(id, px)| (id.clone(), (px.w, px.h))).collect();
     let mut scene_size: Vec<(usize, usize)> = vec![];
     let mut scene_grid: Vec<Vec<u8>> = vec![];
+    // Still props drawn into a copy of the background (identical blocks are stored once).
+    let raw = backgrounds;
+    let mut backgrounds: Vec<(String, Pens)> = vec![];
+    let mut scene_bg: Vec<String> = vec![];
+    for s in &p.scenes {
+        let Some((_, bg)) = raw.iter().find(|(id, _)| *id == s.background) else {
+            scene_bg.push(s.background.clone());
+            continue;
+        };
+        let mut baked: Option<Pens> = None;
+        for (prop, still) in &s.props {
+            let (frame, origin) = match prop_frame(&sheets, p, prop) {
+                Ok(f) => f,
+                Err(e) => {
+                    r.error(&s.file, format!("prop \"{}\": {e}", prop.id));
+                    continue;
+                }
+            };
+            let (x, y, w, h) = props::frame_rect((frame.w, frame.h), origin, (prop.x, prop.y), prop.flip);
+            if x + w <= 0 || y + h <= 0 || x >= bg.w as i32 || y >= bg.h as i32 {
+                r.error(&s.file, format!("prop \"{}\" is off the scene (at {}, {}; the scene is {}x{})", prop.id, prop.x, prop.y, bg.w, bg.h));
+            }
+            if *still {
+                props::draw(baked.get_or_insert_with(|| bg.clone()), &frame, origin, (prop.x, prop.y), prop.flip, prop.shades);
+            }
+        }
+        let key = match baked {
+            Some(px) => {
+                let key = format!("{}~{}", s.background, s.id);
+                backgrounds.push((key.clone(), px));
+                key
+            }
+            None => {
+                if !backgrounds.iter().any(|(id, _)| *id == s.background) {
+                    backgrounds.push((s.background.clone(), bg.clone()));
+                }
+                s.background.clone()
+            }
+        };
+        scene_bg.push(key);
+    }
     for s in &p.scenes {
         let (w, h) = bg_size.get(&s.background).copied().unwrap_or((SCREEN_W as usize, SCREEN_H as usize));
         let (cols, rows) = (w / 8, h / 8);
@@ -259,6 +312,16 @@ fn images(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Images> {
                 );
             }
             scene_grid.push(s.grid.clone());
+        }
+        // A prop's walls: the cells its hitbox covers, solid.
+        let grid = scene_grid.last_mut().unwrap();
+        for (prop, _) in s.props.iter().filter(|(x, _)| x.walls) {
+            let Some(sprite) = p.sprites.iter().find(|x| x.id == prop.sprite) else { continue };
+            for (c, rw) in props::wall_cells(sprite.hitbox, (prop.x, prop.y), prop.flip, cols, rows) {
+                if let Some(cell) = grid.get_mut(rw * cols + c) {
+                    *cell = project::CELL_SOLID;
+                }
+            }
         }
         if cols * rows > project::MAX_GRID {
             r.error(&s.file, format!("{w}x{h} takes {} bytes of collision; a scene has room for {}", cols * rows, project::MAX_GRID));
@@ -283,7 +346,24 @@ fn images(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Images> {
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Images { sheets, backgrounds, scene_size, scene_grid, icon })
+    Some(Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon })
+}
+
+/// The frame a prop shows, cut from its sprite's sheet, and its origin.
+fn prop_frame(sheets: &HashMap<String, SpriteSheet>, p: &Project, prop: &props::Prop) -> Result<(Pens, (i32, i32)), String> {
+    let s = p.sprites.iter().find(|x| x.id == prop.sprite).ok_or_else(|| format!("there is no sprite \"{}\"", prop.sprite))?;
+    let (anim, set) = props::picture(prop, s)?;
+    let fr = &anim.facings[set][prop.frame.unwrap_or(0)];
+    let SpriteSheet { px: sheet, frame_size } = sheets.get(&s.id).ok_or("its sprite's picture didn't load")?;
+    let (rx, ry, rw, rh) = match (fr.rect, fr.source_frame, frame_size) {
+        (Some(r), ..) => r,
+        (None, Some(n), Some((w, h, count))) if n < *count => ((n * w) as i32, 0, *w as i32, *h as i32),
+        _ => return Err(format!("{} has no such frame", s.source)),
+    };
+    if rx < 0 || ry < 0 || (rx + rw) as usize > sheet.w || (ry + rh) as usize > sheet.h {
+        return Err(format!("its frame is outside the {}x{} image", sheet.w, sheet.h));
+    }
+    Ok((sheet.crop(rx as usize, ry as usize, rw as usize, rh as usize), fr.origin))
 }
 
 /// An actor's record in a scene's data (engine/ram.s), the player's first.
@@ -456,21 +536,30 @@ fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<
     // A background in 256x256 blocks, an image bank each, row by row (engine.s, bg_blit); the
     // rest of a smaller block's bank takes sprite frames.
     let mut bg_blocks: HashMap<String, (usize, Vec<u8>)> = HashMap::new();
+    // Blocks with the same pixels share a bank: a baked background (props drawn in) costs
+    // only the blocks its props touch.
+    let mut same: HashMap<(usize, usize, Vec<u8>), u8> = HashMap::new();
     for (id, px) in &backgrounds {
         let (cols, rows) = (px.w.div_ceil(256), px.h.div_ceil(256));
         let mut list = vec![];
         for by in 0..rows {
             for bx in 0..cols {
-                let Some(b) = new_bank() else {
-                    r.error("", "the images don't fit in a 2 MiB cart".into());
-                    return None;
-                };
                 let (w, h) = ((px.w - bx * 256).min(256), (px.h - by * 256).min(256));
                 let block = Pens {
                     w,
                     h,
                     px: (0..h).flat_map(|y| px.px[(by * 256 + y) * px.w + bx * 256..][..w].to_vec()).collect(),
                 };
+                let key = (w, h, block.px.clone());
+                if let Some(&b) = same.get(&key) {
+                    list.push(b);
+                    continue;
+                }
+                let Some(b) = new_bank() else {
+                    r.error("", "the images don't fit in a 2 MiB cart".into());
+                    return None;
+                };
+                same.insert(key, b);
                 let mut sheet = Sheet::default();
                 sheet.put(0, 0, &block);
                 banks.push((b, pack::Space::around(w, h), sheet));
@@ -784,6 +873,7 @@ fn check_stack_depth(bodies: &[(String, Body)], customs: &HashMap<String, Body>,
 
 /// Each scene's size, collision and actor records.
 struct World {
+    scene_bg: Vec<String>,
     scene_size: Vec<(usize, usize)>,
     scene_grid: Vec<Vec<u8>>,
     scene_actors: Vec<Vec<ActorRec>>,
@@ -1046,7 +1136,7 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
         l.push(format!("        {text}"));
     };
     let (sw, sh) = scene_size[si];
-    let (cols, blocks) = &bg_blocks[&sc.background];
+    let (cols, blocks) = &bg_blocks[&w.scene_bg[si]];
     db(&mut l, &mut n, 4, format!(".dw {sw}, {sh}"));
     db(&mut l, &mut n, 1 + blocks.len(), format!(".db {cols}, {}", blocks.iter().map(|b| format!("${b:02X}")).collect::<Vec<_>>().join(", ")));
     db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &scene_grid[si]).unwrap()));
@@ -1282,5 +1372,5 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
         save_bits,
         save_bit_limit: SAVE_BITS,
     };
-    Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage })
+    Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage, baked: vec![] })
 }

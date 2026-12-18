@@ -228,6 +228,9 @@ pub struct Scene {
     pub player_hit: Option<Script>,
     /// GROUP_* bits.
     pub player_hit_by: u8,
+    /// Its props in drawing order, each with whether it's still (drawn into the background);
+    /// the animated ones are in `areas` too.
+    pub props: Vec<(crate::props::Prop, bool)>,
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -837,6 +840,34 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
             s.areas.splice(0..0, b.areas.iter().cloned());
         }
     }
+    // Animated props are animated areas; still ones stay, to be drawn into the background.
+    for s in &mut project.scenes {
+        let mut kept = vec![];
+        for (prop, _) in std::mem::take(&mut s.props) {
+            let Some(sprite) = project.sprites.iter().find(|x| x.id == prop.sprite) else {
+                r.error(&s.file, format!("prop \"{}\": there is no sprite \"{}\"", prop.id, prop.sprite));
+                continue;
+            };
+            let (anim, set) = match crate::props::picture(&prop, sprite) {
+                Ok(x) => x,
+                Err(e) => {
+                    r.error(&s.file, format!("prop \"{}\": {e}", prop.id));
+                    continue;
+                }
+            };
+            if !crate::props::animated(&prop, anim, set) {
+                kept.push((prop, true));
+                continue;
+            }
+            if prop.flip || prop.facing.is_some() || prop.shades != crate::props::SHADES {
+                r.error(&s.file, format!("prop \"{}\" is animated: it plays as its sprite is drawn, so flip, facing and shades are for still props (give it a frame)", prop.id));
+                continue;
+            }
+            s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false });
+            kept.push((prop, false));
+        }
+        s.props = kept;
+    }
     Some(project)
 }
 
@@ -1165,6 +1196,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         touch: slot("touch"),
         player_hit: slot("playerHit"),
         player_hit_by: group_mask(n.get("playerHitBy"), 2 | 4 | 8)?,
+        props: crate::props::parse(n)?.into_iter().map(|p| (p, true)).collect(),
     })
 }
 
