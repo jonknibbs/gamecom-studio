@@ -740,6 +740,18 @@ files that are taken). The kits' sprites come from it. What is built so far:
   never shelved: the Stamp list has the library's stamps the game hasn't got under their
   sets (Library · Cave), each with its picture, copied into `stamps/` and chosen when picked
   (one undo step).
+- **My library** (milestone 3b, `src/mylib.rs`; the registry in `src/library.rs`, whose keys
+  are the studio's ids and `mine:` + My library's). **Save to My library** in a sprite's,
+  background's, song's or sound's menu writes it to the folder (`<kind>/<name>/`, its files
+  and an `asset.json`), or, for a copy from there, replaces it one revision on; a stamp
+  saves from the stamp options, into the My stamps set. Backgrounds with areas are refused
+  for now. The folder is shown in the Library view's header, with **Choose folder...**
+  (kept in the settings) and **Open folder**; its assets have their own heading there and
+  come first on the carousels, labelled "in My library". A song's or sound's card, and its
+  detail in the Library view, play it from a scratch project before it's added. A copy
+  whose library has a newer revision is marked in the sidebar, and **Update from My
+  library** (or **from the library**) replaces it, keeping its id, name and paths, one
+  undo step. `tests/my_library.rs` drives it in the window.
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
 library, the shelf and props. What the editor will do with them:

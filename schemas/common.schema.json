@@ -3,6 +3,17 @@
   "$id": "https://schemas.gcstudio.invalid/v1/common.schema.json",
   "title": "GC COMplete Studio: shared definitions",
   "$defs": {
+    "from": {
+      "description": "Where a copy from a library came from: the studio's library or My library, the asset's id there, and its revision when copied. Update from the library is offered when the library's revision is higher. docs/studio.md, My library.",
+      "type": "object",
+      "properties": {
+        "library": { "enum": ["studio", "mine"] },
+        "asset": { "type": "string", "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)*$" },
+        "revision": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["library", "asset", "revision"],
+      "additionalProperties": false
+    },
     "id": {
       "description": "Stable id, unique across the whole project. The editor generates these; references always use ids, never names.",
       "type": "string",

@@ -195,7 +195,19 @@ draws a grid of that many pixels; **Onion skin** shows a sprite's frames before 
 **Make a stamp** turns the selection into a stamp, kept with the project and shared by every
 picture. Pick one in the **Stamp** list: the **Stamp** tool draws it centred where you
 click, and **Pattern fill** fills an area with it, repeated. Type a new name in **Stamp name**
-to rename the stamp chosen.
+to rename the stamp chosen. The list also has the library's stamps, such as **Library · Cave**:
+pick one and it's copied into your game, ready to draw. **Save to My library** keeps the
+stamp chosen for every game of yours, under **My library · My stamps**.
+
+### My library
+
+Right-click a sprite, background, song or sound and choose **Save to My library** to keep it
+for every game you make. Its card then comes first in the strip above its list, marked "in
+My library", and in the **Library** view under the **My library** heading; click the card to
+add a copy (a song's card has a Play button, so you can hear it first). Change it and save it
+again, and the games that have the older copy mark it: **Update from My library** in its
+menu brings the change in. My library is a folder on your computer: the Library view shows
+where, with **Choose folder...** to keep it somewhere else, such as a synced folder.
 
 For backgrounds, **Screens** (in the **...** menu) shows where each screen ends, and **Show the walls of** draws a
 scene's walls over the picture in red. **Walls from the picture** makes that scene's walls

@@ -27,6 +27,7 @@ pub mod midi_in;
 pub mod model;
 pub mod music;
 pub mod music_ui;
+pub mod mylib;
 pub mod outside;
 pub mod paint;
 pub mod paint_ui;

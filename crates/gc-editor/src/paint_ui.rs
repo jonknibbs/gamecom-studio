@@ -42,6 +42,8 @@ pub struct PaintUi {
     pub screens: bool,
     /// The stamp chosen: its path in the project.
     pub stamp: Option<String>,
+    /// A stamp to save to My library (the caller takes it).
+    pub save_stamp: Option<String>,
     /// The chosen stamp's name as it's being typed (its path, the text).
     pub stamp_name: Option<(String, String)>,
     /// The brush's size, 1-3 pixels.
@@ -138,6 +140,7 @@ impl Default for PaintUi {
             walls: None,
             screens: true,
             stamp: None,
+            save_stamp: None,
             stamp_name: None,
             size: 1,
             perfect: true,
@@ -675,24 +678,28 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
             }
             // The library's stamps, by set: one chosen is copied into the game's stamps.
             let mut set = String::new();
-            for (s, file, to) in crate::library::stamps_missing(p) {
-                if s != set {
+            for st in crate::library::stamps_missing(p) {
+                if st.set != set {
                     ui.separator();
-                    crate::theme::group_label(ui, &format!("Library · {s}"));
-                    set = s;
+                    crate::theme::group_label(ui, &st.set);
+                    set = st.set.clone();
                 }
-                let name = to.rsplit('/').next().unwrap_or(&to).trim_end_matches(".png").replace('_', " ");
+                let name = st.to.rsplit('/').next().unwrap_or(&st.to).trim_end_matches(".png").replace('_', " ");
                 ui.horizontal(|ui| {
-                    if let Some((t, [w, h2])) = crate::library_ui::whole_of(ui, images, crate::library::as_project(), "library", &file, &Value::Null) {
-                        let z = (16.0 / w.max(h2) as f32).min(2.0);
-                        ui.image((t.id(), vec2(w as f32 * z, h2 as f32 * z)));
+                    if let Some(a) = crate::library::asset(&st.asset) {
+                        let lib = crate::library::project_of(&a);
+                        let key = if a.mine { "mine" } else { "library" };
+                        if let Some((t, [w, h2])) = crate::library_ui::whole_of(ui, images, &lib, key, &format!("{}/{}", a.local, st.file), &Value::Null) {
+                            let z = (16.0 / w.max(h2) as f32).min(2.0);
+                            ui.image((t.id(), vec2(w as f32 * z, h2 as f32 * z)));
+                        }
                     }
                     let r = ui.selectable_label(false, format!("{name} (library)"));
                     if r.on_hover_text("Copy it into the game's stamps and draw with it").clicked()
-                        && let Some(np) = crate::library::add_stamp(p, &file, &to)
+                        && let Some(np) = crate::library::add_stamp(p, &st)
                     {
                         h.apply(np, None);
-                        ps.stamp = Some(to.clone());
+                        ps.stamp = Some(st.to.clone());
                     }
                 });
             }
@@ -726,6 +733,11 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
                 }
             }
         }
+    }
+    if let Some(path) = ps.stamp.clone()
+        && ui.button("Save to My library").on_hover_text("Keep a copy in My library's stamps, for every game of yours").clicked()
+    {
+        ps.save_stamp = Some(path);
     }
     if let Some(path) = ps.stamp.clone()
         && crate::theme::danger(ui, "Delete stamp").clicked()

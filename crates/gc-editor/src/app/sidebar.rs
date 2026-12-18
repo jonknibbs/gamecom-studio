@@ -62,6 +62,8 @@ enum Ask {
     Show(String),
     Carousel(crate::carousel::Action),
     AddToGame(String),
+    SaveToMyLibrary(String),
+    Update(String),
 }
 
 impl App {
@@ -72,6 +74,8 @@ impl App {
         let shelf = crate::shelf::list(p);
         let shelved = |id: &str| shelf.iter().any(|s| s == id);
         const ON_SHELF: (&str, &str) = (icons::SHELF, "On the shelf: not in the game. Right-click to add it");
+        const NEWER: (&str, &str) = (icons::RESTART, "Its library has a newer copy: right-click to update it");
+        let newer = |v: &serde_json::Value| crate::mylib::newer(v).is_some();
         let mut scenes: Vec<Item> = model::scenes(p)
             .into_iter()
             .map(|s| {
@@ -96,7 +100,7 @@ impl App {
             music::all(p, music)
                 .into_iter()
                 .filter(|s| !shelved(s.id()))
-                .map(|s| Item { view: View::Music(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: None })
+                .map(|s| Item { view: View::Music(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: newer(&s.value).then_some(NEWER) })
                 .collect::<Vec<_>>()
         };
         let pictures = |kind: Kind| {
@@ -108,7 +112,7 @@ impl App {
                     view: if kind == Kind::Sprite { View::Sprite(a.id().into()) } else { View::Background(a.id().into()) },
                     name: a.name().into(),
                     path: a.path.clone(),
-                    mark: None,
+                    mark: newer(&a.v).then_some(NEWER),
                 })
                 .collect::<Vec<_>>()
         };
@@ -224,6 +228,8 @@ impl App {
             Some(Ask::Delete(v)) => self.delete_thing(&v),
             Some(Ask::Carousel(a)) => self.carousel_action(a),
             Some(Ask::AddToGame(id)) => self.add_to_game(&id),
+            Some(Ask::SaveToMyLibrary(id)) => self.save_to_my_library(&id),
+            Some(Ask::Update(id)) => self.update_from_library(&id),
             Some(Ask::Show(path)) => {
                 if let Some(d) = &self.dir {
                     let folder = d.join(&path).parent().map(Path::to_path_buf).unwrap_or_else(|| d.clone());
@@ -297,6 +303,21 @@ impl App {
             if theme::menu_item(ui, "Show in Explorer", "", saved).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 ask = Some(Ask::Show(it.path.clone()));
             }
+            // My library: sprites, backgrounds, songs and sounds.
+            if let Some(id) = id.as_ref().filter(|_| matches!(it.view, View::Sprite(_) | View::Background(_) | View::Music(_))) {
+                ui.separator();
+                let tip = "Keep a copy in My library, for every game of yours (in the Library view and the carousels)";
+                if theme::menu_item(ui, "Save to My library", "", true).on_hover_text(tip).clicked() {
+                    ask = Some(Ask::SaveToMyLibrary(id.clone()));
+                }
+                let from = self.project().read_json(&it.path).and_then(|v| crate::mylib::newer(&v));
+                if let Some(a) = from {
+                    let what = if a.mine { "Update from My library" } else { "Update from the library" };
+                    if theme::menu_item(ui, what, "", true).on_hover_text("Replace it with the library's newer copy, keeping its name and what uses it").clicked() {
+                        ask = Some(Ask::Update(id.clone()));
+                    }
+                }
+            }
             if let Some(id) = &id {
                 ui.separator();
                 if shelved {
@@ -337,6 +358,7 @@ impl App {
                 }
             }
             Action::Play(id) => self.start_preview(&id, 0, None),
+            Action::Audition(key) => self.audition_library(&key),
             Action::Stop => self.stop_preview(),
         }
     }

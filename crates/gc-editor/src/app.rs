@@ -385,20 +385,23 @@ impl App {
         self.stop_preview();
         let muted = self.music_ui.as_ref().filter(|m| m.id == id).map_or([false; 3], |m| m.muted());
         match Preview::muted(&self.bios(), self.project(), id, from, to, muted) {
-            Ok(pv) => {
-                self.console = None;
-                if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
-                    self.audio = Some(Output::new());
-                }
-                match &self.audio {
-                    Some(Err(e)) => self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None),
-                    Some(Ok(o)) => o.set_prime(None),
-                    None => {}
-                }
-                self.preview = Some(pv);
-            }
+            Ok(pv) => self.play_preview(pv),
             Err(e) => self.say_error(format!("Couldn't preview it: {e}.")),
         }
+    }
+
+    /// Start a preview playing, its sound to the speakers.
+    pub(crate) fn play_preview(&mut self, pv: Preview) {
+        self.console = None;
+        if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+            self.audio = Some(Output::new());
+        }
+        match &self.audio {
+            Some(Err(e)) => self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None),
+            Some(Ok(o)) => o.set_prime(None),
+            None => {}
+        }
+        self.preview = Some(pv);
     }
 
     /// Make sounds without sending them to the speakers, and open no MIDI keyboard (tests).
@@ -1369,6 +1372,8 @@ impl eframe::App for App {
                         self.deleted(&View::Sprite(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
                     } else if let Some(bg) = st.walk_console.take() {
                         self.walk_on_console(&id, &bg);
                     } else if std::mem::take(&mut st.open_outside) {
@@ -1381,6 +1386,8 @@ impl eframe::App for App {
                         self.deleted(&View::Background(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
                     } else if std::mem::take(&mut st.open_outside) {
                         self.open_outside(crate::assets::Kind::Background, &id);
                     }

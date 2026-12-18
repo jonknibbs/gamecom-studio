@@ -19,6 +19,8 @@ impl App {
         }
         self.config.save();
         self.check_version();
+        // My library: the folder chosen, or the default one.
+        crate::library::set_my_library(self.config.library_dir.clone().or_else(crate::mylib::default_dir));
         self.look = (self.config.theme, self.config.ui_scale);
         self.restyle = true;
     }

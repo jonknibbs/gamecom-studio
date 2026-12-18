@@ -25,9 +25,13 @@ pub struct LibraryUi {
     pub tag: Option<String>,
     /// The asset shown large, by id.
     pub open: Option<String>,
+    /// The library song or sound being heard, by key: its Play is a Stop.
+    pub playing: Option<String>,
     /// The library's assets and their JSON, read once.
     all: Vec<Asset>,
     jsons: HashMap<String, Option<Value>>,
+    /// The libraries' generation `all` was read at.
+    read_at: Option<usize>,
 }
 
 /// What the view asks the window to do.
@@ -37,6 +41,12 @@ pub enum Action {
     Add(String),
     /// Add the sprite to the game and place it in the scene as an actor.
     Place(String),
+    /// Hear a song or sound before it's added, or stop it.
+    Audition(String),
+    Stop,
+    /// Choose My library's folder, or open it.
+    ChooseFolder,
+    OpenFolder,
     /// Copy the asset into the project, on the shelf.
     Shelve(String),
 }
@@ -49,8 +59,11 @@ const DETAIL: f32 = 420.0;
 
 impl LibraryUi {
     fn load(&mut self) {
-        if self.all.is_empty() {
+        let now = library::generation();
+        if self.read_at != Some(now) {
             self.all = library::assets();
+            self.jsons.clear();
+            self.read_at = Some(now);
         }
     }
 
@@ -98,6 +111,19 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, place_in: Opti
         ui.label(theme::icon(icons::SEARCH).color(pal.weak));
         let r = ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search").desired_width(200.0));
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Search the library"));
+        // My library's folder, chosen here.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let dir = library::my_library_dir();
+            if dir.is_some() && theme::quiet(ui, "Open folder").on_hover_text("Show My library's folder in Explorer").clicked() {
+                act = Some(Action::OpenFolder);
+            }
+            let tip = "Choose the folder My library keeps its assets in: a synced or shared one works too";
+            if theme::quiet(ui, "Choose folder...").on_hover_text(tip).clicked() {
+                act = Some(Action::ChooseFolder);
+            }
+            let shown = dir.map_or("no folder chosen".to_owned(), |d| d.display().to_string());
+            ui.add(egui::Label::new(RichText::new(format!("My library: {shown}")).size(theme::size::SMALL).color(pal.weak)).truncate());
+        });
     });
     ui.add_space(theme::space::XS);
     let mut options: Vec<(Option<&'static str>, &str, &str)> = vec![(None, "All", "Everything in the library")];
@@ -140,7 +166,11 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, place_in: Opti
 fn cards(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, shown: &[Asset]) {
     let pal = theme::palette(ui);
     if shown.is_empty() {
-        theme::empty_state(ui, icons::BOOKS, "Nothing matches", "Try other words, another tag or All.");
+        if st.heading == Some("My library") && st.search.is_empty() {
+            theme::empty_state(ui, icons::BOOKS, "My library is empty", "Right-click a sprite, background, song or sound in the sidebar and choose Save to My library: then every game of yours can use it.");
+        } else {
+            theme::empty_state(ui, icons::BOOKS, "Nothing matches", "Try other words, another tag or All.");
+        }
         return;
     }
     for h in library::HEADINGS {
@@ -225,6 +255,19 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
     };
     let tick = ticks(ui);
     match a.kind.as_str() {
+        "music" | "sound" => {
+            let wav = a.files.iter().find(|(f, _)| f.ends_with(".wav")).and_then(|(f, _)| library::bytes(a, f));
+            let length = crate::carousel::seconds(&v, wav.as_deref()).map_or("?".to_owned(), |s| format!("{}:{:02}", s as u64 / 60, s as u64 % 60));
+            let what = if a.kind == "music" { "Music" } else { "A sound effect" };
+            facts(ui, &[format!("{what}, {length} once through"), "Music and sounds are built only when something plays them.".into()]);
+            if st.playing.as_deref() == Some(a.id.as_str()) {
+                if theme::icon_text(ui, icons::STOP, "Stop").clicked() {
+                    act = Some(Action::Stop);
+                }
+            } else if theme::icon_text(ui, icons::PLAY, "Play").on_hover_text("Hear it as the game will, before it's added").clicked() {
+                act = Some(Action::Audition(a.id.clone()));
+            }
+        }
         "sprite" => {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
             let Some(pic) = picture(images, a, &v) else { return act };
@@ -297,7 +340,7 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
             ui.horizontal_wrapped(|ui| {
                 for path in &paths {
                     let (r, _) = ui.allocate_exact_size(vec2(8.0 * 4.0 + 4.0, 8.0 * 4.0 + 4.0), Sense::hover());
-                    if let Some((t, size)) = whole(ui, images, path, &v) {
+                    if let Some((t, size)) = whole(ui, images, a, path, &v) {
                         paint_fit(ui, &t, size, r.shrink(2.0), 4.0);
                     }
                 }
@@ -307,8 +350,8 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
     }
     ui.add_space(theme::space::S);
     let budget = match banks {
-        Some((used, limit)) => format!(" The game uses {used} of its {limit} image banks."),
-        None => String::new(),
+        Some((used, limit)) if !matches!(a.kind.as_str(), "music" | "sound") => format!(" The game uses {used} of its {limit} image banks."),
+        _ => String::new(),
     };
     ui.label(RichText::new(format!("Adding it changes nothing in the cart until something uses it.{budget}")).size(theme::size::SMALL).color(pal.weak));
     act
@@ -357,7 +400,7 @@ fn sprite_size(v: &Value, pic: &images::Picture) -> (usize, usize, usize) {
 /// An asset's first picture, as pens (None if it can't be made).
 fn picture(images: &mut Images, a: &Asset, v: &Value) -> Option<images::Converted> {
     let path = library::pictures(a).into_iter().next()?;
-    Some(images.picture(library::as_project(), &path, v)).filter(|p| p.is_ok())
+    Some(images.picture(&library::project_of(a), &path, v)).filter(|p| p.is_ok())
 }
 
 /// A picture `picture` made.
@@ -366,8 +409,8 @@ fn pens(c: &images::Converted) -> &images::Picture {
 }
 
 /// A whole picture of the library (a background, a stamp) as a texture, and its size.
-fn whole(ui: &Ui, images: &mut Images, path: &str, v: &Value) -> Option<(TextureHandle, [usize; 2])> {
-    whole_of(ui, images, library::as_project(), "library", path, v)
+fn whole(ui: &Ui, images: &mut Images, a: &Asset, path: &str, v: &Value) -> Option<(TextureHandle, [usize; 2])> {
+    whole_of(ui, images, &library::project_of(a), if a.mine { "mine" } else { "library" }, path, v)
 }
 
 /// A whole picture of project `p` as a texture keyed by `key` and its path, and its size.
@@ -417,6 +460,11 @@ pub(crate) fn card_pose(v: &Value, moving: bool) -> Option<(String, String)> {
 /// first stamps.
 fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect, tick: Option<u64>, most: f32) {
     match a.kind.as_str() {
+        "music" | "sound" => {
+            let glyph = if a.kind == "music" { icons::MUSIC } else { icons::SPEAKER };
+            let font = egui::FontId::new(rect.height() * 0.5, egui::FontFamily::Name(theme::ICONS.into()));
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, font, images::shade(3));
+        }
         "sprite" => {
             let Some(v) = st.json(a) else { return };
             let Some(pic) = picture(images, a, &v) else { return };
@@ -431,7 +479,7 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect,
             let Some(bg) = bg else { return };
             let Some(v) = st.json(&bg) else { return };
             if let Some(path) = library::pictures(&bg).first()
-                && let Some((t, size)) = whole(ui, images, path, &v)
+                && let Some((t, size)) = whole(ui, images, &bg, path, &v)
             {
                 paint_fit(ui, &t, size, rect, most);
             }
@@ -441,7 +489,7 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect,
             let cell = rect.width().min(rect.height()) / 3.0;
             for (i, path) in paths.iter().take(9).enumerate() {
                 let at = Rect::from_min_size(rect.min + vec2((i % 3) as f32 * cell, (i / 3) as f32 * cell), vec2(cell, cell));
-                if let Some((t, size)) = whole(ui, images, path, &serde_json::json!({})) {
+                if let Some((t, size)) = whole(ui, images, a, path, &serde_json::json!({})) {
                     paint_fit(ui, &t, size, at.shrink(1.0), most);
                 }
             }
@@ -527,7 +575,7 @@ mod tests {
         let mut st = LibraryUi::default();
         let order: Vec<usize> = st.shown().iter().map(|a| library::HEADINGS.iter().position(|h| *h == library::heading(a)).unwrap()).collect();
         assert!(order.windows(2).all(|w| w[0] <= w[1]));
-        assert_eq!(order.first(), Some(&0));
+        assert!(order.first().is_some_and(|&h| h <= 1), "My library's heading, or the first of the studio's");
         assert_eq!(order.last(), Some(&(library::HEADINGS.len() - 1)));
     }
 

@@ -1,7 +1,8 @@
 //! The carousel (phase 23, milestone 3a): a strip of cards above the sidebar's Sprites,
 //! Backgrounds, Music and Sounds, holding what the project can see but the game doesn't use:
 //! the shelf's assets first, then the library's. A picture's card plays its walk while the
-//! pointer is on it; a song's or sound's gives its name, its length and Play.
+//! pointer is on it; a song's or sound's gives its name, its length and Play. My library's
+//! cards come before the studio's.
 //!
 //! A card clicked, or dragged into the list below, is added to the game; a row of the list
 //! dragged onto the strip is taken out of the game, onto the shelf. Each is one undo step
@@ -49,6 +50,8 @@ pub enum Action {
     Open(String),
     /// Hear a song or sound (by id), or stop it.
     Play(String),
+    /// Hear a library's song or sound (by its key) before it's added.
+    Audition(String),
     Stop,
 }
 
@@ -56,10 +59,15 @@ pub enum Action {
 #[derive(Default)]
 pub struct Carousel {
     jsons: HashMap<String, Option<Value>>,
+    read_at: usize,
 }
 
 impl Carousel {
     fn json(&mut self, a: &Asset) -> Option<Value> {
+        if self.read_at != library::generation() {
+            self.jsons.clear();
+            self.read_at = library::generation();
+        }
         self.jsons.entry(a.id.clone()).or_insert_with(|| library::json(a)).clone()
     }
 }
@@ -73,6 +81,8 @@ fn library_kind(folder: &str) -> Option<&'static str> {
     match folder {
         "sprites" => Some("sprite"),
         "backgrounds" => Some("background"),
+        "music" => Some("music"),
+        "sounds" => Some("sound"),
         _ => None,
     }
 }
@@ -92,7 +102,10 @@ fn cards(p: &Project, folder: &str) -> Vec<Card> {
         .map(|i| Card { source: Source::Shelf(i.id.clone()), name: i.name.clone(), shelved: Some(i), asset: None })
         .collect();
     if let Some(kind) = library_kind(folder) {
-        out.extend(library::assets().into_iter().filter(|a| a.kind == kind).map(|a| Card {
+        // My library's first: the person's own, then the studio's.
+        let mut all: Vec<Asset> = library::assets().into_iter().filter(|a| a.kind == kind).collect();
+        all.sort_by_key(|a| !a.mine);
+        out.extend(all.into_iter().map(|a| Card {
             source: Source::Library(a.id.clone()),
             name: a.name.clone(),
             shelved: None,
@@ -106,6 +119,7 @@ fn cards(p: &Project, folder: &str) -> Vec<Card> {
 pub fn card_label(name: &str, source: &Source) -> String {
     match source {
         Source::Shelf(_) => format!("{name}, on the shelf"),
+        Source::Library(key) if key.starts_with(library::MINE) => format!("{name}, in My library"),
         Source::Library(_) => format!("{name}, in the library"),
     }
 }
@@ -149,7 +163,7 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
                     ui.painter().text(at, egui::Align2::CENTER_CENTER, icons::SHELF, font, pal.weak);
                 }
                 if song {
-                    if let Some(a) = song_card(ui, p, c, rect, playing) {
+                    if let Some(a) = song_card(ui, st, p, c, rect, playing) {
                         act = Some(a);
                     }
                 } else {
@@ -161,8 +175,9 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
                     });
                     draw(ui, images, st, p, c, pic.shrink(2.0), tick);
                 }
-                let tip = match c.source {
+                let tip = match &c.source {
                     Source::Shelf(_) => format!("{}: on the shelf. Click or drag it into the list to add it to the game", c.name),
+                    Source::Library(key) if key.starts_with(library::MINE) => format!("{}: in My library. Click or drag it into the list to add it to the game", c.name),
                     Source::Library(_) => format!("{}: in the library. Click or drag it into the list to add it to the game", c.name),
                 };
                 let r = theme::hint(r, "Click to add it to the game; right-click for more").on_hover_text(tip);
@@ -207,15 +222,27 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
 }
 
 /// A song's or sound's card: its name, its length and Play (or Stop while it plays).
-fn song_card(ui: &mut Ui, p: &Project, c: &Card, rect: Rect, playing: Option<&str>) -> Option<Action> {
+fn song_card(ui: &mut Ui, st: &mut Carousel, p: &Project, c: &Card, rect: Rect, playing: Option<&str>) -> Option<Action> {
     let pal = theme::palette(ui);
-    let Source::Shelf(id) = &c.source else { return None };
-    let v = c.shelved.as_ref().and_then(|i| p.read_json(&i.path)).unwrap_or(Value::Null);
+    // A shelved one is heard by its id, a library's by its key (copied into a cart of its own).
+    let (id, v, wav) = match (&c.source, &c.asset) {
+        (Source::Shelf(id), _) => {
+            let v = c.shelved.as_ref().and_then(|i| p.read_json(&i.path)).unwrap_or(Value::Null);
+            let wav = music::sample_of(&v).and_then(|w| p.files.get(w)).map(|b| b.to_vec());
+            (id.clone(), v, wav)
+        }
+        (Source::Library(key), Some(a)) => {
+            let v = st.json(a).unwrap_or(Value::Null);
+            let wav = a.files.iter().find(|(f, _)| f.ends_with(".wav")).and_then(|(f, _)| library::bytes(a, f));
+            (key.clone(), v, wav)
+        }
+        _ => return None,
+    };
     let left = rect.left_top() + vec2(36.0, 6.0);
     let font = egui::FontId::proportional(theme::size::SMALL + 1.0);
     let name = fit(ui, &c.name, rect.width() - 48.0, &font);
     ui.painter().text(left, egui::Align2::LEFT_TOP, name, font, pal.text);
-    let length = seconds(p, &v).map_or("?".to_owned(), |s| format!("{}:{:02}", s as u64 / 60, s as u64 % 60));
+    let length = seconds(&v, wav.as_deref()).map_or("?".to_owned(), |s| format!("{}:{:02}", s as u64 / 60, s as u64 % 60));
     ui.painter().text(left + vec2(0.0, 18.0), egui::Align2::LEFT_TOP, length, egui::FontId::proportional(theme::size::SMALL), pal.weak);
     let on = playing == Some(id.as_str());
     let button = Rect::from_center_size(rect.left_center() + vec2(18.0, 0.0), vec2(26.0, 26.0));
@@ -223,7 +250,11 @@ fn song_card(ui: &mut Ui, p: &Project, c: &Card, rect: Rect, playing: Option<&st
     let r = ui.put(button, egui::Button::new(RichText::new(glyph).family(egui::FontFamily::Name(theme::ICONS.into()))));
     let r = r.on_hover_text(format!("{what} {}", c.name));
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{what} {}", c.name)));
-    r.clicked().then(|| if on { Action::Stop } else { Action::Play(id.clone()) })
+    r.clicked().then(|| match (&c.source, on) {
+        (_, true) => Action::Stop,
+        (Source::Shelf(_), false) => Action::Play(id.clone()),
+        (Source::Library(_), false) => Action::Audition(id.clone()),
+    })
 }
 
 /// `text` cut with "…" to fit in `width` pixels.
@@ -238,9 +269,9 @@ fn fit(ui: &Ui, text: &str, width: f32, font: &egui::FontId) -> String {
 
 /// How long a song or sound plays once through, in seconds: its rows at its speed, or its
 /// recording's length.
-pub fn seconds(p: &Project, v: &Value) -> Option<f64> {
-    if let Some(wav) = music::sample_of(v) {
-        return music::sample_seconds(p.files.get(wav)?).ok();
+pub fn seconds(v: &Value, wav: Option<&[u8]>) -> Option<f64> {
+    if music::sample_of(v).is_some() {
+        return music::sample_seconds(wav?).ok();
     }
     let ticks = v["ticksPerRow"].as_u64().unwrap_or(1) as f64;
     Some(music::row_count(v) as f64 * ticks / 60.0)
@@ -257,7 +288,7 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut Carousel, p: &Project, c: &Card, 
         (None, Some(a)) => {
             let Some(v) = st.json(a) else { return };
             let Some(src) = library::pictures(a).into_iter().next() else { return };
-            (library::as_project(), format!("library:{}", a.id), v, src)
+            (&library::project_of(a), format!("library:{}", a.id), v, src)
         }
         _ => return,
     };

@@ -218,8 +218,8 @@ only the animations it has), animations, frames, frame events, the scenes' and c
 ## The library, the shelf and props (phase 23)
 
 Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist and
-the compiler reads the shelf (milestone 3a); My library and props are formats the later
-milestones build. Nothing here changes the engine.
+the compiler reads the shelf (milestone 3a); the editor has My library (milestone 3b) for
+sprites, backgrounds, songs, sounds and stamps; props are a format a later milestone builds. Nothing here changes the engine.
 
 ### The library's files
 
@@ -303,8 +303,10 @@ writes an asset's files and its `asset.json`, with:
   made new, or mapped to another, before anything changes.
 
 A copy in a project remembers where it came from: its file gains
-`"from": {"library": "studio" | "mine", "asset": <id>, "revision": <n>}` (an optional property
-the schemas gain with milestone 3). **Update from My library** (or the studio's) is offered
+`"from": {"library": "studio" | "mine", "asset": <id>, "revision": <n>}` (`$defs.from` in
+`common.schema.json`, optional in the sprite, background, music and scene schemas; the
+compiler ignores it). My library's `asset.json` may leave out `credit` and `licence`, which
+only the studio's own must give (CC0). **Update from My library** (or the studio's) is offered
 when the library's revision is higher, and replaces the copy as one undo step. The two
 libraries never clash: each has its own heading, and an asset's library is part of where
 it came from. Adding an asset whose file names or ids are taken in the project gives the

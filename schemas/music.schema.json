@@ -8,6 +8,7 @@
     "$schema": { "type": "string" },
     "format": { "enum": ["gcs-music", "gcs-sound"] },
     "version": { "const": 1 },
+    "from": { "$ref": "common.schema.json#/$defs/from" },
     "id": { "$ref": "common.schema.json#/$defs/id" },
     "name": { "$ref": "common.schema.json#/$defs/name" },
     "ticksPerRow": { "description": "Ticks (1/60 s) between rows.", "type": "integer", "minimum": 1, "maximum": 255, "default": 6 },
