@@ -10,7 +10,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
     "cave_back.png": "stamps/cave_back.png",
     "rock.png": "stamps/rock.png",
@@ -19,5 +19,27 @@
     "ladder.png": "stamps/ladder.png",
     "spikes.png": "stamps/spikes.png",
     "stalactites.png": "stamps/stalactites.png"
+  },
+  "stamps": {
+    "rock.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "rock_top.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "plank.png": {
+      "walls": [
+        "-"
+      ]
+    },
+    "ladder.png": {
+      "walls": [
+        "H"
+      ]
+    }
   }
 }

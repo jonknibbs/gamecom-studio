@@ -114,3 +114,55 @@ fn an_object_stamp_paints_its_own_pixels_on_the_grid_flipped() {
     let saved = stamps::find(h.state().project(), "stamps/tree.png").unwrap();
     assert!(saved.add.is_none() && saved.mask == tree.mask, "in the game, see-through and all");
 }
+
+fn garden_walls(h: &Harness<App>) -> Vec<String> {
+    let s = gc_editor::model::scene_by_id(h.state().project(), "sc_garden").expect("the Garden scene").scene;
+    s["collision"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn a_stamp_paints_its_walls_into_the_scene_shown() {
+    let mut h = harness();
+    // The Garden's walls over its picture.
+    h.get_by_label("Show the walls of").click();
+    h.run();
+    h.get_all_by_label("Garden").last().unwrap().click();
+    h.run();
+    // The Cave's (the Objects' Rock comes after).
+    h.get_all_by_label("Rock, in the library").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().background_ui().unwrap().paint.stamp.as_deref(), Some("stamps/rock.png"));
+    assert!(h.query_by_label("Paint its walls into Garden").is_some(), "offered: the rock is solid");
+    let before = garden_walls(&h);
+    assert_eq!(before[8].as_bytes()[8], b'.');
+    // Drawn at 64, 64 (centred on 68, 68): its cell is solid now, in one step with the picture.
+    click(&mut h, 68, 68);
+    shot(&mut h, "walls");
+    assert_eq!(garden_walls(&h)[8].as_bytes()[8], b'#');
+    assert_eq!(stamps::walls_of(h.state().project(), "stamps/rock.png"), ["#"], "its walls came with it");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(garden_walls(&h), before);
+    assert!(!h.state().project().files.contains_key("stamps/rock.png") && !h.state().project().files.contains_key("stamps/rock.json"));
+
+    // Unticked: the picture only.
+    h.get_by_label("Paint its walls into Garden").click();
+    h.run();
+    click(&mut h, 68, 68);
+    assert!(h.state().project().files.contains_key("stamps/rock.png"));
+    assert_eq!(garden_walls(&h), before);
+
+    // The game's rock now: the Stamp walls menu changes them (a click on its one cell: open).
+    h.get_by_label("Stamp walls").click();
+    h.run();
+    h.run(); // the menu in its place
+    let cell = h.get_by_label("The stamp's walls").rect().center();
+    h.event(Event::PointerMoved(cell));
+    h.event(Event::PointerButton { pos: cell, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::PointerButton { pos: cell, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+    shot(&mut h, "walls-menu");
+    assert!(stamps::walls_of(h.state().project(), "stamps/rock.png").is_empty(), "open: no walls");
+    assert!(!h.state().project().files.contains_key("stamps/rock.json"));
+}

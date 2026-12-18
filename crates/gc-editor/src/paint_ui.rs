@@ -38,6 +38,13 @@ pub struct PaintUi {
     pub max_h: f32,
     /// A scene's collision rows, drawn over a background.
     pub walls: Option<Vec<String>>,
+    /// The scene whose walls those are, and whether it's a platformer (its one-way and
+    /// ladder cells can be painted).
+    pub walls_scene: Option<(String, bool)>,
+    /// Stamping paints the stamp's walls into that scene too.
+    pub stamp_walls: bool,
+    /// The wall cells the stroke under way paints (column, row, cell).
+    wall_marks: Vec<(usize, usize, char)>,
     /// Lines where screens (200x160) meet, over a background bigger than one.
     pub screens: bool,
     /// The stamp chosen: its path in the project.
@@ -146,6 +153,9 @@ impl Default for PaintUi {
             sel: None,
             max_h: 0.0,
             walls: None,
+            walls_scene: None,
+            stamp_walls: true,
+            wall_marks: vec![],
             screens: true,
             stamp: None,
             save_stamp: None,
@@ -225,10 +235,16 @@ pub type Onion = (Area, (i64, i64));
 
 fn save(h: &mut History, ps: &mut PaintUi, kind: Kind, id: &str, pens: &Pens, tag: Option<String>) {
     // A library's stamp painted with comes into the game in the same step.
-    let base = match ps.bring.take() {
+    let mut base = match ps.bring.take() {
         Some(c) => crate::stamps::bring(&h.present, &c),
         None => h.present.clone(),
     };
+    // And its walls into the scene shown, in the same step.
+    let marks = std::mem::take(&mut ps.wall_marks);
+    if let (false, Some((sid, _)), Some(rows)) = (marks.is_empty(), &ps.walls_scene, &ps.walls) {
+        let painted = crate::stamps::paint_walls(rows, &marks);
+        base = crate::model::update_scene(&base, sid, |s| s["collision"] = serde_json::json!(painted));
+    }
     match paint::save(&base, kind, id, pens) {
         Ok(np) => {
             h.apply(np, tag.as_deref());
@@ -397,7 +413,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             }
         }
         if matches!(ps.tool, Tool::Stamp | Tool::Pattern) || !stamps.is_empty() && ps.stamp.is_some() {
-            stamp_options(ui, h, images, ps, &p, &stamps, stamp.as_ref());
+            stamp_options(ui, h, images, ps, &p, &stamps, stamp.as_ref(), kind == Kind::Background);
         }
         ui.separator();
         // What acts on the selection (or everything): the transforms in a menu.
@@ -694,7 +710,8 @@ fn view_bar(ui: &mut Ui, ps: &mut PaintUi, kind: Kind, area: Area, onions: bool)
 
 /// The stamp chosen, its picture, snap and flip, and for one of the game's, its name
 /// (renamed as typed), Save to My library and Delete stamp.
-fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project, stamps: &[assets::Stamp], stamp: Option<&crate::stamps::Choice>) {
+#[allow(clippy::too_many_arguments)]
+fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project, stamps: &[assets::Stamp], stamp: Option<&crate::stamps::Choice>, background: bool) {
     match stamp {
         Some(c) => {
             let t = images.texture(ui.ctx(), &format!("stamp:{}", c.path), choice_hash(c), || choice_image(c));
@@ -725,6 +742,9 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
     if r.on_hover_text("Flip the stamp: paint it mirrored left to right").clicked() {
         ps.stamp_flip = !ps.stamp_flip;
     }
+    if let Some(c) = stamp {
+        stamp_walls(ui, h, images, ps, p, c, background);
+    }
     // The game's own: its name, renamed when typed (as the field is left or Enter pressed).
     let Some(path) = ps.stamp.clone().filter(|_| stamp.is_some_and(|c| !c.from_library())) else { return };
     let shown = stamps.iter().find(|t| t.path == path).map_or(String::new(), |t| t.name.clone());
@@ -751,8 +771,69 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
         ps.save_stamp = Some(path.clone());
     }
     if crate::theme::danger(ui, "Delete stamp").clicked() {
-        h.apply(p.with_file(&path, None), None);
+        h.apply(p.with_file(&path, None).with_file(&crate::stamps::beside(&path), None), None);
         ps.stamp = None;
+    }
+}
+
+/// The chosen stamp's walls: the **Stamp walls** menu (its cells, a click changing one, for the
+/// game's stamps), and whether stamping paints them into the scene shown over the picture.
+fn stamp_walls(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project, c: &crate::stamps::Choice, background: bool) {
+    let has = c.walls.iter().any(|r| r.chars().any(|ch| ch != '.'));
+    let stay = egui::containers::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let m = egui::containers::menu::MenuButton::new("Stamp walls").config(stay).ui(ui, |ui| {
+        // The game's own, as stored (the flip is only how it's painted).
+        let base = crate::stamps::find(p, &c.path).unwrap_or_else(|| c.clone());
+        let walls = if base.walls.is_empty() { crate::stamps::open_walls((base.pens.w, base.pens.h)) } else { base.walls.clone() };
+        let editable = !base.from_library();
+        // One-way and ladder cells only matter in a game with a platformer.
+        let platformer = crate::model::scenes(p).iter().any(|s| s.scene["type"] == "platformer");
+        ui.label(match (editable, platformer) {
+            (false, _) => "Draw with it once to change its walls.",
+            (true, true) => "Click a cell: open, solid, one-way (-), ladder (H; one-way and ladders in platformers).",
+            (true, false) => "Click a cell: open or solid.",
+        });
+        let cell = 24.0;
+        let size = vec2(walls[0].len() as f32 * cell, walls.len() as f32 * cell);
+        // In a row: a menu's own layout would stretch it to the menu's width.
+        let (rect, resp) = ui.horizontal(|ui| ui.allocate_exact_size(size, Sense::click())).inner;
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The stamp's walls"));
+        let z = cell / 8.0;
+        let t = images.texture(ui.ctx(), &format!("stamp-walls:{}", base.path), choice_hash(&base), || choice_image(&base));
+        ui.painter().rect_filled(rect, 0.0, crate::images::shade(0));
+        ui.painter().image(t.id(), Rect::from_min_size(rect.min, vec2(base.pens.w as f32 * z, base.pens.h as f32 * z)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        for (r, row) in walls.iter().enumerate() {
+            for (k, ch) in row.chars().enumerate() {
+                let cr = Rect::from_min_size(rect.min + vec2(k as f32 * cell, r as f32 * cell), vec2(cell, cell));
+                ui.painter().rect_stroke(cr, 0.0, Stroke::new(1.0, Color32::from_white_alpha(60)), StrokeKind::Inside);
+                if ch != '.' {
+                    ui.painter().rect_filled(cr, 0.0, Color32::from_rgba_unmultiplied(220, 40, 40, 90));
+                    ui.painter().text(cr.center(), egui::Align2::CENTER_CENTER, ch, egui::FontId::monospace(14.0), Color32::WHITE);
+                }
+            }
+        }
+        if editable
+            && resp.clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let at = (((pos.x - rect.min.x) / cell) as usize, ((pos.y - rect.min.y) / cell) as usize);
+            let next = crate::stamps::cycle(&walls, (base.pens.w, base.pens.h), at, platformer);
+            h.apply(crate::stamps::set_walls(p, &base.path, &next), None);
+        }
+    });
+    m.0.on_hover_text("The walls the stamp brings: stamped in a background shown with a scene's walls, it paints them into that scene");
+    if !has {
+        return;
+    }
+    match &ps.walls_scene {
+        Some((sid, _)) => {
+            let name = crate::model::scene_by_id(p, sid).map_or(sid.clone(), |s| s.name().to_owned());
+            ui.checkbox(&mut ps.stamp_walls, format!("Paint its walls into {name}")).on_hover_text("Stamping it paints its walls into the scene's walls too, in the same undo step");
+        }
+        None if background => {
+            ui.weak("Show a scene's walls (beside) to paint its walls too.");
+        }
+        None => {}
     }
 }
 
@@ -959,6 +1040,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
         lines(ps.tiles, Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 60, 160, 160)), false);
     }
     if let Some(rows) = &ps.walls {
+        let rows = &crate::stamps::paint_walls(rows, &ps.wall_marks);
         if z >= 2.0 {
             lines(8, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30)), false);
         }
@@ -1080,10 +1162,19 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
     };
     // A library's stamp painted with is brought into the game with the stroke.
     let bring = |ps: &mut PaintUi| ps.bring = stamp.filter(|c| c.from_library()).cloned();
+    // The stamp's walls where it lands, for the scene shown.
+    let mark = |ps: &mut PaintUi, st: &crate::stamps::Choice, at: (i64, i64)| {
+        if let (true, Some((_, platformer)), Some(rows)) = (ps.stamp_walls, &ps.walls_scene, &ps.walls) {
+            let size = (rows.first().map_or(0, |r| r.len()), rows.len());
+            let m = crate::stamps::wall_marks(st, at, size, *platformer);
+            ps.wall_marks.extend(m);
+        }
+    };
     if resp.clicked() && ps.drag.is_none() {
         // A press and release in one frame.
         let mut n = pens.clone();
         ps.bring = None;
+        ps.wall_marks.clear();
         match ps.tool {
             Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse => paint::dab(&mut n, area, &brush, px.0, px.1),
             Tool::Fill => paint::fill_brush(&mut n, area, px, &brush),
@@ -1094,6 +1185,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                 Some(st) => {
                     crate::stamps::paint(&mut n, area, st, stamp_at(px, st));
                     bring(ps);
+                    mark(ps, st, stamp_at(px, st));
                 }
                 None => need_stamp(ps),
             },
@@ -1115,6 +1207,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
         ps.strokes += 1;
         let mut n = pens.clone();
         ps.bring = None;
+        ps.wall_marks.clear();
         let mut now: Option<Pens> = None;
         ps.drag = Some(match ps.tool {
             Tool::Pencil | Tool::Eraser => {
@@ -1146,6 +1239,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                     Some(st) => {
                         crate::stamps::paint(&mut n, area, st, stamp_at(px, st));
                         bring(ps);
+                        mark(ps, st, stamp_at(px, st));
                     }
                     None => need_stamp(ps),
                 }
@@ -1210,6 +1304,11 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                 {
                     let mut n = base;
                     crate::stamps::paint(&mut n, area, st, stamp_at(px, st));
+                    // (`mark`, field by field: the drag holds `ps.drag`.)
+                    if let (true, Some((_, platformer)), Some(rows)) = (ps.stamp_walls, &ps.walls_scene, &ps.walls) {
+                        let m = crate::stamps::wall_marks(st, stamp_at(px, st), (rows.first().map_or(0, |r| r.len()), rows.len()), *platformer);
+                        ps.wall_marks.extend(m);
+                    }
                     *last = px;
                     ps.work = Some(n);
                 }

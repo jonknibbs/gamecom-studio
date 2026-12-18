@@ -42,6 +42,16 @@
       "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+$" },
       "additionalProperties": { "$ref": "common.schema.json#/$defs/path" }
     },
+    "stamps": {
+      "description": "For a set of stamps: what each stamp says beside its picture, by file (rock.png). A stamp copied into a project brings this as stamps/<name>.json (stamp.schema.json).",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+\\.png$" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": { "walls": { "$ref": "common.schema.json#/$defs/stampWalls" } },
+        "additionalProperties": false
+      }
+    },
     "needs": {
       "description": "Other assets of the same library this one uses (a script's sprites and sounds and the scripts it calls; an actor's sprite and scripts; a scene's background, sprites, music and scripts), by id. Adding this asset adds them.",
       "type": "array",

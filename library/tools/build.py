@@ -70,7 +70,7 @@ CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'object
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed.
-REVISIONS = {}
+REVISIONS = {'stamps/outdoors': 2, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 2, 'stamps/castle': 2}  # 2: their walls
 
 
 def sprite_rows(a):
@@ -330,7 +330,11 @@ def write_backgrounds():
         for n in names:
             grey_png(bg_art.STAMPS[n], os.path.join(folder, slug(n) + '.png'), transparent=False)
             files[slug(n) + '.png'] = f'stamps/{slug(n)}.png'
-        write_json(os.path.join(folder, 'asset.json'), asset_json(f'stamps/{sl}', set_name, 'stamps', files, tags))
+        a = asset_json(f'stamps/{sl}', set_name, 'stamps', files, tags)
+        walls = {slug(n) + '.png': {'walls': bg_art.STAMP_WALLS[n]} for n in names if n in bg_art.STAMP_WALLS}
+        if walls:
+            a['stamps'] = walls
+        write_json(os.path.join(folder, 'asset.json'), a)
 
 
 def background_sheet(path, scale=2):

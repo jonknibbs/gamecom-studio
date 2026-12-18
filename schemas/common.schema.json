@@ -85,6 +85,12 @@
       "minimum": 0.0625,
       "maximum": 8
     },
+    "stampWalls": {
+      "description": "A stamp's walls: a row of cells per 8 pixels of its height, a cell per 8 pixels of its width, as a scene's collision writes them (. open, # solid, - one-way, H ladder; the last two in platformers only). Stamping in a scene's background paints them into its collision.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[.#H-]+$" }
+    },
     "actorRef": {
       "description": "An actor id in the current scene, or $self (the actor whose script this is) or $player.",
       "type": "string",

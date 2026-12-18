@@ -292,7 +292,10 @@ pub fn rename_stamp(p: &Project, path: &str, name: &str) -> Result<(Project, Str
         return Err(format!("There's already a stamp called {}.", stem.replace('_', " ")));
     }
     let data = p.files.get(path).ok_or("The stamp is gone.")?.to_vec();
-    Ok((p.with_file(path, None).with_file(&new, Some(data)), new))
+    // Its walls go with it.
+    let walls = crate::stamps::walls_of(p, path);
+    let q = p.with_file(path, None).with_file(&crate::stamps::beside(path), None).with_file(&new, Some(data));
+    Ok((crate::stamps::set_walls(&q, &new, &walls), new))
 }
 
 /// Change a sprite's or background's import settings (and, for a background, its picture

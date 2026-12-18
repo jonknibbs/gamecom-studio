@@ -251,6 +251,18 @@ placing one copies `actor` into a scene, at the place chosen.
 | `revision` | raised when the asset changes, so a copy knows a newer one is there |
 | `files` | each file in the folder and its path in a project (`"slime.png": "sprites/slime.png"`) |
 | `needs`, `variables` | for scripts, actors and scenes (My library, below) |
+| `stamps` | for a set of stamps: what each says beside its picture (`"rock.png": {"walls": ["#"]}`) |
+
+**A stamp's walls.** A stamp can bring walls: `walls`, a row of cells per 8 pixels of its
+height and a cell per 8 pixels of its width, written as a scene's collision is (`.` open,
+`#` solid, `-` one-way, `H` ladder). A set says them in its `asset.json`'s `stamps`; a stamp
+in a project says them in `stamps/<name>.json` beside its picture (`gcs-stamp`,
+`schemas/stamp.schema.json`), which comes with it when it's copied in, renamed, deleted or
+saved to My library. A library object used as a stamp (a one-frame sprite of the Objects
+kind) has the cells its hitbox covers at least half of. Stamping in a background shown with
+a scene's walls paints them into that scene's collision, each of the stamp's cells into the
+scene cell its middle lands in (one-way and ladder cells in platformers only). Stamps never
+reach the cart, and the compiler never reads `stamps/`.
 
 The pictures are drawn as text in `library/tools/` (`sprites_art.py`, `bg_art.py`) and
 `python library/tools/build.py` writes every folder and the review sheets in
@@ -290,7 +302,7 @@ scenes using it), so for them the shelf keeps the build from checking files nobo
 sound effects and samples are built whether or not anything plays them (a song's data bank,
 a sample's image banks), and every custom script is compiled; for those the shelf is a real
 saving. Stamps never reach the cart, so they are never shelved: a project's stamps and the
-libraries' stamp sets are all on the Stamp list. An actor from a library doesn't sit on the
+libraries' stamp sets are all in the Stamp tool's palette. An actor from a library doesn't sit on the
 shelf either: placing it in a scene adds it, and what it needs comes onto the shelf or into
 the game with it.
 

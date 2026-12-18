@@ -10,7 +10,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
     "grass.png": "stamps/grass.png",
     "tall_grass.png": "stamps/tall_grass.png",
@@ -18,5 +18,17 @@
     "path.png": "stamps/path.png",
     "water.png": "stamps/water.png",
     "fence.png": "stamps/fence.png"
+  },
+  "stamps": {
+    "water.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "fence.png": {
+      "walls": [
+        "#"
+      ]
+    }
   }
 }

@@ -694,3 +694,15 @@ STAMP_SETS = {
     'Castle': (['checked floor', 'carpet', 'castle wall'], ['top-down', 'castle']),
 }
 assert sorted(n for ns, _ in STAMP_SETS.values() for n in ns) == sorted(STAMPS), 'every stamp in one set'
+
+# The walls a stamp brings when it's stamped in a scene's background: a row of cells per 8
+# pixels, as a scene's collision writes them (# solid, - one-way, H ladder). Floors, grass
+# and decoration bring none.
+STAMP_WALLS = {
+    'water': ['#'], 'fence': ['#'],
+    'wallpaper': ['#'], 'skirting': ['#'], 'wall top': ['#'],
+    'brick': ['#'], 'wall top (stone)': ['#'],
+    'rock': ['#'], 'rock top': ['#'], 'plank': ['-'], 'ladder': ['H'],
+    'castle wall': ['#'],
+}
+assert set(STAMP_WALLS) <= set(STAMPS)

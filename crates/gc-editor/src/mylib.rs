@@ -368,6 +368,18 @@ pub fn save_stamp(p: &Project, path: &str) -> Result<String, String> {
     });
     asset["revision"] = (asset["revision"].as_u64().unwrap_or(0) + 1).into();
     asset["files"][&name] = path.into();
+    // Its walls, as a set says them.
+    let walls = crate::stamps::walls_of(p, path);
+    if walls.is_empty() {
+        if let Some(o) = asset["stamps"].as_object_mut() {
+            o.remove(&name);
+        }
+    } else {
+        if !asset["stamps"].is_object() {
+            asset["stamps"] = json!({});
+        }
+        asset["stamps"][&name] = json!({ "walls": walls });
+    }
     write(&dir, &format!("{STAMP_SET}/{name}"), data)?;
     write(&dir, &format!("{STAMP_SET}/asset.json"), &pretty(&asset))?;
     library::reload_my_library();
@@ -510,10 +522,12 @@ mod tests {
         gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 
         let (p, path) = assets::add_stamp(&p, &gc_studio::image::Pens { w: 8, h: 8, px: vec![2; 64] });
+        let p = crate::stamps::set_walls(&p, &path, &["#".to_owned()]);
         assert_eq!(save_stamp(&p, &path).unwrap(), "stamp 1");
         let sets = crate::stamps::palette(&crate::template::blank_project("Other"), "");
         let s = sets.iter().find(|s| s.heading == "My library · My stamps").expect("in the Stamp palette");
         assert_eq!(s.choices.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["stamps/stamp_1.png"]);
+        assert_eq!(s.choices[0].walls, ["#"], "its walls with it");
         let _ = std::fs::remove_dir_all(dir);
     }
 

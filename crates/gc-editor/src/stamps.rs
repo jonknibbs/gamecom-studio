@@ -4,6 +4,11 @@
 //! library's. One from a library paints at once; the first stroke with it copies it into the
 //! game's `stamps/` in the same undo step, so nothing has to be added first. A stamp's
 //! see-through pixels (its PNG's alpha) leave the picture under them as it was.
+//!
+//! A stamp can bring walls: a row of cells per 8 pixels of it, as a scene's collision writes
+//! them (`#` solid, `-` one-way, `H` ladder), in `stamps/<name>.json` beside its picture (a
+//! library set's in its `asset.json`, an object's from its sprite's hitbox). Stamping in a
+//! background shown with a scene's walls paints them into that scene's collision too.
 
 use std::sync::Mutex;
 
@@ -24,6 +29,8 @@ pub struct Choice {
     pub mask: Vec<bool>,
     /// What the first stroke adds to the game (its PNG), when it isn't in the game yet.
     pub add: Option<Vec<u8>>,
+    /// The walls it brings, a row per 8 pixels (empty: none).
+    pub walls: Vec<String>,
 }
 
 impl Choice {
@@ -42,6 +49,7 @@ impl Choice {
                 c.mask[y * w + x] = self.mask[y * w + w - 1 - x];
             }
         }
+        c.walls = self.walls.iter().map(|r| r.chars().rev().collect()).collect();
         c
     }
 }
@@ -74,7 +82,8 @@ pub fn in_game(p: &Project) -> Vec<Choice> {
         .into_iter()
         .filter_map(|s| {
             let (pens, mask) = decode(p.files.get(&s.path)?)?;
-            Some(Choice { name: s.name, path: s.path, pens, mask, add: None })
+            let walls = walls_of(p, &s.path);
+            Some(Choice { name: s.name, path: s.path, pens, mask, add: None, walls })
         })
         .collect()
 }
@@ -102,8 +111,15 @@ fn object(a: &Asset) -> Option<Choice> {
             *px = [255, 255, 255, 0];
         }
     }
+    // Its walls: the cells its hitbox covers at least half of.
+    let hb = &json["hitbox"];
+    let g = |k: &str| hb[k].as_i64().unwrap_or(0) as i32;
+    let origin = (frame["origin"]["x"].as_i64().unwrap_or(0) as i32, frame["origin"]["y"].as_i64().unwrap_or(0) as i32);
+    let (cols, rows) = (rw.div_ceil(8), rh.div_ceil(8));
+    let solid = if hb.is_object() { gc_studio::props::wall_cells((g("x"), g("y"), g("w"), g("h")), origin, false, cols, rows) } else { vec![] };
+    let walls = if solid.is_empty() { vec![] } else { (0..rows).map(|r| (0..cols).map(|c| if solid.contains(&(c, r)) { '#' } else { '.' }).collect()).collect() };
     let slug = a.local.rsplit('/').next().unwrap_or(&a.local);
-    Some(Choice { path: format!("stamps/{slug}.png"), name: a.name.clone(), pens, mask, add: Some(gc_studio::image::encode_rgba(&png)) })
+    Some(Choice { path: format!("stamps/{slug}.png"), name: a.name.clone(), pens, mask, add: Some(gc_studio::image::encode_rgba(&png)), walls })
 }
 
 /// The libraries' sets, studio's first: each stamp set, then the objects; then My
@@ -121,6 +137,7 @@ fn library_sets() -> Vec<Set> {
     for mine in [false, true] {
         let from = if mine { "My library" } else { "Library" };
         for a in all.iter().filter(|a| a.mine == mine && a.kind == "stamps") {
+            let said = library::project_of(a).read_json(&format!("{}/asset.json", a.local)).map_or(Value::Null, |v| v["stamps"].clone());
             let choices = a
                 .files
                 .iter()
@@ -128,12 +145,24 @@ fn library_sets() -> Vec<Set> {
                 .filter_map(|(f, to)| {
                     let data = library::bytes(a, f)?;
                     let (pens, mask) = decode(&data)?;
-                    Some(Choice { path: to.clone(), name: name_of(f), pens, mask, add: Some(data) })
+                    Some(Choice { path: to.clone(), name: name_of(f), pens, mask, add: Some(data), walls: rows(&said[f.as_str()]["walls"]) })
                 })
                 .collect();
             out.push(Set { heading: format!("{from} · {}", a.name), choices });
         }
-        let objects: Vec<Choice> = all.iter().filter(|a| a.mine == mine && a.kind == "sprite" && a.category.as_deref() == Some("object")).filter_map(object).collect();
+        // An object named as a set's stamp is (the Rock): `_object` after its name in the game.
+        let taken: Vec<String> = all.iter().filter(|a| a.kind == "stamps").flat_map(|a| a.files.iter().map(|(_, to)| to.clone())).collect();
+        let objects: Vec<Choice> = all
+            .iter()
+            .filter(|a| a.mine == mine && a.kind == "sprite" && a.category.as_deref() == Some("object"))
+            .filter_map(object)
+            .map(|mut c| {
+                if taken.contains(&c.path) {
+                    c.path = format!("{}_object.png", c.path.trim_end_matches(".png"));
+                }
+                c
+            })
+            .collect();
         if !objects.is_empty() {
             out.push(Set { heading: format!("{from} · Objects"), choices: objects });
         }
@@ -168,12 +197,86 @@ pub fn find(p: &Project, path: &str) -> Option<Choice> {
     library_sets().into_iter().flat_map(|s| s.choices).find(|c| c.path == path)
 }
 
-/// `p` with the stamp in the game, if it came from a library: what the first stroke does.
+/// `p` with the stamp in the game, walls and all, if it came from a library: what the first
+/// stroke does.
 pub fn bring(p: &Project, c: &Choice) -> Project {
     match &c.add {
-        Some(data) if !p.files.contains_key(&c.path) => p.with_file(&c.path, Some(data.clone())),
+        Some(data) if !p.files.contains_key(&c.path) => set_walls(&p.with_file(&c.path, Some(data.clone())), &c.path, &c.walls),
         _ => p.clone(),
     }
+}
+
+/// The file beside a stamp's picture that says its walls.
+pub fn beside(path: &str) -> String {
+    format!("{}.json", path.trim_end_matches(".png"))
+}
+
+/// Rows of wall cells, from JSON (anything else: none).
+fn rows(v: &Value) -> Vec<String> {
+    v.as_array().map_or(vec![], |a| a.iter().filter_map(|r| r.as_str().map(str::to_owned)).collect())
+}
+
+/// The walls of the game's stamp at `path`.
+pub fn walls_of(p: &Project, path: &str) -> Vec<String> {
+    p.read_json(&beside(path)).map_or(vec![], |v| rows(&v["walls"]))
+}
+
+/// The game's stamp at `path` given `walls` (none, or all open: its file beside goes).
+pub fn set_walls(p: &Project, path: &str, walls: &[String]) -> Project {
+    if walls.iter().all(|r| r.chars().all(|c| c == '.')) {
+        return if p.files.contains_key(&beside(path)) { p.with_file(&beside(path), None) } else { p.clone() };
+    }
+    p.with_json(&beside(path), &serde_json::json!({ "format": "gcs-stamp", "version": 1, "walls": walls }))
+}
+
+/// The blank walls a stamp of `w` by `h` pixels can have: a `.` for each of its cells.
+pub fn open_walls((w, h): (usize, usize)) -> Vec<String> {
+    vec![".".repeat(w.div_ceil(8).max(1)); h.div_ceil(8).max(1)]
+}
+
+/// A stamp's walls with the cell at (col, row) the next of open, solid, one-way and ladder
+/// (solid and open only when not `platformer`).
+pub fn cycle(walls: &[String], (w, h): (usize, usize), (col, row): (usize, usize), platformer: bool) -> Vec<String> {
+    let mut out: Vec<Vec<char>> = if walls.is_empty() { open_walls((w, h)) } else { walls.to_vec() }.iter().map(|r| r.chars().collect()).collect();
+    if let Some(c) = out.get_mut(row).and_then(|r| r.get_mut(col)) {
+        *c = match (*c, platformer) {
+            ('.', _) => '#',
+            ('#', true) => '-',
+            ('-', true) => 'H',
+            _ => '.',
+        };
+    }
+    out.into_iter().map(|r| r.into_iter().collect()).collect()
+}
+
+/// The scene cells (column, row, cell) a stamp's walls land on with its top-left at `at`:
+/// each of its cells goes to the scene's cell its middle is in. One-way and ladder cells
+/// only in a platformer.
+pub fn wall_marks(c: &Choice, at: (i64, i64), (cols, rows): (usize, usize), platformer: bool) -> Vec<(usize, usize, char)> {
+    let mut out = vec![];
+    for (r, row) in c.walls.iter().enumerate() {
+        for (k, ch) in row.chars().enumerate() {
+            if ch == '.' || (!platformer && ch != '#') {
+                continue;
+            }
+            let (x, y) = ((at.0 + k as i64 * 8 + 4).div_euclid(8), (at.1 + r as i64 * 8 + 4).div_euclid(8));
+            if (0..cols as i64).contains(&x) && (0..rows as i64).contains(&y) {
+                out.push((x as usize, y as usize, ch));
+            }
+        }
+    }
+    out
+}
+
+/// A scene's collision rows with `marks` painted in.
+pub fn paint_walls(collision: &[String], marks: &[(usize, usize, char)]) -> Vec<String> {
+    let mut g: Vec<Vec<char>> = collision.iter().map(|r| r.chars().collect()).collect();
+    for &(x, y, ch) in marks {
+        if let Some(c) = g.get_mut(y).and_then(|r| r.get_mut(x)) {
+            *c = ch;
+        }
+    }
+    g.into_iter().map(|r| r.into_iter().collect()).collect()
 }
 
 /// Where a stamp's top-left goes for the pointer at `px`: centred on it, then onto the grid
@@ -215,6 +318,10 @@ mod tests {
         for n in ["Tree", "Bush", "Rock", "Sign", "Crate", "Barrel"] {
             assert!(names.contains(&n), "{n}: {names:?}");
         }
+        // The Rock object isn't the Cave's rock stamp.
+        let paths: Vec<&str> = sets.iter().flat_map(|s| &s.choices).map(|c| c.path.as_str()).collect();
+        assert_eq!(paths.len(), paths.iter().collect::<std::collections::HashSet<_>>().len(), "{paths:?}");
+        assert!(paths.contains(&"stamps/rock_object.png") && paths.contains(&"stamps/rock.png"));
         assert!(!names.contains(&"Chest") && !names.contains(&"Torch"), "those with more frames do something: {names:?}");
         // A tree is see-through round its edges.
         let tree = objects.choices.iter().find(|c| c.name == "Tree").unwrap();
@@ -239,8 +346,56 @@ mod tests {
     }
 
     #[test]
+    fn stamps_bring_their_walls() {
+        let p = blank_project("T");
+        let rock = find(&p, "stamps/rock.png").unwrap();
+        assert_eq!(rock.walls, ["#"]);
+        assert_eq!(find(&p, "stamps/plank.png").unwrap().walls, ["-"]);
+        assert!(find(&p, "stamps/grass.png").unwrap().walls.is_empty());
+        // An object's: the cells its hitbox covers, at its foot.
+        let tree = find(&p, "stamps/tree.png").unwrap();
+        assert!(tree.walls.last().unwrap().contains('#') && !tree.walls[0].contains('#'), "{:?}", tree.walls);
+
+        // Brought in: beside its picture; renamed, they follow; all open, the file goes.
+        let q = bring(&p, &rock);
+        assert_eq!(walls_of(&q, "stamps/rock.png"), ["#"]);
+        assert_eq!(q.read_json("stamps/rock.json").unwrap()["format"], "gcs-stamp");
+        assert_eq!(find(&q, "stamps/rock.png").unwrap().walls, ["#"]);
+        let (q, new) = crate::assets::rename_stamp(&q, "stamps/rock.png", "Boulder").unwrap();
+        assert_eq!(walls_of(&q, &new), ["#"]);
+        assert!(!q.files.contains_key("stamps/rock.json"));
+        let q = set_walls(&q, &new, &cycle(&walls_of(&q, &new), (8, 8), (0, 0), false));
+        assert!(!q.files.contains_key(&beside(&new)), "open: no file");
+        assert!(!bring(&p, &find(&p, "stamps/grass.png").unwrap()).files.contains_key("stamps/grass.json"));
+
+        // Cycling a cell: open, solid, one-way, ladder (the last two for platformers).
+        let w = cycle(&[], (16, 8), (1, 0), true);
+        assert_eq!(w, [".#"]);
+        let w = cycle(&w, (16, 8), (1, 0), true);
+        assert_eq!(w, [".-"]);
+        assert_eq!(cycle(&cycle(&w, (16, 8), (1, 0), true), (16, 8), (1, 0), true), [".."]);
+        assert_eq!(cycle(&[".#".into()], (16, 8), (1, 0), false), [".."]);
+    }
+
+    #[test]
+    fn a_stamp_s_walls_land_on_the_scene_s_cells() {
+        let c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(16, 16), mask: vec![true; 256], add: None, walls: vec!["#.".into(), "-H".into()] };
+        // On the grid: cell for cell.
+        assert_eq!(wall_marks(&c, (16, 8), (25, 20), true), [(2, 1, '#'), (2, 2, '-'), (3, 2, 'H')]);
+        // Off it: the cell each cell's middle is in.
+        assert_eq!(wall_marks(&c, (13, 11), (25, 20), true), [(2, 1, '#'), (2, 2, '-'), (3, 2, 'H')]);
+        // Not a platformer: solid only. Off the scene: dropped.
+        assert_eq!(wall_marks(&c, (16, 8), (25, 20), false), [(2, 1, '#')]);
+        assert_eq!(wall_marks(&c, (-12, 8), (25, 20), true), [(0, 2, 'H')]);
+        // Flipped, the walls too.
+        assert_eq!(c.flipped().walls, [".#", "H-"]);
+        let rows = vec!["....".to_owned(); 3];
+        assert_eq!(paint_walls(&rows, &[(1, 0, '#'), (3, 2, 'H'), (9, 9, '#')]), [".#..", "....", "...H"]);
+    }
+
+    #[test]
     fn stamps_paint_their_own_pixels_snapped_and_flipped() {
-        let mut c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(2, 1), mask: vec![true, false], add: None };
+        let mut c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(2, 1), mask: vec![true, false], add: None, walls: vec![] };
         c.pens.px = vec![3, 2];
         let mut dst = Pens::new(4, 2);
         dst.px = vec![1; 8];

@@ -201,7 +201,14 @@ centred where you click, and **Pattern fill** fills an area with it, repeated. A
 stamp needs no adding: the first time you draw with it, it's copied into your game, and
 Undo takes both back. An object paints only its own pixels, leaving the picture round it as
 it was. **Snap** puts stamps on a grid of 8 or 16 pixels, so tiles line up, and the flip
-button draws the stamp mirrored. Type a new name in **Stamp name** to rename one of your
+button draws the stamp mirrored.
+
+A stamp can bring walls: a rock or a brick is solid, a plank is a one-way platform, a ladder
+is a ladder. When the background shows a scene's walls (**Show the walls of**, beside),
+stamping one paints its walls into that scene too, in the same step; untick **Paint its
+walls into** to paint the picture only. **Stamp walls** shows which of the stamp's 8-pixel
+cells are walls; for your game's stamps, click a cell to change it (open or solid, and in a
+game with platformers, one-way or ladder). Type a new name in **Stamp name** to rename one of your
 game's stamps. **Save to My library** keeps it for every game of yours, under **My library ·
 My stamps**.
 

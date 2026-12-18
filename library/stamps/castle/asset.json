@@ -10,10 +10,17 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
     "checked_floor.png": "stamps/checked_floor.png",
     "carpet.png": "stamps/carpet.png",
     "castle_wall.png": "stamps/castle_wall.png"
+  },
+  "stamps": {
+    "castle_wall.png": {
+      "walls": [
+        "#"
+      ]
+    }
   }
 }
