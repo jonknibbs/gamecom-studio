@@ -378,9 +378,11 @@ pub fn decode(data: &[u8]) -> Option<(Pens, Vec<bool>)> {
     Some((pens, mask))
 }
 
-/// A name from a file: `tall_grass.png` is "Tall grass".
-fn name_of(file: &str) -> String {
+/// A name from a file: `tall_grass.png` is "Tall grass", `wall_top__stone.png` "Wall top
+/// stone". The game's stamps and the libraries' are named alike.
+pub fn name_of(file: &str) -> String {
     let stem = file.rsplit('/').next().unwrap_or(file).trim_end_matches(".png").replace('_', " ");
+    let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut c = stem.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
@@ -720,6 +722,13 @@ mod tests {
     use crate::template::blank_project;
 
     #[test]
+    fn stamps_are_named_alike_wherever_they_are() {
+        assert_eq!(name_of("stamps/big_tree.png"), "Big tree");
+        assert_eq!(name_of("wall_top__stone.png"), "Wall top stone");
+        assert_eq!(name_of("stamps/Brick_wall.png"), "Brick wall");
+    }
+
+    #[test]
     fn the_palette_has_the_game_s_then_the_library_s() {
         let p = blank_project("T");
         let sets = palette(&p, "");
@@ -747,7 +756,7 @@ mod tests {
         assert_eq!(variants_of(&q, "stamps/grass.png"), 3, "brought with its variants");
         let sets = palette(&q, "");
         assert_eq!(sets[0].heading, "In the game");
-        assert_eq!(sets[0].choices.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["grass"]);
+        assert_eq!(sets[0].choices.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Grass"]);
         assert!(!sets.iter().skip(1).flat_map(|s| &s.choices).any(|c| c.path == "stamps/grass.png"));
         assert_eq!(find(&q, "stamps/grass.png").unwrap().pens, grass.pens);
         // The tree, brought in, keeps its see-through pixels.

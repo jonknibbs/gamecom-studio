@@ -248,9 +248,9 @@ have a page of their own: [The library](library.md).
 
 The **+** beside each kind in the sidebar offers the library too: under the form for a new
 sprite, background, scene, script, song or sound are the library's own (and yours), and
-clicking one adds a copy to your game and opens it. The **+** beside **Actors** lists the
-library's actors, such as a shopkeeper and a locked door with its key, to put in the scene
-that's open.
+clicking one adds a copy to your game and opens it. The **+** beside **Actors** puts an
+actor in the scene that's open: a ready-made one, one of the library's (such as a shopkeeper
+who sells potions) or one of its characters (see [Characters](actors.md)).
 
 For backgrounds, **Screens** (in the **...** menu) shows where each screen ends, and **Show the walls of** draws a
 scene's walls over the picture in red. **Walls from the picture** makes that scene's walls

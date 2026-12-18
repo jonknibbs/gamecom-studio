@@ -5,8 +5,9 @@ chests, signs, bullets. The player is an actor too, in every scene.
 
 **New actor** (the figure), in a scene's tools, adds one in a free spot. Select it to see its inspector.
 
-The **+** beside **Actors** in the sidebar (**Place an actor**) has more to choose from, put
-in the scene open:
+Under **Actors** in the sidebar are the actors of the scene that's open: click one to select
+it. The **+** beside **Actors** (**Place an actor**) has more to choose from, put in the
+scene open:
 
 - **Ready-made**: a character who says Hello!, an enemy, a key, a locked door, a heart or a
   coin, the same pieces as the scene's **Add to the scene**.

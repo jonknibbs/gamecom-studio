@@ -241,6 +241,10 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
             }
             return;
         }
+        // Stamps need no adding: painting with one copies it into the game.
+        if a.kind == "stamps" {
+            return;
+        }
         if theme::primary_icon(ui, icons::PLUS, "Add to game").on_hover_text("Copy it into the game (Undo takes it out)").clicked() {
             act = Some(Action::Add(a.id.clone()));
         }
@@ -252,8 +256,7 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
                 act = Some(Action::Place(a.id.clone()));
             }
         }
-        // Stamps never reach the cart, so they are never shelved.
-        if a.kind != "stamps" && theme::icon_text(ui, icons::SHELF, "Put on the shelf").on_hover_text("Copy it into the project but not the game: it costs nothing until it's added").clicked() {
+        if theme::icon_text(ui, icons::SHELF, "Put on the shelf").on_hover_text("Copy it into the project but not the game: it costs nothing until it's added").clicked() {
             act = Some(Action::Shelve(a.id.clone()));
         }
     });
@@ -382,8 +385,9 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
         "stamps" => {
             let paths = library::pictures(a);
             facts(ui, &[
-                format!("{}, 8x8", count(paths.len(), "stamp")),
-                "Stamps are drawn into backgrounds, so they cost nothing of their own.".into(),
+                count(paths.len(), "stamp"),
+                "Paint with them in a background: open one under Backgrounds, then choose the Stamp tool (T), Pattern fill (P) or, for a path or water, the Terrain brush (T again).".into(),
+                "A stamp comes into the game the first time you paint with it. They're drawn into the background, so they cost nothing of their own.".into(),
             ]);
             ui.horizontal_wrapped(|ui| {
                 for path in &paths {
@@ -412,7 +416,9 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
         Some((used, limit)) if !matches!(a.kind.as_str(), "music" | "sound") => format!(" The game uses {used} of its {limit} image banks."),
         _ => String::new(),
     };
-    ui.label(RichText::new(format!("Adding it changes nothing in the cart until something uses it.{budget}")).size(theme::size::SMALL).color(pal.weak));
+    if a.kind != "stamps" {
+        ui.label(RichText::new(format!("Adding it changes nothing in the cart until something uses it.{budget}")).size(theme::size::SMALL).color(pal.weak));
+    }
     act
 }
 

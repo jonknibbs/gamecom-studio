@@ -209,7 +209,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 - **The status bar** (along the bottom): what is going on (**Building...** or **Starting
   the console...** with a spinner, **Playing**, **Ready**, or the count of problems or
   warnings, which opens and closes the problems panel), then the hint for what the pointer
-  is on (`theme::hint`: icon buttons set theirs), then the budget meters. The build runs on
+  is on (`theme::hint`: icon buttons set theirs; a hint too long for the room keeps its
+  whole first sentences, `sentences_that_fit`, so the scene tools' hints open with a short
+  one), then the budget meters. The build runs on
   a thread of its own (`App::build_in_background`) 0.4 s after the last edit and wakes the
   window when it's in; Play and Export build at once, as they need the cart. A build that
   stops Play or Export opens the problems panel, with an error notice.
@@ -237,7 +239,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   is shown in the scene it leads to, a faint player in a dashed box (white when selected, so it
   never looks selected beside what is) labelled "from <scene>", with a tooltip: click it to see
   which door, drag it to move it. A door's arrival starts 16 pixels inside the other scene's
-  door back, or else inside the opening facing it, or by that wall (`model::default_arrival`),
+  door back, or else inside the opening facing it, else one in another wall that no trigger
+  covers (House inside's doorway is in its bottom wall), or by the facing wall
+  (`model::default_arrival`),
   never in the middle, where doors both ways would send the player round and round. **+ Actor** puts the new actor on the floor near the middle,
   clear of the start, the arrival points and the other actors, in a sprite that isn't the
   player's when there is one. **+ Area** places a sprite's animation as one of the scene's own
@@ -441,11 +445,15 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   opens the new picture (a PNG of greys) with the pencil and the darkest shade; **Import a
   picture instead...** goes to the import window. The wheel and the zoom gesture zoom about
   the pointer (the wheel pans when the picture is larger than the view); the middle button or
-  Space-drag pans; **Fit** fits it again, below 1x for a large background. A stroke is drawn
+  Space-drag pans; **Fit** fits it again, below 1x for a large background, beside the stamp
+  palette's room (156 pixels, three cards) whatever the tool, so choosing a stamp tool never
+  zooms the picture out, and the bar's rows are 24 high whatever the tool (milestone 9). A stroke is drawn
   on the canvas and saved once when the button is let go; only the changed 256-pixel blocks
   of the texture are rebuilt. **Make a stamp** turns the selection into `stamps/stamp_N.png`
   (shared by every background and sprite, chosen in the Stamp list, renamed in Stamp name
-  (its file becomes `stamps/<name>.png`, spaces as `_`; a name taken is refused), drawn centred on the
+  (its file becomes `stamps/<name>.png`, spaces as `_`; a name taken is refused; the game's
+  stamps and the library's are named from their files alike, `stamps::name_of`: "Big tree",
+  runs of spaces as one), drawn centred on the
   pointer with a ghost of it); **Pattern fill** fills an area with the stamp, lined up from
   the picture's top-left; the **Pattern brush** paints with it as a ground pattern, sizes 1,
   2, 3, 8 and 16 (keys [ and ], a square outline under the pointer), each pixel the
@@ -460,6 +468,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   switch (ticked, the terrain brush takes it up) and, as a terrain, a **Ground** of the
   stamps that paint every pixel (its own set's first); a library terrain shows its ground,
   brought in with it by the first stroke. Save to My library takes a terrain's ground too.
+  With the terrain brush, the game's own terrain's name, Save to My library and Delete
+  terrain are in a **...** menu (More for this terrain), off the bar. The second tool on a
+  key says so in its hint: "Terrain brush (T again)", `paint_ui::tool_tip`.
   A terrain's walls (**Solid**, for the game's own) go into the scene shown as it's painted
   (**Paint its walls into**, `stamps::terrain_marks`), opened where it's erased. With Pattern
   fill or the pattern brush on, the palette puts each set's grounds (`stamps::is_ground`:
@@ -731,7 +742,9 @@ files that are taken). The kits' sprites come from it. What is built so far:
   Scene templates), narrowed by a heading, a tag and a search of names, headings and tags; a card
   plays its walk while the pointer is on it. A card clicked opens the asset beside the cards:
   a sprite's every animation playing in each facing, its size, frames and the bytes it costs
-  once an actor uses it; a background's size and bytes; a stamp set's stamps; a scene
+  once an actor uses it; a background's size and bytes; a stamp set's stamps, with where
+  they're used (a background's Stamp tool, Pattern fill or Terrain brush) in place of Add to
+  game, as painting with one brings it in (milestone 9); a scene
   template at twice its size with its walls over it. **Add to game** (one undo step; the view
   stays open, and a scene template opens once added) and, for a sprite, **Add and place in**
   the scene last open: an actor on free floor (`model::free_spot`: clear across its width,
@@ -798,7 +811,8 @@ files that are taken). The kits' sprites come from it. What is built so far:
   a script's with what it brings; one clicked is added to the game (through the variables dialog when it uses
   any) and opened, the dialog closed, one undo step; a song's Play is heard there; a card's
   menu has **Put on the shelf**. The
-  Actors heading's + (**Place an actor**) is the one place to put an actor in the scene open
+  Actors heading lists the scene open's actors (one clicked is selected; with no scene open
+  or none in it, it says so), and its + (**Place an actor**) is the one place to put an actor in the scene open
   (milestone 9): the scene's ready-made kits (Character, Enemy, Key, Locked door, Heart,
   Coin: `scene::actor_kits`, the same as Add to the scene), the libraries' actors as rows
   with their whole names and their `about` line (a library actor named like a kit offered
@@ -833,7 +847,9 @@ library, the shelf and props. What the editor will do with them:
   first. The copy remembers its library, asset and revision; **Update from the library**
   appears when the library's revision is higher.
 - **Props** (done, milestone 5). The Props tool (R) shows a picker beside the canvas: the
-  game's sprites, then the library's (`src/props_ui.rs`). A click places the one picked, and
+  game's sprites, then the library's (`src/props_ui.rs`). Choosing it lets go of a selection
+  that isn't a prop, so the picker shows at once; the scene's problems ("Pick a picture
+  beside first") show over the canvas's top, which never moves for them (milestone 9). A click places the one picked, and
   a library picture is added to the game in the same undo step; a sprite dragged from the
   sidebar onto the canvas is placed too. A prop snaps to 8 pixels as it's dragged (Alt, or
   the picker's checkbox, drags freely); its inspector has the picture, the animation and

@@ -244,3 +244,16 @@ fn choosing_props_with_an_actor_selected_shows_the_pictures() {
     }
     shot(&mut h, "from-an-actor");
 }
+
+/// Clicking the scene with no picture picked says so over the canvas, which doesn't move.
+#[test]
+fn a_props_problem_leaves_the_canvas_in_place() {
+    let mut h = harness();
+    click_canvas(&mut h, 2.0, 150.0);
+    press(&mut h, Key::R, Modifiers::NONE);
+    let before = h.state().scene_ui().unwrap().canvas.unwrap();
+    click_canvas(&mut h, 61.0, 99.0);
+    assert!(h.query_by_label_contains("Pick a picture beside first").is_some(), "it says what to do");
+    assert_eq!(h.state().scene_ui().unwrap().canvas.unwrap(), before, "the canvas stays put");
+    shot(&mut h, "problem");
+}

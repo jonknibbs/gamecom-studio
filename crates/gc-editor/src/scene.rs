@@ -330,9 +330,6 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         if st.tool == Tool::PlayHere {
             starting_values(ui, &pj, &scene, st);
         }
-        if let Some(m) = st.problem.clone() {
-            crate::theme::message(ui, crate::theme::Tone::Error, m);
-        }
         if st.show_walls {
             wall_legend(ui, &scene, st.tool == Tool::Walls);
         }
@@ -342,7 +339,18 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         let fit = (room.x / sw as f32).min(room.y / sh as f32).floor().clamp(1.0, 6.0);
         let z = st.zoom.unwrap_or(fit);
         let tip = if st.tool == Tool::Walls && scene["type"] == "platformer" { PLATFORM_WALLS_HELP } else { help(st.tool) };
+        let top = ui.cursor().min;
         egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z, tip));
+        // A problem shows over the canvas's top, so the canvas never moves under the pointer.
+        if let Some(m) = st.problem.clone() {
+            let width = room.x.max(120.0);
+            egui::Area::new(egui::Id::unique("scene-problem")).order(egui::Order::Foreground).fixed_pos(top + vec2(4.0, 4.0)).show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_max_width(width);
+                    crate::theme::message(ui, crate::theme::Tone::Error, m);
+                });
+            });
+        }
         let _ = &mut closing;
     });
     closed.or(closing)
@@ -443,13 +451,14 @@ fn choose_tool(st: &mut SceneUi, t: Tool) {
 }
 
 fn help(t: Tool) -> &'static str {
+    // A short first sentence: the status bar keeps whole sentences that fit.
     match t {
         Tool::Select => "Click to select, drag to move. Delete removes the selection. Drag a trigger's corner to resize it.",
-        Tool::Walls => "Click or drag to paint walls (red) the player can't walk through; on a wall, it rubs them out.",
-        Tool::Trigger => "Drag a rectangle for a door or a trigger: something happens when the player steps in. For a door, pick where it leads beside.",
-        Tool::Touch => "Drag over the touch grid's cells for a touch region: tapping it with the stylus runs its script.",
-        Tool::Props => "Pick a picture beside, then click to put it on the background. Drag a prop to move it (Alt: off the 8-pixel grid); Delete removes it.",
-        Tool::PlayHere => "Click where the player should stand: the game plays from this scene. The game's start doesn't change.",
+        Tool::Walls => "Click or drag to paint walls. The player can't walk through them (red); on a wall, it rubs them out.",
+        Tool::Trigger => "Drag a rectangle for a door or a trigger. Something happens when the player steps in; for a door, pick where it leads beside.",
+        Tool::Touch => "Drag over the touch grid's cells for a touch region. Tapping it with the stylus runs its script.",
+        Tool::Props => "Pick a picture beside, then click to place it. Drag a prop to move it (Alt: off the 8-pixel grid); Delete removes it.",
+        Tool::PlayHere => "Click where the player should stand to play from here. The game's start doesn't change.",
     }
 }
 

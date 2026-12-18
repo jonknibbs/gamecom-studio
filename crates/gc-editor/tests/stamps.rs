@@ -68,7 +68,7 @@ fn a_library_stamp_paints_at_once_and_comes_into_the_game() {
     assert!(h.state().project().files.contains_key("stamps/ladder.png"), "the stroke brought it in");
     assert_ne!(pens(&h), before, "and painted it");
     assert!(h.query_by_label("Ladder, in the library").is_none(), "it's the game's now");
-    assert!(h.query_by_label("ladder").is_some());
+    assert!(h.query_by_label("Ladder").is_some(), "named as the library named it");
     shot(&mut h, "painted");
     // One undo step takes back both.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
@@ -264,7 +264,7 @@ fn the_pattern_brush_paints_the_pattern_lined_up() {
     drag(&mut h, (20, 30), (90, 52));
     shot(&mut h, "pattern-brush");
     let grass = stamps::find(h.state().project(), "stamps/grass.png").expect("the stroke brought the grass in");
-    assert!(grass.add.is_none() && grass.variants == 3);
+    assert!(grass.add.is_none() && grass.variants == 3, "{:?} {}", grass.add, grass.variants);
     let after = pens(&h);
     // Every pixel painted is the pattern's for its place: strokes meet seamlessly.
     let mut changed = 0;
@@ -325,20 +325,27 @@ fn the_terrain_brush_paints_a_path_with_its_edges_and_corners() {
     let p = h.state().project().with_file("stamps/road.png", Some(road_sheet()));
     h.state_mut().apply(p);
     h.run();
-    h.get_by_label("road").click();
+    h.get_by_label("Road").click();
     h.run();
     // Made a terrain: the terrain brush takes it up, and only terrains are beside it.
     h.get_by_label("Terrain").click();
     h.run();
     assert_eq!(h.state().background_ui().unwrap().paint.tool, gc_editor::paint::Tool::Terrain);
     assert!(h.query_by_label("Grass, in the library").is_none(), "no plain stamps in the palette");
-    assert!(h.query_by_label("road").is_some());
+    assert!(h.query_by_label("Road").is_some());
     // On the library's grass.
     h.get_by_label("Ground").click();
     h.run();
     h.get_by_label("Grass, in the library").scroll_to_me();
     h.run();
     h.get_by_label("Grass, in the library").click();
+    h.run();
+    // Its name, Save and Delete are in a menu, out of the toolbar.
+    assert!(h.query_by_label("Delete terrain").is_none() && h.query_by_label("Stamp name").is_none(), "not in the toolbar");
+    h.get_by_label("More for this terrain").click();
+    h.run();
+    assert!(h.query_by_label("Delete terrain").is_some() && h.query_by_label("Save to My library").is_some(), "in its menu");
+    h.key_press(egui::Key::Escape);
     h.run();
     let road = stamps::find(h.state().project(), "stamps/road.png").unwrap();
     assert!(road.terrain);
@@ -433,4 +440,30 @@ fn the_pattern_tools_list_the_grounds_first() {
     h.run();
     assert!(y(&h, "In the game") > y(&h, "Library · Outdoors"), "the pattern brush: the grounds first");
     assert!(y(&h, "Library · Objects") > y(&h, "Library · Outdoors"));
+}
+
+/// Choosing a stamp tool keeps the picture where it was, at its zoom: every tool fits the
+/// picture beside the palette's room, and the bar's rows are as tall whatever the tool.
+#[test]
+fn a_stamp_tool_keeps_the_picture_in_place() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(dir)));
+    h.run();
+    h.get_all_by_label("Garden").last().unwrap().click();
+    h.run();
+    let canvas = |h: &Harness<App>| {
+        let (r, z, _) = h.state().background_ui().unwrap().paint.canvas.expect("the canvas");
+        (r.min, z)
+    };
+    let before = canvas(&h);
+    for tool in ["Stamp", "Pencil"] {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, tool).click();
+        h.run();
+        h.run();
+        assert_eq!(canvas(&h), before, "{tool}: the picture stays put, at its zoom");
+    }
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Stamp").click();
+    h.run();
+    shot(&mut h, "palette-beside");
+    assert!(h.query_by_label("Search the stamps").is_some(), "the palette shows");
 }

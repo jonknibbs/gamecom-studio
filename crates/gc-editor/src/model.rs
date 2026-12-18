@@ -886,9 +886,10 @@ mod tests {
         let p = set_door(&p, "sc_start", &door, Some((&shop, 32, 86)));
         let (p, back) = add_trigger(&p, &shop, 0, 72, 16, 16);
         assert_eq!(default_arrival(&p, &shop, &back, "sc_start"), (168, 86), "16 clear of the door in");
-        // A door in the top wall arrives by the bottom wall, which has no opening.
+        // A door in the top wall: the bottom wall has no opening, so it arrives at the
+        // cellar's doorway on the left.
         let (p, top) = add_trigger(&p, "sc_start", 96, 0, 16, 8);
-        assert_eq!(default_arrival(&p, "sc_start", &top, &third), (104, 144));
+        assert_eq!(default_arrival(&p, "sc_start", &top, &third), (32, 79));
         gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     }
 

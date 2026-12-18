@@ -898,6 +898,17 @@ mod tests {
     }
 
     #[test]
+    fn a_door_into_house_inside_arrives_at_its_doorway() {
+        // House inside has no opening in its left wall: its doorway is in the bottom one.
+        let p = crate::starter::new_game("T", crate::starter::Starter::TopDown);
+        let field = model::project_json(&p)["start"]["scene"].as_str().unwrap().to_owned();
+        let house = copy_in(&p, &asset("scenes/house_inside").unwrap()).unwrap();
+        let (p, door) = model::add_trigger(&p, &field, 184, 64, 16, 32);
+        let (x, y) = model::default_arrival(&p, &field, &door, &house);
+        assert!((80..120).contains(&x) && y >= 120, "just inside the doorway (cells 10-13 of the bottom row): {x}, {y}");
+    }
+
+    #[test]
     fn ids_swap_all_at_once() {
         let v = json!({ "a": "v_1", "b": "say {$v_2} and {$v_1}", "v_2": ["v_2", "x"] });
         let ids = vec![("v_1".to_owned(), "v_2".to_owned()), ("v_2".to_owned(), "v_3".to_owned())];

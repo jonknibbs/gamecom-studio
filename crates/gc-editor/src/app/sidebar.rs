@@ -64,6 +64,8 @@ enum Ask {
     AddToGame(String),
     SaveToMyLibrary(String),
     Update(String),
+    /// Select an actor of a scene: the scene opened, the actor chosen.
+    Actor(String, String),
 }
 
 impl App {
@@ -156,6 +158,8 @@ impl App {
                 });
             }
             let filter = self.sidebar.filter.trim().to_lowercase();
+            // The Actors heading lists the scene open's: (scene id, its name, its actors).
+            let open = self.scene_ui.as_ref().and_then(|st| model::scene_by_id(self.project(), &st.scene).map(|s| (st.scene.clone(), s.name().to_owned(), st.sel.clone(), s.scene)));
             for k in kinds {
                 ui.add_space(theme::space::S);
                 let items: Vec<&Item> = k.items.iter().filter(|i| filter.is_empty() || i.name.to_lowercase().contains(&filter)).collect();
@@ -182,7 +186,22 @@ impl App {
                     })
                     .body(|ui| {
                         if actors {
-                            ui.label(RichText::new("Press + to put one from the library in the scene open.").size(theme::size::SMALL).color(pal.weak));
+                            let Some((sid, name, sel, scene)) = &open else {
+                                ui.label(RichText::new("Open a scene: its actors are listed here, and + puts one in it.").size(theme::size::SMALL).color(pal.weak));
+                                return;
+                            };
+                            let list: Vec<(String, String)> = scene["actors"].as_object().into_iter().flatten().map(|(id, a)| (id.clone(), a["name"].as_str().unwrap_or(id).to_owned())).collect();
+                            if list.is_empty() {
+                                ui.label(RichText::new(format!("None in {name} yet: + puts one in it.")).size(theme::size::SMALL).color(pal.weak));
+                            } else {
+                                ui.label(RichText::new(format!("In {name}:")).size(theme::size::SMALL).color(pal.weak));
+                            }
+                            for (id, actor) in list {
+                                let on = matches!(sel, Some(crate::scene::Sel::Actor(a)) if *a == id);
+                                if row(ui, k.glyph, &actor, &format!("{actor}, in {name}"), on, None).clicked() {
+                                    ask = Some(Ask::Actor(sid.clone(), id));
+                                }
+                            }
                             return;
                         }
                         if items.is_empty() {
@@ -205,6 +224,12 @@ impl App {
         });
         match ask {
             Some(Ask::Go(v)) => self.go(v),
+            Some(Ask::Actor(sc, id)) => {
+                self.go(View::Scene(sc));
+                if let Some(st) = &mut self.scene_ui {
+                    st.sel = Some(crate::scene::Sel::Actor(id));
+                }
+            }
             Some(Ask::New(what)) => self.new_thing(what),
             Some(Ask::StartRename(v, name)) => {
                 self.sidebar.renaming = Some((v, name));

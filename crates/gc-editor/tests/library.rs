@@ -71,6 +71,23 @@ fn a_sprite_is_found_and_added() {
     assert!(!sprite_names(&h).contains(&"Slime".to_owned()), "one undo step takes it out");
 }
 
+/// A stamp set says where its stamps are used, and has nothing to add: painting with one
+/// brings it in.
+#[test]
+fn a_stamp_set_says_where_it_is_used() {
+    let mut h = harness();
+    open_library(&mut h);
+    h.get_by_label("Search the library").click();
+    h.run();
+    h.get_by_label("Search the library").type_text("outdoors");
+    h.run();
+    card(&mut h, "Outdoors");
+    h.run();
+    shot(&mut h, "stamps");
+    assert!(h.query_by_label_contains("Paint with them in a background").is_some(), "where they're used");
+    assert!(h.query_by_label("Add to game").is_none() && h.query_by_label("Put on the shelf").is_none(), "nothing to add");
+}
+
 /// The headings narrow the cards, and a background opens with its size and cost.
 #[test]
 fn a_heading_narrows_the_cards() {
@@ -260,4 +277,21 @@ fn new_game_starts_from_the_library() {
     assert!(gc_editor::shelf::on_shelf(&p, model::sprites(&p).iter().find(|s| s["name"] == "Bat").unwrap()["id"].as_str().unwrap()));
     assert!(!h.state().unsaved_work(), "an untouched new game has nothing to lose");
     shot(&mut h, "new-game-platformer");
+}
+
+/// The Actors heading lists the scene open's actors: one clicked is selected there.
+#[test]
+fn the_actors_heading_lists_the_scene_s_actors() {
+    let mut h = harness();
+    assert!(h.query_by_label_contains("Open a scene: its actors are listed here").is_some(), "says what it lists");
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Garden").next().unwrap().click();
+    h.run();
+    assert!(h.query_by_label_contains("None in Garden yet").is_some());
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Room").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().scene_ui().unwrap().sel, None);
+    card(&mut h, "Old man, in Room");
+    h.run();
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor("a_old_man".into())), "selected");
+    shot(&mut h, "actors-list");
 }

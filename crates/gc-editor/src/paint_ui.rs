@@ -393,6 +393,9 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     let mut changed: Option<Pens> = None;
     let mut rotated: Option<Pens> = None;
     ui.horizontal_wrapped(|ui| {
+        // Rows as tall as a stamp's picture in them, whatever the tool: the picture below
+        // never moves as tools change.
+        ui.spacing_mut().interact_size.y = 24.0;
         let tool_name = TOOLS.iter().find(|t| t.0 == ps.tool).map_or("", |t| t.1);
         ui.label(egui::RichText::new(tool_name).strong());
         ui.add_space(4.0);
@@ -612,17 +615,16 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     ui.horizontal_top(|ui| {
         tool_palette(ui, ps);
         ui.add_space(4.0);
+        // The picture fits beside the stamps' room whatever the tool, so choosing a stamp
+        // tool never zooms it out under the pointer.
+        let w = (ui.available_width() - STAMP_PALETTE_W - 12.0).max(120.0);
+        ui.vertical(|ui| {
+            ui.set_max_width(w);
+            canvas(ui, h, images, ps, kind, &id, &pens, area, onions, locked, stamp.as_ref())
+        });
         if matches!(ps.tool, Tool::Stamp | Tool::Pattern | Tool::PatternBrush | Tool::Terrain) {
-            // The stamps beside the picture.
-            let w = (ui.available_width() - STAMP_PALETTE_W - 12.0).max(120.0);
-            ui.vertical(|ui| {
-                ui.set_max_width(w);
-                canvas(ui, h, images, ps, kind, &id, &pens, area, onions, locked, stamp.as_ref())
-            });
             ui.add_space(8.0);
             stamp_palette(ui, images, ps, &p);
-        } else {
-            ui.vertical(|ui| canvas(ui, h, images, ps, kind, &id, &pens, area, onions, locked, stamp.as_ref()));
         }
     });
 }
@@ -655,16 +657,24 @@ fn second_shade(ps: &PaintUi) -> u8 {
 /// The tools, as icons two to a row with their keys, and the four shades under them, two to
 /// a row (a click chooses a shade, a right-click makes it the second shade; X swaps the two).
 /// Two to a row keeps the column shorter than the canvas, so every shade is in sight.
+/// A tool's name and key, as its hint gives them: "Stamp (T)", and for the second tool on a
+/// key, "Terrain brush (T again)".
+pub fn tool_tip(t: Tool) -> String {
+    let Some(&(_, name, key, _)) = TOOLS.iter().find(|o| o.0 == t) else { return String::new() };
+    let again = TOOLS.iter().take_while(|o| o.0 != t).any(|o| o.2 == key);
+    if again { format!("{name} ({} again)", key.name()) } else { format!("{name} ({})", key.name()) }
+}
+
 fn tool_palette(ui: &mut Ui, ps: &mut PaintUi) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         let tools: Vec<_> = TOOLS.iter().filter(|t| t.0 != Tool::Origin || ps.origin.is_some()).collect();
         for pair in tools.chunks(2) {
             ui.horizontal(|ui| {
-                for &&(t, name, key, glyph) in pair {
+                for &&(t, name, _, glyph) in pair {
                     let r = ui.add(egui::Button::selectable(ps.tool == t, crate::theme::icon(glyph).size(crate::theme::size::ICON)).min_size(vec2(30.0, 28.0)));
                     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, ps.tool == t, name));
-                    let tip = format!("{name} ({})", key.name());
+                    let tip = tool_tip(t);
                     if crate::theme::hint(r, &tip).on_hover_text(&tip).clicked() {
                         ps.tool = t;
                     }
@@ -770,7 +780,7 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
             }
         }
         None => {
-            ui.weak("Pick a stamp beside the picture, or select part of the picture and Make a stamp.");
+            ui.weak("Pick a stamp beside the picture").on_hover_text("Or select part of the picture and Make a stamp");
         }
     }
     if let Some(c) = stamp {
@@ -778,7 +788,16 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
     }
     if ps.tool == Tool::Terrain {
         // The rest is for stamps: a terrain paints on its own grid, its pieces as they are.
-        return game_stamp_options(ui, h, ps, p, stamps, stamp);
+        // The game's own terrain's name, Save and Delete wait in a menu, out of the way.
+        if stamp.is_some_and(|c| !c.from_library()) {
+            let m = ui.menu_button(crate::theme::icon(crate::icons::DOTS), |ui| {
+                ui.set_min_width(220.0);
+                ui.vertical(|ui| game_stamp_options(ui, h, ps, p, stamps, stamp));
+            });
+            m.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More for this terrain"));
+            crate::theme::hint(m.response, "More for this terrain: its name, Save to My library, Delete");
+        }
+        return;
     }
     // (Patterns line up with the picture's top-left anyway.)
     if !matches!(ps.tool, Tool::Pattern | Tool::PatternBrush) {
@@ -892,7 +911,7 @@ fn game_stamp_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate:
     if ui.button("Save to My library").on_hover_text("Keep a copy in My library's stamps, for every game of yours").clicked() {
         ps.save_stamp = Some(path.clone());
     }
-    if crate::theme::danger(ui, "Delete stamp").clicked() {
+    if crate::theme::danger(ui, if ps.tool == Tool::Terrain { "Delete terrain" } else { "Delete stamp" }).clicked() {
         h.apply(p.with_file(&path, None).with_file(&crate::stamps::beside(&path), None), None);
         ps.stamp = None;
     }
@@ -1001,7 +1020,7 @@ fn walls_into(ui: &mut Ui, ps: &mut PaintUi, p: &crate::project::Project, backgr
 }
 
 /// How wide the stamp palette is.
-const STAMP_PALETTE_W: f32 = 220.0;
+const STAMP_PALETTE_W: f32 = 156.0;
 /// A stamp's card in the palette.
 const STAMP_CARD: Vec2 = vec2(48.0, 48.0);
 
@@ -1094,16 +1113,18 @@ fn stamp_palette(ui: &mut Ui, images: &mut Images, ps: &mut PaintUi, p: &crate::
     });
 }
 
+/// The zoom that fits `area` in `width` (less a margin) by `max_h`: whole numbers from 1 up.
+fn fit_zoom(width: f32, max_h: f32, area: Area) -> f32 {
+    let f = ((width - 24.0) / area.2.max(1) as f32).min(max_h / area.3.max(1) as f32);
+    if f >= 1.0 { f.floor().min(24.0) } else { f.max(0.1) }
+}
+
 /// The view, and the picture in it: zoomed, panned, drawn on.
 #[allow(clippy::too_many_arguments)]
 fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, kind: Kind, id: &str, pens: &Pens, area: Area, onions: &[Onion], locked: bool, stamp: Option<&crate::stamps::Choice>) {
     let id = id.to_owned();
     let pens = pens.clone();
-    let fit = |ui: &Ui, ps: &PaintUi| {
-        let max_h = if ps.max_h > 0.0 { ps.max_h } else { 420.0 };
-        let f = ((ui.available_width() - 24.0) / area.2.max(1) as f32).min(max_h / area.3.max(1) as f32);
-        if f >= 1.0 { f.floor().min(24.0) } else { f.max(0.1) }
-    };
+    let fit = |ui: &Ui, ps: &PaintUi| fit_zoom(ui.available_width(), if ps.max_h > 0.0 { ps.max_h } else { 420.0 }, area);
     // The view, and the picture in it.
     let mut z = if ps.zoom > 0.0 { ps.zoom } else { fit(ui, ps) };
     let max_h = if ps.max_h > 0.0 { ps.max_h } else { 420.0 };
@@ -1668,7 +1689,13 @@ mod tests {
     }
 
     #[test]
-    fn the_zoom_shows_rounded() {
+    fn a_second_tool_on_a_key_says_again() {
+        assert_eq!((tool_tip(Tool::Stamp), tool_tip(Tool::Terrain)), ("Stamp (T)".to_owned(), "Terrain brush (T again)".to_owned()));
+        assert_eq!((tool_tip(Tool::Pattern), tool_tip(Tool::PatternBrush)), ("Pattern fill (P)".to_owned(), "Pattern brush (P again)".to_owned()));
+    }
+
+    #[test]
+        fn the_zoom_shows_rounded() {
         assert_eq!([zoom_text(4.0), zoom_text(4.4), zoom_text(3.21547), zoom_text(0.5), zoom_text(0.333)], ["4x", "4.4x", "3.2x", "0.50x", "0.33x"]);
     }
 }

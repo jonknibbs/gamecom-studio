@@ -67,6 +67,11 @@ fn transform(h: &mut Harness<App>, name: &str) {
     }
     h.get_by_label(name).click();
     h.run();
+    // The menu stays open for another; closed, so it covers nothing.
+    if h.query_by_label(name).is_some() {
+        h.get_by_label("Transform").click();
+        h.run();
+    }
 }
 
 fn click(h: &mut Harness<App>, x: i64, y: i64) {
@@ -154,7 +159,8 @@ fn a_new_background_is_drawn_and_shows_in_play() {
     h.run();
     let under = on(&h, 50, 50);
     h.event(Event::PointerMoved(under));
-    h.event(Event::Zoom(2.0));
+    // Far enough that the picture is taller than the view, so it pans both ways.
+    h.event(Event::Zoom(3.0));
     h.run();
     let z = h.state().background_ui().unwrap().paint.canvas.unwrap().1;
     assert!(z > 3.0, "zoomed in: {z}");
