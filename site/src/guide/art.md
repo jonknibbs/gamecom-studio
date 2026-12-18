@@ -12,7 +12,10 @@ it with. It opens ready to draw (see [Drawing](#drawing)).
 
 **Import a picture instead...** imports a PNG or a JPEG (a photo works), or paste a picture
 with Ctrl+V. Before anything is added, the **import window** shows the picture beside how the Game.com
-will show it, and both change as you adjust it:
+will show it, and both change as you adjust it. The background it makes goes **on the
+shelf**, in the strip above the Backgrounds list: it costs nothing until a scene uses it (pick it
+as a scene's background, or click its card to add it). Its view opens, so you can draw on it
+first. The adjustments:
 
 - **Size**: one screen (200 by 160), the picture's own size, or another size up to 2040
   pixels each way in multiples of 8, which makes a scene that scrolls.
@@ -58,7 +61,10 @@ animation and facing, a frame in each cell, however you add, move and delete fra
 **+ Frame** adds a blank frame and **Duplicate** a copy of the one you're on. To make it the
 player, choose it as the **Player's sprite** in Game settings.
 
-**Import a picture instead...** imports either:
+**Import a picture instead...** imports either of the following. Like an imported background,
+it lands **on the shelf**: in your game's folder, but not in the cart until something uses it.
+Its card sits in the strip above the Sprites list; click the card, or choose the sprite for an
+actor, to add it to the game.
 
 - **A PNG sheet**: frames in a grid. The import window asks for the frame size, and every
   cell with something drawn in it becomes a frame of the `idle` animation.

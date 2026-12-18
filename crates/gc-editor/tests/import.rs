@@ -109,6 +109,10 @@ fn a_photo_is_cropped_adjusted_and_imported() {
     assert_eq!(a.v["import"]["levels"], auto);
     assert_eq!(gc_editor::model::background_size(h.state().project(), &id), (200, 160));
     gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    // It lands on the shelf, its card chosen while its view is open.
+    assert_eq!(gc_editor::shelf::list(h.state().project()), std::slice::from_ref(&id));
+    let card = format!("{}, on the shelf", a.name());
+    assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label(&card)).toggled(), Some(egui::accesskit::Toggled::True), "{card} is chosen");
     shot(&mut h, "3-imported");
 
     // Open it again from its view, and fit all of it with bars instead.

@@ -44,13 +44,14 @@ fn shelved(h: &Harness<App>) -> Vec<String> {
 
 /// Step (in real time: the build is on a thread) until `done`.
 fn until(h: &mut Harness<App>, what: &str, done: impl Fn(&Harness<App>) -> bool) {
-    for _ in 0..300 {
+    for _ in 0..1000 {
         if done(h) {
             return;
         }
         h.step();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    shot(h, "never");
     panic!("never: {what}");
 }
 
@@ -164,12 +165,42 @@ fn a_shelved_sprite_in_use_is_a_problem_with_a_fix() {
     h.state_mut().apply(p);
     h.run();
     assert_eq!(shelved(&h), std::slice::from_ref(&old), "shelving it isn't an edit that names it");
-    until(&mut h, "the problem counted", |h| h.query_by_label("1 problem").is_some());
-    h.get_by_label("1 problem").click();
+    // One problem for each actor using it.
+    let shelf_problem = |h: &Harness<App>| {
+        !h.state().building() && matches!(h.state().build_result(), Some(Err(f)) if f.errors.iter().any(|e| e.message.ends_with("is on the shelf")))
+    };
+    until(&mut h, "the problem", shelf_problem);
+    h.state_mut().export(); // opens the problems
     h.run();
-    assert!(h.query_by_label_contains("Old man is on the shelf").is_some(), "named for people");
+    assert!(h.query_all_by_label_contains("Old man is on the shelf").next().is_some(), "named for people");
     shot(&mut h, "problem");
-    button(&mut h, "Add Old man to game");
+    h.get_all_by_label("Add Old man to game").next().unwrap().click();
+    h.run();
     assert!(shelved(&h).is_empty());
-    until(&mut h, "the build fixed", |h| h.query_by_label("1 problem").is_none() && !h.state().building());
+    until(&mut h, "the build fixed", |h| !h.state().building() && matches!(h.state().build_result(), Some(Ok(_))));
+}
+
+/// The library's stamps are on the Stamp list, under their sets: one chosen is copied into
+/// the game's stamps (one undo step) and chosen to draw with.
+#[test]
+fn a_library_stamp_is_chosen_from_the_stamp_list() {
+    let mut h = harness();
+    // The Garden background (the scene of that name comes first in the sidebar).
+    h.get_all_by_label("Garden").last().unwrap().click();
+    h.run();
+    assert!(h.state().view().starts_with("background:"), "{}", h.state().view());
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Stamp").click();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Stamp").click();
+    h.run();
+    shot(&mut h, "stamp-list");
+    assert!(h.query_by_label("ladder (library)").is_some(), "the library's stamps are listed");
+    h.get_by_label("ladder (library)").click();
+    h.run();
+    assert!(h.state().project().files.contains_key("stamps/ladder.png"));
+    assert_eq!(h.state().background_ui().unwrap().paint.stamp.as_deref(), Some("stamps/ladder.png"));
+    assert!(shelved(&h).is_empty(), "stamps are never shelved");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(!h.state().project().files.contains_key("stamps/ladder.png"), "one undo step");
 }

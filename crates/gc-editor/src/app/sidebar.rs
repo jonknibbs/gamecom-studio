@@ -176,7 +176,8 @@ impl App {
                         if k.strip && filter.is_empty() {
                             let playing = self.preview().map(|pv| pv.id.clone());
                             let p = self.history.present.clone();
-                            if let Some(a) = crate::carousel::show(ui, &mut self.images, &mut self.sidebar.carousel, &p, k.folder, playing.as_deref()) {
+                            let open = view_id(&self.view).map(str::to_owned);
+                            if let Some(a) = crate::carousel::show(ui, &mut self.images, &mut self.sidebar.carousel, &p, k.folder, playing.as_deref(), open.as_deref()) {
                                 ask = Some(Ask::Carousel(a));
                             }
                         }

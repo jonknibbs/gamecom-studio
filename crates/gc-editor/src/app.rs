@@ -234,6 +234,9 @@ pub struct App {
     whats_new_due: bool,
 }
 
+/// What an import says about where the picture went.
+const ON_SHELF: &str = "It's on the shelf until something uses it.";
+
 impl App {
     /// Start importing a MIDI file: the dialog to pick its tracks, or why it can't be read.
     pub fn import_midi(&mut self, file: &str, bytes: &[u8]) {
@@ -551,6 +554,11 @@ impl App {
             Some(Outcome::Done(np, note, open)) => {
                 let kind = w.kind;
                 self.import = None;
+                // A new picture lands on the shelf: in the project, not yet in the game.
+                let (np, note) = match &open {
+                    Some(id) => (crate::shelf::put(&np, std::slice::from_ref(id)), format!("{note} {ON_SHELF}")),
+                    None => (np, note),
+                };
                 self.history.apply(np, None);
                 self.say_done(note);
                 if let Some(id) = open {
@@ -583,8 +591,8 @@ impl App {
     fn imported(&mut self, kind: Kind, file: &str, done: Result<(Project, String), String>) {
         match done {
             Ok((p, id)) => {
-                self.history.apply(p, None);
-                self.say_done(format!("Imported {file}."));
+                self.history.apply(crate::shelf::put(&p, std::slice::from_ref(&id)), None);
+                self.say_done(format!("Imported {file}. {ON_SHELF}"));
                 self.go(match kind {
                     Kind::Sprite => View::Sprite(id),
                     Kind::Background => View::Background(id),

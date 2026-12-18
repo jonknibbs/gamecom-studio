@@ -735,8 +735,11 @@ files that are taken). The kits' sprites come from it. What is built so far:
   song an event plays) adds it to the game in the same step (`shelf::settle`, run by
   `History::apply`), so the game never names something shelved unless its files were
   changed outside; then the problem names it ("Old man is on the shelf") with **Add Old man
-  to game** under it. Not yet: imported pictures landing on the shelf, and the library's
-  stamp sets above the Stamp list.
+  to game** under it. An imported picture (PNG, JPEG or Aseprite; picked, pasted or
+  dropped) lands on the shelf and its view opens, its card chosen while it is. Stamps are
+  never shelved: the Stamp list has the library's stamps the game hasn't got under their
+  sets (Library · Cave), each with its picture, copied into `stamps/` and chosen when picked
+  (one undo step).
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
 library, the shelf and props. What the editor will do with them:
@@ -775,7 +778,8 @@ library, the shelf and props. What the editor will do with them:
 - `tests/shelf.rs`: the shelf in the window: Put on the shelf and the card added back (and
   Undo), a library card clicked into the game and its row's Take out of game (refused for
   a sprite in use), a card dragged into the list and a row dragged onto the strip, an actor
-  given a shelved sprite adding it, and the problem's fix.
+  given a shelved sprite adding it, the problem's fix, and a library stamp picked from the
+  Stamp list. `tests/import.rs` checks an imported photo lands on the shelf.
 - `tests/library.rs`: the Library view in the window: opened from the sidebar, searched, a
   card opened and added to the game and undone, a heading narrowing the cards, a scene
   template added with its background and opened, and a sprite added and placed in the scene

@@ -673,6 +673,29 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
                     ps.stamp = Some(t.path.clone());
                 }
             }
+            // The library's stamps, by set: one chosen is copied into the game's stamps.
+            let mut set = String::new();
+            for (s, file, to) in crate::library::stamps_missing(p) {
+                if s != set {
+                    ui.separator();
+                    crate::theme::group_label(ui, &format!("Library · {s}"));
+                    set = s;
+                }
+                let name = to.rsplit('/').next().unwrap_or(&to).trim_end_matches(".png").replace('_', " ");
+                ui.horizontal(|ui| {
+                    if let Some((t, [w, h2])) = crate::library_ui::whole_of(ui, images, crate::library::as_project(), "library", &file, &Value::Null) {
+                        let z = (16.0 / w.max(h2) as f32).min(2.0);
+                        ui.image((t.id(), vec2(w as f32 * z, h2 as f32 * z)));
+                    }
+                    let r = ui.selectable_label(false, format!("{name} (library)"));
+                    if r.on_hover_text("Copy it into the game's stamps and draw with it").clicked()
+                        && let Some(np) = crate::library::add_stamp(p, &file, &to)
+                    {
+                        h.apply(np, None);
+                        ps.stamp = Some(to.clone());
+                    }
+                });
+            }
         })
         .response
         .labelled_by(l);
@@ -711,7 +734,7 @@ fn stamp_options(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut Pai
         ps.stamp = None;
     }
     if stamps.is_empty() {
-        ui.weak("Select part of the picture, then Make a stamp.");
+        ui.weak("Pick a library stamp in the list, or select part of the picture and Make a stamp.");
     }
 }
 

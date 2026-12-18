@@ -112,7 +112,7 @@ pub fn card_label(name: &str, source: &Source) -> String {
 
 /// The strip for `folder` (`sprites`, `backgrounds`, `music` or `sounds`). `playing` is the
 /// song or sound being heard.
-pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, folder: &str, playing: Option<&str>) -> Option<Action> {
+pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, folder: &str, playing: Option<&str>, open: Option<&str>) -> Option<Action> {
     let pal = theme::palette(ui);
     let mut act = None;
     let all = cards(p, folder);
@@ -137,8 +137,10 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, fo
             for c in &all {
                 let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
                 let label = card_label(&c.name, &c.source);
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-                let fill = if r.hovered() { pal.hover } else { pal.field };
+                // A shelved asset open in its editor is chosen, as its row would be.
+                let on = matches!(&c.source, Source::Shelf(id) if Some(id.as_str()) == open);
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &label));
+                let fill = if on { pal.selection } else if r.hovered() { pal.hover } else { pal.field };
                 ui.painter().rect_filled(rect, theme::RADIUS, fill);
                 // A shelved asset's card has a corner mark, the library's none.
                 if c.shelved.is_some() {

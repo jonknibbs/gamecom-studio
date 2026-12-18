@@ -189,6 +189,25 @@ fn fresh_if_taken(p: &Project, id: &str) -> String {
     if used { Fresh::new(p).like(id) } else { id.to_owned() }
 }
 
+/// The library's stamps the project hasn't got: (set, the stamp's file in the library, its
+/// path in a project), the sets in the library's order.
+pub fn stamps_missing(p: &Project) -> Vec<(String, String, String)> {
+    let mut out = vec![];
+    for a in assets().into_iter().filter(|a| a.kind == "stamps") {
+        for (f, to) in &a.files {
+            if f.ends_with(".png") && !p.files.contains_key(to) {
+                out.push((a.name.clone(), format!("{}/{f}", a.id), to.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// Copy one of the library's stamps (its file in the library) into the project at `to`.
+pub fn add_stamp(p: &Project, file_in_library: &str, to: &str) -> Option<Project> {
+    Some(p.with_file(to, Some(file(file_in_library)?.to_vec())))
+}
+
 /// The sprite named as the library's asset `id` is (or as one of `also`, older names the
 /// kits gave it), added from the library if the project has none: the kits' sprites.
 pub fn sprite(p: &Project, id: &str, also: &[&str]) -> (Project, String) {
