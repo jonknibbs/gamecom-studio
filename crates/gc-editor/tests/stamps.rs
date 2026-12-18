@@ -292,3 +292,95 @@ fn the_pattern_brush_paints_the_pattern_lined_up() {
     assert_eq!(pens(&h), before);
     assert!(!h.state().project().files.contains_key("stamps/grass.png"));
 }
+
+/// A terrain's sheet of 8-pixel cells: on the left a square bordered in the darkest shade
+/// and filled with the dark one, two pixels in from its edge; on the right a bordered hole.
+/// See-through outside.
+fn road_sheet() -> Vec<u8> {
+    let grey = |v: u8| [[255, 255, 255, 255], [170, 170, 170, 255], [85, 85, 85, 255], [0, 0, 0, 255]][v as usize];
+    let mut img = gc_studio::image::Rgba { w: 40, h: 24, px: vec![[255, 255, 255, 0]; 40 * 24] };
+    for y in 0..24 {
+        for x in 0..40 {
+            let v = if x < 24 {
+                ((2..22).contains(&x) && (2..22).contains(&y)).then_some(if x == 2 || x == 21 || y == 2 || y == 21 { 3 } else { 2 })
+            } else if y < 16 {
+                let (hx, hy) = (x - 24, y);
+                let hole = (6..10).contains(&hx) && (6..10).contains(&hy);
+                (!hole).then_some(if (5..11).contains(&hx) && (5..11).contains(&hy) { 3 } else { 2 })
+            } else {
+                None
+            };
+            if let Some(v) = v {
+                img.px[y * 40 + x] = grey(v);
+            }
+        }
+    }
+    gc_studio::image::encode_rgba(&img)
+}
+
+#[test]
+fn the_terrain_brush_paints_a_path_with_its_edges_and_corners() {
+    let mut h = harness();
+    // The game's road stamp, drawn as a terrain's sheet.
+    let p = h.state().project().with_file("stamps/road.png", Some(road_sheet()));
+    h.state_mut().apply(p);
+    h.run();
+    h.get_by_label("road").click();
+    h.run();
+    // Made a terrain: the terrain brush takes it up, and only terrains are beside it.
+    h.get_by_label("Terrain").click();
+    h.run();
+    assert_eq!(h.state().background_ui().unwrap().paint.tool, gc_editor::paint::Tool::Terrain);
+    assert!(h.query_by_label("Grass, in the library").is_none(), "no plain stamps in the palette");
+    assert!(h.query_by_label("road").is_some());
+    // On the library's grass.
+    h.get_by_label("Ground").click();
+    h.run();
+    h.get_by_label("Grass, in the library").scroll_to_me();
+    h.run();
+    h.get_by_label("Grass, in the library").click();
+    h.run();
+    let road = stamps::find(h.state().project(), "stamps/road.png").unwrap();
+    assert!(road.terrain);
+    assert_eq!(road.ground.as_deref(), Some("stamps/grass.png"));
+    let grass = stamps::find(h.state().project(), "stamps/grass.png").unwrap();
+    let before = pens(&h);
+    let area = (0, 0, before.w as i64, before.h as i64);
+
+    // An L of a path: along, then down.
+    drag(&mut h, (2 * 8 + 4, 3 * 8 + 4), (8 * 8 + 4, 3 * 8 + 4));
+    drag(&mut h, (8 * 8 + 4, 3 * 8 + 4), (8 * 8 + 4, 7 * 8 + 4));
+    shot(&mut h, "terrain");
+    assert!(h.state().project().files.contains_key("stamps/grass.png"), "the ground came in with the first stroke");
+    let cells: Vec<(i64, i64)> = (2..=8).map(|x| (x, 3)).chain((4..=7).map(|y| (8, y))).collect();
+    let mut want = before.clone();
+    stamps::paint_terrain(&mut want, area, &road, Some(&grass), &cells, true);
+    let after = pens(&h);
+    assert_eq!(after, want, "every cell fitted to the cells round it");
+    for y in 1..10 {
+        for x in 0..11 {
+            assert_eq!(stamps::is_terrain(&after, area, &road, Some(&grass), (x, y)), cells.contains(&(x, y)), "cell {x}, {y}");
+        }
+    }
+
+    // Erased from the middle of the path: the grass there, the path's ends fitted round it.
+    h.get_by_label("Erase").click();
+    h.run();
+    click(&mut h, 5 * 8 + 4, 3 * 8 + 4);
+    let erased = pens(&h);
+    assert!(!stamps::is_terrain(&erased, area, &road, Some(&grass), (5, 3)));
+    assert!(stamps::is_terrain(&erased, area, &road, Some(&grass), (4, 3)) && stamps::is_terrain(&erased, area, &road, Some(&grass), (6, 3)));
+    for y in 24..32 {
+        for x in 40..48 {
+            assert_eq!(Some(erased.at(x, y)), stamps::pattern_at(&grass, (x as i64, y as i64), None), "grass at {x}, {y}");
+        }
+    }
+
+    // Undone, the picture is as it was and the grass gone again.
+    for _ in 0..3 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run();
+    }
+    assert_eq!(pens(&h), before);
+    assert!(!h.state().project().files.contains_key("stamps/grass.png"));
+}

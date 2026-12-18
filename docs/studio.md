@@ -251,7 +251,7 @@ placing one copies `actor` into a scene, at the place chosen.
 | `revision` | raised when the asset changes, so a copy knows a newer one is there |
 | `files` | each file in the folder and its path in a project (`"slime.png": "sprites/slime.png"`) |
 | `needs`, `variables` | for scripts, actors and scenes (My library, below) |
-| `stamps` | for a set of stamps: what each says beside its picture (`"rock.png": {"walls": ["#"]}`, `"grass.png": {"variants": 3}`) |
+| `stamps` | for a set of stamps: what each says beside its picture (`"rock.png": {"walls": ["#"]}`, `"grass.png": {"variants": 3}`, `"path_edges.png": {"terrain": true, "ground": "grass.png"}`) |
 
 **A stamp's walls.** A stamp can bring walls: `walls`, a row of cells per 8 pixels of its
 height and a cell per 8 pixels of its width, written as a scene's collision is (`.` open,
@@ -270,6 +270,22 @@ painted is one of them, chosen by a hash of where its top-left lands, so a field
 doesn't look tiled, the same place always gets the same one and the ghost shows it; a
 pattern fill chooses one a tile. A picture whose width doesn't divide by `variants` is one
 stamp.
+
+**Terrains.** A stamp with `"terrain": true` is a terrain (a path, water, a cave's edge),
+painted with the editor's terrain brush. Its picture (each variant's) is a sheet of 5 by 3
+square cells of an even size, 8 or 16 pixels: on the left a 3x3 block, the outer corners,
+the edges and the middle, as a patch of the terrain looks; on the right, in the top two rows,
+a 2x2 block of the inner corners, as a patch of ground surrounded by the terrain looks (a
+hole in the middle); the bottom two cells unused. The brush paints whole cells of that size,
+lined up from the picture's top-left, and draws each cell as four quarters, each taken from
+the sheet by the three cells beside that corner (across, up or down, and the diagonal): the
+middle, an edge, an outer or an inner corner. So any shape fits, a path one cell wide and
+diagonals too, and a cell painted or erased redraws the cells round it; the order of the
+strokes makes no difference. `ground` names a stamp (in a project its path, in a set its
+file) painted as a pattern under the sheet's see-through pixels and where the terrain is
+erased; it comes into the game with the terrain. Which cells are terrain is read back from
+the picture (a cell each of whose quarters is one the sheet draws there), so nothing else is
+kept, and a cell drawn over by hand stops being terrain.
 
 The pictures are drawn as text in `library/tools/` (`sprites_art.py`, `bg_art.py`) and
 `python library/tools/build.py` writes every folder and the review sheets in

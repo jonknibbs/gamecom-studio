@@ -374,8 +374,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   updates actors that start in it and animations that go on to it.
 - **Draw** (a sprite's view, by the facing tabs; a background's view is always the editor):
   the pixel editor. Its tools in a column at the left: Pencil, Eraser, Line, Rectangle,
-  Ellipse, Fill, Pick a shade, Select, Stamp, Pattern fill and Pattern brush (keys B, E, L,
-  U and U again, G, I, M, T, P and P again), the four shades under them (keys 1-4; shade 0 is see-through in sprites;
+  Ellipse, Fill, Pick a shade, Select, Stamp, Terrain brush, Pattern fill and Pattern brush
+  (keys B, E, L, U and U again, G, I, M, T and T again, P and P again), the four shades under them (keys 1-4; shade 0 is see-through in sprites;
   a right-click sets the second shade, X swaps them). The bar above shows the chosen tool's
   settings: **Brush**: size 1-3 (keys [ and ]; a 2-pixel
   brush reaches right and down), **Pixel-perfect** (a 1-pixel pencil or eraser stroke drops
@@ -451,7 +451,15 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   2, 3, 8 and 16 (keys [ and ], a square outline under the pointer), each pixel the
   pattern's for its place (`stamps::pattern_at`: tiled from the top-left, a variant a tile
   by its place, see-through pixels left alone), so strokes meet a fill and each other
-  seamlessly; it paints no walls, and Snap is hidden for both. **Screens** draws dashed lines at the screens' edges; **Show the
+  seamlessly; it paints no walls, and Snap is hidden for both. The **Terrain brush** paints
+  a terrain (a stamp marked `terrain`, `docs/studio.md`) cell by cell, a drag through every
+  cell between (`stamps::terrain_line`), each cell and those round it drawn to fit
+  (`stamps::paint_terrain`), with **Paint** or **Erase** (its ground put back, refused
+  without one) and the cell outlined under the pointer; its palette shows only terrains,
+  the other tools' none. A game's stamp whose picture is a 5x3 sheet has a **Terrain**
+  switch (ticked, the terrain brush takes it up) and, as a terrain, a **Ground** of the
+  stamps that paint every pixel (its own set's first); a library terrain shows its ground,
+  brought in with it by the first stroke. Save to My library takes a terrain's ground too. **Screens** draws dashed lines at the screens' edges; **Show the
   walls of** a scene draws its walls in red on an 8-pixel grid, and **Walls from the
   picture** makes that scene's walls from the cells at least half of the chosen shade (one
   undo step). A picture of more than four colours, or one cropped or scaled, is shown as the

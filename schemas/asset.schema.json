@@ -50,7 +50,13 @@
         "type": "object",
         "properties": {
           "walls": { "$ref": "common.schema.json#/$defs/stampWalls" },
-          "variants": { "$ref": "common.schema.json#/$defs/stampVariants" }
+          "variants": { "$ref": "common.schema.json#/$defs/stampVariants" },
+          "terrain": { "$ref": "common.schema.json#/$defs/stampTerrain" },
+          "ground": {
+            "description": "A terrain's ground: another stamp of the set, by file (grass.png).",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\.png$"
+          }
         },
         "additionalProperties": false
       }

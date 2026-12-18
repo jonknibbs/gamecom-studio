@@ -152,7 +152,7 @@ and key. The keys are the letters other paint programs use:
 | Fill | G |
 | Pick a shade | I |
 | Select | M |
-| Stamp | T |
+| Stamp, and again for the terrain brush | T |
 | Pattern fill, and again for the pattern brush | P |
 | Origin and hitbox (sprites) | H |
 | The four shades, lightest to darkest | 1 to 4 |
@@ -215,6 +215,20 @@ strokes that overlap agree. **Variant** paints one of them only. To give one of 
 variant, select a part of the picture the stamp's size and click **Add as a variant**;
 **Remove this variant** takes the one chosen away. A card in the palette shows how many a
 stamp has (×3).
+
+The **Terrain brush** (T again) paints paths, water and anything else with edges and
+corners, a cell at a time: drag along and each cell gets the right piece, an edge, a corner
+or the middle, and the cells round it change to fit, so a path turns corners and meets other
+paths by itself. **Erase** takes it off again, putting the ground back. With the terrain
+brush on, the palette shows the terrains. To make your own, draw it as a sheet of 5 by 3
+cells of 8 (or 16) pixels:
+
+- on the left, a 3x3 patch of it: the corners, the edges and the middle;
+- on the right, in the top two rows, 2x2 cells of it round a hole: the inner corners;
+- see-through where the ground shows (or draw the ground in).
+
+Select the sheet, **Make a stamp** and tick **Terrain**; **Ground** chooses the stamp
+painted round it and where it's erased, such as grass.
 
 A stamp can bring walls: a rock or a brick is solid, a plank is a one-way platform, a ladder
 is a ladder. When the background shows a scene's walls (**Show the walls of**, beside),

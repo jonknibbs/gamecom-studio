@@ -13,7 +13,7 @@ has no art yet: it exists to test the schemas.
 | `backgrounds/*.json` | `background.schema.json` | `gcs-background` |
 | `scripts/*.json` | `script.schema.json` | `gcs-script` |
 | `music/*.json`, `sounds/*.json` | `music.schema.json` | `gcs-music`, `gcs-sound` |
-| `stamps/*.json` (a stamp's walls, beside its PNG) | `stamp.schema.json` | `gcs-stamp` |
+| `stamps/*.json` (a stamp's walls, variants and terrain, beside its PNG) | `stamp.schema.json` | `gcs-stamp` |
 | a library's `*/asset.json` | `asset.schema.json` | `gcs-asset` |
 | a library's `actors/*/*.json` | `actor.schema.json` | `gcs-actor` |
 | (shared definitions) | `common.schema.json` | |

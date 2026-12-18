@@ -362,6 +362,13 @@ pub fn save_stamp(p: &Project, path: &str) -> Result<String, String> {
     let dir = library::my_library_dir().ok_or("Choose My library's folder first (the Library view).")?;
     let data = p.files.get(path).ok_or("The stamp is gone.")?;
     let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+    // A terrain: its ground goes too (first), named by its file in the set.
+    let meta = p.read_json(&crate::stamps::beside(path)).unwrap_or(Value::Null);
+    let terrain = meta["terrain"].as_bool() == Some(true);
+    let ground = meta["ground"].as_str().filter(|g| terrain && *g != path && p.files.contains_key(*g));
+    if let Some(g) = ground {
+        save_stamp(p, g)?;
+    }
     let file = dir.join(STAMP_SET).join("asset.json");
     let mut asset: Value = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| {
         json!({ "format": "gcs-asset", "version": 1, "id": STAMP_SET, "name": "My stamps", "kind": "stamps", "revision": 0, "files": {} })
@@ -370,7 +377,7 @@ pub fn save_stamp(p: &Project, path: &str) -> Result<String, String> {
     asset["files"][&name] = path.into();
     // Its walls and variants, as a set says them.
     let (walls, variants) = (crate::stamps::walls_of(p, path), crate::stamps::variants_of(p, path));
-    if walls.is_empty() && variants <= 1 {
+    if walls.is_empty() && variants <= 1 && !terrain {
         if let Some(o) = asset["stamps"].as_object_mut() {
             o.remove(&name);
         }
@@ -384,6 +391,12 @@ pub fn save_stamp(p: &Project, path: &str) -> Result<String, String> {
         }
         if variants > 1 {
             said["variants"] = variants.into();
+        }
+        if terrain {
+            said["terrain"] = true.into();
+            if let Some(g) = ground {
+                said["ground"] = g.rsplit('/').next().unwrap_or(g).into();
+            }
         }
         asset["stamps"][&name] = said;
     }

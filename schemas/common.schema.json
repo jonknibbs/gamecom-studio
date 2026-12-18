@@ -97,6 +97,10 @@
       "minimum": 2,
       "maximum": 32
     },
+    "stampTerrain": {
+      "description": "The stamp is a terrain (a path, water), painted with the terrain brush: its picture (each variant's) is a sheet of 5 by 3 square cells, the outer corners, edges and middle as a 3x3 block on the left, the inner corners as a 2x2 block round a hole on the right. Each cell painted is drawn in four quarters, each fitted to the cells beside it.",
+      "const": true
+    },
     "actorRef": {
       "description": "An actor id in the current scene, or $self (the actor whose script this is) or $player.",
       "type": "string",

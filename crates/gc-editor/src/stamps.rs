@@ -18,6 +18,16 @@
 //! The pattern brush paints a stamp as a ground pattern: each pixel under the brush takes
 //! the pattern's pixel for its place, tiled from the picture's top-left (and the tile's
 //! variant), so strokes line up with each other and with a pattern fill, seamlessly.
+//!
+//! A terrain (a path, water, a cave's edge) is a stamp marked `terrain`, its picture a sheet
+//! of 5 by 3 cells of one size: a 3x3 block (the outer corners, the edges, the middle) and,
+//! beside it, a 2x2 block of the inner corners round a hole. The terrain brush paints whole
+//! cells on that grid, and every cell is drawn as four quarters, each picked by the three
+//! cells beside that quarter: the middle, an edge, an outer or an inner corner. So any shape
+//! works, a one-cell path and diagonals too, and painting a cell redraws its neighbours. A
+//! terrain's `ground` (a stamp, as a pattern) fills its see-through pixels and the cells it's
+//! erased from. Which cells are terrain is read from the picture (each quarter one of the
+//! terrain's), so nothing more is kept: drawn over by hand, a cell isn't terrain any more.
 
 use std::sync::Mutex;
 
@@ -42,6 +52,10 @@ pub struct Choice {
     pub walls: Vec<String>,
     /// How many pictures side by side in `pens`, at least 1.
     pub variants: usize,
+    /// It's a terrain: each picture a sheet of 5 by 3 cells (`terrain_cell`).
+    pub terrain: bool,
+    /// A terrain's ground: the game path of the stamp painted round it.
+    pub ground: Option<String>,
 }
 
 impl Choice {
@@ -150,6 +164,167 @@ pub fn pattern_line(p: &mut Pens, area: crate::paint::Area, c: &Choice, fixed: O
     }
 }
 
+/// A terrain's cell size, if `c` is one and its picture is a sheet of 5 by 3 square cells
+/// of an even size.
+pub fn terrain_cell(c: &Choice) -> Option<i64> {
+    let (w, h) = c.size();
+    let n = w / 5;
+    (c.terrain && n >= 2 && n.is_multiple_of(2) && w == 5 * n && h == 3 * n).then_some(n as i64)
+}
+
+/// Whether a picture of `size` pixels can be a terrain's sheet.
+pub fn terrain_sheet((w, h): (usize, usize)) -> bool {
+    let n = w / 5;
+    n >= 2 && n.is_multiple_of(2) && w == 5 * n && h == 3 * n
+}
+
+/// The cell of a terrain of cell size `n` the pixel is in.
+pub fn terrain_at((x, y): (i64, i64), n: i64) -> (i64, i64) {
+    (x.div_euclid(n), y.div_euclid(n))
+}
+
+/// Where in a terrain's sheet (one picture's) the quarter `q` (0 or 1 each way: which half
+/// of the cell) comes from, given whether the cells beside it that way are terrain: across
+/// (`hor`), up or down (`ver`) and on the diagonal (`dia`).
+fn quarter_from(n: i64, (qx, qy): (i64, i64), hor: bool, ver: bool, dia: bool) -> (i64, i64) {
+    let half = n / 2;
+    let (dx, dy) = (qx * 2 - 1, qy * 2 - 1);
+    let piece = |cx: i64, cy: i64| (cx * n + qx * half, cy * n + qy * half);
+    match (hor, ver, dia) {
+        (true, true, true) => piece(1, 1),
+        // The inner corners: the quarter of the hole block on the hole's other side.
+        (true, true, false) => (4 * n - qx * half, n - qy * half),
+        (true, false, _) => piece(1, 1 + dy),
+        (false, true, _) => piece(1 + dx, 1),
+        (false, false, _) => piece(1 + dx, 1 + dy),
+    }
+}
+
+/// The quarters a quarter can be: each place in a sheet it may come from.
+fn quarter_choices(n: i64, q: (i64, i64)) -> Vec<(i64, i64)> {
+    let mut out: Vec<(i64, i64)> = [(true, true, true), (true, true, false), (true, false, false), (false, true, false), (false, false, false)].iter().map(|&(h, v, d)| quarter_from(n, q, h, v, d)).collect();
+    out.dedup();
+    out
+}
+
+/// Whether the picture's `half`-pixel quarter with its top-left at `at` is the sheet's at
+/// `src` (in `t.pens`, its variant's): its painted pixels equal (and, with a ground, its
+/// see-through ones the ground). And whether that quarter of the sheet paints anything.
+fn quarter_is(p: &Pens, area: crate::paint::Area, t: &Choice, ground: Option<&Choice>, at: (i64, i64), half: i64, src: (i64, i64)) -> (bool, bool) {
+    let mut paints = false;
+    for y in 0..half {
+        for x in 0..half {
+            let (px, py) = (at.0 + x, at.1 + y);
+            if !crate::paint::inside(p, area, px, py) {
+                continue;
+            }
+            let i = (src.1 + y) as usize * t.pens.w + (src.0 + x) as usize;
+            let want = if t.mask[i] {
+                paints = true;
+                Some(t.pens.px[i])
+            } else {
+                ground.and_then(|g| pattern_at(g, (px, py), None))
+            };
+            if want.is_some_and(|v| v != crate::paint::get(p, px, py)) {
+                return (false, paints);
+            }
+        }
+    }
+    (true, paints)
+}
+
+/// Whether `cell` of the picture is terrain `t`: each of its quarters one the terrain draws
+/// there, and something of the terrain's painted.
+pub fn is_terrain(p: &Pens, area: crate::paint::Area, t: &Choice, ground: Option<&Choice>, cell: (i64, i64)) -> bool {
+    let Some(n) = terrain_cell(t) else { return false };
+    let k = variant_at((cell.0 * n, cell.1 * n), t.variants);
+    let x0 = (k * t.size().0) as i64;
+    let mut paints = false;
+    for q in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        let mut ok = false;
+        let at = (cell.0 * n + q.0 * n / 2, cell.1 * n + q.1 * n / 2);
+        for src in quarter_choices(n, q) {
+            let (is, p2) = quarter_is(p, area, t, ground, at, n / 2, (x0 + src.0, src.1));
+            if is {
+                ok = true;
+                paints |= p2;
+            }
+        }
+        if !ok {
+            return false;
+        }
+    }
+    paints
+}
+
+/// Paint terrain `t` on `cells` (`on`), or take it off them (painting its ground there),
+/// redrawing the cells round them to fit. Cells beyond the picture's edge count as the
+/// cell beside them, so a path runs off the edge.
+pub fn paint_terrain(p: &mut Pens, area: crate::paint::Area, t: &Choice, ground: Option<&Choice>, cells: &[(i64, i64)], on: bool) {
+    let Some(n) = terrain_cell(t) else { return };
+    let half = n / 2;
+    let (w, _) = t.size();
+    let (lo, hi) = ((area.0.div_euclid(n), area.1.div_euclid(n)), ((area.0 + area.2 - 1).div_euclid(n), (area.1 + area.3 - 1).div_euclid(n)));
+    let clamp = |c: (i64, i64)| (c.0.clamp(lo.0, hi.0), c.1.clamp(lo.1, hi.1));
+    let cells: Vec<(i64, i64)> = cells.iter().map(|&c| clamp(c)).collect();
+    // Which cells are terrain, near enough to matter: read first, then changed.
+    let mut known: std::collections::HashMap<(i64, i64), bool> = std::collections::HashMap::new();
+    for &(cx, cy) in &cells {
+        for y in cy - 2..=cy + 2 {
+            for x in cx - 2..=cx + 2 {
+                let c = clamp((x, y));
+                known.entry(c).or_insert_with(|| is_terrain(p, area, t, ground, c));
+            }
+        }
+    }
+    for &c in &cells {
+        known.insert(c, on);
+    }
+    let is = |c: (i64, i64)| known.get(&clamp(c)).copied().unwrap_or(false);
+    let mut redraw: Vec<(i64, i64)> = cells.iter().flat_map(|&(cx, cy)| (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| (cx + dx, cy + dy)))).map(clamp).collect();
+    redraw.sort_unstable();
+    redraw.dedup();
+    for c in redraw {
+        if !is(c) {
+            // Taken off: the ground (left as it was without one).
+            if cells.contains(&c)
+                && let Some(g) = ground
+            {
+                for y in c.1 * n..(c.1 + 1) * n {
+                    for x in c.0 * n..(c.0 + 1) * n {
+                        if let Some(v) = pattern_at(g, (x, y), None) {
+                            crate::paint::put(p, area, x, y, v);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        let k = variant_at((c.0 * n, c.1 * n), t.variants);
+        for q in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let (dx, dy) = (q.0 * 2 - 1, q.1 * 2 - 1);
+            let src = quarter_from(n, q, is((c.0 + dx, c.1)), is((c.0, c.1 + dy)), is((c.0 + dx, c.1 + dy)));
+            for y in 0..half {
+                for x in 0..half {
+                    let (px, py) = (c.0 * n + q.0 * half + x, c.1 * n + q.1 * half + y);
+                    let i = (src.1 + y) as usize * t.pens.w + k * w + (src.0 + x) as usize;
+                    let v = if t.mask[i] { Some(t.pens.px[i]) } else { ground.and_then(|g| pattern_at(g, (px, py), None)) };
+                    if let Some(v) = v {
+                        crate::paint::put(p, area, px, py, v);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The cells a terrain brush stroke from `a` to `b` (pixels) passes through, in order.
+pub fn terrain_line(a: (i64, i64), b: (i64, i64), n: i64) -> Vec<(i64, i64)> {
+    let mut out: Vec<(i64, i64)> = crate::paint::line_points(terrain_at(a, n), terrain_at(b, n));
+    out.dedup();
+    out
+}
+
 /// A heading of the palette and its stamps.
 #[derive(Clone, Debug)]
 pub struct Set {
@@ -180,7 +355,8 @@ pub fn in_game(p: &Project) -> Vec<Choice> {
             let (pens, mask) = decode(p.files.get(&s.path)?)?;
             let meta = p.read_json(&beside(&s.path)).unwrap_or(Value::Null);
             let variants = variants_in(&meta, pens.w);
-            Some(Choice { name: s.name, path: s.path, pens, mask, add: None, walls: rows(&meta["walls"]), variants })
+            let (terrain, ground) = (meta["terrain"].as_bool() == Some(true), meta["ground"].as_str().map(str::to_owned));
+            Some(Choice { name: s.name, path: s.path, pens, mask, add: None, walls: rows(&meta["walls"]), variants, terrain, ground })
         })
         .collect()
 }
@@ -216,7 +392,7 @@ fn object(a: &Asset) -> Option<Choice> {
     let solid = if hb.is_object() { gc_studio::props::wall_cells((g("x"), g("y"), g("w"), g("h")), origin, false, cols, rows) } else { vec![] };
     let walls = if solid.is_empty() { vec![] } else { (0..rows).map(|r| (0..cols).map(|c| if solid.contains(&(c, r)) { '#' } else { '.' }).collect()).collect() };
     let slug = a.local.rsplit('/').next().unwrap_or(&a.local);
-    Some(Choice { path: format!("stamps/{slug}.png"), name: a.name.clone(), pens, mask, add: Some(gc_studio::image::encode_rgba(&png)), walls, variants: 1 })
+    Some(Choice { path: format!("stamps/{slug}.png"), name: a.name.clone(), pens, mask, add: Some(gc_studio::image::encode_rgba(&png)), walls, variants: 1, terrain: false, ground: None })
 }
 
 /// The libraries' sets, studio's first: each stamp set, then the objects; then My
@@ -244,7 +420,9 @@ fn library_sets() -> Vec<Set> {
                     let (pens, mask) = decode(&data)?;
                     let meta = &said[f.as_str()];
                     let variants = variants_in(meta, pens.w);
-                    Some(Choice { path: to.clone(), name: name_of(f), pens, mask, add: Some(data), walls: rows(&meta["walls"]), variants })
+                    // A terrain's ground is named by its file in the set.
+                    let ground = meta["ground"].as_str().and_then(|g| a.files.iter().find(|(f, _)| f == g)).map(|(_, to)| to.clone());
+                    Some(Choice { path: to.clone(), name: name_of(f), pens, mask, add: Some(data), walls: rows(&meta["walls"]), variants, terrain: meta["terrain"].as_bool() == Some(true), ground })
                 })
                 .collect();
             out.push(Set { heading: format!("{from} · {}", a.name), choices });
@@ -299,10 +477,20 @@ pub fn find(p: &Project, path: &str) -> Option<Choice> {
 /// `p` with the stamp in the game, walls and all, if it came from a library: what the first
 /// stroke does.
 pub fn bring(p: &Project, c: &Choice) -> Project {
-    match &c.add {
-        Some(data) if !p.files.contains_key(&c.path) => write_meta(&p.with_file(&c.path, Some(data.clone())), &c.path, &c.walls, c.variants),
+    let mut q = match &c.add {
+        Some(data) if !p.files.contains_key(&c.path) => {
+            let q = write_meta(&p.with_file(&c.path, Some(data.clone())), &c.path, &c.walls, c.variants);
+            if c.terrain { set_terrain(&q, &c.path, true, c.ground.as_deref()) } else { q }
+        }
         _ => p.clone(),
+    };
+    // A terrain's ground comes with it.
+    if let Some(g) = c.ground.as_deref().filter(|g| !q.files.contains_key(*g))
+        && let Some(gc) = find(&q, g)
+    {
+        q = bring(&q, &gc);
     }
+    q
 }
 
 /// The file beside a stamp's picture that says its walls.
@@ -337,10 +525,19 @@ pub fn variants_of(p: &Project, path: &str) -> usize {
 /// either, the file goes).
 fn write_meta(p: &Project, path: &str, walls: &[String], variants: usize) -> Project {
     let open = walls.iter().all(|r| r.chars().all(|c| c == '.'));
-    if open && variants <= 1 {
+    // A terrain stays one.
+    let was = p.read_json(&beside(path)).unwrap_or(Value::Null);
+    let terrain = was["terrain"].as_bool() == Some(true);
+    if open && variants <= 1 && !terrain {
         return if p.files.contains_key(&beside(path)) { p.with_file(&beside(path), None) } else { p.clone() };
     }
     let mut v = serde_json::json!({ "format": "gcs-stamp", "version": 1 });
+    if terrain {
+        v["terrain"] = true.into();
+        if let Some(g) = was["ground"].as_str() {
+            v["ground"] = g.into();
+        }
+    }
     if !open {
         v["walls"] = serde_json::json!(walls);
     }
@@ -348,6 +545,24 @@ fn write_meta(p: &Project, path: &str, walls: &[String], variants: usize) -> Pro
         v["variants"] = variants.into();
     }
     p.with_json(&beside(path), &v)
+}
+
+/// The game's stamp at `path` made a terrain (with its ground, a game stamp's path), or
+/// not one.
+pub fn set_terrain(p: &Project, path: &str, terrain: bool, ground: Option<&str>) -> Project {
+    let mut v = p.read_json(&beside(path)).unwrap_or_else(|| serde_json::json!({ "format": "gcs-stamp", "version": 1 }));
+    let o = v.as_object_mut().expect("a stamp's file is an object");
+    o.remove("terrain");
+    o.remove("ground");
+    if terrain {
+        o.insert("terrain".into(), true.into());
+        if let Some(g) = ground {
+            o.insert("ground".into(), g.into());
+        }
+    }
+    let q = p.with_json(&beside(path), &v);
+    // Tidied: nothing to say, no file.
+    write_meta(&q, path, &walls_of(&q, path), variants_of(&q, path))
 }
 
 /// The game's stamp at `path` given `walls` (none, or all open: none).
@@ -541,7 +756,7 @@ mod tests {
 
     #[test]
     fn a_stamp_s_walls_land_on_the_scene_s_cells() {
-        let c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(16, 16), mask: vec![true; 256], add: None, walls: vec!["#.".into(), "-H".into()], variants: 1 };
+        let c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(16, 16), mask: vec![true; 256], add: None, walls: vec!["#.".into(), "-H".into()], variants: 1, terrain: false, ground: None };
         // On the grid: cell for cell.
         assert_eq!(wall_marks(&c, (16, 8), (25, 20), true), [(2, 1, '#'), (2, 2, '-'), (3, 2, 'H')]);
         // Off it: the cell each cell's middle is in.
@@ -559,7 +774,7 @@ mod tests {
     fn strip(n: usize) -> Choice {
         let mut pens = Pens::new(2 * n, 1);
         pens.px = (0..2 * n).map(|x| (x / 2 + 1) as u8).collect();
-        Choice { path: "s".into(), name: "s".into(), pens, mask: (0..2 * n).map(|x| x % 2 == 0).collect(), add: None, walls: vec![], variants: n }
+        Choice { path: "s".into(), name: "s".into(), pens, mask: (0..2 * n).map(|x| x % 2 == 0).collect(), add: None, walls: vec![], variants: n, terrain: false, ground: None }
     }
 
     #[test]
@@ -592,7 +807,7 @@ mod tests {
         // A 4x2 checker of shades 1 and 2, two variants: the second all 3s.
         let mut pens = Pens::new(8, 2);
         pens.px = vec![1, 2, 1, 2, 3, 3, 3, 3, 2, 1, 2, 1, 3, 3, 3, 3];
-        let c = Choice { path: "s".into(), name: "s".into(), pens, mask: vec![true; 16], add: None, walls: vec![], variants: 2 };
+        let c = Choice { path: "s".into(), name: "s".into(), pens, mask: vec![true; 16], add: None, walls: vec![], variants: 2, terrain: false, ground: None };
         // One variant: every pixel is the pattern's for its place, however it was painted.
         let mut a = Pens::new(24, 12);
         pattern_line(&mut a, (0, 0, 24, 12), &c, Some(0), (2, 3), (20, 8), 3);
@@ -620,6 +835,137 @@ mod tests {
         d.px = vec![2; 16];
         pattern_dab(&mut d, (0, 0, 4, 4), &holey, None, (1, 1), 3);
         assert!(d.px.iter().all(|&v| v == 2));
+    }
+
+    /// A terrain of 8-pixel cells: the 3x3 block a square bordered in shade 3 and filled with
+    /// 2, two pixels in from its edge; the hole block a bordered hole in the middle. Its
+    /// outside see-through. And a ground of shade 1.
+    fn terrain() -> (Choice, Choice) {
+        let mut pens = Pens::new(40, 24);
+        let mut mask = vec![false; 40 * 24];
+        for y in 0..24 {
+            for x in 0..40 {
+                let v = if x < 24 {
+                    let inside = (2..22).contains(&x) && (2..22).contains(&y);
+                    inside.then_some(if x == 2 || x == 21 || y == 2 || y == 21 { 3 } else { 2 })
+                } else if y < 16 {
+                    let (hx, hy) = (x - 24, y);
+                    let hole = (6..10).contains(&hx) && (6..10).contains(&hy);
+                    let rim = (5..11).contains(&hx) && (5..11).contains(&hy);
+                    (!hole).then_some(if rim { 3 } else { 2 })
+                } else {
+                    None
+                };
+                if let Some(v) = v {
+                    pens.px[y * 40 + x] = v;
+                    mask[y * 40 + x] = true;
+                }
+            }
+        }
+        let t = Choice { path: "stamps/path.png".into(), name: "path".into(), pens, mask, add: None, walls: vec![], variants: 1, terrain: true, ground: Some("stamps/g.png".into()) };
+        let mut g = Pens::new(8, 8);
+        g.px = vec![1; 64];
+        let ground = Choice { path: "stamps/g.png".into(), name: "g".into(), pens: g, mask: vec![true; 64], add: None, walls: vec![], variants: 1, terrain: false, ground: None };
+        (t, ground)
+    }
+
+    /// The 8x8 pixels of cell (cx, cy).
+    fn cell(p: &Pens, (cx, cy): (usize, usize)) -> Pens {
+        p.crop(cx * 8, cy * 8, 8, 8)
+    }
+
+    /// The sheet's quarter at `src`, painted on the ground.
+    fn sheet_quarter(t: &Choice, src: (usize, usize)) -> Vec<u8> {
+        (0..4).flat_map(|y| (0..4).map(move |x| (x, y))).map(|(x, y)| (src.0 + x, src.1 + y)).map(|(x, y)| if t.mask[y * 40 + x] { t.pens.at(x, y) } else { 1 }).collect()
+    }
+
+    fn picture_quarter(p: &Pens, at: (usize, usize)) -> Vec<u8> {
+        (0..4).flat_map(|y| (0..4).map(move |x| (x, y))).map(|(x, y)| p.at(at.0 + x, at.1 + y)).collect()
+    }
+
+    #[test]
+    fn terrains_fit_their_pieces_to_the_cells_round() {
+        let (t, g) = terrain();
+        assert_eq!(terrain_cell(&t), Some(8));
+        assert!(terrain_sheet((40, 24)) && terrain_sheet((80, 48)) && !terrain_sheet((40, 16)) && !terrain_sheet((8, 8)));
+        let area = (0, 0, 64, 48);
+        let mut p = Pens::new(64, 48);
+        p.px = vec![1; 64 * 48];
+        // A 3x3 block at cells (2..5, 1..4): its middle is the sheet's middle, its corners
+        // the outer corners, its sides the edges.
+        let block: Vec<(i64, i64)> = (1..4).flat_map(|y| (2..5).map(move |x| (x, y))).collect();
+        paint_terrain(&mut p, area, &t, Some(&g), &block, true);
+        assert_eq!(cell(&p, (3, 2)), t.pens.crop(8, 8, 8, 8), "the middle");
+        assert_eq!(picture_quarter(&p, (16, 8)), sheet_quarter(&t, (0, 0)), "the top-left corner's outer quarter");
+        assert_eq!(picture_quarter(&p, (24, 8)), sheet_quarter(&t, (8, 0)), "the top edge");
+        // Every cell of it reads back as terrain, and none round it.
+        for y in 0..6 {
+            for x in 0..8 {
+                assert_eq!(is_terrain(&p, area, &t, Some(&g), (x, y)), block.contains(&(x, y)), "cell {x}, {y}");
+            }
+        }
+
+        // The middle taken off: the ground, and its neighbours' inner sides edges now.
+        paint_terrain(&mut p, area, &t, Some(&g), &[(3, 2)], false);
+        assert!(cell(&p, (3, 2)).px.iter().all(|&v| v == 1), "the ground");
+        assert!(!is_terrain(&p, area, &t, Some(&g), (3, 2)) && is_terrain(&p, area, &t, Some(&g), (3, 1)));
+        // The cell above: its bottom quarters are the bottom edge.
+        assert_eq!(picture_quarter(&p, (24, 12)), sheet_quarter(&t, (8, 20)));
+
+        // An L: its corner cell's inside quarter is an inner corner.
+        let mut l = Pens::new(64, 48);
+        l.px = vec![1; 64 * 48];
+        paint_terrain(&mut l, area, &t, Some(&g), &[(1, 1), (2, 1), (1, 2)], true);
+        assert_eq!(picture_quarter(&l, (12, 12)), sheet_quarter(&t, (28, 4)), "the inner corner, round the hole");
+
+        // The order cells are painted in makes no difference: strokes meet seamlessly.
+        let shape = [(1, 1), (2, 1), (3, 1), (3, 2), (3, 3), (4, 3), (1, 2), (5, 4), (4, 4)];
+        let mut a = Pens::new(64, 48);
+        a.px = vec![1; 64 * 48];
+        paint_terrain(&mut a, area, &t, Some(&g), &shape, true);
+        let mut b = Pens::new(64, 48);
+        b.px = vec![1; 64 * 48];
+        for c in shape.iter().rev() {
+            paint_terrain(&mut b, area, &t, Some(&g), &[*c], true);
+        }
+        assert_eq!(a, b);
+        // And taking a cell off, then putting it back, is where it began.
+        paint_terrain(&mut b, area, &t, Some(&g), &[(3, 2)], false);
+        paint_terrain(&mut b, area, &t, Some(&g), &[(3, 2)], true);
+        assert_eq!(a, b);
+
+        // A path to the picture's edge runs off it: no end there.
+        let mut e = Pens::new(64, 48);
+        e.px = vec![1; 64 * 48];
+        paint_terrain(&mut e, area, &t, Some(&g), &[(0, 2), (1, 2)], true);
+        assert_eq!(picture_quarter(&e, (0, 16)), sheet_quarter(&t, (8, 0)), "the top edge, not a corner");
+        // A stroke's cells.
+        assert_eq!(terrain_line((3, 3), (20, 3), 8), [(0, 0), (1, 0), (2, 0)]);
+    }
+
+    #[test]
+    fn a_terrain_brings_its_ground() {
+        let (t, _) = terrain();
+        let p = blank_project("T");
+        // The game's path made a terrain, its ground the library's grass.
+        let mut png = gc_studio::image::Rgba { w: 40, h: 24, px: vec![[0; 4]; 40 * 24] };
+        for (i, px) in png.px.iter_mut().enumerate() {
+            *px = if t.mask[i] { [0, 0, 0, 255] } else { [255, 255, 255, 0] };
+        }
+        let q = p.with_file("stamps/road.png", Some(gc_studio::image::encode_rgba(&png)));
+        let q = set_terrain(&q, "stamps/road.png", true, Some("stamps/grass.png"));
+        let road = find(&q, "stamps/road.png").unwrap();
+        assert!(road.terrain && terrain_cell(&road) == Some(8));
+        assert_eq!(road.ground.as_deref(), Some("stamps/grass.png"));
+        // Walls kept it a terrain; not one, no file.
+        let q2 = set_walls(&q, "stamps/road.png", &["#....".into()]);
+        assert!(find(&q2, "stamps/road.png").unwrap().terrain);
+        assert!(!set_terrain(&q, "stamps/road.png", false, None).files.contains_key("stamps/road.json"));
+        // As if from a library: bringing it brings the grass, its variants and all.
+        let lib = Choice { add: q.files.get("stamps/road.png").map(|d| d.to_vec()), path: "stamps/lane.png".into(), ..road };
+        let r = bring(&p, &lib);
+        assert!(find(&r, "stamps/lane.png").unwrap().terrain);
+        assert_eq!(variants_of(&r, "stamps/grass.png"), 3, "the grass came too");
     }
 
     #[test]
@@ -651,7 +997,7 @@ mod tests {
 
     #[test]
     fn stamps_paint_their_own_pixels_snapped_and_flipped() {
-        let mut c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(2, 1), mask: vec![true, false], add: None, walls: vec![], variants: 1 };
+        let mut c = Choice { path: "s".into(), name: "s".into(), pens: Pens::new(2, 1), mask: vec![true, false], add: None, walls: vec![], variants: 1, terrain: false, ground: None };
         c.pens.px = vec![3, 2];
         let mut dst = Pens::new(4, 2);
         dst.px = vec![1; 8];

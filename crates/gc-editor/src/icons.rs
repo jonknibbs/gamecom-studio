@@ -67,6 +67,7 @@ pub const EYEDROPPER: &str = "\u{E568}";
 pub const SELECTION: &str = "\u{E69A}";
 pub const STAMP: &str = "\u{EA48}";
 pub const CHECKERBOARD: &str = "\u{E8C4}";
+pub const TERRAIN: &str = "\u{E39C}"; // path
 pub const CROSSHAIR: &str = "\u{E1D6}";
 pub const MOVE: &str = "\u{E0A4}"; // arrows out cardinal
 pub const METRONOME: &str = "\u{EC8E}";

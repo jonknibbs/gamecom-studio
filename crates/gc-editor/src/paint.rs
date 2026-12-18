@@ -30,12 +30,14 @@ pub enum Tool {
     Pattern,
     /// Paint with the chosen stamp as a ground pattern, lined up the same way.
     PatternBrush,
+    /// Paint a terrain (a path, water) cell by cell, its edges and corners worked out.
+    Terrain,
     /// A sprite's origin and hitbox, dragged on the canvas.
     Origin,
 }
 
 /// Each tool, its name and its key.
-pub const TOOLS: [(Tool, &str, egui::Key, &str); 12] = [
+pub const TOOLS: [(Tool, &str, egui::Key, &str); 13] = [
     (Tool::Pencil, "Pencil", crate::keys::paint::PENCIL, crate::icons::PENCIL),
     (Tool::Eraser, "Eraser", crate::keys::paint::ERASER, crate::icons::ERASER),
     (Tool::Line, "Line", crate::keys::paint::LINE, crate::icons::LINE),
@@ -45,12 +47,13 @@ pub const TOOLS: [(Tool, &str, egui::Key, &str); 12] = [
     (Tool::Pick, "Pick a shade", crate::keys::paint::PICK, crate::icons::EYEDROPPER),
     (Tool::Select, "Select", crate::keys::paint::SELECT, crate::icons::SELECTION),
     (Tool::Stamp, "Stamp", crate::keys::paint::STAMP, crate::icons::STAMP),
+    (Tool::Terrain, "Terrain brush", crate::keys::paint::TERRAIN, crate::icons::TERRAIN),
     (Tool::Pattern, "Pattern fill", crate::keys::paint::PATTERN, crate::icons::CHECKERBOARD),
     (Tool::PatternBrush, "Pattern brush", crate::keys::paint::PATTERN_BRUSH, crate::icons::BRUSH),
     (Tool::Origin, "Origin and hitbox", crate::keys::paint::ORIGIN, crate::icons::CROSSHAIR),
 ];
 
-fn inside(p: &Pens, area: Area, x: i64, y: i64) -> bool {
+pub fn inside(p: &Pens, area: Area, x: i64, y: i64) -> bool {
     let (ax, ay, aw, ah) = area;
     x >= ax && y >= ay && x < ax + aw && y < ay + ah && x >= 0 && y >= 0 && (x as usize) < p.w && (y as usize) < p.h
 }

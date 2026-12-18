@@ -140,7 +140,9 @@ pub mod paint {
     pub const FILL: Key = Key::G;
     pub const PICK: Key = Key::I;
     pub const SELECT: Key = Key::M;
+    /// Stamp, and again for the terrain brush.
     pub const STAMP: Key = Key::T;
+    pub const TERRAIN: Key = Key::T;
     /// Pattern fill, and again for the pattern brush.
     pub const PATTERN: Key = Key::P;
     pub const PATTERN_BRUSH: Key = Key::P;
@@ -164,7 +166,8 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("G", "Fill"),
             ("I", "Pick a shade"),
             ("M", "Select"),
-            ("T / P", "Stamp / pattern fill"),
+            ("T", "Stamp, again for the terrain brush"),
+            ("P", "Pattern fill, again for the pattern brush"),
             ("H", "Origin and hitbox (sprites)"),
             ("1 to 4", "The shades (right-click one: the second shade)"),
             ("X", "Swap the shade and the second shade"),
