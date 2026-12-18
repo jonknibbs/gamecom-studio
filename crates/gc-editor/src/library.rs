@@ -114,6 +114,14 @@ pub fn add(p: &Project, id: &str) -> Result<(Project, String), String> {
     Ok((q, new))
 }
 
+/// `add`, with the asset and everything it brought on the shelf.
+pub fn add_to_shelf(p: &Project, id: &str) -> Result<(Project, String), String> {
+    let mut ids = vec![];
+    let (q, new) = add_with(p, id, &mut ids)?;
+    let copies: Vec<String> = ids.into_iter().map(|(_, new)| new).collect();
+    Ok((crate::shelf::put(&q, &copies), new))
+}
+
 /// `add`, gathering each copied asset's (old id, new id) in `ids` for the references of
 /// what is added after it.
 fn add_with(p: &Project, id: &str, ids: &mut Vec<(String, String)>) -> Result<(Project, String), String> {

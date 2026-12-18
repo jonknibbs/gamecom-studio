@@ -136,6 +136,12 @@
         "password": { "type": "boolean", "default": false, "description": "The level is in the password, before save.password's variables." }
       },
       "additionalProperties": false
+    },
+    "shelf": {
+      "description": "The shelf: ids of assets whose files are in the project but not in the game (sprites, backgrounds, music, sounds, scripts, scenes). The build skips them; a reference to one is an error. docs/studio.md, The shelf.",
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/id" },
+      "uniqueItems": true
     }
   },
   "required": ["format", "version", "cart", "start", "player"],

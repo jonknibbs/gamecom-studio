@@ -378,6 +378,7 @@ impl App {
     pub(super) fn problems_panel(&mut self, ui: &mut Ui) {
         let p = theme::palette(ui);
         let mut go = None;
+        let mut add = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Problems").family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -414,7 +415,19 @@ impl App {
                                 });
                             }
                             None => {
-                                theme::message(ui, Tone::Error, e.to_string());
+                                // A shelved asset is named for people, not by its id.
+                                let text = match crate::shelf::named_by(&e.message).and_then(|id| crate::shelf::item(self.project(), id)) {
+                                    Some(i) => format!("{}: {} is on the shelf", e.file, i.name),
+                                    None => e.to_string(),
+                                };
+                                theme::message(ui, Tone::Error, text);
+                            }
+                        }
+                        // Something on the shelf in use: its fix adds it to the game.
+                        if let Some(id) = crate::shelf::named_by(&e.message) {
+                            let name = crate::shelf::item(self.project(), id).map_or(id.to_owned(), |i| i.name);
+                            if theme::icon_text(ui, icons::PLUS, &format!("Add {name} to game")).on_hover_text("Take it off the shelf (Undo puts it back)").clicked() {
+                                add = Some(id.to_owned());
                             }
                         }
                     }
@@ -429,6 +442,9 @@ impl App {
         });
         if let Some(l) = go {
             self.go_to_problem(l);
+        }
+        if let Some(id) = add {
+            self.add_to_game(&id);
         }
     }
 }

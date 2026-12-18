@@ -200,6 +200,9 @@ pub struct Project {
     pub backgrounds: Vec<Background>,
     pub customs: Vec<Custom>,
     pub sounds: Vec<crate::sound::Sound>,
+    /// The ids on the shelf (`shelf` in project.json): their files are in the project but
+    /// not in the game, so `load` skips them (docs/studio.md, The shelf).
+    pub shelf: Vec<String>,
 }
 
 pub struct Scene {
@@ -705,6 +708,40 @@ pub(crate) fn json_files(files: &dyn Files, dir: &str) -> Vec<String> {
     v
 }
 
+/// Whether a file's `id` is on the shelf.
+fn on_shelf(shelf: &[String], v: &Value) -> bool {
+    match N::root(v).get("id").map(|i| i.str()) {
+        Some(Ok(id)) => shelf.iter().any(|s| s == id),
+        _ => false,
+    }
+}
+
+/// An error about a missing asset that is on the shelf says so (`"sp_hero_2" is on the
+/// shelf`), so the editor can offer Add to game: the compiler's ways of saying an id is
+/// missing are `there is no <kind> "<id>"`, `"<id>" doesn't exist` and `"<id>" is not <a
+/// kind>`, each at the end.
+pub fn name_shelved(shelf: &[String], errors: &mut [Diag]) {
+    for d in errors {
+        for id in shelf {
+            let q = format!("\"{id}\"");
+            let m = &d.message;
+            let at = if m.ends_with(&q) {
+                // "... there is no <kind> "<id>""
+                let i = m.len() - q.len();
+                m[..i].rfind("there is no ").filter(|&j| !m[j + 12..i].trim_end().contains(' '))
+            } else if m.ends_with(&format!("{q} doesn't exist")) {
+                Some(m.len() - q.len() - 14)
+            } else {
+                m.rfind(&format!("{q} is not "))
+            };
+            if let Some(i) = at {
+                d.message = format!("{}{q} is on the shelf", &m[..i]);
+                break;
+            }
+        }
+    }
+}
+
 pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     let root = read_json(files, "project.json", r)?;
     let project = match load_project(&N::root(&root)) {
@@ -717,6 +754,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     let mut project = project;
     for path in json_files(files, "scenes") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         match load_scene(&path, &N::root(&v), r) {
             Ok(s) => project.scenes.push(s),
             Err(e) => r.error(&path, e),
@@ -725,6 +765,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     for (dir, load) in [("music", crate::sound::load_music as fn(&str, &N) -> _), ("sounds", crate::sound::load_effect)] {
         for path in json_files(files, dir) {
             let Some(v) = read_json(files, &path, r) else { continue };
+            if on_shelf(&project.shelf, &v) {
+                continue;
+            }
             match load(&path, &N::root(&v)) {
                 Ok(s) => project.sounds.push(s),
                 Err(e) => r.error(&path, e),
@@ -733,6 +776,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "sprites") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         match load_sprite(&path, &N::root(&v)) {
             Ok(s) => project.sprites.push(s),
             Err(e) => r.error(&path, e),
@@ -740,6 +786,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "backgrounds") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         let n = N::root(&v);
         let bg = (|| -> Result<Background, String> {
             check_header(&n, "gcs-background")?;
@@ -758,6 +807,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "scripts") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         let n = N::root(&v);
         let c = (|| -> Result<Custom, String> {
             check_header(&n, "gcs-script")?;
@@ -933,6 +985,10 @@ fn load_project(n: &N) -> Result<Project, String> {
         backgrounds: vec![],
         customs: vec![],
         sounds: vec![],
+        shelf: match n.get("shelf") {
+            Some(list) => list.arr()?.iter().map(|x| x.str().map(str::to_owned)).collect::<Result<_, _>>()?,
+            None => vec![],
+        },
     })
 }
 

@@ -1,0 +1,272 @@
+//! The carousel (phase 23, milestone 3a): a strip of cards above the sidebar's Sprites,
+//! Backgrounds, Music and Sounds, holding what the project can see but the game doesn't use:
+//! the shelf's assets first, then the library's. A picture's card plays its walk while the
+//! pointer is on it; a song's or sound's gives its name, its length and Play.
+//!
+//! A card clicked, or dragged into the list below, is added to the game; a row of the list
+//! dragged onto the strip is taken out of the game, onto the shelf. Each is one undo step
+//! (`app/sidebar.rs` does them).
+
+use std::collections::HashMap;
+
+use egui::{Rect, RichText, Sense, Ui, vec2};
+use serde_json::Value;
+
+use crate::images::Images;
+use crate::library::{self, Asset};
+use crate::library_ui::{card_pose, frame_of, paint_fit, ticks, whole_of};
+use crate::project::Project;
+use crate::shelf::{self, Item};
+use crate::{icons, music, theme};
+
+/// Where a card comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// A shelved asset of the project, by id.
+    Shelf(String),
+    /// An asset of the studio's library, by its folder.
+    Library(String),
+}
+
+/// A card being dragged (into the list, to add it).
+#[derive(Clone, Debug)]
+pub struct CardDrag(pub Source);
+
+/// A row of the list being dragged (onto the strip, to take it out): its id.
+#[derive(Clone, Debug)]
+pub struct RowDrag(pub String);
+
+/// What the strip asks the window to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Add it to the game: off the shelf, or copied from the library.
+    Add(Source),
+    /// Copy the library's asset into the project, on the shelf.
+    Shelve(String),
+    /// Take the game's asset out, onto the shelf.
+    TakeOut(String),
+    /// Open the shelved asset's editor.
+    Open(String),
+    /// Hear a song or sound (by id), or stop it.
+    Play(String),
+    Stop,
+}
+
+/// What the strips keep between frames: the library's JSON, read once.
+#[derive(Default)]
+pub struct Carousel {
+    jsons: HashMap<String, Option<Value>>,
+}
+
+impl Carousel {
+    fn json(&mut self, a: &Asset) -> Option<Value> {
+        self.jsons.entry(a.id.clone()).or_insert_with(|| library::json(a)).clone()
+    }
+}
+
+/// A picture card's size, and a song's.
+const PICTURE: egui::Vec2 = vec2(44.0, 44.0);
+const SONG: egui::Vec2 = vec2(150.0, 44.0);
+
+/// The library's kind for a folder of the project, if the library has any.
+fn library_kind(folder: &str) -> Option<&'static str> {
+    match folder {
+        "sprites" => Some("sprite"),
+        "backgrounds" => Some("background"),
+        _ => None,
+    }
+}
+
+/// One card: its source, name, and where it is, for people.
+struct Card {
+    source: Source,
+    name: String,
+    shelved: Option<Item>,
+    asset: Option<Asset>,
+}
+
+fn cards(p: &Project, folder: &str) -> Vec<Card> {
+    let mut out: Vec<Card> = shelf::shelved_in(p, folder)
+        .into_iter()
+        .filter(|i| p.read_json(&i.path).is_none_or(|v| !crate::areas::is_area(&v)))
+        .map(|i| Card { source: Source::Shelf(i.id.clone()), name: i.name.clone(), shelved: Some(i), asset: None })
+        .collect();
+    if let Some(kind) = library_kind(folder) {
+        out.extend(library::assets().into_iter().filter(|a| a.kind == kind).map(|a| Card {
+            source: Source::Library(a.id.clone()),
+            name: a.name.clone(),
+            shelved: None,
+            asset: Some(a),
+        }));
+    }
+    out
+}
+
+/// The accessible name of a card: its name and where it is.
+pub fn card_label(name: &str, source: &Source) -> String {
+    match source {
+        Source::Shelf(_) => format!("{name}, on the shelf"),
+        Source::Library(_) => format!("{name}, in the library"),
+    }
+}
+
+/// The strip for `folder` (`sprites`, `backgrounds`, `music` or `sounds`). `playing` is the
+/// song or sound being heard.
+pub fn show(ui: &mut Ui, images: &mut Images, st: &mut Carousel, p: &Project, folder: &str, playing: Option<&str>) -> Option<Action> {
+    let pal = theme::palette(ui);
+    let mut act = None;
+    let all = cards(p, folder);
+    let dragging_row = egui::DragAndDrop::has_payload_of_type::<RowDrag>(ui.ctx());
+    // An empty strip shows only while a row is dragged, as somewhere to drop it.
+    if all.is_empty() && !dragging_row {
+        return None;
+    }
+    let song = matches!(folder, "music" | "sounds");
+    let size = if song { SONG } else { PICTURE };
+    let top = ui.cursor().min;
+    egui::ScrollArea::horizontal().id_salt(("carousel", folder)).auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::space::XS;
+            if all.is_empty() {
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
+                let text = "Drop it here to put it on the shelf";
+                let font = egui::FontId::proportional(theme::size::SMALL);
+                let galley = ui.painter().layout(text.to_owned(), font, pal.weak, r.width());
+                ui.painter().galley(r.left_top() + vec2(0.0, (r.height() - galley.size().y) / 2.0), galley, pal.weak);
+            }
+            for c in &all {
+                let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
+                let label = card_label(&c.name, &c.source);
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+                let fill = if r.hovered() { pal.hover } else { pal.field };
+                ui.painter().rect_filled(rect, theme::RADIUS, fill);
+                // A shelved asset's card has a corner mark, the library's none.
+                if c.shelved.is_some() {
+                    let at = rect.right_top() + vec2(-7.0, 7.0);
+                    let font = egui::FontId::new(theme::size::SMALL, egui::FontFamily::Name(theme::ICONS.into()));
+                    ui.painter().text(at, egui::Align2::CENTER_CENTER, icons::SHELF, font, pal.weak);
+                }
+                if song {
+                    if let Some(a) = song_card(ui, p, c, rect, playing) {
+                        act = Some(a);
+                    }
+                } else {
+                    let pic = Rect::from_center_size(rect.center(), vec2(36.0, 36.0));
+                    ui.painter().rect_filled(pic, 2.0, crate::images::shade(0));
+                    let tick = r.hovered().then(|| {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+                        ticks(ui)
+                    });
+                    draw(ui, images, st, p, c, pic.shrink(2.0), tick);
+                }
+                let tip = match c.source {
+                    Source::Shelf(_) => format!("{}: on the shelf. Click or drag it into the list to add it to the game", c.name),
+                    Source::Library(_) => format!("{}: in the library. Click or drag it into the list to add it to the game", c.name),
+                };
+                let r = theme::hint(r, "Click to add it to the game; right-click for more").on_hover_text(tip);
+                if r.drag_started() {
+                    egui::DragAndDrop::set_payload(ui.ctx(), CardDrag(c.source.clone()));
+                }
+                if r.clicked() && act.is_none() {
+                    act = Some(Action::Add(c.source.clone()));
+                }
+                r.context_menu(|ui| {
+                    if ui.button("Add to game").clicked() {
+                        act = Some(Action::Add(c.source.clone()));
+                    }
+                    match &c.source {
+                        Source::Shelf(id) => {
+                            if ui.button("Open").on_hover_text("Edit it on the shelf").clicked() {
+                                act = Some(Action::Open(id.clone()));
+                            }
+                        }
+                        Source::Library(id) => {
+                            if ui.button("Put on the shelf").on_hover_text("Copy it into the project but not the game").clicked() {
+                                act = Some(Action::Shelve(id.clone()));
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    });
+    // The strip takes rows dragged from the list: they go onto the shelf.
+    let strip = Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+    let over = ui.rect_contains_pointer(strip);
+    if over && dragging_row {
+        ui.painter().rect_stroke(strip, theme::RADIUS, egui::Stroke::new(2.0, pal.accent), egui::StrokeKind::Inside);
+        if ui.input(|i| i.pointer.any_released())
+            && let Some(row) = egui::DragAndDrop::take_payload::<RowDrag>(ui.ctx())
+        {
+            act = Some(Action::TakeOut(row.0.clone()));
+        }
+    }
+    act
+}
+
+/// A song's or sound's card: its name, its length and Play (or Stop while it plays).
+fn song_card(ui: &mut Ui, p: &Project, c: &Card, rect: Rect, playing: Option<&str>) -> Option<Action> {
+    let pal = theme::palette(ui);
+    let Source::Shelf(id) = &c.source else { return None };
+    let v = c.shelved.as_ref().and_then(|i| p.read_json(&i.path)).unwrap_or(Value::Null);
+    let left = rect.left_top() + vec2(36.0, 6.0);
+    let font = egui::FontId::proportional(theme::size::SMALL + 1.0);
+    let name = fit(ui, &c.name, rect.width() - 48.0, &font);
+    ui.painter().text(left, egui::Align2::LEFT_TOP, name, font, pal.text);
+    let length = seconds(p, &v).map_or("?".to_owned(), |s| format!("{}:{:02}", s as u64 / 60, s as u64 % 60));
+    ui.painter().text(left + vec2(0.0, 18.0), egui::Align2::LEFT_TOP, length, egui::FontId::proportional(theme::size::SMALL), pal.weak);
+    let on = playing == Some(id.as_str());
+    let button = Rect::from_center_size(rect.left_center() + vec2(18.0, 0.0), vec2(26.0, 26.0));
+    let (glyph, what) = if on { (icons::STOP, "Stop") } else { (icons::PLAY, "Play") };
+    let r = ui.put(button, egui::Button::new(RichText::new(glyph).family(egui::FontFamily::Name(theme::ICONS.into()))));
+    let r = r.on_hover_text(format!("{what} {}", c.name));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{what} {}", c.name)));
+    r.clicked().then(|| if on { Action::Stop } else { Action::Play(id.clone()) })
+}
+
+/// `text` cut with "…" to fit in `width` pixels.
+fn fit(ui: &Ui, text: &str, width: f32, font: &egui::FontId) -> String {
+    let w = |t: &str| ui.fonts_mut(|f| f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x);
+    if w(text) <= width {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    (1..chars.len()).rev().map(|n| chars[..n].iter().chain(['…'].iter()).collect::<String>()).find(|t| w(t) <= width).unwrap_or_else(|| "…".into())
+}
+
+/// How long a song or sound plays once through, in seconds: its rows at its speed, or its
+/// recording's length.
+pub fn seconds(p: &Project, v: &Value) -> Option<f64> {
+    if let Some(wav) = music::sample_of(v) {
+        return music::sample_seconds(p.files.get(wav)?).ok();
+    }
+    let ticks = v["ticksPerRow"].as_u64().unwrap_or(1) as f64;
+    Some(music::row_count(v) as f64 * ticks / 60.0)
+}
+
+/// A picture card's picture: a sprite standing (or walking at `tick`), a background whole.
+fn draw(ui: &Ui, images: &mut Images, st: &mut Carousel, p: &Project, c: &Card, rect: Rect, tick: Option<u64>) {
+    let (proj, key, v, source) = match (&c.shelved, &c.asset) {
+        (Some(i), _) => {
+            let Some(v) = p.read_json(&i.path) else { return };
+            let src = v["source"].as_str().unwrap_or("").to_owned();
+            (p, format!("shelf:{}", i.id), v, src)
+        }
+        (None, Some(a)) => {
+            let Some(v) = st.json(a) else { return };
+            let Some(src) = library::pictures(a).into_iter().next() else { return };
+            (library::as_project(), format!("library:{}", a.id), v, src)
+        }
+        _ => return,
+    };
+    if v["animations"].is_object() {
+        let conv = images.picture(proj, &source, &v);
+        let Ok(pic) = conv.as_ref() else { return };
+        let Some((anim, set)) = card_pose(&v, tick.is_some()) else { return };
+        if let Some((t, size)) = frame_of(ui, images, &key, &v, pic, &anim, &set, tick.unwrap_or(0)) {
+            paint_fit(ui, &t, size, rect, 2.0);
+        }
+    } else if let Some((t, size)) = whole_of(ui, images, proj, &key, &source, &v) {
+        paint_fit(ui, &t, size, rect, 1.0);
+    }
+}

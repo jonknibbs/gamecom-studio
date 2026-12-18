@@ -217,9 +217,9 @@ only the animations it has), animations, frames, frame events, the scenes' and c
 
 ## The library, the shelf and props (phase 23)
 
-Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist; the
-shelf, My library and props are formats the later milestones build. Nothing here changes the
-engine.
+Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist and
+the compiler reads the shelf (milestone 3a); My library and props are formats the later
+milestones build. Nothing here changes the engine.
 
 ### The library's files
 
@@ -271,8 +271,11 @@ in the game. A project without one (every project made before this phase) has ev
 the game. The compiler loads every file as now, then drops the shelved ones before anything
 else, so their ids, pictures, music and scripts are neither checked, numbered nor built; the
 editor still keeps every id unique, shelf included. A reference from the game to a shelved
-asset is an error that names it (`"sp_hero_2" is on the shelf`), and the editor offers
-**Add to game** as its fix.
+asset is an error that names it (`"sp_hero_2" is on the shelf`: the compiler's "there is no
+sprite", "doesn't exist" and "is not a script" errors, rewritten when the id is shelved), and
+the editor offers **Add to game** as its fix. `crates/gc-studio/tests/shelf.rs` checks that a
+shelved song and script aren't built, a broken shelved file isn't checked, and each kind of
+reference says the shelf.
 
 What the shelf saves, measured on 2026-12-17: sprites and backgrounds already cost nothing
 when nothing uses them (a sprite record is made for each use, a background's banks for the

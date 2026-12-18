@@ -4,7 +4,7 @@
 //! animation while the pointer is on it. A card clicked opens the asset large beside the
 //! cards, every animation playing in each of its facings, with its size, what it costs once
 //! the game uses it, **Add to game** and, for a sprite, **Add and place** in the scene last
-//! open (as an actor).
+//! open (as an actor), and **Put on the shelf** (in the project, not in the game).
 
 use std::collections::HashMap;
 
@@ -37,6 +37,8 @@ pub enum Action {
     Add(String),
     /// Add the sprite to the game and place it in the scene as an actor.
     Place(String),
+    /// Copy the asset into the project, on the shelf.
+    Shelve(String),
 }
 
 /// A card's size and its picture's.
@@ -177,7 +179,7 @@ fn cards(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, shown: &[Asset]) 
 }
 
 /// Ticks of the console (60 a second) since the editor started, for animations.
-fn ticks(ui: &Ui) -> u64 {
+pub(crate) fn ticks(ui: &Ui) -> u64 {
     (ui.input(|i| i.time) * 60.0) as u64
 }
 
@@ -210,6 +212,10 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
             if r.clicked() {
                 act = Some(Action::Place(a.id.clone()));
             }
+        }
+        // Stamps never reach the cart, so they are never shelved.
+        if a.kind != "stamps" && theme::icon_text(ui, icons::SHELF, "Put on the shelf").on_hover_text("Copy it into the project but not the game: it costs nothing until it's added").clicked() {
+            act = Some(Action::Shelve(a.id.clone()));
         }
     });
     ui.add_space(theme::space::S);
@@ -361,28 +367,43 @@ fn pens(c: &images::Converted) -> &images::Picture {
 
 /// A whole picture of the library (a background, a stamp) as a texture, and its size.
 fn whole(ui: &Ui, images: &mut Images, path: &str, v: &Value) -> Option<(TextureHandle, [usize; 2])> {
-    let pic = images.picture(library::as_project(), path, v);
+    whole_of(ui, images, library::as_project(), "library", path, v)
+}
+
+/// A whole picture of project `p` as a texture keyed by `key` and its path, and its size.
+pub(crate) fn whole_of(ui: &Ui, images: &mut Images, p: &crate::project::Project, key: &str, path: &str, v: &Value) -> Option<(TextureHandle, [usize; 2])> {
+    let pic = images.picture(p, path, v);
     let pic = pic.as_ref().as_ref().ok()?;
     let (w, h) = (pic.pens.w, pic.pens.h);
-    let t = images.texture(ui.ctx(), &format!("library:{path}"), 0, || images::color_image(&pic.pens, (0, 0, w, h), false, false));
+    // The picture is made again when its file changes: its place says which one it is.
+    let version = pic as *const images::Picture as usize;
+    let t = images.texture(ui.ctx(), &format!("{key}:{path}"), version, || images::color_image(&pic.pens, (0, 0, w, h), false, false));
     Some((t, [w, h]))
 }
 
 /// The frame of a sprite's animation `anim` in facing `set`, `tick` ticks in.
 #[allow(clippy::too_many_arguments)]
 fn sprite_frame(ui: &Ui, images: &mut Images, a: &Asset, v: &Value, pic: &images::Picture, anim: &str, set: &str, tick: u64) -> Option<(TextureHandle, [usize; 2])> {
+    frame_of(ui, images, &format!("library:{}", a.id), v, pic, anim, set, tick)
+}
+
+/// The frame of sprite `v`'s animation `anim` in facing `set`, `tick` ticks in, as a texture
+/// keyed by `key`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn frame_of(ui: &Ui, images: &mut Images, key: &str, v: &Value, pic: &images::Picture, anim: &str, set: &str, tick: u64) -> Option<(TextureHandle, [usize; 2])> {
     let an = &v["animations"][anim];
     let frames = an["facings"][set].as_array().filter(|f| !f.is_empty())?;
     let durations: Vec<u8> = frames.iter().map(|f| f["duration"].as_u64().unwrap_or(1).clamp(1, 255) as u8).collect();
     let i = assets::frame_at(&durations, an["loop"].as_str().unwrap_or("loop"), tick);
     let rc = images::frame_rect(&frames[i], pic);
-    let t = images.texture(ui.ctx(), &format!("library:{}:{anim}:{set}:{i}", a.id), 0, || images::color_image(&pic.pens, rc, false, true));
+    let version = pic as *const images::Picture as usize;
+    let t = images.texture(ui.ctx(), &format!("{key}:{anim}:{set}:{i}"), version, || images::color_image(&pic.pens, rc, false, true));
     Some((t, [rc.2, rc.3]))
 }
 
 /// The animation and facing a card shows: standing (`idle`, else the first), or moving
 /// (`walk`, else the same) while the pointer is on it; facing down where it can.
-fn card_pose(v: &Value, moving: bool) -> Option<(String, String)> {
+pub(crate) fn card_pose(v: &Value, moving: bool) -> Option<(String, String)> {
     let anims = v["animations"].as_object()?;
     let pick = |n: &str| anims.contains_key(n).then(|| n.to_owned());
     let name = (if moving { pick("walk") } else { None }).or_else(|| pick("idle")).or_else(|| anims.keys().next().cloned())?;
@@ -431,7 +452,7 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect,
 
 /// A texture centred in `rect` at the largest whole scale that fits (up to `most`), or
 /// smaller than its size when even that doesn't.
-fn paint_fit(ui: &Ui, t: &TextureHandle, size: [usize; 2], rect: Rect, most: f32) {
+pub(crate) fn paint_fit(ui: &Ui, t: &TextureHandle, size: [usize; 2], rect: Rect, most: f32) {
     let (w, h) = (size[0].max(1) as f32, size[1].max(1) as f32);
     let fit = (rect.width() / w).min(rect.height() / h);
     let z = if fit >= 1.0 { fit.floor().min(most) } else { fit };

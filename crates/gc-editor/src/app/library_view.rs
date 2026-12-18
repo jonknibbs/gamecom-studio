@@ -12,7 +12,42 @@ impl App {
         match act {
             Some(crate::library_ui::Action::Add(id)) => self.add_from_library(&id, None),
             Some(crate::library_ui::Action::Place(id)) => self.add_from_library(&id, place.map(|p| p.0)),
+            Some(crate::library_ui::Action::Shelve(id)) => self.shelve_from_library(&id),
             None => {}
+        }
+    }
+
+    /// Take a shelved asset off the shelf into the game (with the shelved assets it uses),
+    /// one undo step.
+    pub fn add_to_game(&mut self, id: &str) {
+        let name = crate::shelf::item(self.project(), id).map_or(id.to_owned(), |i| i.name);
+        let q = crate::shelf::add_to_game(self.project(), id);
+        self.history.apply(q, None);
+        self.say(format!("Added {name} to the game."));
+    }
+
+    /// Put an asset of the game on the shelf, one undo step; refused, saying what uses it,
+    /// while something does.
+    pub fn take_out_of_game(&mut self, id: &str) {
+        let name = crate::shelf::item(self.project(), id).map_or(id.to_owned(), |i| i.name);
+        match crate::shelf::take_out(self.project(), id) {
+            Ok(q) => {
+                self.history.apply(q, None);
+                self.say(format!("Put {name} on the shelf: its files are kept, and it costs nothing until it's added again."));
+            }
+            Err(e) => self.say_error(format!("Couldn't take {name} out of the game. {e}")),
+        }
+    }
+
+    /// Copy the library's asset `id` into the project on the shelf, one undo step.
+    pub fn shelve_from_library(&mut self, id: &str) {
+        let Some(a) = crate::library::asset(id) else { return };
+        match crate::library::add_to_shelf(self.project(), id) {
+            Ok((q, _)) => {
+                self.history.apply(q, None);
+                self.say(format!("Put {} on the shelf: it costs nothing until it's added to the game.", a.name));
+            }
+            Err(e) => self.say_error(format!("Couldn't add {}: {e}", a.name)),
         }
     }
 

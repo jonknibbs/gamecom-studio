@@ -720,7 +720,23 @@ files that are taken). The kits' sprites come from it. What is built so far:
   stays open, and a scene template opens once added) and, for a sprite, **Add and place in**
   the scene last open: an actor in the middle of its first screen, the scene opened with the
   actor chosen. The budget line says adding changes nothing until something uses it, and the
-  image banks the game uses. Put on the shelf waits for the shelf (milestone 3a).
+  image banks the game uses. **Put on the shelf** copies it (and what it needs) into the
+  project, on the shelf.
+- **The shelf** (milestone 3a, `src/shelf.rs`, `src/carousel.rs`). Above Music, Sounds,
+  Sprites and Backgrounds in the sidebar, a strip of cards: the shelf's assets (marked with
+  a box), then the library's. A picture's card walks while pointed at; a song's or sound's
+  gives its name, length and Play. A card clicked, or dragged into the list, is added to the
+  game; a row dragged onto the strip, or **Take out of game** in its menu, goes onto the
+  shelf, refused while something uses it ("It's used by Room: Old man"). An empty strip
+  shows only while a row is dragged, as somewhere to drop it. A card's menu has Add to game,
+  Open (to edit it on the shelf) and, for the library's, Put on the shelf. Shelved scenes
+  and scripts stay in their lists, marked, with Add to game in their menu. Each move is one
+  undo step and keeps the files. Choosing a shelved asset anywhere (an actor's sprite, a
+  song an event plays) adds it to the game in the same step (`shelf::settle`, run by
+  `History::apply`), so the game never names something shelved unless its files were
+  changed outside; then the problem names it ("Old man is on the shelf") with **Add Old man
+  to game** under it. Not yet: imported pictures landing on the shelf, and the library's
+  stamp sets above the Stamp list.
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
 library, the shelf and props. What the editor will do with them:
@@ -756,6 +772,10 @@ library, the shelf and props. What the editor will do with them:
   further back; Go to anything finding by name and by words, running a command, Escape; the
   sheet listing every command and key; Tab through the New game dialog; the canvases' names.
   `tests/site.rs` checks the book's Keys table has every command's keys.
+- `tests/shelf.rs`: the shelf in the window: Put on the shelf and the card added back (and
+  Undo), a library card clicked into the game and its row's Take out of game (refused for
+  a sprite in use), a card dragged into the list and a row dragged onto the strip, an actor
+  given a shelved sprite adding it, and the problem's fix.
 - `tests/library.rs`: the Library view in the window: opened from the sidebar, searched, a
   card opened and added to the game and undone, a heading narrowing the cards, a scene
   template added with its background and opened, and a sprite added and placed in the scene

@@ -4,6 +4,10 @@
 //! the menu also opens, duplicates (`duplicate.rs`), deletes (with Undo) and shows the item's
 //! file. A filter box comes
 //! once a game has many things.
+//!
+//! Above Music, Sounds, Sprites and Backgrounds, the carousel (`carousel.rs`): what the
+//! shelf and the library hold, added by a click or a drag into the list; a row dragged onto
+//! it is taken out of the game. Shelved scenes and scripts stay in their lists, marked.
 
 use std::path::Path;
 
@@ -19,6 +23,7 @@ pub struct Sidebar {
     renaming: Option<(View, String)>,
     /// The rename field is new: give it the keyboard, the name selected.
     focus: bool,
+    carousel: crate::carousel::Carousel,
 }
 
 /// Things in a game before the filter box shows.
@@ -40,6 +45,10 @@ struct Kind_ {
     glyph: &'static str,
     add: (&'static str, &'static str),
     items: Vec<Item>,
+    /// The kind's folder, and whether it has a carousel (its shelved assets are there,
+    /// not in the list).
+    folder: &'static str,
+    strip: bool,
 }
 
 /// What a click in the sidebar asked for.
@@ -51,6 +60,8 @@ enum Ask {
     Duplicate(View),
     Delete(View),
     Show(String),
+    Carousel(crate::carousel::Action),
+    AddToGame(String),
 }
 
 impl App {
@@ -58,6 +69,9 @@ impl App {
         let p = self.project();
         let start = model::project_json(p)["start"]["scene"].as_str().unwrap_or("").to_owned();
         let playing = self.playing_scene();
+        let shelf = crate::shelf::list(p);
+        let shelved = |id: &str| shelf.iter().any(|s| s == id);
+        const ON_SHELF: (&str, &str) = (icons::SHELF, "On the shelf: not in the game. Right-click to add it");
         let mut scenes: Vec<Item> = model::scenes(p)
             .into_iter()
             .map(|s| {
@@ -65,6 +79,8 @@ impl App {
                     Some((icons::PLAY, "The game is in this scene. Click to edit it."))
                 } else if s.id() == start {
                     Some((icons::FLAG, "The game starts in this scene"))
+                } else if shelved(s.id()) {
+                    Some(ON_SHELF)
                 } else {
                     None
                 };
@@ -72,12 +88,22 @@ impl App {
             })
             .collect();
         scenes.sort_by_key(|s| !matches!(&s.view, View::Scene(id) if *id == start)); // the start first
-        let scripts = model::custom_scripts(p).into_iter().map(|s| Item { view: View::Script(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: None }).collect();
-        let sounds = |music: bool| music::all(p, music).into_iter().map(|s| Item { view: View::Music(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: None }).collect::<Vec<_>>();
+        let scripts = model::custom_scripts(p)
+            .into_iter()
+            .map(|s| Item { view: View::Script(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: shelved(s.id()).then_some(ON_SHELF) })
+            .collect();
+        let sounds = |music: bool| {
+            music::all(p, music)
+                .into_iter()
+                .filter(|s| !shelved(s.id()))
+                .map(|s| Item { view: View::Music(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: None })
+                .collect::<Vec<_>>()
+        };
         let pictures = |kind: Kind| {
             assets::all(p, kind)
                 .into_iter()
                 .filter(|a| !crate::areas::is_area(&a.v)) // animated areas are listed under their background
+                .filter(|a| !shelved(a.id()))
                 .map(|a| Item {
                     view: if kind == Kind::Sprite { View::Sprite(a.id().into()) } else { View::Background(a.id().into()) },
                     name: a.name().into(),
@@ -87,12 +113,19 @@ impl App {
                 .collect::<Vec<_>>()
         };
         vec![
-            Kind_ { title: "Scenes", glyph: icons::SCENE, add: ("New scene", "A new room, title card, intermission card or menu screen"), items: scenes },
-            Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: ("New script", "A script any other script can call"), items: scripts },
-            Kind_ { title: "Music", glyph: icons::MUSIC, add: ("New music", "A tune: rows of notes on up to three channels"), items: sounds(true) },
-            Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: ("New sound", "A sound effect: notes on one channel, or a recording"), items: sounds(false) },
-            Kind_ { title: "Sprites", glyph: icons::SPRITE, add: ("New sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file"), items: pictures(Kind::Sprite) },
-            Kind_ { title: "Backgrounds", glyph: icons::IMAGE, add: ("New background", "A new background to draw, or import a picture"), items: pictures(Kind::Background) },
+            Kind_ { title: "Scenes", glyph: icons::SCENE, add: ("New scene", "A new room, title card, intermission card or menu screen"), items: scenes, folder: "scenes", strip: false },
+            Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: ("New script", "A script any other script can call"), items: scripts, folder: "scripts", strip: false },
+            Kind_ { title: "Music", glyph: icons::MUSIC, add: ("New music", "A tune: rows of notes on up to three channels"), items: sounds(true), folder: "music", strip: true },
+            Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: ("New sound", "A sound effect: notes on one channel, or a recording"), items: sounds(false), folder: "sounds", strip: true },
+            Kind_ {
+                title: "Sprites",
+                glyph: icons::SPRITE,
+                add: ("New sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file"),
+                items: pictures(Kind::Sprite),
+                folder: "sprites",
+                strip: true,
+            },
+            Kind_ { title: "Backgrounds", glyph: icons::IMAGE, add: ("New background", "A new background to draw, or import a picture"), items: pictures(Kind::Background), folder: "backgrounds", strip: true },
         ]
     }
 
@@ -104,7 +137,7 @@ impl App {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (v, name, glyph) in [(View::Settings, "Game settings", icons::SLIDERS), (View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Library, "Library", icons::BOOKS)] {
                 let on = self.view == v && self.console.is_none();
-                if row(ui, glyph, name, name, on, None).clicked() {
+                if row(ui, glyph, name, name, on, None, false).clicked() {
                     ask = Some(Ask::Go(v));
                 }
             }
@@ -140,12 +173,32 @@ impl App {
                         });
                     })
                     .body(|ui| {
+                        if k.strip && filter.is_empty() {
+                            let playing = self.preview().map(|pv| pv.id.clone());
+                            let p = self.history.present.clone();
+                            if let Some(a) = crate::carousel::show(ui, &mut self.images, &mut self.sidebar.carousel, &p, k.folder, playing.as_deref()) {
+                                ask = Some(Ask::Carousel(a));
+                            }
+                        }
+                        let top = ui.cursor().min;
                         if items.is_empty() {
                             ui.label(RichText::new("None yet").size(theme::size::SMALL).color(pal.weak));
                         }
                         for it in items {
-                            if let Some(a) = self.item(ui, k.glyph, it) {
+                            if let Some(a) = self.item(ui, k.glyph, it, k.strip) {
                                 ask = Some(a);
+                            }
+                        }
+                        // The list takes cards dragged from the carousel: they're added.
+                        if k.strip {
+                            let list = egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+                            if ui.rect_contains_pointer(list) && egui::DragAndDrop::has_payload_of_type::<crate::carousel::CardDrag>(ui.ctx()) {
+                                ui.painter().rect_stroke(list, theme::RADIUS, egui::Stroke::new(2.0, pal.accent), egui::StrokeKind::Inside);
+                                if ui.input(|i| i.pointer.any_released())
+                                    && let Some(c) = egui::DragAndDrop::take_payload::<crate::carousel::CardDrag>(ui.ctx())
+                                {
+                                    ask = Some(Ask::Carousel(crate::carousel::Action::Add(c.0.clone())));
+                                }
                             }
                         }
                     });
@@ -168,6 +221,8 @@ impl App {
             Some(Ask::Rename(v, name)) => self.rename_thing(&v, &name),
             Some(Ask::Duplicate(v)) => self.duplicate_thing(&v),
             Some(Ask::Delete(v)) => self.delete_thing(&v),
+            Some(Ask::Carousel(a)) => self.carousel_action(a),
+            Some(Ask::AddToGame(id)) => self.add_to_game(&id),
             Some(Ask::Show(path)) => {
                 if let Some(d) = &self.dir {
                     let folder = d.join(&path).parent().map(Path::to_path_buf).unwrap_or_else(|| d.clone());
@@ -181,7 +236,7 @@ impl App {
     }
 
     /// An item's row, or its rename field; its right-click menu.
-    fn item(&mut self, ui: &mut Ui, glyph: &str, it: &Item) -> Option<Ask> {
+    fn item(&mut self, ui: &mut Ui, glyph: &str, it: &Item, draggable: bool) -> Option<Ask> {
         if let Some((v, text)) = &mut self.sidebar.renaming
             && *v == it.view
         {
@@ -210,8 +265,16 @@ impl App {
         let on = self.view == it.view && self.console.is_none();
         let playing = it.mark.is_some_and(|m| m.0 == icons::PLAY);
         let label = if playing { format!("{} (playing)", it.name) } else { it.name.clone() };
-        let r = row(ui, glyph, &it.name, &label, on || playing, it.mark);
+        let r = row(ui, glyph, &it.name, &label, on || playing, it.mark, draggable);
         let r = theme::hint(r, "Click to open; double-click to rename; right-click for more");
+        let id = view_id(&it.view).map(str::to_owned);
+        if draggable
+            && r.drag_started()
+            && let Some(id) = &id
+        {
+            egui::DragAndDrop::set_payload(ui.ctx(), crate::carousel::RowDrag(id.clone()));
+        }
+        let shelved = id.as_deref().is_some_and(|id| crate::shelf::on_shelf(self.project(), id));
         let mut ask = None;
         if r.double_clicked() {
             ask = Some(Ask::StartRename(it.view.clone(), it.name.clone()));
@@ -233,12 +296,48 @@ impl App {
             if theme::menu_item(ui, "Show in Explorer", "", saved).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 ask = Some(Ask::Show(it.path.clone()));
             }
+            if let Some(id) = &id {
+                ui.separator();
+                if shelved {
+                    if theme::menu_item(ui, "Add to game", "", true).on_hover_text("Take it off the shelf into the game").clicked() {
+                        ask = Some(Ask::AddToGame(id.clone()));
+                    }
+                } else if theme::menu_item(ui, "Take out of game", "", true).on_hover_text("Put it on the shelf: its files are kept, and it costs nothing").clicked() {
+                    ask = Some(Ask::Carousel(crate::carousel::Action::TakeOut(id.clone())));
+                }
+            }
             ui.separator();
             if theme::danger(ui, "Delete").clicked() {
                 ask = Some(Ask::Delete(it.view.clone()));
             }
         });
         ask
+    }
+
+    /// What a carousel asked for.
+    fn carousel_action(&mut self, a: crate::carousel::Action) {
+        use crate::carousel::{Action, Source};
+        match a {
+            Action::Add(Source::Shelf(id)) => self.add_to_game(&id),
+            Action::Add(Source::Library(id)) => self.add_from_library(&id, None),
+            Action::Shelve(id) => self.shelve_from_library(&id),
+            Action::TakeOut(id) => self.take_out_of_game(&id),
+            Action::Open(id) => {
+                let view = crate::shelf::item(self.project(), &id).and_then(|i| match i.folder {
+                    "sprites" => Some(View::Sprite(id.clone())),
+                    "backgrounds" => Some(View::Background(id.clone())),
+                    "music" | "sounds" => Some(View::Music(id.clone())),
+                    "scripts" => Some(View::Script(id.clone())),
+                    "scenes" => Some(View::Scene(id.clone())),
+                    _ => None,
+                });
+                if let Some(v) = view {
+                    self.go(v);
+                }
+            }
+            Action::Play(id) => self.start_preview(&id, 0, None),
+            Action::Stop => self.stop_preview(),
+        }
     }
 
     /// The + of a kind: its New dialog.
@@ -313,10 +412,19 @@ impl App {
     }
 }
 
+/// The id of what a view shows, for the shelf.
+fn view_id(v: &View) -> Option<&str> {
+    match v {
+        View::Scene(id) | View::Script(id) | View::Music(id) | View::Sprite(id) | View::Background(id) => Some(id),
+        _ => None,
+    }
+}
+
 /// A row: its icon, its name, a mark at its end, chosen or not. `label` is its accessible name.
-fn row(ui: &mut Ui, glyph: &str, name: &str, label: &str, on: bool, mark: Option<(&'static str, &'static str)>) -> egui::Response {
+fn row(ui: &mut Ui, glyph: &str, name: &str, label: &str, on: bool, mark: Option<(&'static str, &'static str)>, draggable: bool) -> egui::Response {
     let pal = theme::palette(ui);
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
+    let sense = if draggable { egui::Sense::click_and_drag() } else { egui::Sense::click() };
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), sense);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     if on {
         ui.painter().rect_filled(rect, theme::RADIUS, pal.selection);

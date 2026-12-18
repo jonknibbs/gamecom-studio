@@ -157,7 +157,12 @@ pub const SCENE_MAX: usize = 1024;
 
 pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut r = Report { errors: vec![], warnings: vec![] };
-    let built = project::load(files, &mut r).and_then(|p| compile::compile(files, &p, &mut r));
+    let mut shelf = vec![];
+    let built = project::load(files, &mut r).and_then(|p| {
+        shelf = p.shelf.clone();
+        compile::compile(files, &p, &mut r)
+    });
+    project::name_shelved(&shelf, &mut r.errors);
     match built {
         Some(mut b) if r.errors.is_empty() => {
             b.warnings = r.warnings;

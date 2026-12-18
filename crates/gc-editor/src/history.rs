@@ -23,6 +23,8 @@ impl History {
         if next.same(&self.present) {
             return;
         }
+        // Naming a shelved asset adds it to the game, in the same step.
+        let next = crate::shelf::settle(&self.present, next);
         self.future.clear();
         if tag.is_some() && tag == self.last_tag.as_deref() {
             self.present = next;

@@ -95,6 +95,7 @@ pub const FLAG: &str = "\u{E244}";
 pub const FUNNEL: &str = "\u{E266}";
 pub const RECTANGLE: &str = "\u{E3F0}";
 pub const BOOKS: &str = "\u{E758}"; // the library
+pub const SHELF: &str = "\u{E00C}"; // archive box: the shelf
 pub const LADDER: &str = "\u{E9E4}";
 pub const ARROW_UP: &str = "\u{E066}"; // arrow line up: one-way
 pub const FOLDER: &str = "\u{E25A}";
