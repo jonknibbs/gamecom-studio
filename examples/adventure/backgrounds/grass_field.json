@@ -1,0 +1,29 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_grass_field",
+  "name": "Grass field",
+  "source": "backgrounds/grass_field.flat.png",
+  "layers": [
+    {
+      "id": "ly_grass",
+      "name": "Grass",
+      "picture": "backgrounds/grass_field.layers/ly_grass.png"
+    },
+    {
+      "id": "ly_path_and_pond",
+      "name": "Path and pond",
+      "picture": "backgrounds/grass_field.layers/ly_path_and_pond.png"
+    },
+    {
+      "id": "ly_trees_and_rocks",
+      "name": "Trees and rocks",
+      "picture": "backgrounds/grass_field.layers/ly_trees_and_rocks.png"
+    }
+  ],
+  "from": {
+    "library": "studio",
+    "asset": "backgrounds/grass_field",
+    "revision": 2
+  }
+}

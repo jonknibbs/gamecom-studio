@@ -629,3 +629,119 @@ fn tutorial_4_a_game_from_the_library() {
     assert!(text_open(&c, &b), "the shopkeeper talks: arrived at {arrived:?}, now {:?}", player(&c));
     game_shot(&c, "library-09-talking");
 }
+
+/// Tutorial 5, "Items and puzzles": after the first game, a key to find in the first room and
+/// a gem that starts nowhere, the key's use on the gardener (swapped for the gem), and the
+/// bag on B in every scene; played: the key picked up, the bag opened by the gardener, the
+/// key used, the gem in its place.
+#[test]
+fn tutorial_5_items_and_puzzles() {
+    let mut h = harness();
+    let garden = first_game(&mut h, false);
+
+    // 1. The key's and the gem's pictures, from the library.
+    for name in ["Key", "Gem"] {
+        h.get_by_label("New sprite").click();
+        h.run();
+        if name == "Key" {
+            shot(&mut h, "items-01-library");
+        }
+        library_card(&mut h, &format!("{name}, in the library"));
+    }
+    let sprite = |h: &Harness<App>, name: &str| gc_editor::model::sprites(h.state().project()).into_iter().find(|s| s["name"] == name).unwrap_or_else(|| panic!("the {name} sprite"))["id"].as_str().unwrap().to_owned();
+    let (key_sprite, gem_sprite) = (sprite(&h, "Key"), sprite(&h, "Gem"));
+
+    // 2. The key, in the first room, on the player's way to the door.
+    h.get_by_label("Start").click();
+    h.run();
+    h.get_all_by_label("New object").next().unwrap().click();
+    h.run();
+    let (key, o) = gc_editor::objects::all(h.state().project()).pop().expect("the key");
+    retype(&mut h, "Name", "Key");
+    h.get_by_label("Sprite").click();
+    h.run();
+    click_label(&mut h, "Key", 0); // the menu's
+    drag(&mut h, (o["x"].as_f64().unwrap() as f32, o["y"].as_f64().unwrap() as f32 - 2.0), (60.0, 81.0));
+    let o = gc_editor::objects::get(h.state().project(), &key).unwrap();
+    assert_eq!((o["name"].as_str(), o["sprite"].as_str(), o["scene"].as_str()), (Some("Key"), Some(key_sprite.as_str()), Some("sc_start")));
+    assert_eq!((o["x"].as_i64(), o["y"].as_i64()), (Some(60), Some(83)), "level with the player: {o}");
+    shot(&mut h, "items-02-key");
+
+    // 3. The gem, which starts nowhere.
+    h.get_all_by_label("New object").next().unwrap().click();
+    h.run();
+    let gem = gc_editor::objects::all(h.state().project()).into_iter().find(|(k, _)| *k != key).expect("the gem").0;
+    retype(&mut h, "Name", "Gem");
+    h.get_by_label("Sprite").click();
+    h.run();
+    click_label(&mut h, "Gem", 0);
+    h.get_by_label("Starts in").click();
+    h.run();
+    click_label(&mut h, gc_editor::objects::NOWHERE_LABEL, 0);
+    let o = gc_editor::objects::get(h.state().project(), &gem).unwrap();
+    assert_eq!((o["name"].as_str(), o["sprite"].as_str(), o["scene"].as_str()), (Some("Gem"), Some(gem_sprite.as_str()), Some("nowhere")));
+    shot(&mut h, "items-03-gem");
+
+    // 4. The key's use: on the gardener, swapped for the gem, with a word of thanks.
+    h.get_by_label("Key, starts in Start").click();
+    h.run();
+    click_label(&mut h, "+ Use", 0);
+    let (gardener, a) = scene_by_id(h.state().project(), &garden).unwrap().scene["actors"].as_object().unwrap().iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();
+    click_label(&mut h, "1. Used on", 0);
+    click_label(&mut h, &format!("{} (Garden)", a["name"].as_str().unwrap()), 0);
+    let o = gc_editor::objects::get(h.state().project(), &key).unwrap();
+    assert_eq!(o["uses"][0]["on"]["actor"], gardener.as_str(), "the game's one actor, the gardener");
+    click_label(&mut h, "Then", 0);
+    click_label(&mut h, "it's swapped for", 0);
+    add_event(&mut h, 0, "Text", "Show text");
+    retype(&mut h, "Text (a blank line starts a new box)", "My key! Take this gem, with my thanks.");
+    let o = gc_editor::objects::get(h.state().project(), &key).unwrap();
+    assert_eq!(o["uses"][0]["then"]["swap"], gem.as_str(), "{o}");
+    assert_eq!(o["uses"][0]["script"][0]["type"], "text.show");
+    shot(&mut h, "items-04-use");
+
+    // 5. The bag: B in every scene.
+    h.get_by_label("Game settings").click();
+    h.run();
+    h.get_by_label("+ Open it with B in every scene").scroll_to_me();
+    h.run();
+    shot(&mut h, "items-05-bag");
+    click_label(&mut h, "+ Open it with B in every scene", 0);
+    for s in scenes(h.state().project()) {
+        assert!(gc_editor::template::has_bag(h.state().project(), &s.scene), "{}", s.name());
+    }
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "the puzzle can be solved: {:?}", b.warnings);
+
+    // 6. Play: left to the key, A; through the door; right into the gardener, B, A.
+    let (mut c, b) = console(&h);
+    let carried = |c: &Console| {
+        let list = b.label("inv_list").unwrap();
+        (0..c.sys.peek(b.label("inv_n").unwrap()) as u16).map(|i| c.sys.peek(list + i)).collect::<Vec<u8>>()
+    };
+    for _ in 0..200 {
+        if player(&c).0 <= 64 {
+            break;
+        }
+        hold(&mut c, button::LEFT, 1);
+    }
+    hold(&mut c, button::A, 2);
+    hold(&mut c, 0, 20);
+    assert_eq!(carried(&c).len(), 1, "the key picked up, at {:?}", player(&c));
+    game_shot(&c, "items-06-picked");
+    walk_to_y(&mut c, 76);
+    assert!(through_the_door(&mut c), "through the door");
+    hold(&mut c, button::RIGHT, 60);
+    hold(&mut c, button::B, 2);
+    hold(&mut c, 0, 10);
+    assert_ne!(c.sys.peek(b.label("menu_open").unwrap()), 0, "B opens the bag");
+    game_shot(&c, "items-07-bag");
+    hold(&mut c, button::A, 2);
+    hold(&mut c, 0, 10);
+    assert!(text_open(&c, &b), "the gardener thanks you: at {:?}", player(&c));
+    game_shot(&c, "items-08-thanks");
+    hold(&mut c, button::A, 2);
+    hold(&mut c, 0, 10);
+    assert_eq!(carried(&c).len(), 1, "the gem, for the key");
+    assert!(!text_open(&c, &b));
+}

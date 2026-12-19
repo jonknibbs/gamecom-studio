@@ -739,6 +739,43 @@ pub fn add_heart(p: &Project, id: &str, x: i64, y: i64) -> Project {
     })
 }
 
+pub const USE_SOMETHING: &str = "Use something";
+
+/// The button that opens the bag: B, which nothing else uses in a top-down game (A talks), or
+/// C when a scene is a platformer (B talks there) or B swings a sword.
+pub fn bag_button(p: &Project) -> &'static str {
+    let scenes = crate::model::scenes(p);
+    let b_taken = scenes.iter().any(|s| s.scene["type"] == "platformer" || has_sword(p, &s.scene));
+    if b_taken { "c" } else { "b" }
+}
+
+/// Whether the scene's init attaches a button to the custom script Use something.
+pub fn has_bag(p: &Project, scene: &Value) -> bool {
+    let text = scene["scripts"]["init"].to_string();
+    crate::model::custom_scripts(p).iter().any(|s| s.name() == USE_SOMETHING && text.contains(&format!("\"script\":\"{}\"", s.id())))
+}
+
+/// The bag in every scene with a player (not a point-and-click one): its init attaches the
+/// bag's button (`bag_button`) to the custom script Use something, made if the game has none
+/// (Open the inventory, then Use the object picked, where the player stands), and its touch
+/// script, when it has none, is the adventure's tap. Scenes that have it are left as they are.
+pub fn add_bag(p: &Project) -> Project {
+    let button = bag_button(p);
+    let (mut q, script) = custom_or_new(p, USE_SOMETHING, |_| {
+        json!([{ "id": "", "type": "inventory.open" }, { "id": "", "type": "object.use", "object": "$used" }])
+    });
+    for s in crate::model::scenes(&q.clone()) {
+        if s.scene["type"] == "pointclick" || has_bag(&q, &s.scene) {
+            continue;
+        }
+        q = add_events(&q, s.id(), "init", vec![json!({ "id": "", "type": "input.attach", "button": button, "script": [{ "id": "", "type": "control.call", "script": script }] })], false);
+        if s.scene["scripts"]["touch"].as_array().is_none_or(|a| a.is_empty()) {
+            q = add_events(&q, s.id(), "touch", vec![json!({ "id": "", "type": "inventory.tap" })], false);
+        }
+    }
+    q
+}
+
 /// Whether the scene's init attaches the Pause button.
 pub fn has_pause_menu(scene: &Value) -> bool {
     scene["scripts"]["init"].as_array().is_some_and(|a| a.iter().any(|e| e["type"] == "input.attach" && e["button"] == "pause"))
@@ -994,6 +1031,47 @@ mod tests {
             let levelled = matches!(card, Card::Title | Card::Intermission | Card::Menu);
             assert_eq!(b.warnings.iter().any(|w| w.message.contains("no levels yet")), levelled, "{card:?}: {:?}", b.warnings);
         }
+    }
+
+    /// The bag kit: B opens the inventory in every scene with a player (C once B is taken), a
+    /// tap on the player too; added once. Played: B, then A on the key, uses it there.
+    #[test]
+    fn the_bag_opens_with_a_button_in_every_scene() {
+        let (p, _) = add_card(&blank_project("T"), Card::Title, "Title", None, false);
+        let (p, key) = crate::objects::add(&p, "sc_start", 40, 40);
+        let (p, used) = crate::model::add_global(&p, false);
+        let p = crate::objects::update(&p, &key, |o| {
+            o["uses"] = json!([{ "on": "anywhere", "script": [{ "id": "e_u1", "type": "var.set", "var": used, "value": 1 }] }]);
+        });
+        let p = add_events(&p, "sc_start", "init", vec![json!({ "id": "", "type": "object.carry", "object": key })], false);
+        assert_eq!(bag_button(&p), "b");
+        let q = add_bag(&p);
+        let room = crate::model::scene_by_id(&q, "sc_start").unwrap().scene;
+        assert!(has_bag(&q, &room));
+        assert_eq!(room["scripts"]["init"][1]["button"], "b");
+        assert_eq!(room["scripts"]["touch"][0]["type"], "inventory.tap");
+        let title = crate::model::scenes(&q).into_iter().find(|s| s.name() == "Title").unwrap();
+        assert!(title.scene["scripts"]["touch"].is_null() && !has_bag(&q, &title.scene), "a card has no player");
+        assert_eq!(add_bag(&q).files, q.files, "once");
+        let b = gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let map = gc_studio::json::parse(&b.map).unwrap();
+        let mut g = Game::start(&q);
+        g.press_a(); // the title
+        let press = |g: &mut Game, b: u16| {
+            g.sys.input_mut().buttons = b;
+            g.frames(3);
+            g.sys.input_mut().buttons = 0;
+            g.frames(20);
+        };
+        press(&mut g, gc_core::button::B);
+        press(&mut g, gc_core::button::A);
+        let Some(gc_studio::json::Value::Str(a)) = map.get("variables").and_then(|v| v.get(&used)).and_then(|v| v.get("address")) else { panic!() };
+        let a = u16::from_str_radix(a, 16).unwrap();
+        assert_eq!(g.sys.peek(a + 1), 1, "B, then A on the key: used");
+        // With a platformer scene, B talks: C opens it.
+        let (p2, sc) = crate::model::add_scene(&p, "Cliffs");
+        let p2 = crate::model::update_scene(&p2, &sc, |s| s["type"] = "platformer".into());
+        assert_eq!(bag_button(&p2), "c");
     }
 
     #[test]

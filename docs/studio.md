@@ -110,8 +110,9 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 
 Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
 by id, each a `name`, a `sprite`, a home `scene` with `x` and `y` (its sprite's origin; it is
-kept by the 8x8 cell its hitbox's top-left is nearest), `solid` and `saved` (true when left
-out). They stay where they were left, across scenes. `object.move` puts one in a `scene` at
+kept by the 8x8 cell its hitbox's top-left is nearest), or `nowhere` with no place (out of the
+world until something gives it, as a character hands something over: milestone 7), `solid`
+and `saved` (true when left out). They stay where they were left, across scenes. `object.move` puts one in a `scene` at
 `x`, `y`, `object.remove` takes it out of the world, and `object.reset` puts every object
 back home; in the scene playing an object appears or goes at once. The condition
 `{ "object", "in" }` is 1 when it is in a scene (an id, `here` for the scene playing,
@@ -127,7 +128,8 @@ where the player stands, `inventory.open` shows the menu of what's carried (name
 15 characters), `{ "object", "used": true }` is the one picked there, and `engine.carried`
 counts them. Using objects (milestone 3): an object's `uses` lists what it does, each entry
 `on` an actor, a trigger or `anywhere`, with a `script` and `then` (`keep`, `take`, or
-`{ "swap": object }`); `object.use` (an object, or `$used`) runs the first entry that fits
+`{ "swap": object }`, done as the use begins, so a script that changes scene still takes it);
+`object.use` (an object, or `$used`) runs the first entry that fits
 (the player in the entry's scene facing its actor within reach, or in its trigger), or shows
 the inventory's `useText` when none does. Played with the stylus (milestone 5): `inventory.tap`
 in a scene's `touch` script makes a tap on the player open the inventory (or, with an object

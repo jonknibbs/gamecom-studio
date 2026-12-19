@@ -1,0 +1,7 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_end",
+  "name": "The end",
+  "source": "backgrounds/end.png"
+}

@@ -101,7 +101,7 @@ fn symbols(p: &Project, r: &mut Report) -> Option<Symbols> {
     }
     for (i, o) in p.objects.iter().enumerate() {
         add(r, "project.json", &o.id, Sym::Object(i as u8));
-        if !p.scenes.iter().any(|s| s.id == o.scene) {
+        if o.scene != project::NOWHERE && !p.scenes.iter().any(|s| s.id == o.scene) {
             r.error("project.json", format!("object \"{}\": there is no scene \"{}\"", o.id, o.scene));
         }
     }
@@ -541,14 +541,19 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     let mut objects = vec![];
     for o in &p.objects {
         let Some(v) = variant(r, "project.json", &o.sprite, "idle") else { continue };
-        let Some(room) = p.scenes.iter().position(|s| s.id == o.scene) else { continue };
         let (hx, hy, _, hh) = hitbox_of(&o.sprite);
+        let flags = if o.solid { "F_ACTIVE | F_VISIBLE | F_SOLID" } else { "F_ACTIVE | F_VISIBLE" };
+        // Starting out of the world: no room, until something gives it.
+        if o.scene == project::NOWHERE {
+            objects.push((v, flags, engine::ram::OB_GONE as usize, 0, 0, hh));
+            continue;
+        }
+        let Some(room) = p.scenes.iter().position(|s| s.id == o.scene) else { continue };
         let (cx, cy) = crate::script::object_cell(o.x + hx, o.y + hy);
         let (sw, sh) = scene_size[room];
         if !(0..sw as i32 / 8).contains(&cx) || !(0..sh as i32 / 8).contains(&cy) {
             r.error("project.json", format!("object \"{}\" is off scene \"{}\" ({}, {})", o.id, o.scene, o.x, o.y));
         }
-        let flags = if o.solid { "F_ACTIVE | F_VISIBLE | F_SOLID" } else { "F_ACTIVE | F_VISIBLE" };
         objects.push((v, flags, room, cx, cy, hh));
     }
     if !r.errors.is_empty() {

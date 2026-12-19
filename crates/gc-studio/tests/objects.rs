@@ -184,6 +184,24 @@ fn an_object_stays_where_it_was_left_across_scenes() {
 }
 
 #[test]
+fn an_object_can_start_nowhere() {
+    // The note starts out of the world (no x or y), until a script gives it; a reset puts it
+    // back out.
+    let a = r#"
+      { "id": "a1", "type": "var.set", "var": "v_a", "value": { "object": "o_note", "in": "nowhere" } },
+      { "id": "a2", "type": "object.carry", "object": "o_note" },
+      { "id": "a3", "type": "var.set", "var": "v_b", "value": { "object": "o_note", "in": "carried" } },
+      { "id": "a4", "type": "object.reset" },
+      { "id": "a5", "type": "var.set", "var": "v_c", "value": { "object": "o_note", "in": "nowhere" } },
+      { "id": "a6", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let build = common::compiled(&project_with(a, "", r#", "o_note": { "name": "Note", "sprite": "sp_box", "scene": "nowhere" }"#));
+    let c = Console::play(&build, &[]);
+    assert_eq!(c.var("v_done"), 1);
+    assert_eq!((c.var("v_a"), c.var("v_b"), c.var("v_c")), (1, 1, 1), "out of the world, given, and out again on a reset");
+    assert!(!c.actor(13).0, "nothing in sc_a but the bone and the cake");
+}
+
+#[test]
 fn an_object_in_the_scene_playing_appears_and_goes_at_once() {
     // Moved within sc_a, out of the world, then everything home again.
     let a = r#"

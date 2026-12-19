@@ -1,0 +1,32 @@
+{
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_end",
+  "name": "The end",
+  "type": "pointclick",
+  "world": {
+    "x": 480,
+    "y": 0
+  },
+  "background": "bg_end",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_45",
+        "type": "text.clear"
+      },
+      {
+        "id": "e_46",
+        "type": "text.print",
+        "text": "THE STAR SHINES AGAIN",
+        "row": 5
+      },
+      {
+        "id": "e_47",
+        "type": "text.print",
+        "text": "THE END",
+        "row": 7
+      }
+    ]
+  }
+}

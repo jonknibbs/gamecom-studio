@@ -1,0 +1,148 @@
+{
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_dungeon",
+  "name": "Dungeon",
+  "type": "topdown",
+  "world": {
+    "x": 720,
+    "y": 200
+  },
+  "background": "bg_dungeon_room",
+  "collision": [
+    "#########################",
+    "#########################",
+    "###########...###########",
+    "###########...###########",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##...##...........##...##",
+    "##...##...........##...##",
+    ".........................",
+    ".........................",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##...##...........##...##",
+    "##...##...........##...##",
+    "##.........###.........##",
+    "##..................##.##",
+    "#########################",
+    "#########################"
+  ],
+  "showName": {
+    "ink": "light"
+  },
+  "actors": {
+    "a_chest": {
+      "name": "Chest",
+      "sprite": "sp_chest",
+      "x": 100,
+      "y": 136,
+      "solid": false,
+      "scripts": {
+        "interact": [
+          {
+            "id": "e_34",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "var": "v_chest"
+                },
+                0
+              ]
+            },
+            "then": [
+              {
+                "id": "e_32",
+                "type": "text.show",
+                "pages": [
+                  "The chest is locked."
+                ]
+              }
+            ],
+            "else": [
+              {
+                "id": "e_33",
+                "type": "text.show",
+                "pages": [
+                  "The chest is empty."
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "t_dungeon_west": {
+      "name": "To the fields",
+      "rect": {
+        "x": 0,
+        "y": 72,
+        "w": 4,
+        "h": 16
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_35",
+            "type": "scene.change",
+            "scene": "sc_fields",
+            "x": 188,
+            "y": 92,
+            "direction": "left",
+            "transition": "fade"
+          }
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "init": [
+      {
+        "id": "e_39",
+        "type": "input.attach",
+        "button": "b",
+        "script": [
+          {
+            "id": "e_38",
+            "type": "control.call",
+            "script": "cs_use"
+          }
+        ]
+      },
+      {
+        "id": "e_37",
+        "type": "control.if",
+        "condition": {
+          "op": "==",
+          "args": [
+            {
+              "var": "v_chest"
+            },
+            1
+          ]
+        },
+        "then": [
+          {
+            "id": "e_36",
+            "type": "actor.set_animation",
+            "actor": "a_chest",
+            "animation": "open"
+          }
+        ]
+      }
+    ],
+    "touch": [
+      {
+        "id": "e_40",
+        "type": "inventory.tap"
+      }
+    ]
+  }
+}

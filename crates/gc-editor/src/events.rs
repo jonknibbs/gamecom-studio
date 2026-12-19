@@ -757,7 +757,8 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
         toks.next();
         let o = root.get("objects")?.get(&id)?;
         names.push(format!("object {}", o["name"].as_str().unwrap_or(&id)));
-        loc.scene = o["scene"].as_str().map(str::to_owned);
+        // One that starts nowhere: opened in the start scene.
+        loc.scene = if crate::objects::starts_nowhere(o) { root["start"]["scene"].as_str() } else { o["scene"].as_str() }.map(str::to_owned);
         loc.owner = Some(("objects".into(), id.clone()));
         if key(toks.peek()).as_deref() == Some("uses") {
             toks.next();

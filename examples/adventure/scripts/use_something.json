@@ -1,0 +1,17 @@
+{
+  "format": "gcs-script",
+  "version": 1,
+  "id": "cs_use",
+  "name": "Use something",
+  "script": [
+    {
+      "id": "e_48",
+      "type": "inventory.open"
+    },
+    {
+      "id": "e_49",
+      "type": "object.use",
+      "object": "$used"
+    }
+  ]
+}

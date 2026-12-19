@@ -103,7 +103,7 @@
         "properties": {
           "name": { "$ref": "common.schema.json#/$defs/name" },
           "sprite": { "$ref": "common.schema.json#/$defs/id" },
-          "scene": { "description": "The scene it starts in.", "$ref": "common.schema.json#/$defs/id" },
+          "scene": { "description": "The scene it starts in, or nowhere: out of the world until something gives it (object.carry, a use's swap, object.move), as a character hands something over.", "$ref": "common.schema.json#/$defs/id" },
           "x": { "description": "Where its sprite's origin starts; it is kept by the 8x8 cell its hitbox's top-left is nearest.", "$ref": "common.schema.json#/$defs/int16" },
           "y": { "$ref": "common.schema.json#/$defs/int16" },
           "solid": { "type": "boolean", "default": false },
@@ -137,7 +137,9 @@
             }
           }
         },
-        "required": ["name", "sprite", "scene", "x", "y"],
+        "required": ["name", "sprite", "scene"],
+        "if": { "not": { "properties": { "scene": { "const": "nowhere" } } } },
+        "then": { "required": ["x", "y"] },
         "additionalProperties": false
       }
     },

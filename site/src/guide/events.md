@@ -89,7 +89,7 @@ on up or down.
 
 Objects are things the player picks up, carries and uses, that stay where they're left in
 every scene and in the save. **New object**, in a scene's tools, makes one; its inspector
-says what using it does.
+says what using it does ([Objects and puzzles](objects.md)).
 
 | Event | What it does |
 |---|---|

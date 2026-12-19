@@ -1035,6 +1035,10 @@ only: an adventure's world is too many bits to write down.
 | `OBJNEAR` object, pixels | push 1 if it has an actor whose hitbox, grown by that many pixels, overlaps the player's, else 0 |
 | `OBJRESET` | every object back at its home, the scene playing's actors with them |
 
+An object whose home `scene` is `nowhere` (milestone 7) has `OB_GONE` as its room in
+`g_obj`: it starts out of the world, and OBJRESET puts it back there, until something gives
+it (`object.carry`, a use's swap, `object.move`). No engine code was needed for it.
+
 `ENGINE_ROOM` (6) is `cur_room`. The compiler turns `{ "object", "in": scene }` into
 OBJWHERE and an `==` with the scene's index (`here`: `engine.room`; `carried`: `$FF`;
 `nowhere`: `OB_GONE`). LOADSAVE puts the objects' actors where the save says (it removes
@@ -1087,8 +1091,9 @@ custom script (`_use_<object>_<n>`, its scene the target's), and each object's t
 |---|---|
 | `USEON` kind, n | push 1 if it fits, else 0. Kind 0, an actor slot: the actor is active and its hitbox overlaps the player's moved 4 pixels the way the player faces (the talk button's reach). Kind 1, a trigger: the player is in trigger n (`trig_in`) |
 
-then CALL the entry's script, then OBJAT the object to `OB_GONE` (take, swap) and the other
-to `OB_CARRIED` (swap). `$used` calls `_use_any`, which compares `INV 1` with each object
+then OBJAT the object to `OB_GONE` (take, swap) and the other to `OB_CARRIED` (swap), then
+CALL the entry's script. Taken first (milestone 7): a script that changes scene ends there,
+so with the take after it, an ending's object was never used up. `$used` calls `_use_any`, which compares `INV 1` with each object
 and calls its table, so nothing happens when nothing was picked (B in the menu). An object
 used, taken or swapped for is saved as a moved one. Talking characters take and give
 objects with what is there: `{ "object", "in": "carried" }` in their talk script, then

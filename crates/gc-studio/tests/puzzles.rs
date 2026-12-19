@@ -93,6 +93,21 @@ fn a_use_behind_the_door_it_opens_is_found() {
 }
 
 #[test]
+fn an_object_that_starts_nowhere_must_be_given() {
+    // Out of the world, and nothing gives it.
+    let w = warnings(&world("nowhere", r#"{ "trigger": "t_lock" }"#));
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].starts_with("project.json: objects.o_key: Key can never be carried: it starts out of the world, and nothing that can happen gives it"), "{w:?}");
+    // Given as the hall starts: solvable.
+    let mut f = world("nowhere", r#"{ "trigger": "t_lock" }"#);
+    let s = String::from_utf8(f.0["scenes/hall.json"].clone())
+        .unwrap()
+        .replace(r#""scripts": { "touch""#, r#""scripts": { "init": [{ "id": "g1", "type": "object.carry", "object": "o_key" }], "touch""#);
+    f.0.insert("scenes/hall.json".into(), s.into_bytes());
+    assert_eq!(warnings(&f), Vec::<String>::new());
+}
+
+#[test]
 fn a_puzzle_that_can_be_solved_says_nothing() {
     assert_eq!(warnings(&world("sc_hall", r#"{ "trigger": "t_lock" }"#)), Vec::<String>::new());
     // A door that opens as the game starts leaves the cellar open, wherever the key is.

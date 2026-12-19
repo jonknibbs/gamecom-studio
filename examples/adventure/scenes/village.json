@@ -1,0 +1,213 @@
+{
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_village",
+  "name": "Village",
+  "type": "topdown",
+  "world": {
+    "x": 240,
+    "y": 200
+  },
+  "background": "bg_village",
+  "collision": [
+    ".........................",
+    "..#######........#######.",
+    "..#######...#....#######.",
+    "..#######........#######.",
+    "..#######........#######.",
+    "..#######........#######.",
+    "############...#########.",
+    "############...#########.",
+    ".........................",
+    ".......................##",
+    ".........................",
+    ".........................",
+    ".........................",
+    "...........###.....##....",
+    ".....##....###.....##....",
+    "...........###...........",
+    ".........................",
+    "#########......##########",
+    ".........................",
+    "........................."
+  ],
+  "showName": true,
+  "actors": {
+    "a_guard": {
+      "name": "Guard",
+      "sprite": "sp_guard",
+      "x": 108,
+      "y": 62,
+      "direction": "down",
+      "scripts": {
+        "interact": [
+          {
+            "id": "e_10",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "var": "v_guard"
+                },
+                0
+              ]
+            },
+            "then": [
+              {
+                "id": "e_8",
+                "type": "text.show",
+                "pages": [
+                  "I feel so faint... No one may pass to the castle."
+                ]
+              }
+            ],
+            "else": [
+              {
+                "id": "e_9",
+                "type": "text.show",
+                "pages": [
+                  "Thank you, friend. The castle is yours to visit."
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "t_village_home": {
+      "name": "Home",
+      "rect": {
+        "x": 32,
+        "y": 60,
+        "w": 24,
+        "h": 8
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_11",
+            "type": "scene.change",
+            "scene": "sc_home",
+            "x": 96,
+            "y": 146,
+            "direction": "up",
+            "transition": "fade"
+          }
+        ]
+      }
+    },
+    "t_village_north": {
+      "name": "To the castle",
+      "rect": {
+        "x": 72,
+        "y": 0,
+        "w": 64,
+        "h": 4
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_12",
+            "type": "scene.change",
+            "scene": "sc_castle",
+            "x": 100,
+            "y": 150,
+            "direction": "up",
+            "transition": "fade"
+          }
+        ]
+      }
+    },
+    "t_village_east": {
+      "name": "To the fields",
+      "rect": {
+        "x": 196,
+        "y": 64,
+        "w": 4,
+        "h": 48
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_13",
+            "type": "scene.change",
+            "scene": "sc_fields",
+            "x": 10,
+            "y": 92,
+            "direction": "right",
+            "transition": "fade"
+          }
+        ]
+      }
+    },
+    "t_village_south": {
+      "name": "To the forest",
+      "rect": {
+        "x": 0,
+        "y": 156,
+        "w": 200,
+        "h": 4
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_14",
+            "type": "scene.change",
+            "scene": "sc_forest",
+            "x": 88,
+            "y": 14,
+            "direction": "down",
+            "transition": "fade"
+          }
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "init": [
+      {
+        "id": "e_18",
+        "type": "input.attach",
+        "button": "b",
+        "script": [
+          {
+            "id": "e_17",
+            "type": "control.call",
+            "script": "cs_use"
+          }
+        ]
+      },
+      {
+        "id": "e_16",
+        "type": "control.if",
+        "condition": {
+          "op": "==",
+          "args": [
+            {
+              "var": "v_guard"
+            },
+            1
+          ]
+        },
+        "then": [
+          {
+            "id": "e_15",
+            "type": "actor.set_position",
+            "actor": "a_guard",
+            "x": 140,
+            "y": 70
+          }
+        ]
+      }
+    ],
+    "touch": [
+      {
+        "id": "e_19",
+        "type": "inventory.tap"
+      }
+    ]
+  }
+}

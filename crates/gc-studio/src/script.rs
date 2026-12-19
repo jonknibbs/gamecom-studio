@@ -1013,11 +1013,8 @@ impl Sc<'_, '_, '_> {
                         self.op("JZ", -1);
                         self.w(&next);
                     }
-                    if let Some(c) = &row.call {
-                        self.calls.push((self.depth, c.clone()));
-                        self.op("CALL", 0);
-                        self.w(format!("g_scr_{c}"));
-                    }
+                    // Taken or swapped first, as the use begins: a script that changes scene
+                    // (an ending, a door it opens) ends there.
                     if row.take {
                         self.op("OBJAT", 0);
                         for b in [k.to_string(), "OB_GONE".into(), "0".into(), "0".into()] {
@@ -1029,6 +1026,11 @@ impl Sc<'_, '_, '_> {
                         for b in [o.to_string(), "OB_CARRIED".into(), "0".into(), "0".into()] {
                             self.b(b);
                         }
+                    }
+                    if let Some(c) = &row.call {
+                        self.calls.push((self.depth, c.clone()));
+                        self.op("CALL", 0);
+                        self.w(format!("g_scr_{c}"));
                     }
                     self.op("JMP", 0);
                     self.w(&end);

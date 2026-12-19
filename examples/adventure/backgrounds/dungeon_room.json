@@ -1,0 +1,29 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_dungeon_room",
+  "name": "Dungeon room",
+  "source": "backgrounds/dungeon_room.flat.png",
+  "layers": [
+    {
+      "id": "ly_floor",
+      "name": "Floor",
+      "picture": "backgrounds/dungeon_room.layers/ly_floor.png"
+    },
+    {
+      "id": "ly_walls",
+      "name": "Walls",
+      "picture": "backgrounds/dungeon_room.layers/ly_walls.png"
+    },
+    {
+      "id": "ly_torches_and_pillars",
+      "name": "Torches and pillars",
+      "picture": "backgrounds/dungeon_room.layers/ly_torches_and_pillars.png"
+    }
+  ],
+  "from": {
+    "library": "studio",
+    "asset": "backgrounds/dungeon_room",
+    "revision": 2
+  }
+}

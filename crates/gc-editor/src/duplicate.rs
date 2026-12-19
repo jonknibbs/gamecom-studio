@@ -308,7 +308,7 @@ mod tests {
     /// builds, and nothing of the original changed.
     #[test]
     fn every_copy_builds() {
-        for ex in ["demo", "quest", "platformer", "shmup", "scroller"] {
+        for ex in ["demo", "quest", "platformer", "shmup", "scroller", "adventure"] {
             let p = example(ex);
             let mut copies: Vec<(String, Project)> = vec![];
             for s in model::scenes(&p) {

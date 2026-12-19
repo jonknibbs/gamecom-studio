@@ -153,6 +153,8 @@ fn an_object_is_placed_used_listed_and_deleted_in_the_window() {
     shot(&mut h, "world");
     h.get_by_label("Game settings").click();
     h.run();
+    h.get_by_label("Two columns").scroll_to_me();
+    h.run();
     h.get_by_label("Two columns").click();
     h.run();
     assert_eq!(project_json(h.state().project())["inventory"]["columns"], 2);
@@ -166,4 +168,43 @@ fn an_object_is_placed_used_listed_and_deleted_in_the_window() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run();
     assert_eq!(all(&h).len(), 1, "undone");
+}
+
+#[test]
+fn an_object_can_start_nowhere_in_the_window() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    h.get_all_by_label("New object").next().unwrap().click();
+    h.run();
+    let (id, o) = objects::all(h.state().project()).pop().expect("one made");
+    let (x, y) = (o["x"].as_f64().unwrap() as f32, o["y"].as_f64().unwrap() as f32);
+
+    // Starts in: Nowhere. Off the canvas, its place gone from the inspector, listed so.
+    h.get_by_label("Starts in").click();
+    h.run();
+    h.get_by_label(objects::NOWHERE_LABEL).click();
+    h.run();
+    assert_eq!(objects::get(h.state().project(), &id).unwrap()["scene"], objects::NOWHERE);
+    assert!(h.query_by_label("Nothing shows it until something gives it to the player.").is_some());
+    assert!(objects::in_scene(h.state().project(), "sc_room").is_empty());
+    click(&mut h, 4.0, 150.0);
+    click(&mut h, x, y - 2.0);
+    assert_ne!(h.state().scene_ui().unwrap().sel, Some(Sel::Object(id.clone())), "not on the canvas");
+    h.get_by_label("Object 1, starts in nowhere (something gives it)").click();
+    h.run();
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(Sel::Object(id.clone())), "opened from the sidebar in the scene open");
+    shot(&mut h, "nowhere");
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "it can't be picked up, so nothing needs to give it: {:?}", b.warnings);
+
+    // Back in the room: somewhere free in it.
+    h.get_by_label("Starts in").click();
+    h.run();
+    h.get_all_by_label("Room").last().unwrap().click();
+    h.run();
+    let o = objects::get(h.state().project(), &id).unwrap();
+    assert_eq!(o["scene"], "sc_room");
+    assert_eq!(objects::in_scene(h.state().project(), "sc_room").len(), 1);
 }

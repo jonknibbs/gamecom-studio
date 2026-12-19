@@ -180,6 +180,12 @@ impl App {
                         .into_iter()
                         .map(|(id, o)| {
                             let sc = o["scene"].as_str().unwrap_or("").to_owned();
+                            // Starting nowhere: edited from the scene open, else the start.
+                            if crate::objects::starts_nowhere(&o) {
+                                let open = self.scene_ui.as_ref().map(|s| s.scene.clone()).filter(|_| matches!(self.view, View::Scene(_)));
+                                let at = open.or_else(|| model::project_json(p)["start"]["scene"].as_str().map(str::to_owned)).unwrap_or_default();
+                                return (id.clone(), o["name"].as_str().unwrap_or(&id).to_owned(), at, "nowhere (something gives it)".to_owned());
+                            }
                             let scene_name = model::scene_by_id(p, &sc).map_or(format!("?{sc}"), |s| s.name().to_owned());
                             (id.clone(), o["name"].as_str().unwrap_or(&id).to_owned(), sc, scene_name)
                         })

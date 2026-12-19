@@ -1,0 +1,126 @@
+{
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_home",
+  "name": "Home",
+  "type": "topdown",
+  "world": {
+    "x": 0,
+    "y": 200
+  },
+  "background": "bg_house_inside",
+  "collision": [
+    "#########################",
+    "#########################",
+    "#########################",
+    "#########################",
+    "#########################",
+    "#.......................#",
+    "#.##....................#",
+    "#.##....................#",
+    "#.##....................#",
+    "#.........#####.........#",
+    "#.........#####.........#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.......................#",
+    "#.##...............######",
+    "#.##...............######",
+    "##########....###########"
+  ],
+  "showName": true,
+  "actors": {
+    "a_grandpa": {
+      "name": "Grandpa",
+      "sprite": "sp_old_man",
+      "x": 164,
+      "y": 96,
+      "direction": "left",
+      "scripts": {
+        "interact": [
+          {
+            "id": "e_3",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "var": "v_guard"
+                },
+                0
+              ]
+            },
+            "then": [
+              {
+                "id": "e_1",
+                "type": "text.show",
+                "pages": [
+                  "The castle's star is gone, and the guard is too ill to let anyone in.",
+                  "Take the potion by the bed: it might help him. B opens your bag."
+                ]
+              }
+            ],
+            "else": [
+              {
+                "id": "e_2",
+                "type": "text.show",
+                "pages": [
+                  "They say a star was locked in a chest in the dungeon, east of the fields."
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "t_home_out": {
+      "name": "Door",
+      "rect": {
+        "x": 80,
+        "y": 152,
+        "w": 32,
+        "h": 8
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_4",
+            "type": "scene.change",
+            "scene": "sc_village",
+            "x": 44,
+            "y": 82,
+            "direction": "down",
+            "transition": "fade"
+          }
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "init": [
+      {
+        "id": "e_6",
+        "type": "input.attach",
+        "button": "b",
+        "script": [
+          {
+            "id": "e_5",
+            "type": "control.call",
+            "script": "cs_use"
+          }
+        ]
+      }
+    ],
+    "touch": [
+      {
+        "id": "e_7",
+        "type": "inventory.tap"
+      }
+    ]
+  }
+}

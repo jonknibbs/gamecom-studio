@@ -40,6 +40,7 @@ The `examples` folder (in the zip, and in the source) has a game of each kind to
 | `examples/shmup` | A shoot-'em-up screen with enemies flying in patterns |
 | `examples/scroller` | A long trail that scrolls as you walk |
 | `examples/quest` | A title card, a menu with New game and Continue, two levels with an intermission card between them, and an ending |
+| `examples/adventure` | Six rooms to explore, things to pick up and use, and people who want them: an adventure played with buttons or the stylus |
 
 ## Do I need the Game.com's BIOS?
 

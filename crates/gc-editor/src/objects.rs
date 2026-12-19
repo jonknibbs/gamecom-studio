@@ -2,6 +2,8 @@
 //! (project.json `objects`; docs/engine.md, Objects). Each starts in a scene, where its
 //! canvas shows it and its inspector edits it: its name, sprite, place, whether the player
 //! picks it up, and its Use table, what using it does on an actor, in a trigger or anywhere.
+//! One that starts nowhere (`NOWHERE`) is out of the world until something gives it, as a
+//! character hands something over: it is edited from whichever scene is open.
 
 use egui::{ComboBox, DragValue, TextEdit, Ui};
 use serde_json::{Value, json};
@@ -17,6 +19,14 @@ pub fn all(p: &Project) -> Vec<(String, Value)> {
     let mut v: Vec<(String, Value)> = project_json(p)["objects"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     v.sort_by_key(|(id, o)| o["name"].as_str().unwrap_or(id).to_lowercase());
     v
+}
+
+/// An object's home when it starts out of the world.
+pub const NOWHERE: &str = "nowhere";
+
+/// Whether object `o` starts out of the world.
+pub fn starts_nowhere(o: &Value) -> bool {
+    o["scene"] == NOWHERE
 }
 
 /// The objects that start in scene `sid`.
@@ -143,6 +153,9 @@ pub fn on_scene(p: &Project, on: &Value) -> Option<String> {
     model::scenes(p).into_iter().find(|s| s.scene[key].get(id).is_some()).map(|s| s.id().to_owned())
 }
 
+/// How Starts in reads for an object that starts nowhere.
+pub const NOWHERE_LABEL: &str = "Nowhere: something gives it";
+
 /// What the inspector asks of the scene view.
 pub enum Asked {
     /// It moved to another scene: open that one, the object selected.
@@ -192,28 +205,45 @@ pub fn inspector(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str) -> O
         });
         let scenes = model::scenes(&p);
         let home = o["scene"].as_str().unwrap_or("").to_owned();
-        let home_name = scenes.iter().find(|s| s.id() == home).map_or(format!("?{home}"), |s| s.name().to_owned());
+        let nowhere = home == NOWHERE;
+        let home_name = if nowhere { NOWHERE_LABEL.to_owned() } else { scenes.iter().find(|s| s.id() == home).map_or(format!("?{home}"), |s| s.name().to_owned()) };
         crate::theme::row(ui, "Starts in", |ui| {
             ComboBox::from_id_salt("object-scene").selected_text(home_name).show_ui(ui, |ui| {
+                if ui.selectable_label(nowhere, NOWHERE_LABEL).on_hover_text("Out of the world until something gives it: a character's script (Give the player an object), or a use that swaps another object for it.").clicked() && !nowhere {
+                    set(h, "scene", &|o| o["scene"] = NOWHERE.into());
+                }
                 for s in &scenes {
                     if ui.selectable_label(s.id() == home, s.name()).clicked() && s.id() != home {
                         let to = s.id().to_owned();
-                        set(h, "scene", &|o| o["scene"] = to.clone().into());
+                        // From nowhere, it lands somewhere free in the scene.
+                        let at = nowhere.then(|| model::free_spot(&p, &to));
+                        set(h, "scene", &|o| {
+                            o["scene"] = to.clone().into();
+                            if let Some((x, y)) = at {
+                                o["x"] = x.into();
+                                o["y"] = y.into();
+                            }
+                        });
                         asked = Some(Asked::MovedTo(to));
                     }
                 }
             }).response
         });
-        ui.horizontal(|ui| {
-            ui.add_space(crate::theme::LABEL_WIDTH + ui.spacing().item_spacing.x);
-            for k in ["x", "y"] {
-                let mut v = o[k].as_i64().unwrap_or(0);
-                let l = ui.label(k).id;
-                if ui.add(DragValue::new(&mut v).range(-64..=4095)).labelled_by(l).changed() {
-                    set(h, k, &|o| o[k] = v.into());
+        if nowhere {
+            ui.weak("Nothing shows it until something gives it to the player.");
+        }
+        if !nowhere {
+            ui.horizontal(|ui| {
+                ui.add_space(crate::theme::LABEL_WIDTH + ui.spacing().item_spacing.x);
+                for k in ["x", "y"] {
+                    let mut v = o[k].as_i64().unwrap_or(0);
+                    let l = ui.label(k).id;
+                    if ui.add(DragValue::new(&mut v).range(-64..=4095)).labelled_by(l).changed() {
+                        set(h, k, &|o| o[k] = v.into());
+                    }
                 }
-            }
-        });
+            });
+        }
         let mut carry = o["carry"].as_bool().unwrap_or(true);
         if ui
             .checkbox(&mut carry, "The player picks it up")
@@ -303,7 +333,7 @@ fn use_table(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str, o: &Valu
                 });
                 if let Some(s) = swap {
                     let shown = others.iter().find(|o| o.0 == s).map_or(format!("?{s}"), |o| o.1.clone());
-                    ComboBox::from_id_salt("use-swap").selected_text(shown).show_ui(ui, |ui| {
+                    let r = ComboBox::from_id_salt("use-swap").selected_text(shown).show_ui(ui, |ui| {
                         for (k, name) in &others {
                             if ui.selectable_label(*k == s, name).clicked() {
                                 let k = k.clone();
@@ -311,6 +341,7 @@ fn use_table(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str, o: &Valu
                             }
                         }
                     });
+                    r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Swapped for"));
                 }
             });
             let at = Place { scene: on_scene(&p, &on), actor: None, custom: None };

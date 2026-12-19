@@ -168,11 +168,14 @@ pub fn arrival(n: &N) -> Result<Arrival, String> {
 
 /// Something that stays where it was left, across scenes and in the save (project.json
 /// `objects`; docs/engine.md, Objects).
+pub const NOWHERE: &str = "nowhere";
+
 pub struct Object {
     pub id: String,
     pub name: String,
     pub sprite: String,
-    /// Where it starts: a scene, and its sprite's origin there.
+    /// Where it starts: a scene, and its sprite's origin there; or `NOWHERE`, out of the
+    /// world until something gives it (`object.carry`, a Use entry's swap, `object.move`).
     pub scene: String,
     pub x: i32,
     pub y: i32,
@@ -1117,8 +1120,9 @@ fn load_project(n: &N) -> Result<Project, String> {
                 name: o.req("name")?.str()?.to_owned(),
                 sprite: o.req("sprite")?.str()?.to_owned(),
                 scene: o.req("scene")?.str()?.to_owned(),
-                x: o.req("x")?.int_in(-32768, 32767)? as i32,
-                y: o.req("y")?.int_in(-32768, 32767)? as i32,
+                // Out of the world, it has no place yet.
+                x: if o.get("scene").and_then(|s| s.str().ok()) == Some(NOWHERE) { o.opt_int_in("x", -32768, 32767)?.unwrap_or(0) as i32 } else { o.req("x")?.int_in(-32768, 32767)? as i32 },
+                y: if o.get("scene").and_then(|s| s.str().ok()) == Some(NOWHERE) { o.opt_int_in("y", -32768, 32767)?.unwrap_or(0) as i32 } else { o.req("y")?.int_in(-32768, 32767)? as i32 },
                 solid: o.opt_bool("solid", false)?,
                 saved: o.opt_bool("saved", true)?,
                 carry: o.opt_bool("carry", true)?,

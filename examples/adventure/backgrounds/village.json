@@ -1,0 +1,29 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_village",
+  "name": "Village",
+  "source": "backgrounds/village.flat.png",
+  "layers": [
+    {
+      "id": "ly_grass",
+      "name": "Grass",
+      "picture": "backgrounds/village.layers/ly_grass.png"
+    },
+    {
+      "id": "ly_paths_and_fences",
+      "name": "Paths and fences",
+      "picture": "backgrounds/village.layers/ly_paths_and_fences.png"
+    },
+    {
+      "id": "ly_houses_and_trees",
+      "name": "Houses and trees",
+      "picture": "backgrounds/village.layers/ly_houses_and_trees.png"
+    }
+  ],
+  "from": {
+    "library": "studio",
+    "asset": "backgrounds/village",
+    "revision": 2
+  }
+}

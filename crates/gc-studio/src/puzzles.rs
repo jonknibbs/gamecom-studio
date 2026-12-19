@@ -387,6 +387,8 @@ pub fn check(p: &Project, r: &mut Report) {
             if o.carry && !o.uses.is_empty() {
                 let why = if w.scenes.contains(&o.scene) {
                     "it can't be picked up".to_owned()
+                } else if o.scene == crate::project::NOWHERE {
+                    "it starts out of the world, and nothing that can happen gives it".to_owned()
                 } else {
                     format!("it starts in {}, where the player can't get to (is it behind a door it opens?)", scene_name(&o.scene))
                 };

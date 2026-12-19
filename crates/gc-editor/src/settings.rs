@@ -228,6 +228,18 @@ fn inventory(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serd
             set(h, key, (t != default).then(|| json!(t)));
         }
     }
+    // The bag's button in every scene: B (or C where B is taken), and the stylus.
+    let missing: Vec<String> = scenes(p).iter().filter(|s| s.scene["type"] != "pointclick" && !crate::template::has_bag(p, &s.scene)).map(|s| s.name().to_owned()).collect();
+    let key = crate::template::bag_button(p).to_uppercase();
+    if missing.is_empty() {
+        ui.weak(format!("{key} opens it in every scene, and a tap on the player."));
+    } else if ui
+        .button(format!("+ Open it with {key} in every scene"))
+        .on_hover_text(format!("{key} opens the inventory, and the object picked is used where the player stands (the custom script Use something). With the stylus: a tap on the player opens it, a tap on something picks it up, talks or uses what's in hand. Not yet in: {}", missing.join(", ")))
+        .clicked()
+    {
+        h.apply(crate::template::add_bag(p), None);
+    }
     ui.weak("Its menu (Open the inventory) lists what's carried by name, in the order it was picked up:");
     let mut first = iv["row"].as_i64().unwrap_or(1);
     if row(ui, "First row", |ui| ui.add(DragValue::new(&mut first).range(0..=12))).on_hover_text("The text row (0-12, 12 pixels apart) of its first line").changed() {
