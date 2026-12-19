@@ -10,9 +10,12 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
-    "cave.png": "backgrounds/cave.png",
+    "cave.flat.png": "backgrounds/cave.flat.png",
+    "cave.ly_cave.png": "backgrounds/cave.layers/ly_cave.png",
+    "cave.ly_rock_and_ledges.png": "backgrounds/cave.layers/ly_rock_and_ledges.png",
+    "cave.ly_crates_and_rocks.png": "backgrounds/cave.layers/ly_crates_and_rocks.png",
     "cave.json": "backgrounds/cave.json"
   }
 }

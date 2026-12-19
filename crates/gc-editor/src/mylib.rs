@@ -530,8 +530,9 @@ mod tests {
         let flat = |p: &Project, id: &str| crate::layers::flatten(p, &assets::find(p, assets::Kind::Background, id).unwrap().v).unwrap();
         let (p, key) = save(&p, &id).unwrap();
         let v: Value = serde_json::from_slice(&std::fs::read(dir.join("backgrounds/field/asset.json")).unwrap()).unwrap();
-        assert_eq!(v["files"]["stamps/tree.png"], "stamps/tree.png", "{v}");
-        assert!(v["files"].as_object().unwrap().keys().any(|f| f.starts_with("field.layers/")), "{v}");
+        assert_eq!(v["files"]["stamp.tree.png"], "stamps/tree.png", "{v}");
+        assert_eq!(v["files"]["field.ly_picture.png"], "backgrounds/field.layers/ly_picture.png", "{v}");
+        assert!(v["files"].as_object().unwrap().keys().all(|f| !f.contains('/')), "{v}");
         // Into a game without the stamp: it comes too, and the picture is the same.
         let (q, new) = library::add(&crate::template::blank_project("Other"), &key).unwrap();
         assert!(q.files.contains_key("stamps/tree.png"));

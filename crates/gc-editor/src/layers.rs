@@ -699,10 +699,17 @@ pub fn take_files(from: &Project, v: &Value, to: Project, stem: &str) -> (Projec
 
 /// A layered background `v` (in `p`) as a library folder's files: each (its name in the
 /// folder, where it goes in a project, its bytes), its pictures under `stem`, with the stamps
-/// its stamp layers place; and its JSON pointing at those places.
+/// its stamp layers place; and its JSON pointing at those places. A library folder has no
+/// folders in it, so a layer is `<stem>.<id>.png` there and a stamp `stamp.<name>.png`.
 pub fn library_files(p: &Project, v: &Value, stem: &str) -> (Vec<(String, String, Vec<u8>)>, Value) {
     let (q, nv) = take_files(p, v, Project::default(), stem);
-    let out = q.files.iter().map(|(to, data)| (to.strip_prefix("backgrounds/").unwrap_or(to).to_owned(), to.clone(), data.to_vec())).collect();
+    let layers = format!("backgrounds/{stem}.layers/");
+    let name = |to: &str| match (to.strip_prefix(&layers), to.strip_prefix("stamps/")) {
+        (Some(f), _) => format!("{stem}.{f}"),
+        (_, Some(f)) => format!("stamp.{}", f.replace('/', ".")),
+        _ => to.rsplit('/').next().unwrap_or(to).to_owned(),
+    };
+    let out = q.files.iter().map(|(to, data)| (name(to), to.clone(), data.to_vec())).collect();
     (out, nv)
 }
 

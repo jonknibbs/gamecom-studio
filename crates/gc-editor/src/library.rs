@@ -796,6 +796,39 @@ mod tests {
         gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     }
 
+    /// The library's backgrounds are drawn in layers (the ground, then paths and water, then
+    /// scenery): each comes into a game with its own layer files, flattening to its picture,
+    /// and its scenery can be moved off the ground with the ground whole under it.
+    #[test]
+    fn the_library_backgrounds_come_in_layers() {
+        let mut p = example("demo");
+        for a in assets().iter().filter(|a| a.kind == "background" && !a.mine) {
+            let (q, id) = add(&p, &a.id).unwrap();
+            p = q;
+            let b = assets::find(&p, Kind::Background, &id).unwrap();
+            let list = crate::layers::list(&b.v);
+            assert!(crate::layers::is_layered(&b.v) && list.len() >= 2, "{}: {} layers", a.id, list.len());
+            for f in crate::layers::files_of(&b.v) {
+                assert!(p.files.contains_key(&f), "{}: {f}", a.id);
+            }
+            assert!(pictures(a)[0].ends_with(".flat.png"), "{}: its card shows the whole picture", a.id);
+            let flat = crate::layers::flatten(&p, &b.v).unwrap();
+            assert_eq!(crate::images::convert_pens(&p, &b.v).unwrap(), flat, "{}", a.id);
+            // The top layer (scenery) moved away: the ground under it is whole.
+            let top = list.last().unwrap();
+            let moved = crate::layers::nudge(&p, &id, &top.id, 400, 0).unwrap();
+            let moved = crate::layers::settle(&p, &moved);
+            let under = crate::layers::flatten(&moved, &assets::find(&moved, Kind::Background, &id).unwrap().v).unwrap();
+            let ground = crate::layers::layer_pens(&p, &list[0], flat.w, flat.h).unwrap();
+            assert!(!under.px.contains(&crate::layers::CLEAR), "{}: no holes", a.id);
+            if list.len() == 2 {
+                assert_eq!(under, ground, "{}: only the ground left", a.id);
+            }
+        }
+        assert!(crate::layers::stale(&p).is_empty());
+        gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
     #[test]
     fn a_scene_template_brings_its_background() {
         let p = example("demo");

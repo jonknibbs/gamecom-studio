@@ -10,9 +10,12 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
-    "dungeon_room.png": "backgrounds/dungeon_room.png",
+    "dungeon_room.flat.png": "backgrounds/dungeon_room.flat.png",
+    "dungeon_room.ly_floor.png": "backgrounds/dungeon_room.layers/ly_floor.png",
+    "dungeon_room.ly_walls.png": "backgrounds/dungeon_room.layers/ly_walls.png",
+    "dungeon_room.ly_torches_and_pillars.png": "backgrounds/dungeon_room.layers/ly_torches_and_pillars.png",
     "dungeon_room.json": "backgrounds/dungeon_room.json"
   }
 }
