@@ -467,3 +467,56 @@ fn a_stamp_tool_keeps_the_picture_in_place() {
     shot(&mut h, "palette-beside");
     assert!(h.query_by_label("Search the stamps").is_some(), "the palette shows");
 }
+
+#[test]
+fn a_new_terrain_is_made_from_a_pattern_and_an_edge() {
+    let mut h = harness();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Terrain brush").click();
+    h.run();
+    h.get_by_label("New terrain...").click();
+    h.run();
+    // Not ready without a name.
+    assert!(h.query_by_label("Give the stamp a name.").is_some(), "it says what's missing");
+    h.get_by_label("Terrain name").focus();
+    h.run();
+    h.get_by_label("Terrain name").type_text("Moat");
+    h.run();
+    // Water in the middle, a shore round it, on the library's grass, solid.
+    for (combo, pick) in [("Middle", "Water, in the library"), ("Edge", "Shore")] {
+        h.get_by_label(combo).click();
+        h.run();
+        h.get_by_label(pick).scroll_to_me();
+        h.run();
+        h.get_by_label(pick).click();
+        h.run();
+    }
+    h.get_by_label("Solid").click();
+    h.run();
+    shot(&mut h, "new-terrain");
+    h.get_by_label("Make it").click();
+    h.run();
+    assert!(h.query_by_label("Make it").is_none(), "the dialog closed");
+    let p = h.state().project();
+    let moat = stamps::find(p, "stamps/Moat.png").expect("the terrain is in the game");
+    assert!(moat.terrain);
+    assert_eq!((moat.ground.as_deref(), stamps::terrain_wall(&moat)), (Some("stamps/grass.png"), '#'));
+    assert!(p.files.contains_key("stamps/grass.png"), "its ground came with it");
+    // The library's pond is the same terrain: water with a shore.
+    let pond = stamps::find(p, "stamps/pond.png").unwrap();
+    assert_eq!((moat.pens.clone(), moat.mask.clone()), (pond.pens, pond.mask));
+    // Chosen, with the terrain brush, ready to paint.
+    let ui = h.state().background_ui().unwrap();
+    assert_eq!((ui.paint.tool, ui.paint.stamp.as_deref()), (gc_editor::paint::Tool::Terrain, Some("stamps/Moat.png")));
+    let before = pens(&h);
+    drag(&mut h, (2 * 8 + 4, 3 * 8 + 4), (6 * 8 + 4, 3 * 8 + 4));
+    let area = (0, 0, before.w as i64, before.h as i64);
+    let grass = stamps::find(h.state().project(), "stamps/grass.png").unwrap();
+    assert!((2..=6).all(|x| stamps::is_terrain(&pens(&h), area, &moat, Some(&grass), (x, 3))), "painted with it");
+    // Two undo steps: the stroke, then the terrain and its ground.
+    for _ in 0..2 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run();
+    }
+    assert_eq!(pens(&h), before);
+    assert!(!h.state().project().files.contains_key("stamps/Moat.png") && !h.state().project().files.contains_key("stamps/grass.png"));
+}

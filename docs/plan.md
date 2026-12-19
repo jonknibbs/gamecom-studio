@@ -807,6 +807,13 @@ It doesn't depend on phases 15-21 and helps every one of them, so it can go firs
 planned phases. Phase 16's objects, phase 17's towers and enemies, phase 19's battle sprites
 and phase 20's pet can each start from the library and add to it.
 
+After the phase (2026-12-19): six more terrains in the library (a cobbled path, a hedge and a
+ploughed field outdoors, a pit in the dungeon, a rug indoors and a carpet runner in the
+castle), and **New terrain...** beside the terrain brush, which makes a game's own terrain
+from a pattern and one of the library's edge looks, so a user's terrain lines up as the
+library's do without drawing its sheet by hand (`docs/editor.md`; `stamps::make_terrain`,
+tested against the library's own sheets).
+
 ### Phase 24 milestones (planned 2026-12-17): particle effects
 
 A hit with nothing flying off it, a coin taken without a sparkle, a torch without smoke: a

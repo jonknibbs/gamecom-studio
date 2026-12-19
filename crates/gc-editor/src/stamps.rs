@@ -331,6 +331,156 @@ pub fn terrain_wall(t: &Choice) -> char {
     t.walls.first().and_then(|r| r.chars().next()).unwrap_or('.')
 }
 
+/// How a made terrain's rim looks (`make_terrain`): the library's own looks, so a user's
+/// terrain sits beside them. Ring 0 is the rim's outermost pixel, then 1 and 2 inward; "up"
+/// is where the ground is just above (a top edge).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Plain,
+    Soft,
+    Outlined,
+    Ragged,
+    Shore,
+    Fringe,
+    Leafy,
+    Trimmed,
+    Deep,
+}
+
+impl Edge {
+    pub const ALL: [Edge; 9] = [Edge::Outlined, Edge::Soft, Edge::Plain, Edge::Ragged, Edge::Shore, Edge::Leafy, Edge::Fringe, Edge::Trimmed, Edge::Deep];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Edge::Plain => "Plain",
+            Edge::Soft => "Soft",
+            Edge::Outlined => "Outlined",
+            Edge::Ragged => "Ragged",
+            Edge::Shore => "Shore",
+            Edge::Fringe => "Fringe",
+            Edge::Leafy => "Leafy",
+            Edge::Trimmed => "Trimmed",
+            Edge::Deep => "Deep",
+        }
+    }
+
+    /// What it looks like, and what it suits.
+    pub fn about(self) -> &'static str {
+        match self {
+            Edge::Plain => "No rim: the pattern itself, its corners rounded",
+            Edge::Soft => "A dark line round it: a cobbled path, a field",
+            Edge::Outlined => "Outlined in black, lit along its top: rock, a wall",
+            Edge::Ragged => "Broken at the edge, the ground showing through: a dirt path, sand",
+            Edge::Shore => "A black shore and a light bank: water",
+            Edge::Leafy => "Leaves outlined, the top lit: a hedge, bushes",
+            Edge::Fringe => "A fringe and a dark border: a rug",
+            Edge::Trimmed => "A black border with a light trim: a carpet",
+            Edge::Deep => "A black rim, and a wall going down below the top edge: a pit",
+        }
+    }
+
+    /// The rim's pixel at `(x, y)` (in its cell) on ring `ring`: `None` the fill's,
+    /// `Some(None)` see-through, `Some(Some(v))` shade `v`.
+    fn pen(self, x: i64, y: i64, ring: usize, up: bool) -> Option<Option<u8>> {
+        let s = |v: u8| Some(Some(v));
+        match (self, ring) {
+            (Edge::Soft, 0) => s(2),
+            (Edge::Outlined, 0) | (Edge::Shore, 0) | (Edge::Trimmed, 0) | (Edge::Deep, 0) => s(3),
+            (Edge::Outlined, 1) if up => s(if (x + y) % 4 == 1 { 2 } else { 1 }),
+            (Edge::Ragged, 0) => if (x + y) % 3 == 0 { Some(None) } else { None },
+            (Edge::Shore, 1) => s(if (x + 2 * y) % 3 != 0 { 1 } else { 2 }),
+            (Edge::Fringe, 0) => if (x + y) % 2 != 0 { s(2) } else { Some(None) },
+            (Edge::Fringe, 1) => s(3),
+            (Edge::Leafy, 0) => if (x * 3 + y) % 5 == 0 { Some(None) } else { s(3) },
+            (Edge::Leafy, 1) if up => s(if (x + y) % 2 != 0 { 1 } else { 2 }),
+            (Edge::Trimmed, 1) => s(1),
+            (Edge::Deep, 1) if up => s(if x % 4 == 0 { 3 } else { 1 }),
+            (Edge::Deep, 2) if up => s(if x % 4 == 2 { 3 } else { 2 }),
+            _ => None,
+        }
+    }
+}
+
+/// A terrain's sheet made from a pattern and a rim, as the library's are (`terrain_sheet` in
+/// `library/tools/bg_art.py`), so its pieces always line up: 5 by 3 cells of `n` pixels, a
+/// rounded patch on the left, the hole for the inner corners on the right, the patch the
+/// same distance in from every cell's side. Inside, `fill`'s pattern (its see-through
+/// pixels see-through); round it, the rim. Returns its pens and which pixels it paints.
+pub fn make_terrain(fill: &Choice, edge: Edge, n: i64) -> (Pens, Vec<bool>) {
+    let (w, h) = (5 * n, 3 * n);
+    let reach = (n / 8).max(1);
+    let round = 2 * reach;
+    let mut inside = vec![false; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            inside[(y * w + x) as usize] = if x < 3 * n {
+                let (lo, hi) = (reach, 3 * n - reach - 1);
+                let cx = x.clamp(lo + round, hi - round);
+                let cy = y.clamp(lo + round, hi - round);
+                (lo..=hi).contains(&x) && (lo..=hi).contains(&y) && (x - cx).pow(2) + (y - cy).pow(2) <= round * round + 1
+            } else if y < 2 * n {
+                let hx = x - 3 * n;
+                !((n - reach..n + reach).contains(&hx) && (n - reach..n + reach).contains(&y))
+            } else {
+                false
+            };
+        }
+    }
+    let is_in = |x: i64, y: i64| x >= 0 && y >= 0 && x < w && y < h && inside[(y * w + x) as usize];
+    // The ground round the patch, or in the hole (past the hole block's sides, terrain).
+    let ground_at = |x: i64, y: i64, patch: bool| {
+        if patch { !((0..3 * n).contains(&x) && (0..3 * n).contains(&y)) || !is_in(x, y) } else { (3 * n..5 * n).contains(&x) && (0..2 * n).contains(&y) && !is_in(x, y) }
+    };
+    let mut pens = Pens::new(w as usize, h as usize);
+    let mut mask = vec![false; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            if !is_in(x, y) {
+                continue;
+            }
+            let patch = x < 3 * n;
+            let ring = (0..3).find(|&k: &i64| (-k - 1..=k + 1).any(|dx| (-k - 1..=k + 1).any(|dy| dx.abs().max(dy.abs()) == k + 1 && ground_at(x + dx, y + dy, patch))));
+            let up = (1..=3).any(|k| ground_at(x, y - k, patch));
+            let rim = ring.and_then(|r| edge.pen(x % n, y % n, r as usize, up));
+            let v = match rim {
+                Some(v) => v,
+                None => pattern_at(fill, (x, y), None),
+            };
+            if let Some(v) = v {
+                let i = (y * w + x) as usize;
+                pens.px[i] = v;
+                mask[i] = true;
+            }
+        }
+    }
+    (pens, mask)
+}
+
+/// A PNG of `pens`, see-through where `mask` is false.
+pub fn encode_masked(pens: &Pens, mask: &[bool]) -> Vec<u8> {
+    let px = pens.px.iter().zip(mask).map(|(&v, &on)| if on { let g = gc_studio::image::GREYS[v as usize]; [g, g, g, 255] } else { [255, 255, 255, 0] }).collect();
+    gc_studio::image::encode_rgba(&gc_studio::image::Rgba { w: pens.w, h: pens.h, px })
+}
+
+/// `p` with a new terrain made from `fill` (a stamp's path, the game's or a library's) and
+/// `edge`, named `name`, on cells of `n` pixels, with `ground` (brought in if it's a
+/// library's) and solid or not: one change, for one undo step. Returns its path.
+pub fn add_terrain(p: &Project, name: &str, fill: &str, edge: Edge, n: i64, ground: Option<&str>, solid: bool) -> Result<(Project, String), String> {
+    let f = find(p, fill).ok_or("Choose a pattern for its middle.")?;
+    let (pens, mask) = make_terrain(&f, edge, n);
+    let tmp = (1..).map(|k| format!("stamps/terrain_{k}.png")).find(|f| !p.files.contains_key(f)).unwrap();
+    let q = p.with_file(&tmp, Some(encode_masked(&pens, &mask)));
+    let (mut q, path) = crate::assets::rename_stamp(&q, &tmp, name)?;
+    if let Some(g) = ground.filter(|g| !q.files.contains_key(*g))
+        && let Some(gc) = find(&q, g)
+    {
+        q = bring(&q, &gc);
+    }
+    let q = set_terrain(&q, &path, true, ground);
+    let q = if solid { set_walls(&q, &path, &["#".to_owned()]) } else { q };
+    Ok((q, path))
+}
+
 /// The scene cells (column, row, cell) a terrain painted (`on`) or erased on `cells` marks:
 /// the 8-pixel cells each covers, its wall or open. None for a terrain without walls (or
 /// whose wall is one-way or a ladder, outside a platformer).
@@ -1035,6 +1185,53 @@ mod tests {
         // Only the terrain brush offers them: the palette's terrains are these.
         let terrains: Vec<String> = palette(&p, "").into_iter().flat_map(|s| s.choices).filter(|c| c.terrain).map(|c| c.name).collect();
         assert_eq!(terrains, ["Runner", "Rock face", "Pit", "Rug", "Dirt path", "Pond", "Cobbled path", "Hedge", "Ploughed field"]);
+    }
+
+    #[test]
+    fn a_made_terrain_matches_the_library_s() {
+        // The library's terrains whose middle is one of its stamps, made again here.
+        let p = blank_project("T");
+        for (path, fill, edge) in [("stamps/pond.png", "stamps/water.png", Edge::Shore), ("stamps/rock_face.png", "stamps/rock.png", Edge::Outlined), ("stamps/runner.png", "stamps/carpet.png", Edge::Trimmed)] {
+            let lib = find(&p, path).unwrap();
+            let (pens, mask) = make_terrain(&find(&p, fill).unwrap(), edge, 8);
+            assert_eq!(mask, lib.mask, "{path}: where it paints");
+            for (i, on) in mask.iter().enumerate() {
+                if *on {
+                    assert_eq!(pens.px[i], lib.pens.px[i], "{path}: pixel {i}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_made_terrain_paints_and_reads_back() {
+        let p = blank_project("T");
+        let shape = ["##########", "#..#......", "#..####.#.", "####..#...", "...####...", "......#..#"];
+        let cells: Vec<(i64, i64)> = shape.iter().enumerate().flat_map(|(y, r)| r.chars().enumerate().filter(|c| c.1 == '#').map(move |(x, _)| (x as i64 + 1, y as i64 + 1))).collect();
+        for n in [8, 16] {
+            for edge in Edge::ALL {
+                let (q, path) = add_terrain(&p, &format!("Made {} {n}", edge.name()), "stamps/flowers.png", edge, n, Some("stamps/grass.png"), edge == Edge::Deep).unwrap();
+                let t = find(&q, &path).unwrap();
+                assert_eq!((t.terrain, terrain_cell(&t), t.ground.as_deref()), (true, Some(n), Some("stamps/grass.png")), "{path}");
+                assert!(q.files.contains_key("stamps/grass.png"), "its ground came with it");
+                assert_eq!(terrain_wall(&t), if edge == Edge::Deep { '#' } else { '.' });
+                let g = find(&q, "stamps/grass.png").unwrap();
+                let area = (0, 0, 12 * n, 8 * n);
+                let mut pic = Pens::new(12 * n as usize, 8 * n as usize);
+                pattern_fill(&mut pic, area, (0, 0), &g, None);
+                paint_terrain(&mut pic, area, &t, Some(&g), &cells, true);
+                for y in 0..8 {
+                    for x in 0..12 {
+                        assert_eq!(is_terrain(&pic, area, &t, Some(&g), (x, y)), cells.contains(&(x, y)), "{path}: cell {x}, {y}");
+                    }
+                }
+            }
+        }
+        // A name that's taken is refused; one with no letters too.
+        let (q, _) = add_terrain(&p, "Sand", "stamps/path.png", Edge::Ragged, 8, None, false).unwrap();
+        assert!(add_terrain(&q, "sand", "stamps/path.png", Edge::Ragged, 8, None, false).is_err());
+        assert!(add_terrain(&p, " - ", "stamps/path.png", Edge::Ragged, 8, None, false).is_err());
+        assert!(add_terrain(&p, "Sand", "stamps/nothing.png", Edge::Ragged, 8, None, false).is_err());
     }
 
     #[test]

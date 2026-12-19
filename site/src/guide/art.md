@@ -220,8 +220,16 @@ The **Terrain brush** (T again) paints paths, water and anything else with edges
 corners, a cell at a time: drag along and each cell gets the right piece, an edge, a corner
 or the middle, and the cells round it change to fit, so a path turns corners and meets other
 paths by itself. **Erase** takes it off again, putting the ground back. With the terrain
-brush on, the palette shows the terrains. To make your own, draw it as a sheet of 5 by 3
-cells of 8 (or 16) pixels:
+brush on, the palette shows the terrains.
+
+To make your own, press **New terrain...** at the top of the palette. Pick its **Middle** (any
+pattern: water, a floor, flowers), its **Edge** (Outlined, Soft, Plain, Ragged, Shore, Leafy,
+Fringe, Trimmed or Deep, the looks the library's own terrains have), its **Cells** (8 pixels,
+or 16 for wide paths and big ponds), its **Ground** and whether it's **Solid**. The preview
+paints it on its ground as you choose; **Make it** adds it to your game, ready to paint, its
+corners always fitting.
+
+To draw one entirely by hand instead, draw it as a sheet of 5 by 3 cells of 8 (or 16) pixels:
 
 - on the left, a 3x3 patch of it: the corners, the edges and the middle;
 - on the right, in the top two rows, 2x2 cells of it round a hole: the inner corners;

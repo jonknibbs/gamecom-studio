@@ -464,7 +464,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   cell between (`stamps::terrain_line`), each cell and those round it drawn to fit
   (`stamps::paint_terrain`), with **Paint** or **Erase** (its ground put back, refused
   without one) and the cell outlined under the pointer; its palette shows only terrains,
-  the other tools' none. A game's stamp whose picture is a 5x3 sheet has a **Terrain**
+  the other tools' none. **New terrain...** at the top of the terrain brush's palette makes one
+  from a pattern and a rim (`stamps::make_terrain`, a port of the library's `terrain_sheet`,
+  so the pieces always line up): a dialog with its name, **Middle** (a ground stamp),
+  **Edge** (`stamps::Edge`: the library's looks, Outlined, Soft, Plain, Ragged, Shore, Leafy,
+  Fringe, Trimmed and Deep), **Cells** (8 or 16), **Ground** and **Solid**, previewed painted
+  on its ground; **Make it** adds it, its ground brought in, one undo step
+  (`stamps::add_terrain`). A game's stamp whose picture is a 5x3 sheet has a **Terrain**
   switch (ticked, the terrain brush takes it up) and, as a terrain, a **Ground** of the
   stamps that paint every pixel (its own set's first); a library terrain shows its ground,
   brought in with it by the first stroke. Save to My library takes a terrain's ground too.

@@ -69,6 +69,8 @@ pub struct PaintUi {
     pub pattern_size: i64,
     /// The terrain brush takes its terrain off instead of painting it.
     pub terrain_erase: bool,
+    /// The New terrain dialog, while it's open.
+    pub new_terrain: Option<NewTerrain>,
     /// The pencil and eraser leave no doubled corners on curves.
     pub perfect: bool,
     /// Rectangles and ellipses drawn filled.
@@ -174,6 +176,7 @@ impl Default for PaintUi {
             size: 1,
             pattern_size: 8,
             terrain_erase: false,
+            new_terrain: None,
             perfect: true,
             filled: false,
             dither: None,
@@ -627,6 +630,156 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             stamp_palette(ui, images, ps, &p);
         }
     });
+    new_terrain_dialog(ui, h, images, ps, &p);
+}
+
+/// What the New terrain dialog has chosen so far.
+#[derive(Clone, Debug)]
+pub struct NewTerrain {
+    pub name: String,
+    /// The pattern of its middle: a stamp's path.
+    pub fill: Option<String>,
+    pub edge: crate::stamps::Edge,
+    /// Its cells: 8 or 16 pixels.
+    pub cell: i64,
+    pub ground: Option<String>,
+    pub solid: bool,
+}
+
+impl NewTerrain {
+    /// The dialog as it opens: the first ground to hand its middle and its ground.
+    fn new(p: &crate::project::Project) -> NewTerrain {
+        let grounds = ground_stamps(p);
+        let grass = grounds.iter().find(|g| g.0 == "stamps/grass.png").or(grounds.first()).map(|g| g.0.clone());
+        let fill = grounds.iter().find(|g| Some(&g.0) != grass.as_ref()).map(|g| g.0.clone());
+        NewTerrain { name: String::new(), fill, edge: crate::stamps::Edge::Outlined, cell: 8, ground: grass, solid: false }
+    }
+}
+
+/// The stamps that can be a terrain's middle or ground (every pixel painted, not a
+/// terrain), the game's first: path and shown name.
+fn ground_stamps(p: &crate::project::Project) -> Vec<(String, String)> {
+    crate::stamps::palette(p, "").into_iter().flat_map(|s| s.choices).filter(crate::stamps::is_ground).map(|g| (g.path.clone(), if g.from_library() { format!("{}, in the library", g.name) } else { g.name.clone() })).collect()
+}
+
+/// The New terrain dialog: a terrain made from a pattern and a rim, its pieces always lined
+/// up (`stamps::make_terrain`), shown painted on its ground before it's made.
+fn new_terrain_dialog(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, p: &crate::project::Project) {
+    let Some(mut nt) = ps.new_terrain.take() else { return };
+    let grounds = ground_stamps(p);
+    let shown = |g: Option<&str>| g.map_or("None".to_owned(), |g| grounds.iter().find(|(p, _)| p == g).map_or(g.to_owned(), |(_, n)| n.clone()));
+    let mut open = true;
+    egui::Modal::new(egui::Id::unique("new-terrain")).show(ui.ctx(), |ui| {
+        ui.set_width(380.0);
+        ui.heading("New terrain");
+        ui.label("A path, water or anything with edges, for the terrain brush: pick its middle and its edge, and its corners are made to fit.");
+        ui.add_space(6.0);
+        egui::Grid::new("new-terrain-grid").num_columns(2).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
+            let l = ui.label("Terrain name").id;
+            let r = ui.add(egui::TextEdit::singleline(&mut nt.name).hint_text("Sand, a moat, a hedge").desired_width(200.0)).labelled_by(l);
+            crate::theme::first_focus(&r);
+            ui.end_row();
+            let l = ui.label("Middle").id;
+            ComboBox::from_id_salt("new-terrain-fill")
+                .selected_text(shown(nt.fill.as_deref()))
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    for (path, name) in &grounds {
+                        ui.selectable_value(&mut nt.fill, Some(path.clone()), name);
+                    }
+                })
+                .response
+                .labelled_by(l)
+                .on_hover_text("The pattern inside it: any stamp that paints every pixel");
+            ui.end_row();
+            let l = ui.label("Edge").id;
+            ComboBox::from_id_salt("new-terrain-edge")
+                .selected_text(nt.edge.name())
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    for e in crate::stamps::Edge::ALL {
+                        ui.selectable_value(&mut nt.edge, e, e.name()).on_hover_text(e.about());
+                    }
+                })
+                .response
+                .labelled_by(l)
+                .on_hover_text(nt.edge.about());
+            ui.end_row();
+            let l = ui.label("Cells").id;
+            ui.horizontal(|ui| {
+                for n in [8, 16] {
+                    ui.radio_value(&mut nt.cell, n, format!("{n} pixels"));
+                }
+            })
+            .response
+            .labelled_by(l)
+            .on_hover_text("The grid the terrain brush paints on: 16 for wide paths and big ponds");
+            ui.end_row();
+            let l = ui.label("Ground").id;
+            ComboBox::from_id_salt("new-terrain-ground")
+                .selected_text(shown(nt.ground.as_deref()))
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut nt.ground, None, "None");
+                    for (path, name) in &grounds {
+                        ui.selectable_value(&mut nt.ground, Some(path.clone()), name);
+                    }
+                })
+                .response
+                .labelled_by(l)
+                .on_hover_text("The ground it lies on: painted round its edges and where it's erased");
+            ui.end_row();
+            ui.label("");
+            ui.checkbox(&mut nt.solid, "Solid").on_hover_text("Each cell of it is a wall in the scene whose walls are shown, as water or rock is");
+            ui.end_row();
+        });
+        // The preview: a shape painted with it on its ground, and its sheet.
+        if let Some(fill) = nt.fill.as_deref().and_then(|f| crate::stamps::find(p, f)) {
+            let (pens, mask) = crate::stamps::make_terrain(&fill, nt.edge, nt.cell);
+            let t = crate::stamps::Choice { path: "new-terrain".into(), name: String::new(), pens, mask, add: None, walls: vec![], variants: 1, terrain: true, ground: None };
+            let g = nt.ground.as_deref().and_then(|g| crate::stamps::find(p, g));
+            let n = nt.cell;
+            let (w, hgt) = (8 * n, 5 * n);
+            let area = (0, 0, w, hgt);
+            let mut pic = Pens::new(w as usize, hgt as usize);
+            if let Some(g) = &g {
+                crate::stamps::pattern_fill(&mut pic, area, (0, 0), g, None);
+            }
+            // A block, a path from it, and a ring round a hole: every piece of the sheet.
+            let cells = [(1, 2), (2, 2), (1, 3), (2, 3), (3, 3), (4, 1), (5, 1), (6, 1), (4, 2), (6, 2), (4, 3), (5, 3), (6, 3)];
+            crate::stamps::paint_terrain(&mut pic, area, &t, g.as_ref(), &cells, true);
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let key = format!("{:?}{}{:?}{:?}", nt.fill, n, nt.edge, nt.ground);
+                let hash = { use std::hash::{Hash, Hasher}; let mut s = std::collections::hash_map::DefaultHasher::new(); key.hash(&mut s); s.finish() as usize };
+                let z = 192.0 / w as f32;
+                let tex = images.texture(ui.ctx(), "new-terrain-preview", hash, || pens_image(&pic, area, false));
+                ui.image((tex.id(), vec2(w as f32 * z, hgt as f32 * z))).on_hover_text("Painted with the terrain brush, on its ground");
+                let sheet = images.texture(ui.ctx(), "new-terrain-sheet", hash, || choice_image(&t));
+                let z = 120.0 / t.pens.w as f32;
+                ui.image((sheet.id(), vec2(t.pens.w as f32 * z, t.pens.h as f32 * z))).on_hover_text("Its sheet: the corners, edges and middle, and the inner corners round a hole");
+            });
+        }
+        let taken: Vec<String> = assets::stamps(p).into_iter().map(|s| s.name).collect();
+        let ready = crate::theme::check_name(&nt.name, "stamp", taken.iter().map(String::as_str)).and_then(|()| nt.fill.as_ref().map(|_| ()).ok_or_else(|| "Choose a pattern for its middle.".to_owned()));
+        match crate::theme::dialog_buttons(ui, "Make it", ready, &[], Some("Cancel")) {
+            crate::theme::Pressed::Primary => match crate::stamps::add_terrain(p, &nt.name, nt.fill.as_deref().unwrap_or_default(), nt.edge, nt.cell, nt.ground.as_deref(), nt.solid) {
+                Ok((q, path)) => {
+                    h.apply(q, None);
+                    ps.stamp = Some(path);
+                    ps.tool = Tool::Terrain;
+                    ps.problem = None;
+                    open = false;
+                }
+                Err(e) => ps.problem = Some(e),
+            },
+            crate::theme::Pressed::Cancel => open = false,
+            _ => {}
+        }
+    });
+    if open {
+        ps.new_terrain = Some(nt);
+    }
 }
 
 /// The room the view's buttons take (`view_bar`), with some to spare.
@@ -1068,8 +1221,11 @@ fn stamp_palette(ui: &mut Ui, images: &mut Images, ps: &mut PaintUi, p: &crate::
             // And the sets with grounds before those without (the objects).
             sets.sort_by_key(|s| !s.choices.iter().any(crate::stamps::is_ground));
         }
+        if terrains && ui.button("New terrain...").on_hover_text("Make a terrain from a pattern and an edge: its corners are made to fit").clicked() {
+            ps.new_terrain = Some(NewTerrain::new(p));
+        }
         if sets.is_empty() {
-            ui.weak(if terrains && ps.stamp_search.trim().is_empty() { "No terrains yet. A stamp drawn as a sheet of 5 by 3 cells can be one: tick Terrain beside it." } else { "No stamp has that name." });
+            ui.weak(if terrains && ps.stamp_search.trim().is_empty() { "No terrains yet. New terrain... makes one, or a stamp drawn as a sheet of 5 by 3 cells can be one: tick Terrain beside it." } else { "No stamp has that name." });
         }
         egui::ScrollArea::vertical().id_salt("stamp-palette").max_height(ui.available_height().clamp(200.0, 600.0)).show(ui, |ui| {
             for set in &sets {
