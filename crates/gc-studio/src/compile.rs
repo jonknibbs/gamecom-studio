@@ -1141,6 +1141,12 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
         Some(n) => line(&format!("ANIM_RUN = {n}")),
         None => line("ANIM_RUN = ANIM_WALK"),
     }
+    // The fixed jump (motion.s, move_platform) and the animation it rolls with.
+    line(&format!("JUMP_FIXED = {}", pf.jump_fixed as u8));
+    match names.anims.get("roll") {
+        Some(n) => line(&format!("ANIM_ROLL = {n}")),
+        None => line("ANIM_ROLL = ANIM_JUMP"),
+    }
     // A shmup player's shot (engine.s, fire); SHOT_SPRITE $FF: none.
     match &p.shot {
         Some(sh) => {

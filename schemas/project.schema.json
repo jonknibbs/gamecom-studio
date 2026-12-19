@@ -65,7 +65,8 @@
             "gravity": { "description": "Pixels a tick added to the speed down each tick.", "type": "number", "minimum": 0.01, "maximum": 2, "default": 0.25 },
             "maxFall": { "description": "The fastest fall, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 4 },
             "runButton": { "description": "Held, the player runs at runSpeed with its run animation (else its walk one). In a platformer B also talks to the actor the player faces.", "enum": ["none", "b", "c", "d"], "default": "none" },
-            "runSpeed": { "description": "The player's speed while it runs, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 2 }
+            "runSpeed": { "description": "The player's speed while it runs, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 2 },
+            "jump": { "description": "steer: Left and Right steer a jump, and letting go of A cuts it short. fixed (an adventure's): a jump keeps the way held as it started, or goes straight up, always the whole height, rolling (its roll animation, else its jump one); a wall stops its way across, and walking off a ledge falls straight down.", "enum": ["steer", "fixed"], "default": "steer" }
           },
           "additionalProperties": false
         },

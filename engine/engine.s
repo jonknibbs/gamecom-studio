@@ -821,6 +821,7 @@ scene_start:
         mov text_open, r4
         mov menu_open, r4
         mov shake_t, r4
+        mov plat_jump, r4       ; a jump ends at an exit (the player stands still there)
         call redraw_all         ; no page shows this scene yet
         mov r0, (rr2)+          ; the far pointer
         mov MMU4, r0

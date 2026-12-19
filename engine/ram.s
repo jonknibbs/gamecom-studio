@@ -214,6 +214,7 @@ plat_new:   .ds 1               ; and newly pressed
 plat_dirs:  .ds 1               ; the directions it walks or climbs this tick
 plat_y:     .ds 1               ; its y before a pixel's move
 plat_run:   .ds 1               ; non-zero while the run button (RUN_MASK in pad2) is held
+plat_jump:  .ds 1               ; JUMP_FIXED: bit 7 in a jump, and the way it keeps (PAD_LEFT, PAD_RIGHT)
 ride:       .ds 1               ; move_ride: 1 the player stands on the platform, 2 carried
 player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
 hit_now:    .ds 2               ; check_hits: the actors touching this one now

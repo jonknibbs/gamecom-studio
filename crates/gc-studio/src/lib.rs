@@ -352,11 +352,12 @@ fn sprite_variant(
     };
     add(1, anim_records(t, sheets, s, walk_anim, names)?);
     for (name, &n) in &names.anims {
-        // A platformer's player without a fall animation falls with its jump one, and one
-        // without a run animation runs with its walk one.
+        // A platformer's player without a fall animation falls with its jump one, one
+        // without a run animation runs with its walk one, and one without a roll animation
+        // rolls with its jump one.
         let anim = find(name)
             .or_else(|| match name.as_str() {
-                "fall" => find("jump"),
+                "fall" | "roll" => find("jump"),
                 "run" => find("walk"),
                 _ => None,
             })
@@ -502,6 +503,10 @@ fn names(p: &Project, r: &mut Report) -> Names {
         // And runs with this, when the game has a run button.
         if p.platform.run_button != 0 {
             anims.insert("run".to_owned());
+        }
+        // And rolls through a fixed jump with this.
+        if p.platform.jump_fixed {
+            anims.insert("roll".to_owned());
         }
     }
     // What a once animation goes on to, for every animation that can play.

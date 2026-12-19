@@ -747,3 +747,92 @@ fn compiled_dir(dir: &std::path::Path) -> Build {
     build(&gc_studio::DirFiles(dir.to_owned()))
         .unwrap_or_else(|f| panic!("{}", f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")))
 }
+
+/// `jump: "fixed"`, with a roll animation (frame 1's picture).
+fn project_fixed(start_x: i32) -> MemFiles {
+    let mut f = project(start_x, "");
+    let p = String::from_utf8(f.0["project.json"].clone()).unwrap().replace(r#""maxFall": 4 }"#, r#""maxFall": 4, "jump": "fixed" }"#);
+    f.0.insert("project.json".into(), p.into_bytes());
+    let s = String::from_utf8(f.0["sprites/box.json"].clone()).unwrap().replace(
+        r#""climb": {"#,
+        r#""roll": { "facings": { "all": [{ "rect": { "x": 8, "y": 0, "w": 8, "h": 8 }, "origin": { "x": 0, "y": 0 }, "duration": 10 }] } }, "climb": {"#,
+    );
+    f.0.insert("sprites/box.json".into(), s.into_bytes());
+    f
+}
+
+#[test]
+fn a_fixed_jump_rolls_its_whole_height_the_way_it_started() {
+    let b = compiled(&project_fixed(80));
+    assert_eq!(constant(&b, "JUMP_FIXED"), 1);
+    let roll = constant(&b, "ANIM_ROLL") as u8;
+    assert!(roll >= 2 && roll != constant(&b, "ANIM_JUMP") as u8, "a roll slot of its own");
+    let mut c = Console::launch(&b);
+    assert_eq!((c.x(), c.y(), c.peek(GROUND)), (80, 144, 1));
+
+    // A tapped: the whole height all the same, rolling up and down.
+    c.hold(button::A, 1);
+    c.frames(2);
+    assert_eq!((c.peek(GROUND), c.peek(ANIM)), (0, roll), "rolling up");
+    let mut top = c.y();
+    while c.peek(VY) & 0x80 != 0 {
+        c.frames(1);
+        top = top.min(c.y());
+    }
+    c.frames(3);
+    assert_eq!(c.peek(ANIM), roll, "and rolling down");
+    let top = top.min(c.until_landed());
+    assert_eq!((top, c.y(), c.x()), (144 - 32, 144, 80), "the jump height, straight up");
+
+    // Right and A, then nothing held: it keeps going right until it lands.
+    c.hold(button::RIGHT | button::A, 1);
+    let _ = c.until_landed();
+    assert!(c.x() >= 80 + 30, "kept going right: {}", c.x());
+    assert_eq!(c.peek(DIR), 2, "facing right");
+
+    // Straight up with Left held in the air: no steering, and it keeps facing right.
+    let x = c.x();
+    c.hold(button::A, 1);
+    c.sys.input_mut().buttons = button::LEFT;
+    let _ = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert!(c.x() + 1 >= x, "no steering: {x} to {}", c.x());
+    assert_eq!(c.peek(DIR), 2);
+}
+
+#[test]
+fn a_fixed_jump_falls_straight_off_a_ledge_and_stops_at_a_wall() {
+    // Under the one-way platform (x 16-71, its top y 128): straight up onto it.
+    let b = compiled(&project_fixed(40));
+    let mut c = Console::launch(&b);
+    c.hold(button::A, 1);
+    let _ = c.until_landed();
+    assert_eq!(c.y(), 120, "on the platform");
+    // Right off its end: straight down, Right still held.
+    c.sys.input_mut().buttons = button::RIGHT;
+    for _ in 0..200 {
+        if c.peek(GROUND) == 0 {
+            break;
+        }
+        c.frames(1);
+    }
+    let x = c.x();
+    assert_eq!(c.peek(ANIM), constant(&b, "ANIM_FALL") as u8, "falling, not rolling");
+    let _ = c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    assert_eq!(c.y(), 144);
+    assert!(c.x() <= x + 1, "straight down: {x} to {}", c.x());
+
+    // A jump to the right that meets the solid block's face (x 152, y 112-119) near its top
+    // goes on straight down: below the block, the way is clear again, but it isn't kept.
+    let b = compiled(&project_fixed(130));
+    let mut c = Console::launch(&b);
+    c.hold(button::RIGHT | button::A, 1);
+    let _ = c.until_landed();
+    assert_eq!((c.x(), c.y()), (144, 144), "against the block's face, then straight down");
+
+    let mut f = project(80, "");
+    let p = String::from_utf8(f.0["project.json"].clone()).unwrap().replace(r#""maxFall": 4 }"#, r#""maxFall": 4, "jump": "hop" }"#);
+    f.0.insert("project.json".into(), p.into_bytes());
+    assert!(errors(&f).contains("isn't a jump: steer or fixed"), "{}", errors(&f));
+}

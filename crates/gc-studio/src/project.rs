@@ -420,11 +420,13 @@ pub struct Platform {
     pub run_button: u8,
     /// The player's speed while it runs, 8.8.
     pub run_speed: u16,
+    /// `jump: "fixed"`: a jump keeps the way it started, at its whole height, rolling.
+    pub jump_fixed: bool,
 }
 
 impl Default for Platform {
     fn default() -> Self {
-        Platform { jump_height: 32, gravity: 0x40, max_fall: 0x400, run_button: 0, run_speed: 0x200 }
+        Platform { jump_height: 32, gravity: 0x40, max_fall: 0x400, run_button: 0, run_speed: 0x200, jump_fixed: false }
     }
 }
 
@@ -1018,6 +1020,14 @@ fn load_project(n: &N) -> Result<Project, String> {
                     },
                 },
                 run_speed: fixed("runSpeed", 0.25, 8.0, d.run_speed)?,
+                jump_fixed: match pl.get("jump") {
+                    None => false,
+                    Some(j) => match j.str()? {
+                        "steer" => false,
+                        "fixed" => true,
+                        other => return Err(j.err(format!("\"{other}\" isn't a jump: steer or fixed"))),
+                    },
+                },
             }
         }
     };

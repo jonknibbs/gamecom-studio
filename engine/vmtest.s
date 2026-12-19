@@ -22,6 +22,8 @@ ANIM_CLIMB = 0
 ANIM_RUN = ANIM_WALK
 RUN_MASK = 0                    ; no run button
 RUN_SPEED = $0200
+JUMP_FIXED = 0
+ANIM_ROLL = ANIM_JUMP
 ; A shmup's shot (engine.s, fire): none here
 SHOT_SPRITE = $FF
 SHOT_DIR = DIR_UP
