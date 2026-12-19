@@ -15,7 +15,10 @@ With a game open, the window has four parts:
     or your system's) and **Size** (how big everything is).
   - **Game**: Play (or Stop), Export cart and **BIOS...**.
   - **Help**: this book, the first tutorial, **What's new** (what changed in this version;
-    it also shows once after an update) and **About**.
+    it also shows once after an update), **Check for updates** and **About**. At start the
+    editor looks for a newer version too, at most once a day, and says so only when there
+    is one; untick **Check for updates at start** to stop it. It asks GitHub for the latest
+    release and nothing else.
 
   The toolbar on the right has Save, Undo, Redo, **Play** and **Export**. "(unsaved)" after
   the game's name means there are changes to save, and the window's title shows a dot. Hover

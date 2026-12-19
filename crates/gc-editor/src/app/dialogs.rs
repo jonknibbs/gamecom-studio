@@ -44,6 +44,7 @@ impl App {
         let mut picked: Option<crate::picker::Action> = None;
         let images = &mut self.images;
         let cards = &mut self.sidebar.picker;
+        let config = &mut self.config;
         egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
             ui.set_width(320.0);
             match d {
@@ -606,6 +607,47 @@ impl App {
                     });
                     if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
                         close = true;
+                    }
+                }
+                Dialog::Update(found) => {
+                    ui.set_width(420.0);
+                    let running = env!("CARGO_PKG_VERSION");
+                    match found {
+                        crate::update::Found::Newer(r) => {
+                            ui.heading(format!("GC COMplete Studio {} is out", r.version));
+                            ui.label(format!("You have {running}. Its page has the zip to download and what's new. Unzip it in place of this one: your games and settings are kept."));
+                            ui.add_space(crate::theme::space::S);
+                            if ui.checkbox(&mut config.check_updates, "Check for updates at start").changed() {
+                                config.save();
+                            }
+                            match crate::theme::dialog_buttons(ui, "Download page", Ok(()), &[], Some("Later")) {
+                                Pressed::Primary => {
+                                    let url = r.url.clone();
+                                    action = Some(Box::new(move |app: &mut App| app.open_release(&url)));
+                                }
+                                Pressed::Cancel => close = true,
+                                _ => {}
+                            }
+                        }
+                        crate::update::Found::Latest => {
+                            ui.heading("Up to date");
+                            ui.label(format!("GC COMplete Studio {running} is the latest version."));
+                            if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
+                                close = true;
+                            }
+                        }
+                        crate::update::Found::Failed(e) => {
+                            ui.heading("Couldn't check for updates");
+                            ui.label(e.as_str());
+                            ui.weak("The releases are listed on GitHub too.");
+                            match crate::theme::dialog_buttons(ui, "Close", Ok(()), &["Releases page"], None) {
+                                Pressed::Other(_) => {
+                                    action = Some(Box::new(|app: &mut App| app.open_release(crate::update::RELEASES)));
+                                }
+                                Pressed::Nothing => {}
+                                _ => close = true,
+                            }
+                        }
                     }
                 }
                 Dialog::PlaceActor => {

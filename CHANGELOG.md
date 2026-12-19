@@ -3,6 +3,49 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## 0.2.0 (not released yet)
+
+A library of art and ready-made pieces to start from, and new ways to paint backgrounds.
+
+### The library
+- A library of characters, enemies, objects, collectables, effects, backgrounds, scene
+  templates and stamps, all drawn for the Game.com's screen and free to use in any game
+  (CC0: no credit needed).
+- The Library view shows it all as cards, with a search. Click a card to see it large,
+  walking in every direction, with what it costs, then add it to your game or place it in a
+  scene.
+- Ready-made actors with their scripts: a key, a locked door, a slime that patrols and a
+  shopkeeper. The Actors list's + places one in the scene you have open.
+- New game can start from the library: a top-down game, a platformer, a shoot-'em-up or a
+  point-and-click game that plays at once.
+- The shelf: art kept in your game's folder without being in the game, costing nothing
+  until you use it. A game from the library comes with the rest of its art on the shelf,
+  and imported pictures land there too.
+- My library: your own sprites, backgrounds, music, sounds, stamps, scenes, actors and
+  scripts, kept in one folder and shared by all your games. Save to My library puts one
+  there, and a game using an older copy can update it.
+- Each kind's + in the sidebar offers the library's pieces of that kind.
+
+### Scenes
+- Props: pictures placed in a scene that need no script and use no actor slot. Pick one
+  beside the canvas, or drag a sprite onto it. Props can be solid or animated.
+- Make it a prop and Make it an actor turn one into the other.
+
+### Painting backgrounds
+- A palette of stamps beside the picture: your game's, the library's sets (outdoors, cave,
+  dungeon, indoors, castle, houses, platformer ground and more) and My library's.
+- Stamps can have variants, so a field of grass doesn't look tiled, and walls, so stamping a
+  rock or a fence in a scene's background makes it solid too.
+- The pattern brush paints a ground pattern that never shows a seam.
+- The terrain brush paints paths, ponds, hedges, rock faces, rugs and more in any shape, with
+  their edges and corners drawn for you. New terrain makes your own from any pattern and
+  an edge.
+
+### The editor
+- Help, Check for updates, and the editor looks for a newer version by itself at start,
+  at most once a day (untick Check for updates at start to stop it).
+- Many fixes from watching new users make their first game.
+
 ## 0.1.0 (2026-12-17)
 
 The first version.

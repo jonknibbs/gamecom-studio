@@ -199,6 +199,41 @@ fn help_opens_the_book_when_it_is_built() {
     assert_eq!(*opened.borrow(), [index]);
 }
 
+/// Help › Check for updates: a newer release offers its page (no network: a stand-in answers
+/// as GitHub would), and the dialog's checkbox turns the check at start off.
+#[test]
+fn check_for_updates_offers_a_newer_release() {
+    let place = Place::new("update");
+    let mut h = place.start();
+    let page = "https://github.com/jonknibbs/gc-complete-studio/releases/tag/v99.0.0";
+    h.state_mut().update_fetcher = std::sync::Arc::new(move || Ok(format!(r#"{{"tag_name": "v99.0.0", "html_url": "{page}"}}"#)));
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    h.state_mut().launcher = Box::new({
+        let opened = opened.clone();
+        move |l| {
+            opened.borrow_mut().push(l.file.clone());
+            Ok(())
+        }
+    });
+    assert!(h.state().checks_updates(), "on unless turned off");
+    menu(&mut h, "Help", "Check for updates...");
+    for _ in 0..200 {
+        if h.query_by_label("Download page").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.run();
+    }
+    assert!(h.query_all(egui_kittest::kittest::by().label_contains("99.0.0 is out")).next().is_some());
+    h.get_by_label("Check for updates at start").click();
+    h.run();
+    assert!(!h.state().checks_updates() && !Config::read(&place.config).check_updates, "turned off, and kept");
+    h.get_by_label("Download page").click();
+    h.run();
+    assert_eq!(*opened.borrow(), [PathBuf::from(page)]);
+    assert!(h.query_by_label("Download page").is_none(), "closed");
+}
+
 /// The sidebar and the inspectors open at the sizes the person gave them last time, and a
 /// panel left alone keeps no size, so its default still follows the window.
 #[test]

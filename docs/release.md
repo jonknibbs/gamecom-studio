@@ -1,7 +1,8 @@
 # Making a release
 
-GC COMplete Studio ships as a portable zip for Windows: no installer, no code signing and no update
-check (decided 2026-12-08).
+GC COMplete Studio ships as a portable zip for Windows: no installer and no code signing (decided
+2026-12-08). It does look for a newer release (decided 2026-12-19; below, What the editor does
+outside its window), but never downloads or installs one: the person unzips it themselves.
 
 ## The zip
 
@@ -37,8 +38,11 @@ finds the book in `book/` beside it (`App::book`).
 5. On a clean Windows machine (or a fresh user account): unzip it, run `gcstudio.exe`
    (SmartScreen: More info, Run anyway), open `examples/demo` with File, Open and with Open
    with on its `project.json`, Play it, Export it, open the book with F1. Delete the folder to
-   remove it; the settings are in `%APPDATA%\gcstudio`.
+   remove it; the settings are in `%APPDATA%\gcstudio`. Help, Check for updates says it's
+   the latest version (an older release is never offered).
 6. Tag the commit `vVERSION`.
+7. Publish a GitHub release on that tag with the zip attached: the editor's update check
+   reads the latest release (below).
 
 ## What the editor does outside its window
 
@@ -50,3 +54,11 @@ finds the book in `book/` beside it (`App::book`).
   cleared. Files only: no sockets.
 - Files dropped on the window (`app/arrive.rs`): a project opens, a picture opens the import
   window (sprite or background, asked when the view doesn't say), a MIDI file its import.
+- The update check (`src/update.rs`, `app/updates.rs`): at start, at most once a day, unless
+  Help › Check for updates at start is unticked, and from Help › Check for updates. It runs
+  `curl` (part of Windows 10 and later) on a thread to ask GitHub's API for the latest release
+  of `jonknibbs/gc-complete-studio`, and compares its tag with the version running. A check at
+  start says nothing unless there's a newer version it hasn't offered before; the config keeps
+  `checkUpdates`, `updateChecked` and `updateOffered`. The offer opens the release's page.
+  Tests' configs never check. So publish each version as a GitHub release tagged `vVERSION`,
+  with the zip attached, or the editor won't know of it.

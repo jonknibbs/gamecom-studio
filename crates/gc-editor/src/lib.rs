@@ -51,6 +51,7 @@ pub mod sprites;
 pub mod synth;
 pub mod template;
 pub mod theme;
+pub mod update;
 pub mod variables;
 pub mod walk;
 pub mod world;

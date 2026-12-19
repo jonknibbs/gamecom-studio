@@ -292,6 +292,14 @@ impl App {
             if theme::menu_item(ui, "What's new", "", true).on_hover_text("What changed in this version").clicked() {
                 self.dialog = Some(Dialog::WhatsNew);
             }
+            let checking = self.update.is_some();
+            if theme::menu_item(ui, "Check for updates...", "", !checking).on_hover_text("Ask GitHub whether there's a newer version").clicked() {
+                self.check_for_updates(ui.ctx());
+            }
+            let mut auto = self.config.check_updates;
+            if ui.checkbox(&mut auto, "Check for updates at start").on_hover_text("At most once a day, in the background").changed() {
+                self.set_check_updates(auto);
+            }
             if theme::menu_item(ui, "About GC COMplete Studio", "", true).clicked() {
                 self.dialog = Some(Dialog::About);
             }

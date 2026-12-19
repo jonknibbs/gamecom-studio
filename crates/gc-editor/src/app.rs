@@ -32,6 +32,7 @@ mod look;
 mod panels;
 mod shell;
 mod sidebar;
+mod updates;
 pub use shell::ICON_PNG;
 mod work;
 use panels::live_watch;
@@ -99,6 +100,8 @@ enum Dialog {
     ImportAs(String, Vec<u8>, Kind),
     /// What's new in this version (once after an update; Help).
     WhatsNew,
+    /// What a check for a newer version found (`app/updates.rs`).
+    Update(crate::update::Found),
     /// The Actors' +: the libraries' actors, to place in the scene open.
     PlaceActor,
     /// A library asset that uses game variables, before it's added: each matched to one of
@@ -266,6 +269,13 @@ pub struct App {
     instance: Option<crate::instance::Instance>,
     /// What's new waits to be shown (after an update), once no other dialog is up.
     whats_new_due: bool,
+    /// The check for a newer version under way, what asks GitHub (tests put a stand-in
+    /// here), whether this run has thought about checking at start, and an answer waiting
+    /// for another dialog to close (`app/updates.rs`).
+    update: Option<crate::update::Check>,
+    pub update_fetcher: crate::update::Fetcher,
+    update_at_start: bool,
+    update_found: Option<crate::update::Found>,
 }
 
 /// What an import says about where the picture went.
@@ -356,6 +366,10 @@ impl App {
             import: None,
             instance: None,
             whats_new_due: false,
+            update: None,
+            update_fetcher: crate::update::github(),
+            update_at_start: false,
+            update_found: None,
         };
         // A folder, or its project.json (Windows' Open with).
         match open.map(|o| project_dir(&o)) {
@@ -1341,6 +1355,7 @@ impl eframe::App for App {
         self.tell_instance();
         self.tell_unshelved();
         self.show_whats_new();
+        self.updates(ui.ctx());
         self.age_notices();
         let hint = crate::theme::take_hint(ui.ctx());
         if hint != self.hint {

@@ -1,5 +1,6 @@
 //! What the editor remembers between runs: the BIOS folder, the projects opened lately, the
-//! window's place and size, the panels' sizes, the theme and the UI's size, and the version that last ran. Kept in the user's config folder
+//! window's place and size, the panels' sizes, the theme and the UI's size, the version that last ran, and
+//! the update check's setting. Kept in the user's config folder
 //! (`%APPDATA%\gcstudio\config.json`, `~/.config/gcstudio/config.json`).
 //!
 //! A config is written only when it has a file (`Config::file`): the gcstudio binary gives it
@@ -31,6 +32,12 @@ pub struct Config {
     pub seen: Option<String>,
     /// My library's folder, when one was chosen (else `mylib::default_dir`).
     pub library_dir: Option<PathBuf>,
+    /// Look for a newer version at start, at most once a day (`update.rs`; on unless turned
+    /// off), when it last looked (seconds since 1970), and the newer version it last offered
+    /// (a check at start doesn't offer the same one twice).
+    pub check_updates: bool,
+    pub update_checked: u64,
+    pub update_offered: Option<String>,
     /// Where the config is written (None: it isn't).
     pub file: Option<PathBuf>,
 }
@@ -61,7 +68,7 @@ pub struct Window {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { bios_dir: None, recent: vec![], aseprite: None, theme: Default::default(), ui_scale: 1.0, window: None, panels: BTreeMap::new(), seen: None, library_dir: None, file: None }
+        Config { bios_dir: None, recent: vec![], aseprite: None, theme: Default::default(), ui_scale: 1.0, window: None, panels: BTreeMap::new(), seen: None, library_dir: None, check_updates: true, update_checked: 0, update_offered: None, file: None }
     }
 }
 
@@ -125,7 +132,10 @@ impl Config {
             .filter_map(|(k, s)| Some((k.clone(), s.as_f64().filter(|s| (20.0..=4000.0).contains(s))? as f32)))
             .collect();
         let seen = v["seenVersion"].as_str().map(str::to_owned);
-        Config { bios_dir: p("bios"), recent, aseprite: p("aseprite"), theme, ui_scale: scale, window, panels, seen, library_dir: p("library"), file: None }
+        let check_updates = v["checkUpdates"].as_bool().unwrap_or(true);
+        let update_checked = v["updateChecked"].as_u64().unwrap_or(0);
+        let update_offered = v["updateOffered"].as_str().map(str::to_owned);
+        Config { bios_dir: p("bios"), recent, aseprite: p("aseprite"), theme, ui_scale: scale, window, panels, seen, library_dir: p("library"), check_updates, update_checked, update_offered, file: None }
     }
 
     pub fn to_value(&self) -> Value {
@@ -139,6 +149,9 @@ impl Config {
             "panels": self.panels,
             "seenVersion": self.seen,
             "library": self.library_dir,
+            "checkUpdates": self.check_updates,
+            "updateChecked": self.update_checked,
+            "updateOffered": self.update_offered,
         })
     }
 
@@ -181,6 +194,8 @@ mod tests {
         c.window = Some(Window { x: 10.0, y: 20.0, w: 1300.0, h: 900.0, maximized: true });
         c.seen = Some("0.1.0".into());
         c.panels.insert("nav".into(), 260.0);
+        assert!(c.check_updates, "updates are looked for unless turned off");
+        (c.check_updates, c.update_checked, c.update_offered) = (false, 1234, Some("0.2.0".into()));
         c.remember(Path::new("C:/games/one"), 100);
         c.remember(Path::new("C:/games/two"), 200);
         c.remember(Path::new("C:/Games/ONE"), 300); // the same folder again: moved to the top
@@ -190,6 +205,7 @@ mod tests {
         assert_eq!((back.theme, back.ui_scale, back.window), (c.theme, 1.25, c.window));
         assert_eq!(back.seen.as_deref(), Some("0.1.0"));
         assert_eq!(back.panels.get("nav"), Some(&260.0));
+        assert_eq!((back.check_updates, back.update_checked, back.update_offered.as_deref()), (false, 1234, Some("0.2.0")));
         let mut back = back;
         back.forget(Path::new("c:\\games\\two"));
         assert_eq!(Config::read(&file).recent.len(), 1);
