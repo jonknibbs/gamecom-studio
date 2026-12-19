@@ -29,7 +29,9 @@ background, example backgrounds), is done (2026-12-18). Phase 24, particle effec
 link play and online play over the link port, is planned too (2026-12-17), and so is phase 27,
 a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18), and phase
 28, drawing walls faster (shapes, copy and paste, wall stamps, and the wall grid over a
-background while it's drawn).
+background while it's drawn). 0.2.0 was released on 2026-12-19, with phase 23. Next, in
+this order (decided 2026-12-19): phase 29 (background layers), phase 16 (adventures: items
+and puzzles across a world) and phase 27 (a HUD).
 
 | # | Phase | State |
 |---|---|---|
