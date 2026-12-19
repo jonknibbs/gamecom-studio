@@ -422,6 +422,95 @@ Dithering is part of the picture and is drawn as it is; nothing is blended.
 A prop must lie at least partly on the scene; one wholly off it is an error. A prop is
 always under every actor and area, since it is part of the background.
 
+## Background layers (phase 29)
+
+Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`). Nothing is built yet. Nothing
+here changes the compiler, the engine or a cart: **the editor flattens the layers into the
+background's `source` every time it saves**, and everything else reads `source` as before.
+
+### The format
+
+A background gains `layers` (`schemas/background.schema.json`), an array bottom first. Each
+layer has an `id` (unique in its background: nothing outside it names a layer), a `name`, and
+optionally `hidden` and `locked`, and is one of two kinds:
+
+| Kind | Fields | What |
+|---|---|---|
+| picture | `picture`, and `import` if imported | A picture the background's size. One the editor drew is a PNG of the four greys (`image::GREYS`) with see-through pixels (alpha 0). One imported keeps the original picture and its import settings, as a background does today; its see-through pixels (alpha under 128) stay see-through |
+| stamp | `stamps` | Stamps placed as items, in drawing order: `stamp` (its PNG in the game, `stamps/<name>.png`), `x` and `y` (its top-left), `flip`, `variant` (the one chosen when it was placed, so moving it doesn't change it). Drawn from the stamps each time (milestone 3) |
+
+```json
+"source": "backgrounds/house.flat.png",
+"layers": [
+  { "id": "ly_floor", "name": "Floor", "picture": "backgrounds/house.png" },
+  { "id": "ly_rug", "name": "Rug", "picture": "backgrounds/house.layers/ly_rug.png" },
+  { "id": "ly_furniture", "name": "Furniture", "stamps": [{ "stamp": "stamps/table.png", "x": 96, "y": 64 }] },
+  { "id": "ly_notes", "name": "Notes", "picture": "backgrounds/house.layers/ly_notes.png", "hidden": true }
+]
+```
+
+The version stays 1: `layers` is optional, and the compiler already ignores fields it doesn't
+read. A background without `layers` is one picture, exactly as before, and the editor shows it
+as one layer; it gains `layers` only when it's given a second layer (or a layer is renamed,
+hidden or locked), so a background opened and saved unchanged keeps its files as they were.
+
+### Its files
+
+When a background first gains `layers`, its picture becomes the bottom layer **where it is**:
+`source`'s file, and `import` if it has one, move into the bottom layer's `picture` and
+`import`, and no file moves. `source` becomes a new file, `backgrounds/<stem>.flat.png`. New
+picture layers are `backgrounds/<stem>.layers/<layer id>.png`. Rename, Duplicate, Delete, the
+shelf, My library and the library's assets carry the `.flat.png` and the `.layers/` folder
+with the background, as they carry its picture now (milestone 1).
+
+### Flattening
+
+The flattened picture is the background's size. For each pixel, the top shown layer that
+paints it gives its shade; where no shown layer paints, the pixel is the lightest shade (pen
+0). Hidden layers are left out, so they never reach the cart: a layer can hold notes or a
+guide. `locked` only stops the editor drawing on it. The editor writes `source` as a PNG of
+the four greys, with no `import`, in the same change (one undo step) as whatever changed what
+it shows: a layer drawn on, shown or hidden, reordered, merged or deleted, or a stamp that a
+stamp layer places edited.
+
+So the compiler, `gcs img`, props' baked backgrounds and the budget read one four-shade
+picture, as now, and a project built by an older `gcs` is the same cart. The canvas draws the
+same flattening, so the editor shows what the cart will.
+
+### Changes made outside the editor
+
+- **A layer's picture** saved by another program (Aseprite, say) reloads, as pictures do
+  now (`outside.rs`), and the editor flattens it into `source` as an ordinary change.
+- **`source`** that doesn't match the layers' flattening, found when the project opens or when
+  another program saves it (an older editor drew on it, or someone edited the flat picture):
+  the editor can't tell which layer the change belongs to, so it asks. **Keep it as a layer**
+  adds the picture as a new top layer, opaque, so the canvas shows what's in `source` and
+  nothing is lost; **Use the layers** writes the flattening over it.
+- `gcs studio build` reads `source` only. A layer edited outside the editor reaches the cart
+  once the editor has flattened it; until then the build uses the last flattening.
+
+### Imports, Replace picture, Adjust the picture
+
+- **Import a picture** for a new background makes one as today: no `layers`.
+- **Import as a layer...** in a background's Layers list adds an imported picture layer on
+  top of the chosen one, through the import window; the picture's see-through pixels stay
+  see-through.
+- **Adjust the picture...** and **Replace picture...** act on the chosen layer when the
+  background has layers, and on its one picture when it hasn't. On a drawn layer, Replace
+  picture makes it an imported one.
+- Drawing on an imported layer turns that layer into shades first, as **Turn it into shades**
+  does for a background today; the others are untouched.
+
+### What doesn't change
+
+- **Animated areas** are sprites drawn over the background at run time, so they don't read the
+  picture. **Animate this area** takes its first frame from what's seen (the flattening).
+- **Props** (phase 23) stay sprites placed in one scene; the build bakes them over `source`.
+- **Stamps' walls** go into the scene shown as they're stamped, whatever the layer. A stamp
+  layer's item taking its walls with it when moved is milestone 3's.
+- The terrain brush and the pattern brush draw on picture layers. A stamp layer holds
+  ordinary stamps and their variants.
+
 ## Tests
 
 - `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text
