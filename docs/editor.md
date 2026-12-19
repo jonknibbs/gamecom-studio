@@ -870,6 +870,15 @@ library, the shelf and props. What the editor does with them:
 
 ## Tests
 
+The editor's integration tests are modules of one test program, `crates/gc-editor/tests/editor/`
+(`main.rs` lists them), so the editor and its libraries are built and stored once rather than
+once a file: `tests/keys.rs` here and in the milestones above means `tests/editor/keys.rs`. A
+new test file goes in that folder with a `mod` line in `main.rs`. Run one file's tests with a
+filter, `cargo nextest run -p gc-editor -E 'test(keys::)'`. nextest runs each test in a process
+of its own; under plain `cargo test` they share one, and tests that render side by side crash
+WARP, so run it with `-- --test-threads=1`. The workspace's `Cargo.toml` builds the libraries
+without debug info (it was nine tenths of each test program).
+
 - `tests/keys.rs`: every key of every command in `keys::TABLE` pressed in an editor set up
   for it, and what the command did (a dialog, a file dialog asked, a save, a cart, undo and
   redo, an actor duplicated and deleted, a scene renamed by typing, Play and Stop, zoom,

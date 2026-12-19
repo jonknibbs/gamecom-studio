@@ -22,13 +22,13 @@ unused, and `guide/events.md` names every event the editor offers.
 
 ## Screenshots
 
-The tutorials' pictures are taken by `crates/gc-editor/tests/tutorials.rs`, which does each
+The tutorials' pictures are taken by `crates/gc-editor/tests/editor/tutorials.rs`, which does each
 tutorial in the real editor window, click by click, and plays the result. To take them again,
 with Play under the open BIOS (an empty folder in `GC_ROM_DIR` hides any BIOS dumps):
 
 ```text
 mkdir -p /tmp/nobios
-GC_ROM_DIR=/tmp/nobios GCS_SITE_SHOTS=1 cargo test --release -p gc-editor --test tutorials
+GC_ROM_DIR=/tmp/nobios GCS_SITE_SHOTS=1 cargo test --release -p gc-editor --test editor tutorials:: -- --test-threads=1
 ```
 
 They're written to `src/images/`. When a tutorial changes, change its test to match: the test

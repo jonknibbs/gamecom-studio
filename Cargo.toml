@@ -24,6 +24,9 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+# No debug info for the libraries (wgpu, egui, naga, ...): it was nine tenths of each test
+# program, copied into every one. The workspace's own crates keep theirs.
+debug = false
 
 # The portable zip's build (`cargo run -p xtask -- dist`): release, without the debug info
 # (names stay, for a crash report's backtrace).
