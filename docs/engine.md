@@ -929,6 +929,106 @@ variable, to 0 and past the end, and the level kept in a save and in the passwor
 checks the compiler's errors. `tests/layout.rs` checks that `cur_level` is the word below
 `vars`.
 
+## Objects (phase 16, milestone 0: the design, 2026-12-19)
+
+An adventure's items (the bone, the bucket, the key) are **objects**: things that stay where
+they were left. Today an actor belongs to its scene and is rebuilt from the scene's data
+each time the scene starts, so a key picked up comes back when its room is entered again
+(the Key kit's). Milestone 0 decides how objects persist, how many fit, what the save keeps,
+and the genre's jump. Measured on 2026-12-19: the engine 8,873 of its 10,240 bytes,
+the motion bank 3,462 of 4,096, the text bank 3,673 of 8,192, the save bank 1,411 of 5,376
+(`tests/layout.rs`'s budgets).
+
+**(a) Who keeps them: an object table in RAM, read by the engine.** The other choice was the
+compiler alone: each object a few hidden global variables, and every scene's On enter script
+placing an actor for each object that is there. It needs no engine code, but it doesn't
+work. An object can be dropped in any room, so every room would need an actor of its own for
+every object that can be carried, and 20 objects don't fit 16 slots. The engine has no
+opcode that changes an actor's sprite, so one pool of actors can't stand in for them either.
+It would also take three of the 256 global variables per object and a block of script per
+object per scene. So:
+
+- `objects` in RAM (`F0FE-`, in the 766 unused bytes), 4 bytes each: the room (a scene's
+  index, byte; `$FF` carried, `$FE` out of the world), the cell across and the cell down
+  (bytes: 8x8 cells, so up to 2,048 pixels each way, the largest scene), and the actor slot
+  it has in the room playing (`$FF`: none). At most 64 objects: 256 bytes.
+- The compiler writes each object's fixed part in the engine's banks (`g_obj`, about 8
+  bytes each: sprite, actor flags, the home room and cells, the far pointer of its Use
+  table), and a scene's data gains its index (a byte), so the engine knows the room without
+  searching for its far pointer.
+- Boot copies each object's home into the table, and so does a new event, `object.reset`
+  (all of them home, for a game's New game or a Game over that starts again). A load
+  overwrites them from the save (c).
+- `scene_start`, after the scene's own actors, gives each object in this room a free slot,
+  **from slot 15 down**, so the scene's own actors keep the numbers the compiler gave them.
+  It fills the record from `g_obj` and the cells (x and y = cells x 8), runs `restart_anim`,
+  and writes the slot into the table. That is about 100 bytes in the engine, which has 1,367
+  to spare. Pick up, drop and the object events are script-time work: they go in the text
+  bank, which has 4.5 KB to spare, through `tx_` stubs as the save opcodes do.
+- An event that names an object (move it, show its animation) acts on the slot in the
+  table. The compiler wraps each such event in "if it is in this room", so the VM's actor
+  operand stays a slot number (0-15, `SELF`) and `vm_actor` is unchanged.
+
+**(b) How many.** The table allows 64 objects in a world; the build refuses more. A room
+holds 16 actors: the player, the scene's own actors and animated areas, and the objects in
+it. The examples' rooms use 1 to 5 slots, so about 10 are left. The rules:
+
+- The build refuses a scene whose own actors, areas and the objects that start there come
+  to more than 16 (the check `compile.rs` makes today, with the objects added).
+- Dropping is refused when the room has no free slot ("There's no room to put it down."),
+  so the player can't fill a room past 16.
+- `object.move` into a room that turns out to be full leaves the object in the table,
+  unseen until a slot is free. The build warns wherever it can count that a room could
+  overflow.
+- Projectiles take free slots too (ALAUNCH). The editor warns when a room with launchers
+  has fewer than 2 slots free with every object that can reach it.
+
+**(c) The save.** The BIOS keeps 64 bytes per program id, 59 of them for the engine's
+packed values (Saves, above). Objects are packed into those 59 bytes as variables are, each
+field cut to its width:
+
+- the room: enough bits for every scene, plus carried and out of the world (6 rooms: 3
+  bits);
+- the cells across and down: enough bits for the largest scene's grid (one screen,
+  25 x 20: 5 + 5 bits).
+
+That is 13 bits for an object in a world of single screens. Only objects that can move need
+saving: one nothing ever picks up or moves is left out. The save table gains an entry kind
+for this: bit 6 of the width means "a byte at this RAM address" in place of a variable
+index. That is about 10 bytes in the save bank.
+
+Collectables (milestone 8) are flags: one of the 1,024 for each collectable placed, 1 bit
+each in the save. Each scene's On enter removes the ones already taken, a few bytes of
+script each, with no engine code. That's a hidden flag per collectable, so their count is
+bounded by the save, not by RAM.
+
+| A world of single screens | Bits |
+|---|---|
+| 20 objects that move, 13 bits each | 260 |
+| 100 collectables | 100 |
+| the game's own saved variables (lives, energy, score: 8 + 8 + 16) | 32 |
+| in all, of 472 | 392 (49 bytes) |
+
+So a typical adventure fits with room to spare, and the build's existing "the save is too
+big" error counts objects and collectables with the variables, naming what takes the most.
+Two BIOS records (a second program id) would double the room, but the 10 records are shared
+by every game on the console, so not unless a game needs it. Passwords stay for variables
+only: an adventure's world is too many bits to write down.
+
+**(d) The genre's jump.** A choice of a platformer scene, `jump: "fixed"`:
+
+- A held when A is pressed jumps with the way Left or Right was held, or straight up.
+  Nothing steers it until it lands.
+- Letting go of A doesn't cut it short: every jump is as high as the jump height.
+- Walking off a ledge falls straight down.
+- Hitting a wall stops the jump's way across but not its fall.
+- It plays the `roll` animation if the sprite has one, else `jump`.
+
+In `move_platform` the way is kept at the jump (a RAM byte) and used in place of the pad's
+Left and Right while in the air, and the cut is skipped. That is about 40 bytes in the motion
+bank, which has 634 to spare. The editor's walking preview gets the same rule, and
+`it_jumps_falls_and_climbs_as_the_engine_does` gains a fixed-arc run.
+
 ## Milestone 1 (2026-11-30)
 
 `gcs demo` builds `engine/demo.s`: one room, a player moved by the D-pad and a standing NPC.
