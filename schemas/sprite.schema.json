@@ -8,6 +8,7 @@
     "$schema": { "type": "string" },
     "format": { "const": "gcs-sprite" },
     "version": { "const": 1 },
+    "from": { "$ref": "common.schema.json#/$defs/from" },
     "id": { "$ref": "common.schema.json#/$defs/id" },
     "name": { "$ref": "common.schema.json#/$defs/name" },
     "source": {

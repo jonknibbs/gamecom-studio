@@ -262,7 +262,7 @@ pub fn stamps(p: &Project) -> Vec<Stamp> {
         .filter(|f| f.ends_with(".png"))
         .filter_map(|path| {
             let pens = gc_studio::source_pens(&path, p.files.get(&path)?, &Import::default()).ok()?.0;
-            let name = base(&path).trim_end_matches(".png").replace('_', " ");
+            let name = crate::stamps::name_of(&path);
             Some(Stamp { path, name, pens })
         })
         .collect();
@@ -292,7 +292,10 @@ pub fn rename_stamp(p: &Project, path: &str, name: &str) -> Result<(Project, Str
         return Err(format!("There's already a stamp called {}.", stem.replace('_', " ")));
     }
     let data = p.files.get(path).ok_or("The stamp is gone.")?.to_vec();
-    Ok((p.with_file(path, None).with_file(&new, Some(data)), new))
+    // Its walls and variants go with it.
+    let meta = p.files.get(&crate::stamps::beside(path)).map(|b| b.to_vec());
+    let q = p.with_file(path, None).with_file(&crate::stamps::beside(path), None).with_file(&new, Some(data));
+    Ok((q.with_file(&crate::stamps::beside(&new), meta), new))
 }
 
 /// Change a sprite's or background's import settings (and, for a background, its picture
@@ -1037,7 +1040,7 @@ mod tests {
         let (p, path2) = add_stamp(&p, &st);
         assert_eq!((path.as_str(), path2.as_str()), ("stamps/stamp_1.png", "stamps/stamp_2.png"));
         let all = stamps(&p);
-        assert_eq!(all.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["stamp 1", "stamp 2"]);
+        assert_eq!(all.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Stamp 1", "Stamp 2"]);
         assert_eq!(all[0].pens, st);
         let p = model::update_scene(&p, "sc_start", |s| {
             s["background"] = id.clone().into();

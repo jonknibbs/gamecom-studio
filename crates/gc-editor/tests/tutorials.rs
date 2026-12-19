@@ -461,3 +461,131 @@ fn tutorial_3_a_title_screen_and_levels() {
     assert!(in_scene(&c, &b, &garden), "on to level 2");
     assert!(player(&c).0 < 40, "by the garden's doorway");
 }
+
+/// Click a library card in the dialog open (the last of its name), then its Add if a dialog
+/// asks about variables.
+fn library_card(h: &mut Harness<App>, label: &str) {
+    click_label(h, label, 0);
+    if let Some(add) = h.query_all_by_label("Add").last() {
+        add.click();
+        h.run();
+    }
+}
+
+/// The scene with `name`.
+fn scene_named(h: &Harness<App>, name: &str) -> String {
+    scenes(h.state().project()).iter().find(|s| s.name() == name).unwrap_or_else(|| panic!("no scene {name}")).id().to_owned()
+}
+
+/// Tutorial 4, "A game from the library": the Top-down starter, the library's Village as a
+/// second scene with a door to it, the shopkeeper placed there, props, and a dirt path
+/// painted with the terrain brush; played to the shopkeeper's words.
+#[test]
+fn tutorial_4_a_game_from_the_library() {
+    let mut h = harness();
+    h.get_by_label("New game...").click();
+    h.run();
+    retype(&mut h, "What's your game called?", "Village Tale");
+    h.get_by_label("Top-down").click();
+    h.run();
+    shot(&mut h, "library-01-new");
+    h.get_by_label("Create").click();
+    h.run();
+    let field = project_json(h.state().project())["start"]["scene"].as_str().unwrap().to_owned();
+    assert_eq!(scene_by_id(h.state().project(), &field).unwrap().name(), "Grass field");
+
+    // 2. The village: already in the game's folder, on the shelf.
+    let village = scene_named(&h, "Village");
+    assert!(gc_editor::shelf::on_shelf(h.state().project(), &village), "the starter shelved the rest");
+    h.get_all_by_label("Village").next().unwrap().click(); // the scenes list's
+    h.run();
+    assert_eq!(h.state().view(), format!("scene:{village}"));
+    shot(&mut h, "library-02-village");
+
+    // 3. A door to it, at the field's right edge.
+    h.get_all_by_label("Grass field").next().unwrap().click(); // the scenes list's
+    h.run();
+    h.get_by_label("Door / trigger").click();
+    h.run();
+    drag(&mut h, (192.0, 64.0), (199.0, 95.0));
+    h.get_by_label("Leads to").click();
+    h.run();
+    h.get_all_by_label("Village").last().unwrap().click(); // the menu's
+    h.run();
+    // Said before the shot: a passing notice lasts seconds, and a shot can take a while.
+    assert!(h.state().notices().iter().any(|(_, t)| *t == "Village came off the shelf: it's in the game now."), "and says so: {:?}", h.state().notices());
+    shot(&mut h, "library-03-door");
+    assert!(!gc_editor::shelf::on_shelf(h.state().project(), &village), "a door to it takes it off the shelf");
+    let arrival = &gc_editor::model::arrivals(h.state().project(), &village)[0];
+    assert!(arrival.x < 40, "arriving at the village's left edge: {}, {}", arrival.x, arrival.y);
+
+    // 4. The shopkeeper, placed in the village.
+    h.get_all_by_label("Village").next().unwrap().click();
+    h.run();
+    h.get_by_label("Place an actor").click();
+    h.run();
+    shot(&mut h, "library-04-place-actor");
+    library_card(&mut h, "Shopkeeper, in the library");
+    let sc = scene_by_id(h.state().project(), &village).unwrap().scene;
+    let (id, keeper) = sc["actors"].as_object().unwrap().iter().find(|(_, a)| a["from"]["asset"] == "actors/shopkeeper").map(|(k, v)| (k.clone(), v.clone())).expect("placed");
+    drag(&mut h, (keeper["x"].as_f64().unwrap() as f32, keeper["y"].as_f64().unwrap() as f32 - 6.0), (70.0, 78.0));
+    let sc = scene_by_id(h.state().project(), &village).unwrap().scene;
+    assert_eq!((sc["actors"][&id]["x"].as_i64(), sc["actors"][&id]["y"].as_i64()), (Some(70), Some(84)));
+    shot(&mut h, "library-05-shopkeeper");
+
+    // 5. Props: crates stacked by the right-hand house.
+    click(&mut h, 150.0, 120.0); // nothing there: the shopkeeper no longer selected
+    h.get_by_label("Props").click();
+    h.run();
+    click_label(&mut h, "Crate, in the library", 0);
+    click(&mut h, 176.0, 104.0);
+    click(&mut h, 188.0, 104.0);
+    let props = scene_by_id(h.state().project(), &village).unwrap().scene["props"].as_array().map_or(0, |a| a.len());
+    assert_eq!(props, 2, "two crates");
+    shot(&mut h, "library-06-props");
+
+    // 6. A dirt path across the field, with the terrain brush.
+    click_label(&mut h, "Grass field", 0); // the background's row, under Backgrounds
+    assert!(h.state().view().starts_with("background:"), "{}", h.state().view());
+    h.get_by_label("Terrain brush").click();
+    h.run();
+    click_label(&mut h, "Dirt path, in the library", 0);
+    let bg = h.state().view().strip_prefix("background:").unwrap().to_owned();
+    let pens = |h: &Harness<App>| {
+        let a = gc_editor::assets::find(h.state().project(), gc_editor::assets::Kind::Background, &bg).unwrap();
+        gc_editor::images::convert_pens(h.state().project(), &a.v).unwrap()
+    };
+    let before = pens(&h);
+    let on = |h: &Harness<App>, x: i64, y: i64| {
+        let (r, z, (ax, ay)) = h.state().background_ui().unwrap().paint.canvas.expect("the canvas");
+        r.min + egui::vec2(((x - ax) as f32 + 0.5) * z, ((y - ay) as f32 + 0.5) * z)
+    };
+    // Two strokes side by side, from the road down to the bottom edge.
+    for x in [96, 104] {
+        let (a, b) = (on(&h, x, 92), on(&h, x, 159));
+        h.event(Event::PointerMoved(a));
+        mouse(&mut h, a, true);
+        h.run();
+        for i in 1..=12 {
+            h.event(Event::PointerMoved(a.lerp(b, i as f32 / 12.0)));
+            h.run();
+        }
+        mouse(&mut h, b, false);
+        h.run();
+    }
+    assert_ne!(pens(&h), before, "the path painted");
+    assert!(h.state().project().files.contains_key("stamps/dirt_path.png"), "the terrain came into the game");
+    shot(&mut h, "library-07-path");
+
+    // 7. Play: up to the path, right along it through the door, along to the shopkeeper,
+    // up to face him, A.
+    let (mut c, b) = console(&h);
+    walk_to_y(&mut c, 76);
+    assert!(through_the_door(&mut c), "through the door");
+    let arrived = player(&c);
+    hold(&mut c, button::RIGHT, 40);
+    hold(&mut c, button::UP, 4);
+    hold(&mut c, button::A, 2);
+    assert!(text_open(&c, &b), "the shopkeeper talks: arrived at {arrived:?}, now {:?}", player(&c));
+    game_shot(&c, "library-08-talking");
+}

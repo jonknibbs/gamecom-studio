@@ -40,6 +40,21 @@ pub(super) struct Building {
     result: std::sync::mpsc::Receiver<Result<gc_studio::Build, gc_studio::Failed>>,
 }
 
+/// `hint` as it fits in `width`: whole, else its first sentences that fit (cut at ". "),
+/// else as it is (the layout cuts it with "…").
+fn fitting(ui: &Ui, hint: &str, font: &egui::FontId, width: f32) -> String {
+    sentences_that_fit(hint, width, |t| ui.fonts_mut(|f| f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x))
+}
+
+/// `text` whole if `w` of it is at most `width`, else its first sentences that are.
+pub(crate) fn sentences_that_fit(text: &str, width: f32, w: impl Fn(&str) -> f32) -> String {
+    if w(text) <= width {
+        return text.to_owned();
+    }
+    let ends: Vec<usize> = text.match_indices(". ").map(|(i, _)| i + 1).collect();
+    ends.iter().rev().map(|&e| &text[..e]).find(|t| w(t) <= width).unwrap_or(text).to_owned()
+}
+
 impl App {
     /// Show a notice (the same text again replaces the one showing).
     pub(super) fn tell(&mut self, tone: Tone, text: impl Into<String>, act: Option<Act>) {
@@ -364,6 +379,7 @@ impl App {
                 // already (its tooltip, its accessible name).
                 let rect = ui.available_rect_before_wrap();
                 let font = egui::FontId::proportional(theme::size::SMALL);
+                let hint = fitting(ui, &hint, &font, rect.width());
                 let mut job = egui::text::LayoutJob::simple_singleline(hint, font, p.weak);
                 job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
                 let galley = ui.painter().layout_job(job);
@@ -378,6 +394,7 @@ impl App {
     pub(super) fn problems_panel(&mut self, ui: &mut Ui) {
         let p = theme::palette(ui);
         let mut go = None;
+        let mut add = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Problems").family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -414,7 +431,19 @@ impl App {
                                 });
                             }
                             None => {
-                                theme::message(ui, Tone::Error, e.to_string());
+                                // A shelved asset is named for people, not by its id.
+                                let text = match crate::shelf::named_by(&e.message).and_then(|id| crate::shelf::item(self.project(), id)) {
+                                    Some(i) => format!("{}: {} is on the shelf", e.file, i.name),
+                                    None => e.to_string(),
+                                };
+                                theme::message(ui, Tone::Error, text);
+                            }
+                        }
+                        // Something on the shelf in use: its fix adds it to the game.
+                        if let Some(id) = crate::shelf::named_by(&e.message) {
+                            let name = crate::shelf::item(self.project(), id).map_or(id.to_owned(), |i| i.name);
+                            if theme::icon_text(ui, icons::PLUS, &format!("Add {name} to game")).on_hover_text("Take it off the shelf (Undo puts it back)").clicked() {
+                                add = Some(id.to_owned());
                             }
                         }
                     }
@@ -429,6 +458,9 @@ impl App {
         });
         if let Some(l) = go {
             self.go_to_problem(l);
+        }
+        if let Some(id) = add {
+            self.add_to_game(&id);
         }
     }
 }
@@ -492,5 +524,18 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
         theme::hint(bar.on_hover_text(&tip), &format!("{name}: {text}"));
         theme::hint(l.on_hover_text(&tip), &format!("{name}: {text}"));
         ui.add_space(theme::space::S);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_hint_keeps_the_whole_sentences_that_fit() {
+        let w = |t: &str| t.len() as f32;
+        let hint = "Drag a rectangle. Something happens. For a door, pick where.";
+        assert_eq!(super::sentences_that_fit(hint, 100.0, w), hint);
+        assert_eq!(super::sentences_that_fit(hint, 40.0, w), "Drag a rectangle. Something happens.");
+        assert_eq!(super::sentences_that_fit(hint, 20.0, w), "Drag a rectangle.");
+        assert_eq!(super::sentences_that_fit(hint, 5.0, w), hint, "none fits: the layout cuts it");
     }
 }

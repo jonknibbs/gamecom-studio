@@ -200,6 +200,9 @@ pub struct Project {
     pub backgrounds: Vec<Background>,
     pub customs: Vec<Custom>,
     pub sounds: Vec<crate::sound::Sound>,
+    /// The ids on the shelf (`shelf` in project.json): their files are in the project but
+    /// not in the game, so `load` skips them (docs/studio.md, The shelf).
+    pub shelf: Vec<String>,
 }
 
 pub struct Scene {
@@ -225,6 +228,9 @@ pub struct Scene {
     pub player_hit: Option<Script>,
     /// GROUP_* bits.
     pub player_hit_by: u8,
+    /// Its props in drawing order, each with whether it's still (drawn into the background);
+    /// the animated ones are in `areas` too.
+    pub props: Vec<(crate::props::Prop, bool)>,
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -705,6 +711,40 @@ pub(crate) fn json_files(files: &dyn Files, dir: &str) -> Vec<String> {
     v
 }
 
+/// Whether a file's `id` is on the shelf.
+fn on_shelf(shelf: &[String], v: &Value) -> bool {
+    match N::root(v).get("id").map(|i| i.str()) {
+        Some(Ok(id)) => shelf.iter().any(|s| s == id),
+        _ => false,
+    }
+}
+
+/// An error about a missing asset that is on the shelf says so (`"sp_hero_2" is on the
+/// shelf`), so the editor can offer Add to game: the compiler's ways of saying an id is
+/// missing are `there is no <kind> "<id>"`, `"<id>" doesn't exist` and `"<id>" is not <a
+/// kind>`, each at the end.
+pub fn name_shelved(shelf: &[String], errors: &mut [Diag]) {
+    for d in errors {
+        for id in shelf {
+            let q = format!("\"{id}\"");
+            let m = &d.message;
+            let at = if m.ends_with(&q) {
+                // "... there is no <kind> "<id>""
+                let i = m.len() - q.len();
+                m[..i].rfind("there is no ").filter(|&j| !m[j + 12..i].trim_end().contains(' '))
+            } else if m.ends_with(&format!("{q} doesn't exist")) {
+                Some(m.len() - q.len() - 14)
+            } else {
+                m.rfind(&format!("{q} is not "))
+            };
+            if let Some(i) = at {
+                d.message = format!("{}{q} is on the shelf", &m[..i]);
+                break;
+            }
+        }
+    }
+}
+
 pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     let root = read_json(files, "project.json", r)?;
     let project = match load_project(&N::root(&root)) {
@@ -717,6 +757,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     let mut project = project;
     for path in json_files(files, "scenes") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         match load_scene(&path, &N::root(&v), r) {
             Ok(s) => project.scenes.push(s),
             Err(e) => r.error(&path, e),
@@ -725,6 +768,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     for (dir, load) in [("music", crate::sound::load_music as fn(&str, &N) -> _), ("sounds", crate::sound::load_effect)] {
         for path in json_files(files, dir) {
             let Some(v) = read_json(files, &path, r) else { continue };
+            if on_shelf(&project.shelf, &v) {
+                continue;
+            }
             match load(&path, &N::root(&v)) {
                 Ok(s) => project.sounds.push(s),
                 Err(e) => r.error(&path, e),
@@ -733,6 +779,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "sprites") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         match load_sprite(&path, &N::root(&v)) {
             Ok(s) => project.sprites.push(s),
             Err(e) => r.error(&path, e),
@@ -740,6 +789,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "backgrounds") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         let n = N::root(&v);
         let bg = (|| -> Result<Background, String> {
             check_header(&n, "gcs-background")?;
@@ -758,6 +810,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "scripts") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         let n = N::root(&v);
         let c = (|| -> Result<Custom, String> {
             check_header(&n, "gcs-script")?;
@@ -784,6 +839,34 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
         if let Some(b) = project.backgrounds.iter().find(|b| b.id == s.background) {
             s.areas.splice(0..0, b.areas.iter().cloned());
         }
+    }
+    // Animated props are animated areas; still ones stay, to be drawn into the background.
+    for s in &mut project.scenes {
+        let mut kept = vec![];
+        for (prop, _) in std::mem::take(&mut s.props) {
+            let Some(sprite) = project.sprites.iter().find(|x| x.id == prop.sprite) else {
+                r.error(&s.file, format!("prop \"{}\": there is no sprite \"{}\"", prop.id, prop.sprite));
+                continue;
+            };
+            let (anim, set) = match crate::props::picture(&prop, sprite) {
+                Ok(x) => x,
+                Err(e) => {
+                    r.error(&s.file, format!("prop \"{}\": {e}", prop.id));
+                    continue;
+                }
+            };
+            if !crate::props::animated(&prop, anim, set) {
+                kept.push((prop, true));
+                continue;
+            }
+            if prop.flip || prop.facing.is_some() || prop.shades != crate::props::SHADES {
+                r.error(&s.file, format!("prop \"{}\" is animated: it plays as its sprite is drawn, so flip, facing and shades are for still props (give it a frame)", prop.id));
+                continue;
+            }
+            s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false });
+            kept.push((prop, false));
+        }
+        s.props = kept;
     }
     Some(project)
 }
@@ -933,6 +1016,10 @@ fn load_project(n: &N) -> Result<Project, String> {
         backgrounds: vec![],
         customs: vec![],
         sounds: vec![],
+        shelf: match n.get("shelf") {
+            Some(list) => list.arr()?.iter().map(|x| x.str().map(str::to_owned)).collect::<Result<_, _>>()?,
+            None => vec![],
+        },
     })
 }
 
@@ -1109,6 +1196,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         touch: slot("touch"),
         player_hit: slot("playerHit"),
         player_hit_by: group_mask(n.get("playerHitBy"), 2 | 4 | 8)?,
+        props: crate::props::parse(n)?.into_iter().map(|p| (p, true)).collect(),
     })
 }
 

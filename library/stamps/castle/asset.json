@@ -10,10 +10,22 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 3,
   "files": {
     "checked_floor.png": "stamps/checked_floor.png",
     "carpet.png": "stamps/carpet.png",
-    "castle_wall.png": "stamps/castle_wall.png"
+    "castle_wall.png": "stamps/castle_wall.png",
+    "runner.png": "stamps/runner.png"
+  },
+  "stamps": {
+    "castle_wall.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "runner.png": {
+      "terrain": true,
+      "ground": "checked_floor.png"
+    }
   }
 }

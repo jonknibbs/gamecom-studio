@@ -8,6 +8,7 @@
     "$schema": { "type": "string" },
     "format": { "const": "gcs-scene" },
     "version": { "const": 1 },
+    "from": { "$ref": "common.schema.json#/$defs/from" },
     "id": { "$ref": "common.schema.json#/$defs/id" },
     "name": { "$ref": "common.schema.json#/$defs/name" },
     "type": {
@@ -53,6 +54,11 @@
       "type": "object",
       "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
       "additionalProperties": { "$ref": "#/$defs/animatedArea" }
+    },
+    "props": {
+      "description": "Pictures from the game's sprites on the background, in drawing order (later on top). A still one is drawn into the background and costs nothing at run time; an animated one is an animated area.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/prop" }
     },
     "scripts": {
       "type": "object",
@@ -149,7 +155,8 @@
             "stomped": { "description": "Platformers, stompable: the player lands on its top (each time). None: it is removed.", "$ref": "common.schema.json#/$defs/script" }
           },
           "additionalProperties": false
-        }
+        },
+        "from": { "$ref": "common.schema.json#/$defs/from" }
       },
       "required": ["name", "sprite", "x", "y"],
       "additionalProperties": false
@@ -189,6 +196,30 @@
         }
       },
       "required": ["name", "col", "row"],
+      "additionalProperties": false
+    },
+    "prop": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/id" },
+        "sprite": { "$ref": "common.schema.json#/$defs/id" },
+        "animation": { "description": "Which animation (idle unless given).", "$ref": "common.schema.json#/$defs/identifier" },
+        "facing": { "description": "Which facing set (the animation's first unless given).", "enum": ["all", "down", "up", "side", "left"] },
+        "frame": { "description": "A frame of the animation: the prop is that still picture. Left out, an animation of several frames plays (an animated area).", "type": "integer", "minimum": 0, "maximum": 255 },
+        "x": { "$ref": "common.schema.json#/$defs/int16" },
+        "y": { "$ref": "common.schema.json#/$defs/int16" },
+        "flip": { "description": "Mirrored left to right about its origin (still props only).", "type": "boolean", "default": false },
+        "walls": { "description": "The cells its hitbox covers at least half of become walls.", "type": "boolean", "default": false },
+        "shades": {
+          "description": "The pens drawn for its pens 1, 2 and 3 (still props only).",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [1, 2, 3]
+        }
+      },
+      "required": ["id", "sprite", "x", "y"],
       "additionalProperties": false
     },
     "animatedArea": {

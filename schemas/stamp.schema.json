@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/stamp.schema.json",
+  "title": "GC COMplete Studio stamp (stamps/*.json)",
+  "description": "What a project's stamp says beside its picture (stamps/<name>.png, the same name): the walls it brings, how many variants its picture holds, and whether it's a terrain. Stamps never reach the cart; the editor reads this when painting with it. docs/studio.md, The library, the shelf and props.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-stamp" },
+    "version": { "const": 1 },
+    "walls": { "$ref": "common.schema.json#/$defs/stampWalls" },
+    "variants": { "$ref": "common.schema.json#/$defs/stampVariants" },
+    "terrain": { "$ref": "common.schema.json#/$defs/stampTerrain" },
+    "ground": {
+      "description": "A terrain's ground: the project path of the stamp (stamps/grass.png) painted as a pattern under its see-through pixels and where it's erased.",
+      "type": "string",
+      "pattern": "^stamps/[A-Za-z0-9_.-]+\\.png$"
+    }
+  },
+  "required": ["format", "version"],
+  "additionalProperties": false
+}

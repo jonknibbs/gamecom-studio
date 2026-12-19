@@ -15,6 +15,7 @@ pub mod json;
 pub mod pack;
 pub mod password;
 pub mod project;
+pub mod props;
 pub mod script;
 pub mod sound;
 
@@ -91,6 +92,9 @@ pub struct Build {
     /// A few lines on what was built and how much space it takes.
     pub summary: String,
     pub usage: Usage,
+    /// Each scene with still props: its id and its background with them drawn in, as the
+    /// cart has it (`gcs studio build` writes them to `build/baked/<scene>.png`).
+    pub baked: Vec<(String, Pens)>,
 }
 
 impl Build {
@@ -157,7 +161,12 @@ pub const SCENE_MAX: usize = 1024;
 
 pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut r = Report { errors: vec![], warnings: vec![] };
-    let built = project::load(files, &mut r).and_then(|p| compile::compile(files, &p, &mut r));
+    let mut shelf = vec![];
+    let built = project::load(files, &mut r).and_then(|p| {
+        shelf = p.shelf.clone();
+        compile::compile(files, &p, &mut r)
+    });
+    project::name_shelved(&shelf, &mut r.errors);
     match built {
         Some(mut b) if r.errors.is_empty() => {
             b.warnings = r.warnings;

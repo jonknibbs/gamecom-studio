@@ -122,7 +122,12 @@ fn studio_build(args: &[String]) -> ExitCode {
     let result = write(&out, &b.rom)
         .and_then(|()| write(&out.with_extension("sym"), b.sym.as_bytes()))
         .and_then(|()| write(&out.with_extension("map"), b.map.as_bytes()))
-        .and_then(|()| write(&out.with_extension("s"), b.source.as_bytes()));
+        .and_then(|()| write(&out.with_extension("s"), b.source.as_bytes()))
+        .and_then(|()| {
+            // Scenes with props: their backgrounds as the cart has them, for checking.
+            let dir = out.parent().unwrap_or(Path::new(".")).join("baked");
+            b.baked.iter().try_for_each(|(id, px)| write(&dir.join(format!("{id}.png")), &gc_studio::image::encode_png(px, false)))
+        });
     match result {
         Ok(()) => {
             println!("{}", b.summary);

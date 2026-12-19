@@ -53,6 +53,23 @@ programs while the editor is open. When another program saves one, the editor lo
 (Undo takes that back). A JSON file it can't read, perhaps saved half-finished, is left as it
 was until it's saved again.
 
+## Starting a game
+
+**New game...** asks for the game's name and what to start from:
+
+| Start from | What you get |
+|---|---|
+| One room | A walled room with a doorway and the player: the smallest game, to build up yourself |
+| Top-down | A grass field seen from above: a hero with a sword (**B**), a slime to fight and a coin |
+| Platformer | A cave to run and jump through (**A** jumps): a hero, a slime to stomp on and a coin |
+| Shmup | A scrolling starfield: a ship that fires with **A**, a raider to shoot and a coin |
+| Point-and-click | A room played with the stylus: a villager to tap and talk to, and a key to pick up |
+
+All but One room come from the library and play straight away: press **Play**. The rest of
+the library's art for that kind of game is put **on the shelf**, listed with the rest and
+marked with a box, ready to use (see [Pictures and animation](art.md)); every kind's **+**
+has the whole library too.
+
 ## Opening games and files
 
 Besides **File › Open**, you can:

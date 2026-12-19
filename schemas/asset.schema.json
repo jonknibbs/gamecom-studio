@@ -18,9 +18,14 @@
       "description": "What it is, and so which carousel it is on. stamps: a set of stamps, a PNG each.",
       "enum": ["sprite", "background", "stamps", "music", "sound", "script", "actor", "scene"]
     },
+    "about": {
+      "description": "One line on what it does, under its card where it's placed: an actor's \"Talks: sells a potion for 5 coins.\"",
+      "type": "string",
+      "minLength": 1
+    },
     "category": {
       "description": "For a sprite: the Library view's heading.",
-      "enum": ["character", "enemy", "object", "collectable"]
+      "enum": ["character", "enemy", "object", "collectable", "effect"]
     },
     "tags": {
       "description": "For filtering: the kinds of game (top-down, platformer, shmup, touch) and places (forest, dungeon, town, space) it suits.",
@@ -28,8 +33,8 @@
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
       "uniqueItems": true
     },
-    "credit": { "description": "Who made it, shown in the Library view and the credits file.", "type": "string", "minLength": 1 },
-    "licence": { "description": "An SPDX identifier. The studio's library is CC0-1.0.", "type": "string", "minLength": 1 },
+    "credit": { "description": "Who made it, shown in the Library view and the credits file. Every asset of the studio's library has one; My library's may leave it out.", "type": "string", "minLength": 1 },
+    "licence": { "description": "An SPDX identifier. The studio's library is CC0-1.0 (every asset says so); My library's may leave it out.", "type": "string", "minLength": 1 },
     "revision": {
       "description": "Raised whenever the asset changes, so a project's copy knows a newer one is there.",
       "type": "integer",
@@ -42,6 +47,25 @@
       "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+$" },
       "additionalProperties": { "$ref": "common.schema.json#/$defs/path" }
     },
+    "stamps": {
+      "description": "For a set of stamps: what each stamp says beside its picture, by file (rock.png). A stamp copied into a project brings this as stamps/<name>.json (stamp.schema.json).",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+\\.png$" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "walls": { "$ref": "common.schema.json#/$defs/stampWalls" },
+          "variants": { "$ref": "common.schema.json#/$defs/stampVariants" },
+          "terrain": { "$ref": "common.schema.json#/$defs/stampTerrain" },
+          "ground": {
+            "description": "A terrain's ground: another stamp of the set, by file (grass.png).",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\.png$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "needs": {
       "description": "Other assets of the same library this one uses (a script's sprites and sounds and the scripts it calls; an actor's sprite and scripts; a scene's background, sprites, music and scripts), by id. Adding this asset adds them.",
       "type": "array",
@@ -49,20 +73,25 @@
       "uniqueItems": true
     },
     "variables": {
-      "description": "The game variables and flags a script, actor or scene uses, by name: adding it matches each to one of the project's by name, makes it, or maps it to another.",
+      "description": "The game variables, flags and constants a script, actor or scene uses (not its needs', which list their own): adding it matches each to one of the project's by name and kind, makes it, or maps it to another, then changes the id its files use to the project's.",
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "name": { "$ref": "common.schema.json#/$defs/name" },
-          "kind": { "enum": ["number", "flag"] },
-          "initial": { "type": "integer" }
+          "id": { "description": "The id the asset's files use for it.", "$ref": "common.schema.json#/$defs/id" },
+          "name": { "$ref": "common.schema.json#/$defs/identifier" },
+          "kind": { "enum": ["number", "flag", "constant"] },
+          "initial": { "description": "A new variable's or flag's starting value." },
+          "min": { "$ref": "common.schema.json#/$defs/int16" },
+          "max": { "$ref": "common.schema.json#/$defs/int16" },
+          "value": { "description": "A constant's value.", "$ref": "common.schema.json#/$defs/int16" },
+          "description": { "type": "string", "maxLength": 256 }
         },
-        "required": ["name", "kind"],
+        "required": ["id", "name", "kind"],
         "additionalProperties": false
       }
     }
   },
-  "required": ["format", "version", "id", "name", "kind", "credit", "licence", "revision", "files"],
+  "required": ["format", "version", "id", "name", "kind", "revision", "files"],
   "additionalProperties": false
 }

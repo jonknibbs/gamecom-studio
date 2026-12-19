@@ -23,7 +23,8 @@ What's here:
 - **`gcstudio`** (`crates/gc-editor`): the editor. Scenes for walking around, platformers,
   shoot-'em-ups and point-and-click; actors, doors and event scripts with variables, saves and
   passwords; a pixel editor for sprites and backgrounds; music and sound effects on a score,
-  piano roll or tracker; Play in the built-in emulator with a live view of the game's variables,
+  piano roll or tracker; a starter library of original art (`library/`, CC0) to make a game
+  from without drawing; Play in the built-in emulator with a live view of the game's variables,
   and Export. Play needs no BIOS dumps: it uses the studio's own
   open BIOS (`bios/`, [`docs/bios.md`](docs/bios.md)), or your dumps if it finds them.
 - **`gcs`**: the command line.

@@ -1,0 +1,30 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "actors/patrolling_slime",
+  "name": "Slime that patrols",
+  "about": "Walks to and fro; its touch takes a life.",
+  "kind": "actor",
+  "tags": [
+    "top-down",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "patrolling_slime.json": "actors/patrolling_slime.json"
+  },
+  "needs": [
+    "sprites/enemies/slime"
+  ],
+  "variables": [
+    {
+      "id": "v_lives",
+      "name": "lives",
+      "kind": "number",
+      "initial": 3,
+      "description": "The player's lives: a slime's touch takes one."
+    }
+  ]
+}

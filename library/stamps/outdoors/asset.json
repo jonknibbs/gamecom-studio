@@ -10,13 +10,97 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 7,
   "files": {
     "grass.png": "stamps/grass.png",
     "tall_grass.png": "stamps/tall_grass.png",
     "flowers.png": "stamps/flowers.png",
     "path.png": "stamps/path.png",
     "water.png": "stamps/water.png",
-    "fence.png": "stamps/fence.png"
+    "fence.png": "stamps/fence.png",
+    "small_tree.png": "stamps/small_tree.png",
+    "big_tree.png": "stamps/big_tree.png",
+    "small_bush.png": "stamps/small_bush.png",
+    "boulder.png": "stamps/boulder.png",
+    "pebbles.png": "stamps/pebbles.png",
+    "dirt_path.png": "stamps/dirt_path.png",
+    "pond.png": "stamps/pond.png",
+    "cobbled_path.png": "stamps/cobbled_path.png",
+    "hedge.png": "stamps/hedge.png",
+    "ploughed_field.png": "stamps/ploughed_field.png"
+  },
+  "stamps": {
+    "grass.png": {
+      "variants": 3
+    },
+    "tall_grass.png": {
+      "variants": 3
+    },
+    "flowers.png": {
+      "variants": 3
+    },
+    "path.png": {
+      "variants": 3
+    },
+    "water.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "fence.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "small_tree.png": {
+      "walls": [
+        "..",
+        "##"
+      ]
+    },
+    "big_tree.png": {
+      "walls": [
+        "...",
+        "...",
+        ".#."
+      ]
+    },
+    "small_bush.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "boulder.png": {
+      "walls": [
+        "##",
+        "##"
+      ]
+    },
+    "dirt_path.png": {
+      "terrain": true,
+      "ground": "grass.png"
+    },
+    "pond.png": {
+      "terrain": true,
+      "ground": "grass.png",
+      "walls": [
+        "#"
+      ]
+    },
+    "cobbled_path.png": {
+      "terrain": true,
+      "ground": "grass.png"
+    },
+    "hedge.png": {
+      "terrain": true,
+      "ground": "grass.png",
+      "walls": [
+        "#"
+      ]
+    },
+    "ploughed_field.png": {
+      "terrain": true,
+      "ground": "grass.png"
+    }
   }
 }

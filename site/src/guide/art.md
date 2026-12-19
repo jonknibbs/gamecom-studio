@@ -12,7 +12,10 @@ it with. It opens ready to draw (see [Drawing](#drawing)).
 
 **Import a picture instead...** imports a PNG or a JPEG (a photo works), or paste a picture
 with Ctrl+V. Before anything is added, the **import window** shows the picture beside how the Game.com
-will show it, and both change as you adjust it:
+will show it, and both change as you adjust it. The background it makes goes **on the
+shelf**, listed with the Backgrounds and marked with a box: it costs nothing until a scene uses
+it (pick it as a scene's background, or right-click it and choose **Add to game**). Its view opens, so you can draw on it
+first. The adjustments:
 
 - **Size**: one screen (200 by 160), the picture's own size, or another size up to 2040
   pixels each way in multiples of 8, which makes a scene that scrolls.
@@ -58,7 +61,10 @@ animation and facing, a frame in each cell, however you add, move and delete fra
 **+ Frame** adds a blank frame and **Duplicate** a copy of the one you're on. To make it the
 player, choose it as the **Player's sprite** in Game settings.
 
-**Import a picture instead...** imports either:
+**Import a picture instead...** imports either of the following. Like an imported background,
+it lands **on the shelf**: in your game's folder, but not in the cart until something uses it.
+It's listed with the Sprites, marked with a box; choose it for an actor, or right-click it and
+choose **Add to game**, to add it to the game.
 
 - **A PNG sheet**: frames in a grid. The import window asks for the frame size, and every
   cell with something drawn in it becomes a frame of the `idle` animation.
@@ -146,8 +152,8 @@ and key. The keys are the letters other paint programs use:
 | Fill | G |
 | Pick a shade | I |
 | Select | M |
-| Stamp | T |
-| Pattern fill | P |
+| Stamp, and again for the terrain brush | T |
+| Pattern fill, and again for the pattern brush | P |
 | Origin and hitbox (sprites) | H |
 | The four shades, lightest to darkest | 1 to 4 |
 | Swap the shade and the second shade | X |
@@ -157,7 +163,8 @@ thin ring: X swaps the two, and dithering starts with it.
 
 The bar above the picture holds the chosen tool's settings:
 
-- **1**, **2** or **3**: the brush's size in pixels (keys [ and ]).
+- **1**, **2** or **3**: the brush's size in pixels (keys [ and ]). The pattern brush has
+  **8** and **16** too.
 - **Pixel-perfect**: a thin pencil line drawn by hand has no doubled corners on its curves.
 - **Filled**: rectangles and ellipses drawn solid.
 - **Dither** (key D) lays a checker of the chosen shade and the one picked beside **with**, which
@@ -187,9 +194,63 @@ menu holds the rest: pictures show in the greens of the console's screen, and un
 draws a grid of that many pixels; **Onion skin** shows a sprite's frames before and after.
 
 **Make a stamp** turns the selection into a stamp, kept with the project and shared by every
-picture. Pick one in the **Stamp** list: the **Stamp** tool draws it centred where you
-click, and **Pattern fill** fills an area with it, repeated. Type a new name in **Stamp name**
-to rename the stamp chosen.
+picture. With **Stamp**, **Pattern fill** or **Pattern brush** on, the stamps are beside the picture: your
+game's first, then the library's by set (**Library · Cave**, **Library · Outdoors**), then
+**Library · Objects** (a tree, a bush, a rock, a sign, a crate, a barrel, a table) and My
+library's; **Search** finds them by name. Pick one and draw: the **Stamp** tool draws it
+centred where you click, and **Pattern fill** fills an area with it, repeated. The
+**Pattern brush** paints with it as a ground pattern: grass, a path, water, a floor. However
+you brush, the pattern stays lined up with the picture's top-left, so strokes meet without a
+seam and you never match the tiles by hand. A library
+stamp needs no adding: the first time you draw with it, it's copied into your game, and
+Undo takes both back. An object paints only its own pixels, leaving the picture round it as
+it was. For the Stamp tool, **Snap** puts stamps on a grid of 8 or 16 pixels, so tiles line up, and the flip
+button draws the stamp mirrored.
+
+A stamp can have **variants**: other pictures of the same size, such as grass with its tufts
+in other places. Each stamp you paint is one of them, chosen by where it lands, so a field
+doesn't look tiled (the faint stamp under the pointer shows which); **Pattern fill** and
+the **Pattern brush** mix them a tile at a time, the same tile always the same one, so
+strokes that overlap agree. **Variant** paints one of them only. To give one of your stamps a
+variant, select a part of the picture the stamp's size and click **Add as a variant**;
+**Remove this variant** takes the one chosen away. A card in the palette shows how many a
+stamp has (×3).
+
+The **Terrain brush** (T again) paints paths, water and anything else with edges and
+corners, a cell at a time: drag along and each cell gets the right piece, an edge, a corner
+or the middle, and the cells round it change to fit, so a path turns corners and meets other
+paths by itself. **Erase** takes it off again, putting the ground back. With the terrain
+brush on, the palette shows the terrains. To make your own, draw it as a sheet of 5 by 3
+cells of 8 (or 16) pixels:
+
+- on the left, a 3x3 patch of it: the corners, the edges and the middle;
+- on the right, in the top two rows, 2x2 cells of it round a hole: the inner corners;
+- see-through where the ground shows (or draw the ground in).
+
+Select the sheet, **Make a stamp** and tick **Terrain**; **Ground** chooses the stamp
+painted round it and where it's erased, such as grass. A pond or a rock face is solid:
+with a scene's walls shown, painting it makes those cells walls too, and erasing it opens
+them again (tick **Solid** to make your own terrain one).
+
+A stamp can bring walls: a rock or a brick is solid, a plank is a one-way platform, a ladder
+is a ladder. When the background shows a scene's walls (**Show the walls of**, beside),
+stamping one paints its walls into that scene too, in the same step; untick **Paint its
+walls into** to paint the picture only. **Stamp walls** shows which of the stamp's 8-pixel
+cells are walls; for your game's stamps, click a cell to change it (open or solid, and in a
+game with platformers, one-way or ladder). Type a new name in **Stamp name** to rename one of your
+game's stamps. **Save to My library** keeps it for every game of yours, under **My library ·
+My stamps**.
+
+### The library
+
+The studio's library, the shelf and My library (your own pieces, for every game you make)
+have a page of their own: [The library](library.md).
+
+The **+** beside each kind in the sidebar offers the library too: under the form for a new
+sprite, background, scene, script, song or sound are the library's own (and yours), and
+clicking one adds a copy to your game and opens it. The **+** beside **Actors** puts an
+actor in the scene that's open: a ready-made one, one of the library's (such as a shopkeeper
+who sells potions) or one of its characters (see [Characters](actors.md)).
 
 For backgrounds, **Screens** (in the **...** menu) shows where each screen ends, and **Show the walls of** draws a
 scene's walls over the picture in red. **Walls from the picture** makes that scene's walls

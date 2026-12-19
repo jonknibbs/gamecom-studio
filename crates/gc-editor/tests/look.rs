@@ -373,6 +373,9 @@ fn drawing_small(choice: Choice, name: &str) {
             a
         });
         built(&mut h);
+        // Below the sidebar's fold at this size.
+        h.get_all_by_label("Hero").next().unwrap().scroll_to_me();
+        h.run();
         h.get_all_by_label("Hero").next().unwrap().click();
         h.run();
         h.get_by_label("Draw").click();

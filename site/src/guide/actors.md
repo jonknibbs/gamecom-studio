@@ -4,6 +4,17 @@ Anything in a scene that isn't part of the background is an **actor**: people, m
 chests, signs, bullets. The player is an actor too, in every scene.
 
 **New actor** (the figure), in a scene's tools, adds one in a free spot. Select it to see its inspector.
+
+Under **Actors** in the sidebar are the actors of the scene that's open: click one to select
+it. The **+** beside **Actors** (**Place an actor**) has more to choose from, put in the
+scene open:
+
+- **Ready-made**: a character who says Hello!, an enemy, a key, a locked door, a heart or a
+  coin, the same pieces as the scene's **Add to the scene**.
+- **From the library**: actors with their scripts written, such as a shopkeeper who sells
+  potions. Each says what it does.
+- **Characters from the library**: people to talk to, placed saying Hello!.
+
 **Duplicate**, beside **Delete actor**, adds a copy 16 pixels to its right, with its scripts
 and its own variables (renamed, `steps_2` for `steps`), and selects it.
 

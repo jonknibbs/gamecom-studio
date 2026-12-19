@@ -3,6 +3,17 @@
   "$id": "https://schemas.gcstudio.invalid/v1/common.schema.json",
   "title": "GC COMplete Studio: shared definitions",
   "$defs": {
+    "from": {
+      "description": "Where a copy from a library came from: the studio's library or My library, the asset's id there, and its revision when copied. Update from the library is offered when the library's revision is higher. docs/studio.md, My library.",
+      "type": "object",
+      "properties": {
+        "library": { "enum": ["studio", "mine"] },
+        "asset": { "type": "string", "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)*$" },
+        "revision": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["library", "asset", "revision"],
+      "additionalProperties": false
+    },
     "id": {
       "description": "Stable id, unique across the whole project. The editor generates these; references always use ids, never names.",
       "type": "string",
@@ -73,6 +84,22 @@
       "multipleOf": 0.0625,
       "minimum": 0.0625,
       "maximum": 8
+    },
+    "stampWalls": {
+      "description": "A stamp's walls: a row of cells per 8 pixels of its height, a cell per 8 pixels of its width, as a scene's collision writes them (. open, # solid, - one-way, H ladder; the last two in platformers only). Stamping in a scene's background paints them into its collision.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[.#H-]+$" }
+    },
+    "stampVariants": {
+      "description": "How many pictures of one size a stamp's PNG holds side by side (its width divides by it). Each stamp painted is one of them, chosen by where it lands, so a field doesn't look tiled.",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 32
+    },
+    "stampTerrain": {
+      "description": "The stamp is a terrain (a path, water), painted with the terrain brush: its picture (each variant's) is a sheet of 5 by 3 square cells, the outer corners, edges and middle as a 3x3 block on the left, the inner corners as a 2x2 block round a hole on the right. Each cell painted is drawn in four quarters, each fitted to the cells beside it.",
+      "const": true
     },
     "actorRef": {
       "description": "An actor id in the current scene, or $self (the actor whose script this is) or $player.",

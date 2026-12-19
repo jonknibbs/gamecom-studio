@@ -1,4 +1,5 @@
-//! The files the editor writes for a new project, its cards and its level list validate
+//! The files the editor writes for a new project, its cards, its level list and a stamp's
+//! walls validate
 //! against the schemas in schemas/ (gc-studio's tests/schemas.rs checks the examples and the
 //! schemas themselves).
 
@@ -18,6 +19,9 @@ fn a_new_project_validates() {
     }
     let p = gc_editor::model::add_level(&gc_editor::model::add_level(&p, "sc_start"), "sc_start");
     let p = gc_editor::model::set_levels_after(&p, Some("sc_start"));
+    // A stamp from the library that brings walls (stamps/rock.json).
+    let p = gc_editor::stamps::bring(&p, &gc_editor::stamps::find(&p, "stamps/rock.png").unwrap());
+    assert!(p.files.contains_key("stamps/rock.json"));
     let files = p.mem_files();
     let mut checked = 0;
     let mut failures = vec![];

@@ -13,6 +13,9 @@ has no art yet: it exists to test the schemas.
 | `backgrounds/*.json` | `background.schema.json` | `gcs-background` |
 | `scripts/*.json` | `script.schema.json` | `gcs-script` |
 | `music/*.json`, `sounds/*.json` | `music.schema.json` | `gcs-music`, `gcs-sound` |
+| `stamps/*.json` (a stamp's walls, variants and terrain, beside its PNG) | `stamp.schema.json` | `gcs-stamp` |
+| a library's `*/asset.json` | `asset.schema.json` | `gcs-asset` |
+| a library's `actors/*/*.json` | `actor.schema.json` | `gcs-actor` |
 | (shared definitions) | `common.schema.json` | |
 
 `cargo test` checks them: `crates/gc-studio/tests/schemas.rs` validates the schemas
@@ -54,6 +57,10 @@ music ones, which come with those features.
 - Collision has one row per 8 pixels of the background's height, each one cell per 8 pixels of
   its width.
 - A background is 200x160; source images and Aseprite frame numbers exist.
+- A scene's `props` are pictures from its sprites on the background, in drawing order: a
+  still one (one frame, or `frame` given) is drawn into a baked copy of the background, an
+  animated one is an animated area after the scene's own; `walls` makes its hitbox's cells
+  solid (`docs/studio.md`, Props).
 - A background's `animatedAreas` are added to every scene using it, before the scene's own;
   their ids are one name each, so a scene's own area can't reuse one.
 - `min <= max`, `initial` lies inside the range, `text.choice.cancel` is less than the number

@@ -170,9 +170,10 @@ fn clear_at(scene: &Value, (sw, sh): (i64, i64), x: i64, y: i64) -> bool {
 
 /// Where a door from trigger `trigger` in scene `from` brings the player into scene `to`, as
 /// a door is first made: just inside `to`'s door back to `from` if it has one; otherwise just
-/// inside the opening in the wall facing the door (the left wall for a door on the right), or
-/// by that wall if it has none. Never in the middle, where the player could walk straight
-/// back through a door.
+/// inside the opening in the wall facing the door (the left wall for a door on the right),
+/// else in another wall (a room whose doorway is at the bottom), never one a trigger covers;
+/// or by the facing wall if there's none. Never in the middle, where the player could walk
+/// straight back through a door.
 pub fn default_arrival(p: &Project, from: &str, trigger: &str, to: &str) -> (i64, i64) {
     let (Some(f), Some(t)) = (scene_by_id(p, from), scene_by_id(p, to)) else { return (100, 80) };
     let size = |s: &Value| {
@@ -199,21 +200,32 @@ pub fn default_arrival(p: &Project, from: &str, trigger: &str, to: &str) -> (i64
     }
     let e = src_edge.opposite();
     let a = along(e);
-    let dist = |r: &Rect| if matches!(e, Edge::Left | Edge::Right) { (r.1 + r.3 / 2 - a).abs() } else { (r.0 + r.2 / 2 - a).abs() };
-    // Each opening with the cell inside it, where a door drawn over it reaches
-    // (`scene::reach_in`), so the player arrives where a door drawn there later would leave it.
-    let mut runs: Vec<Rect> = openings(&t.scene, tsize, e)
-        .into_iter()
-        .map(|(x, y, w, h)| match e {
-            Edge::Left => (x, y, w + 8, h),
-            Edge::Right => (x - 8, y, w + 8, h),
-            Edge::Top => (x, y, w, h + 8),
-            Edge::Bottom => (x, y - 8, w, h + 8),
-        })
-        .collect();
-    runs.sort_by_key(dist);
-    if let Some(spot) = runs.iter().map(|r| inside(*r, e, a)).find(|&s| fits(s)) {
-        return spot;
+    // The opening in the wall facing the door first, then one in another wall (a room with
+    // its doorway at the bottom, entered from the side), before none at all.
+    let others = [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom].into_iter().filter(|&o| o != e);
+    let triggers: Vec<Rect> = t.scene["triggers"].as_object().into_iter().flatten().filter(|(id, _)| !(to == from && id.as_str() == trigger)).map(|(_, tr)| rect_of(tr)).collect();
+    let overlap = |a: Rect, b: Rect| a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3;
+    for e in std::iter::once(e).chain(others) {
+        let a = along(e);
+        let dist = |r: &Rect| if matches!(e, Edge::Left | Edge::Right) { (r.1 + r.3 / 2 - a).abs() } else { (r.0 + r.2 / 2 - a).abs() };
+        // Each opening with the cell inside it, where a door drawn over it reaches
+        // (`scene::reach_in`), so the player arrives where a door drawn there later would
+        // leave it.
+        let mut runs: Vec<Rect> = openings(&t.scene, tsize, e)
+            .into_iter()
+            .map(|(x, y, w, h)| match e {
+                Edge::Left => (x, y, w + 8, h),
+                Edge::Right => (x - 8, y, w + 8, h),
+                Edge::Top => (x, y, w, h + 8),
+                Edge::Bottom => (x, y - 8, w, h + 8),
+            })
+            // Not one a trigger covers: arriving there would set it off.
+            .filter(|r| !triggers.iter().any(|t| overlap(*r, *t)))
+            .collect();
+        runs.sort_by_key(dist);
+        if let Some(spot) = runs.iter().map(|r| inside(*r, e, a)).find(|&s| fits(s)) {
+            return spot;
+        }
     }
     // No opening: by the wall, past its first cell.
     let (tw, th) = tsize;
@@ -240,7 +252,9 @@ pub fn free_spot(p: &Project, scene: &str) -> (i64, i64) {
     for a in s["actors"].as_object().into_iter().flatten().map(|(_, a)| a) {
         taken.push((a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0)));
     }
-    let floor = |x: i64, y: i64| [y - 1, y - 12].iter().all(|&py| !is_solid(s, x as usize / 8, py as usize / 8));
+    // Clear across the sprite's width, from its head to a sprite's height below its feet:
+    // where the player stands to talk to it.
+    let floor = |x: i64, y: i64| [x - 6, x + 5].iter().all(|&px| ((y - 12) / 8..=(y + 14) / 8).all(|cy| !is_solid(s, px as usize / 8, cy as usize)));
     let mut spots: Vec<(i64, i64)> = (2..24).flat_map(|cx| (3..20).map(move |cy| (cx * 8 + 4, cy * 8))).collect();
     spots.sort_by_key(|&(x, y)| ((x - 100).pow(2) + (y - 80).pow(2), x, y));
     spots

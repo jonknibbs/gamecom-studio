@@ -1,0 +1,78 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/platformer",
+  "name": "Platformer",
+  "kind": "stamps",
+  "tags": [
+    "platformer",
+    "outdoors"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dirt.png": "stamps/dirt.png",
+    "dirt_left.png": "stamps/dirt_left.png",
+    "dirt_right.png": "stamps/dirt_right.png",
+    "grass_top.png": "stamps/grass_top.png",
+    "grass_top_left.png": "stamps/grass_top_left.png",
+    "grass_top_right.png": "stamps/grass_top_right.png",
+    "ledge.png": "stamps/ledge.png",
+    "ledge_left.png": "stamps/ledge_left.png",
+    "ledge_right.png": "stamps/ledge_right.png",
+    "bridge.png": "stamps/bridge.png"
+  },
+  "stamps": {
+    "dirt.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "dirt_left.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "dirt_right.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "grass_top.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "grass_top_left.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "grass_top_right.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "ledge.png": {
+      "walls": [
+        "-"
+      ]
+    },
+    "ledge_left.png": {
+      "walls": [
+        "-"
+      ]
+    },
+    "ledge_right.png": {
+      "walls": [
+        "-"
+      ]
+    },
+    "bridge.png": {
+      "walls": [
+        "-"
+      ]
+    }
+  }
+}

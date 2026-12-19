@@ -90,7 +90,7 @@ impl App {
             Cmd::Redo => open && !self.history.future.is_empty(),
             Cmd::Play => editing,
             Cmd::Stop => self.console.is_some(),
-            Cmd::Duplicate => editing && self.scene_here().is_some_and(|s| matches!(s.sel, Some(scene::Sel::Actor(_)))),
+            Cmd::Duplicate => editing && self.scene_here().is_some_and(|s| matches!(s.sel, Some(scene::Sel::Actor(_) | scene::Sel::Prop(_)))),
             Cmd::Delete => editing && self.scene_here().is_some_and(|s| s.can_remove()),
             Cmd::Rename => editing && self.rename.is_some(),
             Cmd::ZoomIn | Cmd::ZoomOut | Cmd::ZoomFit => editing && self.zoomable(),
@@ -127,7 +127,7 @@ impl App {
         }
         self.ran.push(cmd);
         match cmd {
-            Cmd::NewGame => self.dialog = Some(Dialog::NewProject("My game".into())),
+            Cmd::NewGame => self.dialog = Some(Dialog::NewProject("My game".into(), crate::starter::Starter::Room)),
             Cmd::Open => self.open(),
             Cmd::Save => self.save(),
             Cmd::SaveAs => self.save_as(),
@@ -144,6 +144,11 @@ impl App {
                 {
                     self.history.apply(q, None);
                     st.sel = Some(scene::Sel::Actor(new));
+                } else if let Some(scene::Sel::Prop(a)) = st.sel.clone()
+                    && let Some((q, new)) = crate::props::duplicate(&self.history.present, &st.scene, &a)
+                {
+                    self.history.apply(q, None);
+                    st.sel = Some(scene::Sel::Prop(new));
                 }
             }
             Cmd::Delete => {
@@ -281,7 +286,7 @@ impl App {
         }
         if !self.home {
             let p = self.project();
-            for (v, name, glyph) in [(View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Settings, "Game settings", icons::SLIDERS)] {
+            for (v, name, glyph) in [(View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Settings, "Game settings", icons::SLIDERS), (View::Library, "Library", icons::BOOKS)] {
                 out.push(Line { name: name.into(), kind: "View", glyph, keys: String::new(), goal: Goal::Go(v) });
             }
             out.push(Line { name: "Levels".into(), kind: "Game settings", glyph: icons::SLIDERS, keys: String::new(), goal: Goal::Go(View::Settings) });

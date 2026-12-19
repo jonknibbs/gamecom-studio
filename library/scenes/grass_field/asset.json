@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "scenes/grass_field",
+  "name": "Grass field",
+  "kind": "scene",
+  "tags": [
+    "top-down",
+    "outdoors"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "grass_field.json": "scenes/grass_field.json"
+  },
+  "needs": [
+    "backgrounds/grass_field"
+  ]
+}

@@ -148,6 +148,7 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
     st.paint.walls = st.walls_of.as_ref().and_then(|w| crate::model::scene_by_id(&p, w)).and_then(|s| {
         s.scene["collision"].as_array().map(|rows| rows.iter().map(|r| r.as_str().unwrap_or("").to_owned()).collect())
     });
+    st.paint.walls_scene = st.walls_of.as_ref().and_then(|w| crate::model::scene_by_id(&p, w)).map(|s| (s.id().to_owned(), s.scene["type"] == "platformer"));
     let editing = st.area.as_ref().and_then(|id| crate::areas::of_background(&p, &st.id).into_iter().find(|a| &a.id == id));
     if st.area.is_some() && editing.is_none() {
         st.area = None;

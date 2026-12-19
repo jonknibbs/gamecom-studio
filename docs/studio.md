@@ -217,9 +217,11 @@ only the animations it has), animations, frames, frame events, the scenes' and c
 
 ## The library, the shelf and props (phase 23)
 
-Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist; the
-shelf, My library and props are formats the later milestones build. Nothing here changes the
-engine.
+Decided on 2026-12-17 (phase 23, milestone 0, `docs/plan.md`). The library's files exist and
+the compiler reads the shelf (milestone 3a); the editor has My library (milestone 3b) for
+sprites, backgrounds, songs, sounds and stamps, and for scripts, actors and scenes with what
+they use (milestone 3c); the compiler builds props (milestone 6, `src/props.rs`), and the
+editor places them (milestone 5). Nothing here changes the engine.
 
 ### The library's files
 
@@ -231,18 +233,61 @@ project, and an `asset.json` (`schemas/asset.schema.json`):
 library/sprites/<category>/<name>/   <name>.png, <name>.json (gcs-sprite), asset.json
 library/backgrounds/<name>/          <name>.png, <name>.json (gcs-background), asset.json
 library/stamps/<set>/                a PNG a stamp, asset.json
+library/scenes/<name>/               <name>.json (gcs-scene: a background's template, its walls painted), asset.json
+library/actors/<name>/               <name>.json (gcs-actor: an actor to place in any scene), asset.json
 ```
+
+A `gcs-actor` file (`schemas/actor.schema.json`) holds an `id`, a `name` and `actor`: what a
+scene's `actors` holds for one, under the id its own scripts use. Only libraries have them;
+placing one copies `actor` into a scene, at the place chosen.
 
 | `asset.json` | What |
 |---|---|
 | `id` | its folder from the library's root (`sprites/enemies/slime`), never changed |
-| `kind` | `sprite`, `background`, `stamps`; My library adds `music`, `sound`, `script`, `actor`, `scene` |
-| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable` |
+| `kind` | `sprite`, `background`, `stamps`, `scene`, `actor`; My library adds `music`, `sound`, `script` |
+| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable`, `effect` |
 | `tags` | kinds of game (`top-down`, `platformer`, `shmup`, `touch`) and places (`forest`, `dungeon`, `town`, `space`) |
 | `credit`, `licence` | who made it, and its SPDX licence (`CC0-1.0` for the studio's) |
 | `revision` | raised when the asset changes, so a copy knows a newer one is there |
 | `files` | each file in the folder and its path in a project (`"slime.png": "sprites/slime.png"`) |
 | `needs`, `variables` | for scripts, actors and scenes (My library, below) |
+| `stamps` | for a set of stamps: what each says beside its picture (`"rock.png": {"walls": ["#"]}`, `"grass.png": {"variants": 3}`, `"path_edges.png": {"terrain": true, "ground": "grass.png"}`) |
+
+**A stamp's walls.** A stamp can bring walls: `walls`, a row of cells per 8 pixels of its
+height and a cell per 8 pixels of its width, written as a scene's collision is (`.` open,
+`#` solid, `-` one-way, `H` ladder). A set says them in its `asset.json`'s `stamps`; a stamp
+in a project says them in `stamps/<name>.json` beside its picture (`gcs-stamp`,
+`schemas/stamp.schema.json`), which comes with it when it's copied in, renamed, deleted or
+saved to My library. A library object used as a stamp (a one-frame sprite of the Objects
+kind) has the cells its hitbox covers at least half of. Stamping in a background shown with
+a scene's walls paints them into that scene's collision, each of the stamp's cells into the
+scene cell its middle lands in (one-way and ladder cells in platformers only). Stamps never
+reach the cart, and the compiler never reads `stamps/`.
+
+**Variants.** A stamp can hold several pictures of one size side by side in its PNG, with
+`variants` (2 to 32) saying how many, beside its walls (which are each one's). Each stamp
+painted is one of them, chosen by a hash of where its top-left lands, so a field of grass
+doesn't look tiled, the same place always gets the same one and the ghost shows it; a
+pattern fill chooses one a tile. A picture whose width doesn't divide by `variants` is one
+stamp.
+
+**Terrains.** A stamp with `"terrain": true` is a terrain (a path, water, a cave's edge),
+painted with the editor's terrain brush. Its picture (each variant's) is a sheet of 5 by 3
+square cells of an even size, 8 or 16 pixels: on the left a 3x3 block, the outer corners,
+the edges and the middle, as a patch of the terrain looks; on the right, in the top two rows,
+a 2x2 block of the inner corners, as a patch of ground surrounded by the terrain looks (a
+hole in the middle); the bottom two cells unused. The brush paints whole cells of that size,
+lined up from the picture's top-left, and draws each cell as four quarters, each taken from
+the sheet by the three cells beside that corner (across, up or down, and the diagonal): the
+middle, an edge, an outer or an inner corner. So any shape fits, a path one cell wide and
+diagonals too, and a cell painted or erased redraws the cells round it; the order of the
+strokes makes no difference. `ground` names a stamp (in a project its path, in a set its
+file) painted as a pattern under the sheet's see-through pixels and where the terrain is
+erased; it comes into the game with the terrain. Which cells are terrain is read back from
+the picture (a cell each of whose quarters is one the sheet draws there), so nothing else is
+kept, and a cell drawn over by hand stops being terrain. A terrain's `walls` is one cell
+(`["#"]`): the wall each cell painted gives the scene whose walls are shown (a pond or a
+rock face is solid; a 16-pixel cell covers four), and erasing opens them again.
 
 The pictures are drawn as text in `library/tools/` (`sprites_art.py`, `bg_art.py`) and
 `python library/tools/build.py` writes every folder and the review sheets in
@@ -270,8 +315,11 @@ in the game. A project without one (every project made before this phase) has ev
 the game. The compiler loads every file as now, then drops the shelved ones before anything
 else, so their ids, pictures, music and scripts are neither checked, numbered nor built; the
 editor still keeps every id unique, shelf included. A reference from the game to a shelved
-asset is an error that names it (`"sp_hero_2" is on the shelf`), and the editor offers
-**Add to game** as its fix.
+asset is an error that names it (`"sp_hero_2" is on the shelf`: the compiler's "there is no
+sprite", "doesn't exist" and "is not a script" errors, rewritten when the id is shelved), and
+the editor offers **Add to game** as its fix. `crates/gc-studio/tests/shelf.rs` checks that a
+shelved song and script aren't built, a broken shelved file isn't checked, and each kind of
+reference says the shelf.
 
 What the shelf saves, measured on 2026-12-17: sprites and backgrounds already cost nothing
 when nothing uses them (a sprite record is made for each use, a background's banks for the
@@ -279,7 +327,7 @@ scenes using it), so for them the shelf keeps the build from checking files nobo
 sound effects and samples are built whether or not anything plays them (a song's data bank,
 a sample's image banks), and every custom script is compiled; for those the shelf is a real
 saving. Stamps never reach the cart, so they are never shelved: a project's stamps and the
-libraries' stamp sets are all on the Stamp list. An actor from a library doesn't sit on the
+libraries' stamp sets are all in the Stamp tool's palette. An actor from a library doesn't sit on the
 shelf either: placing it in a scene adds it, and what it needs comes onto the shelf or into
 the game with it.
 
@@ -294,13 +342,27 @@ writes an asset's files and its `asset.json`, with:
 - `needs`: the assets it uses, saved beside it if My library hasn't got them (a script's
   sprites and sounds and the scripts it calls; an actor's sprite and scripts; a scene's
   background, sprites, music and scripts, its actors held in its own file).
-- `variables`: the game variables and flags it uses, by name, with their kinds and starting
-  values. Adding it lists them in a dialog, each matched to the project's of the same name,
-  made new, or mapped to another, before anything changes.
+- `variables`: the game variables, flags and constants it uses (not its needs', which list
+  their own): the `id` its files use, the `name`, the `kind` (`number`, `flag`, `constant`)
+  and what a new one starts as (`initial`, `min`, `max`, a constant's `value`,
+  `description`). Adding it lists them in a dialog, each matched to the project's of the
+  same name and kind, made new (named as the library's, numbered if that's taken), or
+  mapped to another, before anything changes; then every id in the copies is changed to
+  the project's at once.
+
+What a copy defines (a scene's actors, triggers, areas and variables; an actor's
+variables; a script's parameters) keeps its id where the project hasn't got it and gets a
+fresh one where it has, its local variables' names are made free, and its events are
+numbered afresh. A need the project already has a copy of (the same asset, at its revision
+or newer) is used, not copied again. An actor whose scripts name another thing of its
+scene (an actor, a trigger, an area, a scene variable, the scene) can't be saved alone:
+the editor names them, and saving the whole scene is the way.
 
 A copy in a project remembers where it came from: its file gains
-`"from": {"library": "studio" | "mine", "asset": <id>, "revision": <n>}` (an optional property
-the schemas gain with milestone 3). **Update from My library** (or the studio's) is offered
+`"from": {"library": "studio" | "mine", "asset": <id>, "revision": <n>}` (`$defs.from` in
+`common.schema.json`, optional in the sprite, background, music and scene schemas; the
+compiler ignores it). My library's `asset.json` may leave out `credit` and `licence`, which
+only the studio's own must give (CC0). **Update from My library** (or the studio's) is offered
 when the library's revision is higher, and replaces the copy as one undo step. The two
 libraries never clash: each has its own heading, and an asset's library is part of where
 it came from. Adding an asset whose file names or ids are taken in the project gives the
@@ -336,6 +398,8 @@ the same still props share one baked background, and a background no scene uses 
 built. Blocks (256x256, an image bank each) are compared by their pixels, so a scrolling
 scene's props cost only the blocks they touch, and identical blocks anywhere are stored
 once. The baked pictures go into the build folder (`build/baked/<scene>.png`) for checking.
+A background that only scenes with props use isn't built as it is: the baked copy takes its
+place and costs nothing more.
 
 What a baked background costs, measured on 2026-12-17: a one-screen background is one 16 KiB
 image bank, of the 110 a 2 MiB cart has (`DEMO`: 2 scenes, 2 image banks, 4 of 110 cart

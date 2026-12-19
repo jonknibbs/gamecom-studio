@@ -70,6 +70,10 @@ fn the_library_validates() {
         if a["id"] != rel.as_str() {
             failures.push(format!("{rel}/asset.json: its id is {}, not its folder", a["id"]));
         }
+        // The schema lets My library leave these out; the studio's library always gives them.
+        if !a["credit"].is_string() || a["licence"] != "CC0-1.0" {
+            failures.push(format!("{rel}/asset.json: a credit and the CC0-1.0 licence"));
+        }
         let mut on_disk: Vec<String> = std::fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

@@ -16,7 +16,8 @@ What's here
   gcs.exe          the command line: "gcs studio build FOLDER" builds a project into a cart
   book\index.html  the book: tutorials and a guide to every part of the editor (F1 opens it)
   examples         example games: open a folder with File > Open
-  licences         the licences of the fonts the editor uses
+  licences         the licences of the fonts the editor uses, and of its library (CC0)
+                   with the library's credits
   LICENSE.txt      GC COMplete Studio's licence (MIT)
 
 To open a project from Explorer, right-click its project.json, choose Open with, and pick

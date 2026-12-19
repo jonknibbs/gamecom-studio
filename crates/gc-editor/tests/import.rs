@@ -109,6 +109,10 @@ fn a_photo_is_cropped_adjusted_and_imported() {
     assert_eq!(a.v["import"]["levels"], auto);
     assert_eq!(gc_editor::model::background_size(h.state().project(), &id), (200, 160));
     gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    // It lands on the shelf, its row (marked) chosen while its view is open.
+    assert_eq!(gc_editor::shelf::list(h.state().project()), std::slice::from_ref(&id));
+    let row = h.get_by_role_and_label(egui::accesskit::Role::Button, a.name());
+    assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&row).toggled(), Some(egui::accesskit::Toggled::True), "its row is chosen");
     shot(&mut h, "3-imported");
 
     // Open it again from its view, and fit all of it with bars instead.

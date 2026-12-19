@@ -1,0 +1,37 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "actors/shopkeeper",
+  "name": "Shopkeeper",
+  "about": "Talks: sells a potion for 5 coins.",
+  "kind": "actor",
+  "tags": [
+    "top-down",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "shopkeeper.json": "actors/shopkeeper.json"
+  },
+  "needs": [
+    "sprites/characters/villager"
+  ],
+  "variables": [
+    {
+      "id": "v_coins",
+      "name": "coins",
+      "kind": "number",
+      "initial": 0,
+      "description": "The player's coins."
+    },
+    {
+      "id": "v_potions",
+      "name": "potions",
+      "kind": "number",
+      "initial": 0,
+      "description": "Potions the player carries."
+    }
+  ]
+}

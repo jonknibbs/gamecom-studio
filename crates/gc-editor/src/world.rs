@@ -2,7 +2,7 @@
 //! and the levels numbered on their scenes with arrows in their order.
 //! Drag a scene to move it (only the editor uses the layout), click it to open it.
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use crate::history::History;
 use crate::images::{Images, color_image};
@@ -64,13 +64,25 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
                     color_image(&pic.pens, (0, 0, pic.pens.w, pic.pens.h), false, false)
                 }))
             });
+            // A shelved scene is dimmed, and says so: it isn't in the game.
+            let shelved = crate::shelf::on_shelf(&p, s.id());
+            let tint = if shelved { Color32::from_gray(110) } else { Color32::WHITE };
             match tex {
-                Some(t) => painter.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE),
+                Some(t) => painter.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint),
                 None => painter.rect_filled(r, 0.0, Color32::DARK_GRAY),
             };
             painter.rect_stroke(r, 0.0, Stroke::new(1.0, ui.visuals().weak_text_color()), StrokeKind::Outside);
-            let label = if s.id() == start { format!("{} (start)", s.name()) } else { s.name().to_owned() };
-            painter.text(r.left_bottom() + vec2(0.0, 2.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), ui.visuals().text_color());
+            let label = if s.id() == start {
+                format!("{} (start)", s.name())
+            } else if shelved {
+                format!("{}\non the shelf", s.name())
+            } else {
+                s.name().to_owned()
+            };
+            // Wrapped to the tile: the scenes may sit close together.
+            let colour = if shelved { ui.visuals().weak_text_color() } else { ui.visuals().text_color() };
+            let galley = painter.layout(label, FontId::proportional(12.0), colour, r.width());
+            painter.galley(r.left_bottom() + vec2(0.0, 2.0), galley, colour);
         }
         // Arrows: from each door's middle to where it arrives.
         let pal = crate::theme::palette(ui);
@@ -126,7 +138,8 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
         // Dragging and clicking the tiles.
         for (id, r) in &tiles {
             let tile = ui.interact(*r, ui.scope_id().with(("world-tile", id)), Sense::click_and_drag());
-            let name = all.iter().find(|s| s.id() == id).map_or(id.clone(), |s| format!("Scene {} (click to open, drag to move)", s.name()));
+            let shelf = if crate::shelf::on_shelf(&p, id) { ", on the shelf: not in the game" } else { "" };
+            let name = all.iter().find(|s| s.id() == id).map_or(id.clone(), |s| format!("Scene {}{shelf} (click to open, drag to move)", s.name()));
             tile.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             if tile.drag_started() {
                 st.strokes += 1;

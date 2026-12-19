@@ -1,0 +1,30 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "actors/key",
+  "name": "Key",
+  "about": "Picked up: one more key.",
+  "kind": "actor",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "key.json": "actors/key.json"
+  },
+  "needs": [
+    "sprites/collectables/key"
+  ],
+  "variables": [
+    {
+      "id": "v_keys",
+      "name": "keys",
+      "kind": "number",
+      "initial": 0,
+      "description": "Keys carried; each opens a locked door."
+    }
+  ]
+}

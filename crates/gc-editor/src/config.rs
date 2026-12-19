@@ -29,6 +29,8 @@ pub struct Config {
     pub panels: BTreeMap<String, f32>,
     /// The version that last ran (What's new shows once after it changes).
     pub seen: Option<String>,
+    /// My library's folder, when one was chosen (else `mylib::default_dir`).
+    pub library_dir: Option<PathBuf>,
     /// Where the config is written (None: it isn't).
     pub file: Option<PathBuf>,
 }
@@ -59,7 +61,7 @@ pub struct Window {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { bios_dir: None, recent: vec![], aseprite: None, theme: Default::default(), ui_scale: 1.0, window: None, panels: BTreeMap::new(), seen: None, file: None }
+        Config { bios_dir: None, recent: vec![], aseprite: None, theme: Default::default(), ui_scale: 1.0, window: None, panels: BTreeMap::new(), seen: None, library_dir: None, file: None }
     }
 }
 
@@ -123,7 +125,7 @@ impl Config {
             .filter_map(|(k, s)| Some((k.clone(), s.as_f64().filter(|s| (20.0..=4000.0).contains(s))? as f32)))
             .collect();
         let seen = v["seenVersion"].as_str().map(str::to_owned);
-        Config { bios_dir: p("bios"), recent, aseprite: p("aseprite"), theme, ui_scale: scale, window, panels, seen, file: None }
+        Config { bios_dir: p("bios"), recent, aseprite: p("aseprite"), theme, ui_scale: scale, window, panels, seen, library_dir: p("library"), file: None }
     }
 
     pub fn to_value(&self) -> Value {
@@ -136,6 +138,7 @@ impl Config {
             "window": self.window.map(|w| json!({ "x": w.x, "y": w.y, "w": w.w, "h": w.h, "maximized": w.maximized })),
             "panels": self.panels,
             "seenVersion": self.seen,
+            "library": self.library_dir,
         })
     }
 

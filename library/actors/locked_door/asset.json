@@ -1,0 +1,31 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "actors/locked_door",
+  "name": "Locked door",
+  "about": "Opens for a key; locked without one.",
+  "kind": "actor",
+  "tags": [
+    "top-down",
+    "dungeon",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "locked_door.json": "actors/locked_door.json"
+  },
+  "needs": [
+    "sprites/objects/door"
+  ],
+  "variables": [
+    {
+      "id": "v_keys",
+      "name": "keys",
+      "kind": "number",
+      "initial": 0,
+      "description": "Keys carried; each opens a locked door."
+    }
+  ]
+}

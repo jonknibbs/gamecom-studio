@@ -70,7 +70,7 @@ pub const TABLE: &[Binding] = &[
     Binding { cmd: Cmd::Undo, name: "Undo", keys: &[ctrl(Key::Z)], about: "Take back the last change", group: "Editing" },
     // Ctrl+Shift+Z before Ctrl+Z in the handler: the plain one would match it too.
     Binding { cmd: Cmd::Redo, name: "Redo", keys: &[ctrl(Key::Y), ctrl_shift(Key::Z)], about: "Make the change again", group: "Editing" },
-    Binding { cmd: Cmd::Duplicate, name: "Duplicate", keys: &[ctrl(Key::D)], about: "A copy of the actor selected", group: "Editing" },
+    Binding { cmd: Cmd::Duplicate, name: "Duplicate", keys: &[ctrl(Key::D)], about: "A copy of the actor or prop selected", group: "Editing" },
     Binding { cmd: Cmd::Delete, name: "Delete", keys: &[plain(Key::Delete), plain(Key::Backspace)], about: "Remove what is selected in the scene", group: "Editing" },
     Binding { cmd: Cmd::Rename, name: "Rename", keys: &[plain(Key::F2)], about: "Type a new name for what is open or selected", group: "Editing" },
     Binding { cmd: Cmd::Play, name: "Play", keys: &[plain(Key::F5)], about: "Play the game from its start", group: "Playing" },
@@ -140,8 +140,12 @@ pub mod paint {
     pub const FILL: Key = Key::G;
     pub const PICK: Key = Key::I;
     pub const SELECT: Key = Key::M;
+    /// Stamp, and again for the terrain brush.
     pub const STAMP: Key = Key::T;
+    pub const TERRAIN: Key = Key::T;
+    /// Pattern fill, and again for the pattern brush.
     pub const PATTERN: Key = Key::P;
+    pub const PATTERN_BRUSH: Key = Key::P;
     pub const ORIGIN: Key = Key::H;
     pub const DITHER: Key = Key::D;
     /// With Shift (M alone is Select).
@@ -162,7 +166,8 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("G", "Fill"),
             ("I", "Pick a shade"),
             ("M", "Select"),
-            ("T / P", "Stamp / pattern fill"),
+            ("T", "Stamp, again for the terrain brush"),
+            ("P", "Pattern fill, again for the pattern brush"),
             ("H", "Origin and hitbox (sprites)"),
             ("1 to 4", "The shades (right-click one: the second shade)"),
             ("X", "Swap the shade and the second shade"),
@@ -182,9 +187,11 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("W", "Walls"),
             ("D", "Door / trigger"),
             ("T", "Touch"),
+            ("R", "Props"),
             ("P", "Play here"),
             ("Del or Backspace", "Remove the selection"),
-            ("Ctrl+D", "Duplicate the actor selected"),
+            ("Ctrl+D", "Duplicate the actor or prop selected"),
+            ("Alt and drag", "Move a prop off the 8-pixel grid"),
             ("F2", "Rename the selection, or the scene"),
             ("Space and drag", "Pan"),
             ("Ctrl and the wheel", "Zoom"),

@@ -14,6 +14,19 @@ impl App {
             _ => {}
         }
         let logo = self.logo(ui);
+        // For the New dialogs' library cards: the song being heard, and the scene an actor
+        // goes into.
+        let playing = self.preview().map(|pv| pv.id.clone());
+        let open = self.scene_ui.as_ref().and_then(|s| model::scene_by_id(&self.history.present, &s.scene));
+        let open_scene = open.as_ref().map(|s| s.name().to_owned());
+        // Its ready-made actors, each with why it's greyed: Place an actor's first section.
+        let kits: Vec<(crate::scene::Kit, Option<&str>)> = match &open {
+            Some(s) if s.scene["type"] != "pointclick" => crate::scene::actor_kits(s.scene["type"].as_str().unwrap_or("topdown")).into_iter().map(|k| {
+                let has = crate::scene::kit_has(&self.history.present, &s.scene, k.name);
+                (k, has)
+            }).collect(),
+            _ => vec![],
+        };
         let Some(d) = &mut self.dialog else { return };
         // The music a MIDI file can go into.
         let musics: Vec<(String, String)> = match d {
@@ -27,21 +40,38 @@ impl App {
         let mut unsaved: Option<bool> = None;
         // The Recover dialog's: Restore (true) or Discard (false).
         let mut recover: Option<bool> = None;
+        // A library card picked in a New dialog.
+        let mut picked: Option<crate::picker::Action> = None;
+        let images = &mut self.images;
+        let cards = &mut self.sidebar.picker;
         egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
             ui.set_width(320.0);
             match d {
-                Dialog::NewProject(name) => {
+                Dialog::NewProject(name, starter) => {
                     ui.heading("New game");
                     let l = ui.label("What's your game called?").id;
                     let r = ui.text_edit_singleline(name).labelled_by(l);
                     crate::theme::first_focus(&r);
+                    ui.add_space(6.0);
+                    ui.label("Start from:");
+                    for (s, label, what) in crate::starter::STARTERS {
+                        ui.radio_value(starter, s, label).on_hover_text(what);
+                    }
+                    if let Some((_, _, what)) = crate::starter::STARTERS.iter().find(|(s, ..)| s == starter) {
+                        ui.weak(*what);
+                    }
                     let ready = crate::theme::check_name(name, "game", []);
                     match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
                         Pressed::Primary => {
                             let name = name.trim().to_owned();
+                            let starter = *starter;
                             action = Some(Box::new(move |app: &mut App| {
-                                app.replace(template::blank_project(&name), None);
-                                app.say("A new game: one room and the player. Press Play to try it, Save to keep it.");
+                                app.replace(crate::starter::new_game(&name, starter), None);
+                                app.say(if starter == crate::starter::Starter::Room {
+                                    "A new game: one room and the player. Press Play to try it, Save to keep it."
+                                } else {
+                                    "A new game from the library: press Play to try it. More of the library is on the shelf (marked in the lists), and each + has the rest."
+                                });
                             }));
                         }
                         Pressed::Cancel => close = true,
@@ -446,6 +476,53 @@ impl App {
                         _ => {}
                     }
                 }
+                Dialog::LibraryVars(add) => {
+                    ui.set_width(380.0);
+                    ui.heading(format!("Add {}", add.name));
+                    ui.label("It uses these. Use your game's own, or make new ones:");
+                    ui.add_space(crate::theme::space::S);
+                    egui::Grid::new("library-vars").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                        for (i, row) in add.rows.iter_mut().enumerate() {
+                            let what = match row.kind.as_str() {
+                                "flag" => "flag",
+                                "constant" => "constant",
+                                _ => "number",
+                            };
+                            ui.label(format!("{} ({what})", row.name));
+                            let shown = |c: &crate::library::Choice| match c {
+                                crate::library::Choice::New => format!("Make new: {}", row.name),
+                                crate::library::Choice::Use(id) => format!("Use {}", row.options.iter().find(|(o, _)| o == id).map_or(id.as_str(), |(_, n)| n.as_str())),
+                            };
+                            let r = egui::ComboBox::from_id_salt(("library-var", i)).width(200.0).selected_text(shown(&row.choice)).show_ui(ui, |ui| {
+                                let new = crate::library::Choice::New;
+                                let text = shown(&new);
+                                ui.selectable_value(&mut row.choice, new, text);
+                                for (id, _) in row.options.clone() {
+                                    let c = crate::library::Choice::Use(id);
+                                    let text = shown(&c);
+                                    ui.selectable_value(&mut row.choice, c, text);
+                                }
+                            });
+                            let label = format!("{} becomes", row.name);
+                            r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &label));
+                            ui.end_row();
+                        }
+                    });
+                    match crate::theme::dialog_buttons(ui, "Add", Ok(()), &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let mut mapping = crate::library::Mapping::new();
+                            for row in &add.rows {
+                                for id in &row.ids {
+                                    mapping.insert(id.clone(), row.choice.clone());
+                                }
+                            }
+                            let (key, then) = (add.key.clone(), add.then.clone());
+                            action = Some(Box::new(move |app: &mut App| app.finish_library_add(&key, then, &mapping)));
+                        }
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
+                }
                 Dialog::About => {
                     ui.set_width(440.0);
                     ui.horizontal(|ui| {
@@ -531,6 +608,41 @@ impl App {
                         close = true;
                     }
                 }
+                Dialog::PlaceActor => {
+                    ui.set_width(508.0);
+                    ui.heading("Place an actor");
+                    match &open_scene {
+                        Some(name) => ui.label(format!("Click one to put it in {name}, with its sprite and scripts.")),
+                        None => ui.label("Open a scene first: an actor is placed in the scene open."),
+                    };
+                    if !kits.is_empty() {
+                        ui.add_space(crate::theme::space::S);
+                        crate::theme::group_label(ui, "Ready-made");
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(crate::theme::space::XS, crate::theme::space::XS);
+                            for (k, has) in &kits {
+                                if ui.allocate_ui(egui::vec2(250.0, 38.0), |ui| crate::scene::kit_row(ui, k, *has)).inner.clicked() {
+                                    picked = Some(crate::picker::Action::Kit(k.name.to_owned()));
+                                }
+                            }
+                        });
+                    }
+                    ui.add_space(crate::theme::space::S);
+                    crate::theme::group_label(ui, "From the library");
+                    cards.skip = kits.iter().map(|(k, _)| k.name.to_owned()).collect();
+                    if let Some(Some(a)) = crate::picker::grid(ui, images, cards, "actors", None) {
+                        picked = Some(a);
+                    }
+                    cards.skip.clear();
+                    ui.add_space(crate::theme::space::S);
+                    crate::theme::group_label(ui, "Characters from the library");
+                    if let Some(Some(a)) = crate::picker::grid(ui, images, cards, "characters", None) {
+                        picked = Some(a);
+                    }
+                    if crate::theme::dialog_buttons(ui, "Close", Ok(()), &[], None) != Pressed::Nothing {
+                        close = true;
+                    }
+                }
                 Dialog::Recover(f) => {
                     ui.heading("Recovered work");
                     let when = crate::recovery::ago(f.saved_at, crate::recovery::now());
@@ -548,7 +660,40 @@ impl App {
                     }
                 }
             }
+            // The New dialogs, and the Actors' +: the shelf's and the libraries' of that kind.
+            let folder = match d {
+                Dialog::NewScene(..) => Some("scenes"),
+                Dialog::NewScript(_) => Some("scripts"),
+                Dialog::NewSound(true, ..) => Some("music"),
+                Dialog::NewSound(false, ..) => Some("sounds"),
+                Dialog::NewSprite(_) => Some("sprites"),
+                Dialog::NewBackground(..) => Some("backgrounds"),
+                _ => None,
+            };
+            if let Some(folder) = folder {
+                ui.add_space(crate::theme::space::S);
+                ui.separator();
+                crate::theme::group_label(ui, "Or start from the library");
+                ui.weak("Click one to add a copy to the game and open it.");
+                ui.add_space(crate::theme::space::XS);
+                match crate::picker::grid(ui, images, cards, folder, playing.as_deref()) {
+                    Some(Some(a)) => picked = Some(a),
+                    Some(None) => {}
+                    None => {
+                        ui.weak("Nothing in the libraries yet. Save to My library (right-click one) to keep your own here.");
+                    }
+                }
+            }
         });
+        if let Some(a) = picked {
+            use crate::picker::Action;
+            // Hearing one keeps the dialog open; adding one closes it.
+            if !matches!(a, Action::Audition(_) | Action::Stop) {
+                self.dialog = None;
+            }
+            self.picked_in_new(a);
+            return;
+        }
         if let Some(a) = action {
             // Closed first: the action may open another dialog (New asking about unsaved work).
             self.dialog = None;

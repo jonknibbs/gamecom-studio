@@ -27,6 +27,7 @@ mod commands;
 pub use commands::{Ask, AskKind, Asker};
 mod dialogs;
 mod feedback;
+mod library_view;
 mod look;
 mod panels;
 mod shell;
@@ -40,6 +41,8 @@ enum View {
     Settings,
     World,
     Variables,
+    /// The studio's library (phase 23).
+    Library,
     Scene(String),
     /// A custom script, by id.
     Script(String),
@@ -68,7 +71,7 @@ impl NewSprite {
 }
 
 enum Dialog {
-    NewProject(String),
+    NewProject(String, crate::starter::Starter),
     /// The new scene's name and background.
     /// Its name, picture, what it starts as, and (a title card) whether the game starts there.
     NewScene(String, Option<String>, template::Card, bool),
@@ -96,6 +99,40 @@ enum Dialog {
     ImportAs(String, Vec<u8>, Kind),
     /// What's new in this version (once after an update; Help).
     WhatsNew,
+    /// The Actors' +: the libraries' actors, to place in the scene open.
+    PlaceActor,
+    /// A library asset that uses game variables, before it's added: each matched to one of
+    /// the game's or made new.
+    LibraryVars(Box<LibAdd>),
+}
+
+/// Where a library asset goes once its variables are chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LibThen {
+    Game,
+    /// Into the game, and opened (from a New dialog).
+    Open,
+    Shelf,
+    /// Placed in this scene (an actor, or a sprite as an actor).
+    Place(String),
+}
+
+/// The variables dialog: the asset (its key and name), where it goes, and a row a variable.
+pub struct LibAdd {
+    key: String,
+    name: String,
+    then: LibThen,
+    rows: Vec<VarRow>,
+}
+
+/// One of the asset's variables (by name and kind; the library's ids with them), the
+/// choice, and the game's of the same kind to choose from.
+struct VarRow {
+    name: String,
+    kind: String,
+    ids: Vec<String>,
+    choice: crate::library::Choice,
+    options: Vec<(String, String)>,
 }
 
 /// What waits on the Unsaved changes dialog.
@@ -160,6 +197,7 @@ pub struct App {
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
+    library_ui: crate::library_ui::LibraryUi,
     /// The fonts and styles set up (once, on the first frame).
     styled: bool,
     /// The theme and UI size, applied on the next frame when `restyle` is set.
@@ -230,6 +268,9 @@ pub struct App {
     whats_new_due: bool,
 }
 
+/// What an import says about where the picture went.
+const ON_SHELF: &str = "It's on the shelf until something uses it.";
+
 impl App {
     /// Start importing a MIDI file: the dialog to pick its tracks, or why it can't be read.
     pub fn import_midi(&mut self, file: &str, bytes: &[u8]) {
@@ -276,6 +317,7 @@ impl App {
             music_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
+            library_ui: Default::default(),
             styled: false,
             look: (crate::theme::Choice::Dark, 1.0),
             restyle: true,
@@ -352,6 +394,7 @@ impl App {
             View::Settings => "settings".into(),
             View::World => "world".into(),
             View::Variables => "variables".into(),
+            View::Library => "library".into(),
             View::Scene(id) => format!("scene:{id}"),
             View::Script(id) => format!("script:{id}"),
             View::Sprite(id) => format!("sprite:{id}"),
@@ -376,20 +419,23 @@ impl App {
         self.stop_preview();
         let muted = self.music_ui.as_ref().filter(|m| m.id == id).map_or([false; 3], |m| m.muted());
         match Preview::muted(&self.bios(), self.project(), id, from, to, muted) {
-            Ok(pv) => {
-                self.console = None;
-                if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
-                    self.audio = Some(Output::new());
-                }
-                match &self.audio {
-                    Some(Err(e)) => self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None),
-                    Some(Ok(o)) => o.set_prime(None),
-                    None => {}
-                }
-                self.preview = Some(pv);
-            }
+            Ok(pv) => self.play_preview(pv),
             Err(e) => self.say_error(format!("Couldn't preview it: {e}.")),
         }
+    }
+
+    /// Start a preview playing, its sound to the speakers.
+    pub(crate) fn play_preview(&mut self, pv: Preview) {
+        self.console = None;
+        if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+            self.audio = Some(Output::new());
+        }
+        match &self.audio {
+            Some(Err(e)) => self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None),
+            Some(Ok(o)) => o.set_prime(None),
+            None => {}
+        }
+        self.preview = Some(pv);
     }
 
     /// Make sounds without sending them to the speakers, and open no MIDI keyboard (tests).
@@ -545,6 +591,11 @@ impl App {
             Some(Outcome::Done(np, note, open)) => {
                 let kind = w.kind;
                 self.import = None;
+                // A new picture lands on the shelf: in the project, not yet in the game.
+                let (np, note) = match &open {
+                    Some(id) => (crate::shelf::put(&np, std::slice::from_ref(id)), format!("{note} {ON_SHELF}")),
+                    None => (np, note),
+                };
                 self.history.apply(np, None);
                 self.say_done(note);
                 if let Some(id) = open {
@@ -577,8 +628,8 @@ impl App {
     fn imported(&mut self, kind: Kind, file: &str, done: Result<(Project, String), String>) {
         match done {
             Ok((p, id)) => {
-                self.history.apply(p, None);
-                self.say_done(format!("Imported {file}."));
+                self.history.apply(crate::shelf::put(&p, std::slice::from_ref(&id)), None);
+                self.say_done(format!("Imported {file}. {ON_SHELF}"));
                 self.go(match kind {
                     Kind::Sprite => View::Sprite(id),
                     Kind::Background => View::Background(id),
@@ -1044,7 +1095,7 @@ impl App {
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).is_some(),
             View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
             View::Music(id) => music::find(p, id).is_some(),
-            View::Settings | View::World | View::Variables => true,
+            View::Settings | View::World | View::Variables | View::Library => true,
         }
     }
 
@@ -1288,6 +1339,7 @@ impl eframe::App for App {
         }
         self.drops(ui);
         self.tell_instance();
+        self.tell_unshelved();
         self.show_whats_new();
         self.age_notices();
         let hint = crate::theme::take_hint(ui.ctx());
@@ -1335,6 +1387,7 @@ impl eframe::App for App {
             match self.view.clone() {
                 View::Settings => settings::show(ui, &mut self.history, &mut self.images),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
+                View::Library => self.library_view(ui),
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
                         self.deleted(&View::Script(id));
@@ -1354,6 +1407,8 @@ impl eframe::App for App {
                         self.deleted(&View::Sprite(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
                     } else if let Some(bg) = st.walk_console.take() {
                         self.walk_on_console(&id, &bg);
                     } else if std::mem::take(&mut st.open_outside) {
@@ -1366,6 +1421,8 @@ impl eframe::App for App {
                         self.deleted(&View::Background(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
                     } else if std::mem::take(&mut st.open_outside) {
                         self.open_outside(crate::assets::Kind::Background, &id);
                     }
@@ -1391,6 +1448,9 @@ impl eframe::App for App {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
+                    if let Some(actor) = st.save_actor.take() {
+                        self.save_actor_to_my_library(&id, &actor);
+                    }
                     if note.is_some() {
                         self.deleted(&View::Scene(id));
                     } else if let Some((x, y)) = from {
