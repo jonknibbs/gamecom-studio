@@ -7,7 +7,6 @@ use super::*;
 
 pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let sy = symbols(p, r)?;
-    let sv = save_layout(p, &sy.syms, r);
     check_project(p, r);
     if !r.errors.is_empty() {
         return None;
@@ -15,6 +14,10 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     let img = images(files, p, r)?;
     let names = names(p, r);
     let Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon } = img;
+    let sv = save_layout(p, &sy.syms, &scene_size, r);
+    if !r.errors.is_empty() {
+        return None;
+    }
     let baked: Vec<(String, Pens)> = p
         .scenes
         .iter()
@@ -24,10 +27,10 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, r)?;
-    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), r)?;
+    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, r);
-    let (s, data) = banks_and_data(p, s, chunks, &sv, &mut ib, r)?;
+    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
     b.baked = baked;
     Some(b)
@@ -93,6 +96,21 @@ fn symbols(p: &Project, r: &mut Report) -> Option<Symbols> {
             add(r, &s.file, &t.id, Sym::Other("touch region"));
         }
     }
+    if p.objects.len() > engine::ram::OBJ_MAX {
+        r.error("project.json", format!("{} objects is more than {}", p.objects.len(), engine::ram::OBJ_MAX));
+    }
+    for (i, o) in p.objects.iter().enumerate() {
+        add(r, "project.json", &o.id, Sym::Object(i as u8));
+        if !p.scenes.iter().any(|s| s.id == o.scene) {
+            r.error("project.json", format!("object \"{}\": there is no scene \"{}\"", o.id, o.scene));
+        }
+    }
+    for s in &p.scenes {
+        let starting = p.objects.iter().filter(|o| o.scene == s.id).count();
+        if starting > 0 && s.actors.len() + s.areas.len() + 1 + starting > engine::ram::MAX_ACTORS {
+            r.error(&s.file, format!("the player, actors, animated areas and the {starting} objects that start here take more than {} slots", engine::ram::MAX_ACTORS));
+        }
+    }
     for s in &p.sprites {
         add(r, &s.file, &s.id, Sym::Other("sprite"));
     }
@@ -117,13 +135,15 @@ fn symbols(p: &Project, r: &mut Report) -> Option<Symbols> {
 /// The save's and the password's entries: (width, bit 7 for a flag; variable index or flag
 /// number; minimum) per saved variable.
 struct SaveLayout {
-    save: Vec<(u8, u16, i32)>,
+    /// The save's: the middle is the variable's index or flag's number, or (bit 6 of the
+    /// width) the address of an object's place's byte, as assembly.
+    save: Vec<(u8, String, i32)>,
     pass: Vec<(u8, u16, i32)>,
     pass_bytes: usize,
     save_bits: usize,
 }
 
-fn save_layout(p: &Project, syms: &HashMap<String, Sym>, r: &mut Report) -> SaveLayout {
+fn save_layout(p: &Project, syms: &HashMap<String, Sym>, scene_size: &[(usize, usize)], r: &mut Report) -> SaveLayout {
     // (width, bit 7 for a flag; variable index or flag number; minimum) per saved variable.
     let entry = |v: &project::Var| match syms.get(&v.id) {
         Some(Sym::Flag(i)) => Some((0x81, *i, 0)),
@@ -133,12 +153,36 @@ fn save_layout(p: &Project, syms: &HashMap<String, Sym>, r: &mut Report) -> Save
         }),
         _ => None,
     };
-    let mut save: Vec<(u8, u16, i32)> = p.vars.iter().filter(|v| v.saved).filter_map(entry).collect();
+    let mut save: Vec<(u8, String, i32)> = p.vars.iter().filter(|v| v.saved).filter_map(entry).map(|(w, i, m)| (w, i.to_string(), m)).collect();
     // The level (0 to the number of levels) is variable $FFFF to the engine: cur_level sits
     // just below vars. It goes first in a save and a password.
     let level_entry = (save_width(0, p.levels.len() as i32), 0xFFFF, 0);
     if p.level_saved {
-        save.insert(0, level_entry);
+        save.insert(0, (level_entry.0, level_entry.1.to_string(), level_entry.2));
+    }
+    // Objects something moves: each one's room (signed: out of the world and carried are -2
+    // and -1), then its cells, bytes in `objects` (engine/ram.s, docs/engine.md Objects).
+    let mut moved: BTreeSet<String> = BTreeSet::new();
+    for sc in all_scripts(p) {
+        for ty in ["object.move", "object.remove"] {
+            let mut evs = vec![];
+            events_of(&sc.events, ty, &mut evs);
+            for e in evs {
+                if let Some(json::Value::Str(o)) = e.get("object") {
+                    moved.insert(o.clone());
+                }
+            }
+        }
+    }
+    let rooms = p.scenes.len() as i32;
+    let (cols, rows) = scene_size.iter().fold((1, 1), |(c, r), &(w, h)| (c.max(w as i32 / 8), r.max(h as i32 / 8)));
+    for (i, o) in p.objects.iter().enumerate() {
+        if o.saved && moved.contains(&o.id) {
+            let at = |off: usize| format!("objects + {}", i * engine::ram::OBJ_SIZE as usize + off);
+            save.push((0x60 | save_width(-2, rooms - 1), at(0), -2));
+            save.push((0x40 | save_width(0, cols - 1), at(1), 0));
+            save.push((0x40 | save_width(0, rows - 1), at(2), 0));
+        }
     }
     // The password's variables, in the same packing (password.rs).
     let mut pass: Vec<(u8, u16, i32)> = vec![];
@@ -165,7 +209,7 @@ fn save_layout(p: &Project, syms: &HashMap<String, Sym>, r: &mut Report) -> Save
     let pass_bytes = password::bytes_for(pass_bits);
     let save_bits: usize = save.iter().map(|e| (e.0 & 0x1F) as usize).sum();
     if save_bits > SAVE_BITS {
-        r.error("project.json", format!("the saved variables take {save_bits} bits; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), or save fewer"));
+        r.error("project.json", format!("the saved variables and objects take {save_bits} bits; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), or save fewer"));
     }
     if !save.is_empty() && p.program_id == 0 {
         r.error("project.json", "a game that saves needs a program id other than 0000 (Game settings): the BIOS keeps saves by program id".into());
@@ -381,6 +425,9 @@ struct Sprites {
     t: Tables,
     launch_sprites: HashMap<String, usize>,
     scene_actors: Vec<Vec<ActorRec>>,
+    /// The objects' table (`g_obj`, engine/ram.s GO_*): per object its sprite, actor flags,
+    /// home room and home cells.
+    objects: Vec<(usize, &'static str, usize, i32, i32)>,
 }
 
 fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(usize, usize)], names: &Names, r: &mut Report) -> Option<Sprites> {
@@ -477,10 +524,23 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
         }
         scene_actors.push(recs);
     }
+    let mut objects = vec![];
+    for o in &p.objects {
+        let Some(v) = variant(r, "project.json", &o.sprite, "idle") else { continue };
+        let Some(room) = p.scenes.iter().position(|s| s.id == o.scene) else { continue };
+        let (hx, hy, ..) = hitbox_of(&o.sprite);
+        let (cx, cy) = crate::script::object_cell(o.x + hx, o.y + hy);
+        let (sw, sh) = scene_size[room];
+        if !(0..sw as i32 / 8).contains(&cx) || !(0..sh as i32 / 8).contains(&cy) {
+            r.error("project.json", format!("object \"{}\" is off scene \"{}\" ({}, {})", o.id, o.scene, o.x, o.y));
+        }
+        let flags = if o.solid { "F_ACTIVE | F_VISIBLE | F_SOLID" } else { "F_ACTIVE | F_VISIBLE" };
+        objects.push((v, flags, room, cx, cy));
+    }
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Sprites { t, launch_sprites, scene_actors })
+    Some(Sprites { t, launch_sprites, scene_actors, objects })
 }
 
 /// Hands out 16 KiB image banks from $11 up, skipping the one holding a security-check byte.
@@ -634,7 +694,7 @@ struct Scripts {
     scene_init: Vec<Option<String>>,
 }
 
-fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, r: &mut Report) -> Option<Scripts> {
+fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], r: &mut Report) -> Option<Scripts> {
     let (syms, nglobal) = (&sy.syms, sy.nglobal);
     let (save, pass, pass_bytes) = (&sv.save, &sv.pass, sv.pass_bytes);
     let mut g = Gen::new(syms);
@@ -651,6 +711,14 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         }
     }
     g.launch_sprites = launch_sprites;
+    for (i, (s, (w, h))) in p.scenes.iter().zip(scene_size).enumerate() {
+        g.rooms.insert(s.id.clone(), i as u8);
+        g.room_cells.insert(s.id.clone(), (*w as i32 / 8, *h as i32 / 8));
+    }
+    for o in &p.objects {
+        let (hx, hy, ..) = p.sprites.iter().find(|s| s.id == o.sprite).map_or((0, 0, 1, 1), |s| s.hitbox);
+        g.object_hitbox.insert(o.id.clone(), (hx, hy));
+    }
     g.saves = !save.is_empty();
     g.levels = p.levels.len();
     g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
@@ -1138,6 +1206,7 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
     let (sw, sh) = scene_size[si];
     let (cols, blocks) = &bg_blocks[&w.scene_bg[si]];
     db(&mut l, &mut n, 4, format!(".dw {sw}, {sh}"));
+    db(&mut l, &mut n, 1, format!(".db {si}"));
     db(&mut l, &mut n, 1 + blocks.len(), format!(".db {cols}, {}", blocks.iter().map(|b| format!("${b:02X}")).collect::<Vec<_>>().join(", ")));
     db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &scene_grid[si]).unwrap()));
     db(&mut l, &mut n, 2, format!(".dw {}", scene_init[si].as_deref().unwrap_or("0")));
@@ -1191,7 +1260,7 @@ struct DataBanks {
 
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, ib: &mut ImageBanks, r: &mut Report) -> Option<(String, DataBanks)> {
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32)], ib: &mut ImageBanks, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1278,6 +1347,12 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     for (w, i, min) in pass {
         line(&format!("        .db ${w:02X}"));
         line(&format!("        .dw {i}, ${:04X}", *min as u16));
+    }
+    // The objects' table (engine/ram.s, GO_*), read by save.s in the save bank too.
+    line("g_obj:");
+    line(&format!("        .db {}", objects.len()));
+    for (sprite, flags, room, cx, cy) in objects {
+        line(&format!("        .db {sprite}, {flags}, {room}, {cx}, {cy}"));
     }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));

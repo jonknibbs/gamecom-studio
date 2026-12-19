@@ -124,7 +124,7 @@ around them (phase 22, 2026-12-17):
   it. A plays, and boot empties the store; B returns from the entry to the BIOS's menu, with
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
-- The engine takes 3,985 bytes, `E004-F0FD`. `F0FE-F3FB` (766 bytes) is unused, and
+- The engine takes 4,243 bytes, `E004-F1FF` (the objects since phase 16). `F200-F3FB` (508 bytes) is unused, and
   `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
@@ -144,6 +144,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
 | `F0DF-F0FD` | the open menu: `menu_open`, MENU's operands, and each slot's option and text length (Menus, below) |
+| `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -275,7 +276,8 @@ them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHO
 (Shmups, below; `SHOT_SPRITE` `$FF`: no shot).
 
 - **Scene** (in a data bank): its size (word: the bytes after it); its width and height in
-  pixels (words, multiples of 8, from 200x160 up to 2040x2040); its background's blocks across
+  pixels (words, multiples of 8, from 200x160 up to 2040x2040); its index (byte: the room
+  objects name, phase 16); its background's blocks across
   (byte), then their image banks (DMBR) row by row; collision grid (far pointer); init script
   (word, 0: none); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
   script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
@@ -948,23 +950,28 @@ opcode that changes an actor's sprite, so one pool of actors can't stand in for 
 It would also take three of the 256 global variables per object and a block of script per
 object per scene. So:
 
-- `objects` in RAM (`F0FE-`, in the 766 unused bytes), 4 bytes each: the room (a scene's
-  index, byte; `$FF` carried, `$FE` out of the world), the cell across and the cell down
-  (bytes: 8x8 cells, so up to 2,048 pixels each way, the largest scene), and the actor slot
-  it has in the room playing (`$FF`: none). At most 64 objects: 256 bytes.
-- The compiler writes each object's fixed part in the engine's banks (`g_obj`, about 8
-  bytes each: sprite, actor flags, the home room and cells, the far pointer of its Use
-  table), and a scene's data gains its index (a byte), so the engine knows the room without
-  searching for its far pointer.
+- `objects` in RAM (`F100-F1FF`, after the menu's, with `cur_room` and `ob_left` before
+  it), 4 bytes each (`OB_*`): the room (a scene's index, byte; `OB_CARRIED` `$FF`,
+  `OB_GONE` `$FE` out of the world), the cell across and the cell down (bytes: 8x8 cells,
+  so up to 2,048 pixels each way, the largest scene), and the actor slot it has in the room
+  playing (`$FF`: none). At most 64 objects (`OBJ_MAX`): 256 bytes.
+- The compiler writes each object's fixed part in the save bank, after the save and
+  password tables (`g_obj`: a count, then 5 bytes an object, `GO_*`: sprite, actor flags,
+  the home room and cells; milestone 3 adds its Use table). A scene's data gains its index
+  (a byte after its height), which `scene_start` keeps in `cur_room` (`engine.room`), so the
+  engine knows the room without searching for its far pointer.
 - Boot copies each object's home into the table, and so does a new event, `object.reset`
   (all of them home, for a game's New game or a Game over that starts again). A load
   overwrites them from the save (c).
 - `scene_start`, after the scene's own actors, gives each object in this room a free slot,
   **from slot 15 down**, so the scene's own actors keep the numbers the compiler gave them.
   It fills the record from `g_obj` and the cells (x and y = cells x 8), runs `restart_anim`,
-  and writes the slot into the table. That is about 100 bytes in the engine, which has 1,367
-  to spare. Pick up, drop and the object events are script-time work: they go in the text
-  bank, which has 4.5 KB to spare, through `tx_` stubs as the save opcodes do.
+  and writes the slot into the table. A slot reused keeps the rectangles it was last drawn
+  in (`A_RECT0`, `A_RECT1`), so the renderer still restores what was under them. The code
+  is in the save bank (`save.s`, `ob_*`, about 490 bytes; the bank's code is 1,903 of its
+  5,376), entered through stubs beside the save opcodes (`obj_reset`, `obj_spawn`,
+  `op_objat` and the rest); it reaches the engine through the motion bank's `m_` wrappers.
+  The engine grew 124 bytes, to 8,997.
 - An event that names an object (move it, show its animation) acts on the slot in the
   table. The compiler wraps each such event in "if it is in this room", so the VM's actor
   operand stays a slot number (0-15, `SELF`) and `vm_actor` is unchanged.
@@ -1014,6 +1021,26 @@ big" error counts objects and collectables with the variables, naming what takes
 Two BIOS records (a second program id) would double the room, but the 10 records are shared
 by every game on the console, so not unless a game needs it. Passwords stay for variables
 only: an adventure's world is too many bits to write down.
+
+**Built (milestone 1, 2026-12-19).** The opcodes (`vm.s`, all in the save bank):
+
+| Opcode | |
+|---|---|
+| `OBJAT` object, room, cell x, cell y | the object goes there; its actor, if it had one, is removed (ending the threads it owned), and it gets one if that's the scene playing. Room `OB_GONE`: out of the world (`object.remove`) |
+| `OBJWHERE` object | push its room |
+| `OBJNEAR` object, pixels | push 1 if it has an actor whose hitbox, grown by that many pixels, overlaps the player's, else 0 |
+| `OBJRESET` | every object back at its home, the scene playing's actors with them |
+
+`ENGINE_ROOM` (6) is `cur_room`. The compiler turns `{ "object", "in": scene }` into
+OBJWHERE and an `==` with the scene's index (`here`: `engine.room`; `carried`: `$FF`;
+`nowhere`: `OB_GONE`). LOADSAVE puts the objects' actors where the save says (it removes
+them, then spawns the room's again). A save entry with bit 6 of its width is a byte at the
+address in the entry's word, sign-extended with bit 5 too: an object's room is saved as
+-2 to the scenes' count less 1, its cells unsigned, each in the bits its range needs. Only
+objects that an `object.move` or `object.remove` names are saved (and `saved` isn't
+false). `crates/gc-studio/tests/objects.rs` plays them under both BIOSes: moved to another
+scene and found there, the conditions, moved within the scene playing (drawn there at
+once), out of the world and reset, and kept in the save through a power cycle.
 
 **(d) The genre's jump.** A choice of a platformer scene, `jump: "fixed"`:
 

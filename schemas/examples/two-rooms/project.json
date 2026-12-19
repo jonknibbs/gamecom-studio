@@ -24,6 +24,9 @@
     "v_met_man": { "name": "met_old_man", "kind": "flag" },
     "v_answer": { "name": "answer", "kind": "number" }
   },
+  "objects": {
+    "o_torch": { "name": "Torch", "sprite": "sp_torch", "scene": "sc_house", "x": 40, "y": 60 }
+  },
   "constants": {
     "c_key_price": { "name": "KEY_PRICE", "value": 5 }
   },

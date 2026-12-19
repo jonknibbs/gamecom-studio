@@ -16,8 +16,9 @@
 ;
 ; The opcodes take a table the compiler writes:
 ;   word program id, byte layout version, byte entry count, then 5 bytes an entry:
-;   byte width (1-16; bit 7: a flag, width 1), word variable index or flag number,
-;   word minimum (numbers are stored minus it).
+;   byte width (1-16; bit 7: a flag, width 1; bit 6: a byte at an address, the word that
+;   follows, bit 5 too if it's signed: an object's place), word variable index or flag
+;   number, word minimum (numbers are stored minus it).
 
 SAVE_BYTES = 59
 SAVE_VERSION = 0                ; offsets in the record's data
@@ -247,9 +248,18 @@ pack_vars:
 .f0:    clr r0
         mov r7, #1
         br .put
-.num:   call var_at             ; rr2 = the variable
+.num:   bbc r7, #6, .var
+        movw rr2, rr0           ; a byte at this address (an object's place), bit 5:
+        mov r1, @rr2            ; signed
+        clr r0
+        bbc r7, #5, .byte
+        bbc r1, #7, .byte
+        mov r0, #$FF
+.byte:  and r7, #$1F
+        br .min
+.var:   call var_at             ; rr2 = the variable
         movw rr0, @rr2
-        subw rr0, rr10          ; minus the minimum
+.min:   subw rr0, rr10          ; minus the minimum
 .put:   pushw rr8
         call save_put
         popw rr8
@@ -265,6 +275,8 @@ sv_loadsave:
         cmp r0, #0
         br z, .no
         call unpack_vars
+        call ob_unspawn         ; the objects where the save put them
+        call ob_spawn
         movw rr0, #1
         ret
 .no:    movw rr0, #0
@@ -293,13 +305,22 @@ unpack_vars:
 .set:   mov @rr2, r0
         popw rr8
         br .entry
-.num:   pushw rr10
+.num:   push r7
+        and r7, #$1F
+        pushw rr10
         call save_get
         popw rr10
         addw rr0, rr10          ; plus the minimum
         movw rr10, rr0
         movw rr0, save_idx
-        call var_at
+        pop r7
+        bbc r7, #6, .word
+        movw rr2, rr0           ; a byte at this address
+        mov r4, r11
+        mov @rr2, r4
+        popw rr8
+        br .entry
+.word:  call var_at
         movw @rr2, rr10
         popw rr8
         br .entry
@@ -649,6 +670,219 @@ pw_decode:
         ret
 .no:    movw rr0, #0
         ret
+
+; ---------------------------------------------------------------- objects
+; Objects (docs/engine.md, Objects): where each is lives in `objects` (ram.s), its fixed part
+; in the game's table g_obj, after save_end: a count, then GO_SIZE bytes an object. An
+; object in the scene playing has an actor, taken from the free slots from 15 down so the
+; scene's own actors keep their numbers. Entered through obj_reset, obj_spawn and the
+; OBJ* opcodes' routines in engine.s.
+
+; Every object at its home, in no actor: at power-on, and from ob_resetall.
+ob_reset:
+        movw rr8, #g_obj
+        mov r7, (rr8)+
+        cmp r7, #0
+        br z, .out
+        movw rr2, #objects
+.o:     mov r0, GO_ROOM(rr8)
+        mov (rr2)+, r0
+        mov r0, GO_ROOM+1(rr8)
+        mov (rr2)+, r0
+        mov r0, GO_ROOM+2(rr8)
+        mov (rr2)+, r0
+        mov r0, #$FF
+        mov (rr2)+, r0
+        addw rr8, #GO_SIZE
+        dbnz r7, .o
+.out:   ret
+
+; As a scene starts, once its own actors are in: an actor for each object in this room.
+; Every other actor is gone, so no object has one yet.
+ob_spawn:
+        movw rr8, #g_obj
+        mov r0, (rr8)+
+        mov ob_left, r0
+        movw rr2, #objects
+.o:     mov r0, ob_left
+        cmp r0, #0
+        br z, .out
+        dec r0
+        mov ob_left, r0
+        mov r0, #$FF
+        mov OB_SLOT(rr2), r0
+        mov r0, OB_ROOM(rr2)
+        mov r1, cur_room
+        cmp r0, r1
+        br nz, .next
+        call ob_place
+.next:  addw rr2, #OBJ_SIZE
+        addw rr8, #GO_SIZE
+        br .o
+.out:   ret
+
+; Remove the actor of every object that has one (before the table changes under them).
+ob_unspawn:
+        movw rr8, #g_obj
+        mov r0, (rr8)+
+        mov ob_left, r0
+        movw rr2, #objects
+.o:     mov r0, ob_left
+        cmp r0, #0
+        br z, .out
+        dec r0
+        mov ob_left, r0
+        call ob_drop_actor
+        addw rr2, #OBJ_SIZE
+        br .o
+.out:   ret
+
+; The object at rr2 has no actor any more (if it had one, it's removed). Keeps rr2.
+ob_drop_actor:
+        mov r0, OB_SLOT(rr2)
+        cmp r0, #$FF
+        br z, .out
+        call ob_actor
+        pushw rr2
+        call m_remove_actor
+        popw rr2
+        mov r0, #$FF
+        mov OB_SLOT(rr2), r0
+.out:   ret
+
+; Give the object at rr2 (its g_obj entry at rr8) an actor at its cells: the highest free
+; slot but the player's. With none free it waits in the table, unseen. Keeps rr2 and rr8.
+; The rectangles the slot was last drawn in stay, so the renderer still restores them.
+ob_place:
+        pushw rr2
+        pushw rr8
+        movw rr10, #actors + 15 * ACTOR_SIZE
+        mov r7, #15
+.find:  mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .free
+        subw rr10, #ACTOR_SIZE
+        dbnz r7, .find
+        br .out
+.free:  mov OB_SLOT(rr2), r7
+        clr r4
+        movw rr0, rr10
+        mov r7, #A_RECT0
+.c1:    mov (rr0)+, r4
+        dbnz r7, .c1
+        addw rr0, #A_ANIM - A_RECT0
+        mov r7, #ACTOR_SIZE - A_ANIM
+.c2:    mov (rr0)+, r4
+        dbnz r7, .c2
+        addw rr0, #A_EXT - ACTOR_SIZE
+        mov r7, #ACTOR_SIZE
+.c3:    mov (rr0)+, r4
+        dbnz r7, .c3
+        mov r0, GO_FLAGS(rr8)
+        mov A_FLAGS(rr10), r0
+        mov r0, GO_SPRITE(rr8)
+        mov A_SPRITE(rr10), r0
+        clr r0                  ; x and y: the cells x 8
+        mov r1, OB_CX(rr2)
+        call .x8
+        mov A_XH(rr10), r0
+        mov A_X(rr10), r1
+        clr r0
+        mov r1, OB_CY(rr2)
+        call .x8
+        mov A_YH(rr10), r0
+        mov A_Y(rr10), r1
+        call m_restart_anim
+.out:   popw rr8
+        popw rr2
+        ret
+.x8:    sll r1
+        rlc r0
+        sll r1
+        rlc r0
+        sll r1
+        rlc r0
+        ret
+
+; rr10 = actor r0 (below 16).
+ob_actor:
+        clr r10
+        mov r11, r0
+        swap r11
+        sll r11
+        rlc r10
+        addw rr10, #actors
+        ret
+
+; The object named by the byte operand at the PC: rr2 = its place in `objects`, rr8 = its
+; g_obj entry. Uses r0, r1.
+ob_ptrs:
+        mov r1, (rr12)+
+        clr r0
+        movw rr2, rr0
+        sll r3
+        rlc r2
+        sll r3
+        rlc r2
+        addw rr2, #objects
+        mult rr0, #GO_SIZE
+        movw rr8, rr0
+        addw rr8, #g_obj + 1
+        ret
+
+; OBJAT object, room, cell x, cell y: the object goes there (room OB_GONE: out of the
+; world), and has an actor if that's this room.
+ob_at:  call ob_ptrs
+        pushw rr8
+        call ob_drop_actor
+        popw rr8
+        mov r0, (rr12)+
+        mov OB_ROOM(rr2), r0
+        mov r1, (rr12)+
+        mov OB_CX(rr2), r1
+        mov r1, (rr12)+
+        mov OB_CY(rr2), r1
+        mov r1, cur_room
+        cmp r0, r1
+        br nz, .out
+        call ob_place
+.out:   ret
+
+; OBJWHERE object: rr0 = its room (OB_CARRIED, OB_GONE, or a scene's index).
+ob_where:
+        call ob_ptrs
+        clr r0
+        mov r1, OB_ROOM(rr2)
+        ret
+
+; OBJNEAR object, pixels: rr0 = 1 if it's in this room with its hitbox within that many
+; pixels of the player's, else 0.
+ob_near:
+        call ob_ptrs
+        mov r7, (rr12)+
+        mov r0, OB_SLOT(rr2)
+        cmp r0, #$FF
+        br z, .no
+        call ob_actor
+        call m_actor_box
+        cmp r7, #0
+        br z, .test
+.grow:  call m_box_grow
+        dbnz r7, .grow
+.test:  pushw rr12
+        movw rr12, #actors
+        call m_box_overlaps
+        popw rr12
+        clr r0
+        mov r1, r4
+        ret
+.no:    movw rr0, #0
+        ret
+
+; OBJRESET: every object back at its home.
+ob_resetall:
+        call ob_unspawn
+        call ob_reset
+        jmp ob_spawn
 
 pw_alphabet: .db "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 pw_title:    .db "YOUR PASSWORD:\n", 0

@@ -37,7 +37,13 @@
   "scripts": {
     "init": [
       { "id": "e_g5", "type": "sound.music", "music": "mu_garden" },
-      { "id": "e_g6", "type": "text.show", "pages": ["Tap the well."], "position": "top" }
+      { "id": "e_g6", "type": "text.show", "pages": ["Tap the well."], "position": "top" },
+      { "id": "e_g8", "type": "control.if", "condition": { "object": "o_torch", "in": "sc_house" }, "then": [
+        { "id": "e_g9", "type": "object.move", "object": "o_torch", "scene": "sc_garden", "x": 60, "y": 100 }
+      ] },
+      { "id": "e_g10", "type": "control.if", "condition": { "object": "o_torch", "near": 16 }, "then": [
+        { "id": "e_g11", "type": "object.remove", "object": "o_torch" }
+      ] }
     ],
     "touch": [
       { "id": "e_g7", "type": "text.show", "pages": ["Nothing there."], "disabled": true }

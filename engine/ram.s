@@ -356,3 +356,23 @@ mn_sel:     .ds 1               ; the slot the cursor is at
 mn_opt:     .ds MENU_MAX        ; each slot's option
 mn_w:       .ds MENU_MAX        ; each slot's text length
 mn_end:
+
+; Objects (save.s; docs/engine.md, Objects): things that stay where they were left, across
+; scenes and in the save. The game's table `g_obj` (in the save bank) holds each one's fixed
+; part; this holds where each is: OBJ_SIZE bytes an object, in the table's order.
+OBJ_MAX = 64
+OBJ_SIZE = 4
+OB_ROOM = 0                     ; the scene's index (scene data), or OB_CARRIED or OB_GONE
+OB_CX = 1                       ; its hitbox's top-left, in 8x8 cells
+OB_CY = 2
+OB_SLOT = 3                     ; its actor in the scene playing ($FF: none)
+OB_CARRIED = $FF
+OB_GONE = $FE
+GO_SIZE = 5                     ; g_obj: a count, then per object its sprite, actor flags
+GO_SPRITE = 0                   ;   (F_*), home room and home cells
+GO_FLAGS = 1
+GO_ROOM = 2
+cur_room:   .ds 1               ; the scene playing's index (scene data): engine.room
+ob_left:    .ds 1               ; objects still to look at (ob_spawn)
+objects:    .ds OBJ_SIZE * OBJ_MAX
+objects_end:

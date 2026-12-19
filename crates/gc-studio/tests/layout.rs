@@ -39,6 +39,7 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
         ("actor_ext_end", "scene_ram"),
         ("scene_ram_end", "pt_cells"),
         ("pt_end", "menu_open"),
+        ("mn_end", "cur_room"),
     ];
     for (end, next) in order {
         assert!(
@@ -49,7 +50,7 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
             l(end) - l(next)
         );
     }
-    assert!(l("mn_end") <= 0xF3FC, "the menu's RAM runs into the BIOS's store's signature at $F3FC");
+    assert!(l("objects_end") <= 0xF3FC, "the objects' RAM runs into the BIOS's store's signature at $F3FC");
     assert_eq!(l("actor_ext"), l("actors") + constant(&b, "A_EXT"), "actor_ext is A_EXT bytes after actors");
     // A save or password reaches the level as variable $FFFF: the word just below vars.
     assert_eq!(l("cur_level"), l("vars") - 2, "cur_level is the word below vars");
@@ -89,6 +90,9 @@ fn the_compilers_copies_match_the_engine() {
         ("MAX_FLAGS", ram::MAX_FLAGS as i64),
         ("MAX_THREADS", ram::MAX_THREADS as i64),
         ("STACK_DEPTH", ram::STACK_DEPTH as i64),
+        ("OBJ_MAX", ram::OBJ_MAX as i64),
+        ("OBJ_SIZE", ram::OBJ_SIZE as i64),
+        ("OB_GONE", ram::OB_GONE as i64),
         ("A_VARS", ram::A_VARS as i64),
         ("THREAD_SIZE", ram::THREAD_SIZE as i64),
         ("T_OWNER", ram::T_OWNER as i64),

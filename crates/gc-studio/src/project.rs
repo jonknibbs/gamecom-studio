@@ -166,6 +166,21 @@ pub fn arrival(n: &N) -> Result<Arrival, String> {
     Ok(Arrival { scene: n.req("scene")?.str()?.to_owned(), at, dir: n.get("direction").map(|d| dir(&d)).transpose()? })
 }
 
+/// Something that stays where it was left, across scenes and in the save (project.json
+/// `objects`; docs/engine.md, Objects).
+pub struct Object {
+    pub id: String,
+    pub name: String,
+    pub sprite: String,
+    /// Where it starts: a scene, and its sprite's origin there.
+    pub scene: String,
+    pub x: i32,
+    pub y: i32,
+    pub solid: bool,
+    /// Its place is kept in the save (when something moves it).
+    pub saved: bool,
+}
+
 pub struct Project {
     pub title: String,
     pub program_id: u16,
@@ -182,6 +197,8 @@ pub struct Project {
     /// A shmup player's shot, fired with A.
     pub shot: Option<Shot>,
     pub vars: Vec<Var>,
+    /// In the order of the engine's table (`g_obj`).
+    pub objects: Vec<Object>,
     /// Written into the save record; old saves with another version read as no save.
     pub save_version: u8,
     /// The variables a password holds (save.password), in order.
@@ -970,6 +987,21 @@ fn load_project(n: &N) -> Result<Project, String> {
             vars.push(Var { id: id.to_owned(), name: v.req("name")?.str()?.to_owned(), flag, initial, saved, range });
         }
     }
+    let mut objects = vec![];
+    if let Some(os) = n.get("objects") {
+        for (id, o) in os.obj()? {
+            objects.push(Object {
+                id: id.to_owned(),
+                name: o.req("name")?.str()?.to_owned(),
+                sprite: o.req("sprite")?.str()?.to_owned(),
+                scene: o.req("scene")?.str()?.to_owned(),
+                x: o.req("x")?.int_in(-32768, 32767)? as i32,
+                y: o.req("y")?.int_in(-32768, 32767)? as i32,
+                solid: o.opt_bool("solid", false)?,
+                saved: o.opt_bool("saved", true)?,
+            });
+        }
+    }
     let mut consts = BTreeMap::new();
     if let Some(cs) = n.get("constants") {
         for (id, c) in cs.obj()? {
@@ -989,6 +1021,7 @@ fn load_project(n: &N) -> Result<Project, String> {
         platform,
         shot,
         vars,
+        objects,
         save_version: match n.get("save") {
             Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
             None => 1,

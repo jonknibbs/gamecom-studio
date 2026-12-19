@@ -86,6 +86,7 @@ start:  di
         movw rng, rr0
         movw rr0, #PLAYER_SPEED
         movw player_speed, rr0
+        call obj_reset          ; every object at its home
         movw rr2, #start_scene
         call scene_start
         ei
@@ -428,6 +429,31 @@ op_pwenter:
 pw_tick:
         farcall sv_pw_tick
         ret
+; Objects (save.s, in the save bank too).
+obj_reset:
+        farcall ob_reset
+        ret
+obj_spawn:
+        farcall ob_spawn
+        ret
+op_objat:
+        farcall ob_at
+        mov r0, T_STATE(rr14)   ; its actor owned this thread: that ends too
+        cmp r0, #TS_FREE
+        jmp z, op_stop
+        jmp vm_next
+op_objwhere:
+        farcall ob_where
+        jmp push_next
+op_objnear:
+        farcall ob_near
+        jmp push_next
+op_objreset:
+        farcall ob_resetall
+        mov r0, T_STATE(rr14)
+        cmp r0, #TS_FREE
+        jmp z, op_stop
+        jmp vm_next
 
 ; Printed text (text.s): PRINT and CLEARTXT change the cells and wipe the rows that changed;
 ; the renderer draws the text (print_draw, after every frame's actors).
@@ -748,7 +774,7 @@ text_deps_end:
 ; ---------------------------------------------------------------- scenes
 ; rr2 -> the scene's far pointer. Its data there: its size (word: the bytes after it, at most
 ; SCENE_MAX), its width and height in pixels (words, multiples of 8, at least the screen's),
-; its background's 256x256 blocks across (byte) then their image banks row by row, collision
+; its index (byte: the room objects name), its background's 256x256 blocks across (byte) then their image banks row by row, collision
 ; grid (far pointer: width / 8 cells a row), init script (word, 0: none), triggers (count,
 ; then TRIG_SIZE bytes each), actors (count, then flags, sprite, x and y (words), facing and
 ; talk script word each), then touch, then the far pointers of its own scripts, which those
@@ -805,6 +831,8 @@ scene_start:
         movw scene_h, rr0
         call div8
         mov grid_h, r1
+        mov r0, (rr2)+          ; its index: the objects' room (engine.room)
+        mov cur_room, r0
         mov r0, (rr2)+          ; background blocks across, then their banks
         mov bg_cols, r0
         movw bg_blocks, rr2
@@ -861,6 +889,7 @@ scene_start:
         mov A_GROUP(rr10), r0
         call trig_mask          ; the triggers the player starts in don't fire
         movw trig_in, rr10
+        call obj_spawn          ; the objects in this room, after its own actors
         movw rr0, scene_init
         cmpw rr0, #0
         br z, .done

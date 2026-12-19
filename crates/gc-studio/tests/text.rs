@@ -201,6 +201,9 @@ fn the_text_and_save_banks_reach_only_what_stays_mapped() {
                     continue; // RAM
                 }
                 let (bank, addr) = at(word);
+                if bank == save_bank && word == "g_obj" {
+                    continue; // the objects' table, written after save.s in its own bank
+                }
                 assert!(bank != text_bank && bank != save_bank && addr < deps_end, "an overlay bank reads {word} at {bank}:{addr:04X}, which belongs before text_deps_end");
                 tables += 1;
             }

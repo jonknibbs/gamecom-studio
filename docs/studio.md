@@ -106,7 +106,20 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
-`save.erase`, `raw.bytecode`. Disabled events are left out.
+`save.erase`, `object.move`, `object.remove`, `object.reset`, `raw.bytecode`. Disabled events are left out.
+
+Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
+by id, each a `name`, a `sprite`, a home `scene` with `x` and `y` (its sprite's origin; it is
+kept by the 8x8 cell its hitbox's top-left is nearest), `solid` and `saved` (true when left
+out). They stay where they were left, across scenes. `object.move` puts one in a `scene` at
+`x`, `y`, `object.remove` takes it out of the world, and `object.reset` puts every object
+back home; in the scene playing an object appears or goes at once. The condition
+`{ "object", "in" }` is 1 when it is in a scene (an id, `here` for the scene playing,
+`carried` or `nowhere`), and `{ "object", "near" }` when it is in the scene playing within
+`near` pixels of the player; `engine.room` is the scene playing's index. An object that an
+event moves and that is `saved` is kept in the save beside the variables. At most 64 objects,
+and a scene's player, actors, animated areas and the objects that start there take at most 16
+slots. The editor's Objects (the sidebar, the canvas and the events) come with milestone 6.
 
 Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
 is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:
@@ -190,10 +203,11 @@ an error; so is `then` on an animation that isn't `once`.
 | the engine and the game's tables | 16,352 bytes (banks `$20`-`$21`); about 7.3 KB are free with the demo |
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
-| saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
+| saved variables and objects | 472 bits (59 bytes of the BIOS's 64-byte record) |
 | a password's variables | 88 bits (20 characters) |
 | a sample | 65,535 bytes: about 26 seconds at 4.88 kHz, 4 bits a sample (and the image banks it fills) |
-| actors per scene (player, actors, animated areas) | 16 |
+| actors per scene (player, actors, animated areas, and the objects in it) | 16 |
+| objects | 64 |
 | triggers per scene | 16 |
 | touch regions per scene | 32 |
 | threads at a scene's start (init, actor init and update threads, scene update) | 8 |

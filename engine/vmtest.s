@@ -51,6 +51,7 @@ fp_locker:   farptr t_locker
 scene:
         .dw scene_end - scene - 2
         .dw SCREEN_W, SCREEN_H
+        .db 0                  ; its index (the room objects name)
         .db 1, ROOM
         farptr room_grid
         .dw fp_init
@@ -205,3 +206,4 @@ PT_FONT_Y = 0
         .bank $2C               ; run at 6000 through MMU3 (engine.s, op_save)
         .org $6000
         .include "save.s"
+g_obj:  .db 0                   ; no objects

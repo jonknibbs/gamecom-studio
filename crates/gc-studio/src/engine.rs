@@ -35,6 +35,11 @@ pub mod ram {
     pub const T_OWNER: u16 = 1;
     pub const T_BANK: u16 = 40;
     pub const STACK_DEPTH: usize = 16;
+    /// Objects (docs/engine.md, Objects): the most a world has, and a place's bytes.
+    pub const OBJ_MAX: usize = 64;
+    pub const OBJ_SIZE: u16 = 4;
+    /// An object's room when it is out of the world.
+    pub const OB_GONE: u8 = 0xFE;
 }
 
 /// The text box (engine/text.s): rows 108-159, all 200 columns (rows 0-51 at the top).

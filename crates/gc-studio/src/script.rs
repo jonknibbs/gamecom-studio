@@ -10,6 +10,12 @@ use crate::engine::{GRID_COL, PT_COLS, PT_ROWS, TEXT_COLS, TEXT_LINES};
 use crate::json::Value;
 use crate::project::{LATER, N, Script};
 
+/// The cell (8x8 pixels) an object whose hitbox's top-left is at x, y is kept in: the
+/// nearest (objects sit on the cells; docs/engine.md, Objects).
+pub fn object_cell(x: i32, y: i32) -> (i32, i32) {
+    ((x + 4).div_euclid(8), (y + 4).div_euclid(8))
+}
+
 /// What an id names.
 #[derive(Debug, Clone)]
 pub enum Sym {
@@ -22,6 +28,8 @@ pub enum Sym {
     Scene(String),
     Script { label: String, params: usize },
     Actor { scene: String, index: u8 },
+    /// An object (project.json `objects`): its number in the engine's table.
+    Object(u8),
     Other(&'static str),
 }
 
@@ -75,6 +83,13 @@ pub struct Gen<'a> {
     /// Scripts compiled inside others (`input.attach`'s): each a thread entry of its own,
     /// with its far pointer's label, and the file it is in.
     pub inner: Vec<(String, String, Body)>,
+    /// Each scene's index, the room objects name (its place in the project's scenes).
+    pub rooms: HashMap<String, u8>,
+    /// Each scene's collision grid size in cells, to check an object put there is on it.
+    pub room_cells: HashMap<String, (i32, i32)>,
+    /// Each object's sprite's hitbox offset from its origin (objects are kept by their
+    /// hitbox's top-left cell).
+    pub object_hitbox: HashMap<String, (i32, i32)>,
 }
 
 enum Item {
@@ -110,6 +125,9 @@ impl<'a> Gen<'a> {
             sprite_boxes: HashMap::new(),
             launch_sprites: HashMap::new(),
             inner: vec![],
+            rooms: HashMap::new(),
+            room_cells: HashMap::new(),
+            object_hitbox: HashMap::new(),
         }
     }
 
@@ -854,6 +872,34 @@ impl Sc<'_, '_, '_> {
                     self.place(&end);
                 }
             }
+            "object.move" | "object.remove" => {
+                let on = e.req("object")?;
+                let (k, oid) = self.object(&on)?;
+                self.op("OBJAT", 0);
+                self.b(k.to_string());
+                if t == "object.remove" {
+                    self.b("OB_GONE");
+                    self.b("0");
+                    self.b("0");
+                } else {
+                    let sn = e.req("scene")?;
+                    let sid = sn.str()?;
+                    let Some(&room) = self.g.rooms.get(sid) else {
+                        return Err(sn.err(format!("\"{sid}\" is not a scene")));
+                    };
+                    let (x, y) = (e.req("x")?.int_in(-32768, 32767)? as i32, e.req("y")?.int_in(-32768, 32767)? as i32);
+                    let (hx, hy) = self.g.object_hitbox[&oid];
+                    let (cx, cy) = object_cell(x + hx, y + hy);
+                    let (cols, rows) = self.g.room_cells[sid];
+                    if !(0..cols).contains(&cx) || !(0..rows).contains(&cy) {
+                        return Err(e.err(format!("{x}, {y} puts the object off scene \"{sid}\"")));
+                    }
+                    self.b(room.to_string());
+                    self.b(cx.to_string());
+                    self.b(cy.to_string());
+                }
+            }
+            "object.reset" => self.op("OBJRESET", 0),
             "save.save" | "save.load" | "save.erase" | "save.if_saved" => {
                 if !self.g.saves {
                     return Err(e.err("no variable is saved: tick \"saved\" on the ones a save keeps"));
@@ -918,6 +964,15 @@ impl Sc<'_, '_, '_> {
     }
 
     /// The actor operand for an actorRef.
+    /// An object's number in the engine's table, and its id.
+    fn object(&self, n: &N) -> Result<(u8, String), String> {
+        let id = n.str()?;
+        match self.sym(n, id)? {
+            Sym::Object(k) => Ok((k, id.to_owned())),
+            _ => Err(n.err(format!("\"{id}\" is not an object"))),
+        }
+    }
+
     fn actor(&self, n: &N) -> Result<&'static str, String> {
         Ok(match n.str()? {
             "$self" => "SELF",
@@ -1057,6 +1112,7 @@ impl Sc<'_, '_, '_> {
             "touch_row" => "ENGINE_TOUCH_ROW",
             "tick" => "ENGINE_TICK",
             "scene" => "ENGINE_SCENE",
+            "room" => "ENGINE_ROOM",
             "choice" => "ENGINE_CHOICE",
             "level" => "ENGINE_LEVEL",
             other => return Err(v.err(format!("the engine has no value \"{other}\""))),
@@ -1211,7 +1267,7 @@ impl Sc<'_, '_, '_> {
         if let Some(Ok(id)) = e.get("var").map(|v| v.str()) {
             return matches!(self.g.syms.get(id), Some(Sym::Flag(_)));
         }
-        matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
+        e.get("object").is_some() || matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
     }
 
     /// A condition: any value, tested against 0.
@@ -1244,6 +1300,35 @@ impl Sc<'_, '_, '_> {
         }
         if let Some(v) = e.get("engine") {
             return self.engine_value(&v, v.str()?);
+        }
+        if let Some(on) = e.get("object") {
+            // 1 if the object is near the player, or in a room ("here": this scene; carried;
+            // nowhere: out of the world), else 0.
+            let (k, _) = self.object(&on)?;
+            if let Some(d) = e.get("near") {
+                let px = d.int_in(0, 255)?;
+                self.op("OBJNEAR", 1);
+                self.b(k.to_string());
+                self.b(px.to_string());
+                return Ok(());
+            }
+            let wn = e.req("in")?;
+            self.op("OBJWHERE", 1);
+            self.b(k.to_string());
+            match wn.str()? {
+                "here" => {
+                    self.op("ENGINE", 1);
+                    self.b("ENGINE_ROOM");
+                }
+                "carried" => self.push_const(0xFF),
+                "nowhere" => self.push_const(crate::engine::ram::OB_GONE as i32),
+                sid => match self.g.rooms.get(sid) {
+                    Some(&room) => self.push_const(room as i32),
+                    None => return Err(wn.err(format!("\"{sid}\" isn't a scene, here, carried or nowhere"))),
+                },
+            }
+            self.alu("EQ");
+            return Ok(());
         }
         if let Some(a) = e.get("actor") {
             let a = self.actor(&a)?;
