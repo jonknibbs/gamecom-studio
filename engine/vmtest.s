@@ -67,7 +67,7 @@ scene:
         .dw 100, 20
         .db DIR_DOWN
         .dw 0
-        .dw 0                   ; touch: none
+        .dw 0, 0                ; touch: none
         .db 0
 scene_end:
 

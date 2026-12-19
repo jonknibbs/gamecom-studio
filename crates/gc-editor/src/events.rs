@@ -552,13 +552,14 @@ pub const ACTOR_SLOTS: [(&str, &str); 5] = [
 /// A stompable actor's (platformers), after ACTOR_SLOTS.
 pub const STOMPED_SLOT: (&str, &str) = ("stomped", "when stomped on");
 pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
-pub const SCENE_SLOTS: [(&str, &str); 4] = [
+pub const SCENE_SLOTS: [(&str, &str); 5] = [
     ("init", "on entering the scene"),
     ("update", "every tick"),
     ("touch", "when tapped elsewhere"),
+    ("release", "when the stylus is let go elsewhere"),
     ("playerHit", "when the player is hit"),
 ];
-pub const TOUCH_SLOTS: [(&str, &str); 1] = [("tap", "when tapped")];
+pub const TOUCH_SLOTS: [(&str, &str); 2] = [("tap", "when tapped"), ("release", "when the stylus is let go")];
 
 pub fn slots(p: &Project) -> Vec<Slot> {
     let mut out = vec![];

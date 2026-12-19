@@ -450,6 +450,31 @@ op_invpick:
 op_useon:
         farcall ob_useon
         jmp push_next
+; TAP (save.s, ob_tap), then the player faces the actor tapped.
+op_tap: farcall ob_tap          ; r7: the way to face ($FF: as it is)
+        cmp r7, #$FF
+        br z, .done
+        clr r4
+        call actor_ptr
+        mov r1, r7
+        mov r0, A_ANIM(rr10)
+        call set_anim
+.done:  jmp vm_next
+; TALK: the actor TAP found starts its talk script, owned by it, as the talk button does
+; (not while one of its scripts runs).
+op_talk:
+        mov r4, tap_actor
+        call actor_ptr
+        mov r2, tap_actor
+        call thread_busy
+        cmp r4, #0
+        br nz, .no
+        movw rr0, A_SCRIPT(rr10)
+        cmpw rr0, #0
+        br z, .no
+        mov r2, tap_actor
+        call thread_start
+.no:    jmp vm_next
 ; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC
 ; back past the real ones.
 op_invmenu:
@@ -1174,19 +1199,26 @@ check_talk:
         jmp thread_start
 
 ; A new tap starts the tap script of the touch region it is in or, outside every region,
-; the scene's touch script. Not while the text box is open or the player is locked.
+; the scene's touch script; the stylus let go, the let-go script of the region holding the
+; cell last touched, or the scene's. Not while the text box is open or the player is locked.
 check_tap:
         mov r0, pad2_new
-        bbc r0, #PAD2_TAP, .no
-        mov r0, lock
-        or r0, text_open
-        or r0, menu_open
-        cmp r0, #0
+        and r0, #(1 << PAD2_TAP) | (1 << PAD2_UP)
+        br z, .no               ; neither: nothing to do (the usual tick)
+        mov r1, lock
+        or r1, text_open
+        or r1, menu_open
+        cmp r1, #0
         br nz, .no
-        movw rr12, scene_touch
-        mov r0, (rr12)+         ; the scene's touch script
-        mov r1, (rr12)+
-        movw rr10, rr0
+        clr r5                  ; the script's place in each: the tap's
+        bbs r0, #PAD2_TAP, .go
+        mov r5, #2              ; or the let-go's
+.go:    movw rr12, scene_touch
+        movw rr8, rr12
+        add r9, r5
+        adc r8, #0
+        movw rr10, @rr8         ; the scene's script
+        addw rr12, #4
         mov r7, (rr12)+         ; regions
         cmp r7, #0
         br z, .scene
@@ -1206,9 +1238,12 @@ check_tap:
         add r1, r4
         cmp r3, r1
         br nc, .next
-        movw rr0, 4(rr12)       ; the region's tap script
+        movw rr8, rr12          ; the region's script
+        add r9, r5
+        adc r8, #0
+        movw rr0, 4(rr8)
         br .start
-.next:  addw rr12, #6
+.next:  addw rr12, #8
         dbnz r7, .r
 .scene: movw rr0, rr10
 .start: cmpw rr0, #0
@@ -2074,9 +2109,14 @@ read_input:
         br z, .up
         or r1, #1 << PAD2_TAP   ; touching: a button of its own
 .up:    mov r3, pad2
+        mov r4, r1              ; held last tick, not now: let go
+        com r4
+        and r4, r3
         com r3
         and r3, r1
-        mov pad2_new, r3
+        bbc r4, #PAD2_TAP, .held
+        or r3, #1 << PAD2_UP
+.held:  mov pad2_new, r3
         mov pad2, r1
         ret
 

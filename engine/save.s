@@ -1080,8 +1080,20 @@ ob_useon:
         pushw rr12
         movw rr12, rr10         ; the actor, for box_overlaps
         movw rr10, #actors
-        call m_actor_box        ; the player's hitbox moved 4 pixels the way it faces
-        mov r4, A_DIR(rr10)
+        mov r7, A_DIR(rr10)
+        call ob_reach
+        popw rr12
+        clr r0
+        mov r1, r4
+        ret
+.no:    movw rr0, #0
+        ret
+
+; r4 = 1 if the player (rr10), facing way r7, reaches the actor at rr12 as the talk button
+; does: its hitbox moved 4 pixels that way overlaps the actor's. Uses r0-r4, r8, r9.
+ob_reach:
+        call m_actor_box
+        mov r4, r7
         mov r1, box_y+1
         mov r0, box_y
         cmp r4, #DIR_DOWN
@@ -1102,13 +1114,140 @@ ob_useon:
         subw rr0, #4
 .xs:    mov box_x, r0
         mov box_x+1, r1
-        call m_box_overlaps
-        popw rr12
+        jmp m_box_overlaps
+
+; TAP: what the touch cell is on, in the world: of the active, visible actors whose hitboxes
+; overlap the cell, the one whose middle is nearest the cell's (the player on a tie).
+; tap_res = 0 none (or no player), 1 the player, 2 another (tap_actor) that the player
+; reaches once it faces it, 3 one it doesn't. For an actor, r7 = the way the player is to
+; face: the way across to it or, further up or down (not in a platformer), the way down;
+; else r7 = $FF.
+ob_tap:
+        mov r7, #$FF
         clr r0
-        mov r1, r4
+        mov tap_res, r0
+        mov r4, actors          ; the player's flags: none in a point-and-click scene
+        bbs r4, #0, .on
         ret
-.no:    movw rr0, #0
+.on:    pushw rr12
+        push r5                 ; run_threads' count
+        movw rr2, #tp_x         ; the box = the cell, moved by the camera
+        mov r4, touch_col
+        add r3, r4
+        adc r2, #0
+        clr r0
+        mov r1, @rr2
+        movw rr2, cam_x
+        addw rr0, rr2
+        movw box_x, rr0
+        mov r1, touch_row       ; row x 16
+        swap r1
+        clr r0
+        movw rr2, cam_y
+        addw rr0, rr2
+        movw box_y, rr0
+        mov r0, #15
+        mov box_w, r0
+        mov r0, #16
+        mov box_h, r0
+        mov r6, #$FF            ; the nearest so far: none
+        movw rr0, #$FFFF
+        movw tap_d, rr0
+        movw rr12, #actors
+        mov r5, #MAX_ACTORS
+.a:     mov r4, A_FLAGS(rr12)
+        and r4, #F_ACTIVE | F_VISIBLE
+        cmp r4, #F_ACTIVE | F_VISIBLE
+        br nz, .next
+        call m_box_overlaps     ; (rect = its hitbox)
+        cmp r4, #0
+        br z, .next
+        clr r0                  ; how far its middle is from the cell's, across and down
+        mov r1, rect_w+1
+        srl r1
+        movw rr2, rect_x
+        addw rr0, rr2
+        movw rr2, box_x
+        addw rr2, #7
+        subw rr0, rr2
+        call ob_abs
+        movw rr8, rr0
+        clr r0
+        mov r1, rect_h+1
+        srl r1
+        movw rr2, rect_y
+        addw rr0, rr2
+        movw rr2, box_y
+        addw rr2, #8
+        subw rr0, rr2
+        call ob_abs
+        addw rr0, rr8
+        movw rr2, tap_d
+        cmpw rr0, rr2
+        br nc, .next            ; no nearer
+        movw tap_d, rr0
+        mov r6, #MAX_ACTORS
+        sub r6, r5
+.next:  addw rr12, #ACTOR_SIZE
+        dbnz r5, .a
+        cmp r6, #$FF
+        jmp z, .out
+        mov r0, #1
+        cmp r6, #0
+        jmp z, .res             ; the player
+        mov tap_actor, r6
+        mov r0, r6
+        call ob_actor
+        movw rr12, rr10         ; the actor
+        movw rr10, #actors
+        mov r0, A_XH(rr12)      ; rr0 = its x less the player's, rr2 = the same down
+        mov r1, A_X(rr12)
+        mov r2, A_XH(rr10)
+        mov r3, A_X(rr10)
+        subw rr0, rr2
+        mov r2, A_YH(rr12)
+        mov r3, A_Y(rr12)
+        mov r4, A_YH(rr10)
+        mov r8, r4
+        mov r4, A_Y(rr10)
+        mov r9, r4
+        subw rr2, rr8
+        mov r7, #DIR_RIGHT
+        bbc r0, #7, .xp
+        mov r7, #DIR_LEFT
+.xp:    call ob_abs
+        mov r4, A_FLAGS(rr10)
+        bbs r4, #5, .faced      ; F_GRAVITY: left or right only
+        mov r5, #DIR_DOWN
+        bbc r2, #7, .yp
+        mov r5, #DIR_UP
+.yp:    pushw rr0
+        movw rr0, rr2
+        call ob_abs
+        movw rr2, rr0
+        popw rr0
+        cmpw rr0, rr2           ; further across, or as far: left or right
+        br nc, .faced
+        mov r7, r5
+.faced: call ob_reach
+        mov r0, #3
+        cmp r4, #0
+        br z, .res
+        mov r0, #2
+.res:   mov tap_res, r0
+.out:   pop r5
+        popw rr12
         ret
+
+; rr0 = |rr0| (signed). Keeps the rest.
+ob_abs: bbc r0, #7, .p
+        pushw rr2
+        movw rr2, #0
+        subw rr2, rr0
+        movw rr0, rr2
+        popw rr2
+.p:     ret
+tp_x:   .db 0, 16, 31, 47, 62, 77, 93, 108, 124, 139, 154, 170, 185 ; the touch columns' left edges (menu.s, touch_x)
 
 ; OBJRESET: every object back at its home.
 ob_resetall:

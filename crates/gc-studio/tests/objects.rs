@@ -560,3 +560,78 @@ fn the_compiler_checks_use_tables() {
     assert!(bad(r#"{ "on": "anywhere", "then": "eat" }"#).contains("keep, take or"));
     assert_eq!(bad(r#"{ "on": "anywhere", "script": [{ "id": "u9", "type": "actor.face", "actor": "$player", "direction": "up" }] }"#), "");
 }
+
+// ---------------------------------------------------------------- touch (milestone 5)
+
+impl Console {
+    /// The stylus on a touch cell for 3 frames, then lifted; then 30 frames.
+    fn touch(&mut self, col: u8, row: u8) {
+        self.sys.input_mut().stylus = Some((col, row));
+        self.frames(3);
+        self.sys.input_mut().stylus = None;
+        self.frames(30);
+    }
+}
+
+/// use_project, sc_a's taps going to inventory.tap, the dog saying something (v_b = 5).
+fn tap_project(init_a: &str) -> MemFiles {
+    let mut f = use_project(init_a);
+    let sc = String::from_utf8(f.0["scenes/sc_a.json"].clone())
+        .unwrap()
+        .replace(
+            r#""a_dog": { "name": "Dog", "sprite": "sp_box", "x": 100, "y": 84 }"#,
+            r#""a_dog": { "name": "Dog", "sprite": "sp_box", "x": 100, "y": 84, "scripts": { "interact": [{ "id": "d1", "type": "var.set", "var": "v_b", "value": 5 }] } }"#,
+        )
+        .replace(r#""scripts": { "init": ["#, r#""scripts": { "touch": [{ "id": "tp", "type": "inventory.tap" }], "init": ["#);
+    f.0.insert("scenes/sc_a.json".into(), sc.into_bytes());
+    f
+}
+
+#[test]
+fn taps_use_the_inventory() {
+    // The player at 100, 80 (cell 6, 4), the dog just below it (cell 6, 5).
+    let a = r#"
+      { "id": "a1", "type": "object.carry", "object": "o_bone" },
+      { "id": "a2", "type": "object.carry", "object": "o_cake" },
+      { "id": "a3", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let build = common::compiled(&tap_project(a));
+    let mut c = Console::play(&build, &[]);
+    assert_eq!(c.var("v_done"), 1);
+    let hand = |c: &Console| c.byte(&build, "inv_used");
+
+    // The player: the inventory; A picks the bone, into the hand.
+    c.touch(6, 4);
+    assert_eq!(c.byte(&build, "tap_res"), 1, "the player");
+    assert_ne!(c.byte(&build, "menu_open"), 0, "the inventory's menu");
+    c.press(gc_core::button::A);
+    assert_eq!(hand(&c), BONE as u8);
+
+    // The dog, in reach once the player faces it: the bone is used on it (its entry takes it).
+    c.touch(6, 5);
+    assert_eq!(c.byte(&build, "tap_res"), 2, "the dog, in reach");
+    assert_eq!(c.sys.peek(0xE100 + 15), 0, "the player faces down, at it");
+    assert_eq!(c.var("v_a"), 1, "the dog's entry");
+    assert_eq!(c.place(BONE)[0], 0xFE, "taken");
+    assert_eq!((hand(&c), c.carried(&build)), (0xFF, vec![CAKE as u8]), "the hand empty");
+
+    // The cake in hand, used where nothing fits it: the use text.
+    c.touch(6, 4);
+    c.press(gc_core::button::A);
+    assert_eq!(hand(&c), CAKE as u8);
+    c.touch(0, 0);
+    assert_eq!(c.byte(&build, "tap_res"), 0, "nothing there");
+    assert_ne!(c.byte(&build, "text_open"), 0, "Nothing happens.");
+    c.press(gc_core::button::A);
+    assert_eq!(hand(&c), 0xFF);
+
+    // In hand again, then the player: put down where it stands.
+    c.touch(6, 4);
+    c.press(gc_core::button::A);
+    c.touch(6, 4);
+    assert_eq!(c.byte(&build, "menu_open"), 0, "no menu: put down");
+    assert_eq!((c.place(CAKE)[0], c.carried(&build), hand(&c)), (0, vec![], 0xFF), "in sc_a, at the player's feet");
+
+    // The dog with nothing in hand: it talks.
+    c.touch(6, 5);
+    assert_eq!(c.var("v_b"), 5);
+}

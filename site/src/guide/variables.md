@@ -56,6 +56,7 @@ gold - price * 2
 | `rnd(n)` | a random number from 0 to n - 1 |
 | `player.x`, `self.y`, `old_man.direction`, `chest.visible` | an actor's position, facing or whether it's shown. `self` is the actor the script belongs to |
 | `engine.touch_col`, `engine.touch_row` | the cell of the last tap on the screen |
+| `engine.touch_held` | 1 while the stylus is on the screen, else 0 |
 | `engine.tick` | a count that goes up every tick |
 | `engine.scene` | the scene playing: `engine.scene == garden` is true in the scene called Garden |
 | `engine.choice` | the answer last picked in a question or a menu, counting from 0 (the cancel answer if B was pressed) |

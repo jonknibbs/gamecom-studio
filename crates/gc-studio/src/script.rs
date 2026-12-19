@@ -846,6 +846,9 @@ impl Sc<'_, '_, '_> {
                 if e.opt_bool("touch", false)? {
                     pad2 |= 0x80; // the engine reports a tap as pad2 bit 7
                 }
+                if e.opt_bool("release", false)? {
+                    pad2 |= 0x40; // and the stylus let go as pad2_new bit 6
+                }
                 for b in e.req("buttons")?.arr()? {
                     let name = b.str()?;
                     let &(_, p, p2) =
@@ -928,6 +931,59 @@ impl Sc<'_, '_, '_> {
                 }
             }
             "object.reset" => self.op("OBJRESET", 0),
+            "inventory.tap" => {
+                // The adventure's tap (in a scene's touch script): on the player, the
+                // inventory (or, with an object in hand, put it down); on an actor the player
+                // reaches once it faces it, talk to it (an object: pick it up) or use the one
+                // in hand on it; elsewhere, use the one in hand there. A use or a drop empties
+                // the hand.
+                if !self.g.syms.values().any(|s| matches!(s, Sym::Object(_))) {
+                    return Err(e.err("inventory.tap: the game has no objects to carry"));
+                }
+                let id = e.req("id")?.str()?;
+                let ev = |k: u32, rest: &str| format!(r#"{{ "id": "{id}_t{k}", {rest} }}"#);
+                let is = |v: &str, n: i32| format!(r#"{{ "op": "==", "args": [{{ "engine": "{v}" }}, {n}] }}"#);
+                let unhold = |k: u32| ev(k, r#""type": "_unhold""#);
+                let use_it = |k: u32| format!("{}, {}", ev(k, r#""type": "object.use", "object": "$used""#), unhold(k + 1));
+                let src = format!(
+                    "[{tap}, {player}]",
+                    tap = ev(1, r#""type": "_tap""#),
+                    player = ev(2, &format!(
+                        r#""type": "control.if", "condition": {c1}, "then": [{inv}], "else": [{reach}]"#,
+                        c1 = is("_tap", 1),
+                        inv = ev(3, &format!(
+                            r#""type": "control.if", "condition": {empty}, "then": [{open}], "else": [{drop}, {u}]"#,
+                            empty = is("_used", 255),
+                            open = ev(4, r#""type": "inventory.open""#),
+                            drop = ev(5, r#""type": "object.drop", "object": "$used""#),
+                            u = unhold(6),
+                        )),
+                        reach = ev(7, &format!(
+                            r#""type": "control.if", "condition": {c2}, "then": [{hand}], "else": [{there}]"#,
+                            c2 = is("_tap", 2),
+                            hand = ev(8, &format!(
+                                r#""type": "control.if", "condition": {empty}, "then": [{talk}], "else": [{u}]"#,
+                                empty = is("_used", 255),
+                                talk = ev(9, r#""type": "_talk""#),
+                                u = use_it(10),
+                            )),
+                            there = ev(12, &format!(
+                                r#""type": "control.if", "condition": {{ "op": "!=", "args": [{{ "engine": "_used" }}, 255] }}, "then": [{u}]"#,
+                                u = use_it(13),
+                            )),
+                        )),
+                    )),
+                );
+                let v = crate::json::parse(&src).map_err(|m| e.err(format!("inventory.tap: {m}")))?;
+                self.events(&N { v: &v, path: e.path.clone() })?;
+            }
+            "_tap" => self.op("TAP", 0),
+            "_talk" => self.op("TALK", 0),
+            "_unhold" => {
+                // The hand empty: the inventory's pick is none.
+                self.push_const(0xFF);
+                self.op("INVPICK", -1);
+            }
             "object.use" => {
                 // The object's Use table (or, for $used, the table of the one last picked in
                 // the inventory), each a custom script of its own (compile.rs).
@@ -1254,9 +1310,10 @@ impl Sc<'_, '_, '_> {
 
     /// Push engine value `name` (engine.saved, engine.level, ...); `v` for errors.
     fn engine_value(&mut self, v: &N, name: &str) -> Result<(), String> {
-        if name == "carried" {
+        if name == "carried" || name == "_used" {
+            // The objects carried; (inventory.tap's) the object in hand, $FF none.
             self.op("INV", 1);
-            self.b("0");
+            self.b(if name == "carried" { "0" } else { "1" });
             return Ok(());
         }
         if name == "saved" {
@@ -1271,6 +1328,8 @@ impl Sc<'_, '_, '_> {
         let op = match name {
             "touch_col" => "ENGINE_TOUCH_COL",
             "touch_row" => "ENGINE_TOUCH_ROW",
+            "touch_held" => "ENGINE_HELD",
+            "_tap" => "ENGINE_TAP",
             "tick" => "ENGINE_TICK",
             "scene" => "ENGINE_SCENE",
             "room" => "ENGINE_ROOM",

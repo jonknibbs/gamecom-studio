@@ -121,6 +121,7 @@ PAD2_B = 0
 PAD2_C = 1
 PAD2_D = 3
 PAD2_TAP = 7                    ; the touch screen, as a button
+PAD2_UP = 6                     ; pad2_new only: the stylus let go this tick
 
 ; Script threads (vm.s)
 MAX_THREADS = 8
@@ -197,7 +198,7 @@ save_bit:   .ds 2               ; the bit being read or written
 save_mask:  .ds 2               ; save_get's bit in the value
 save_idx:   .ds 2               ; the variable or flag being loaded
 save_n:     .ds 1               ; table entries left
-scene_touch: .ds 2              ; the scene's touch script (word), then its regions
+scene_touch: .ds 2              ; the scene's tap and let-go scripts (words), then its regions
 touch_col:  .ds 1               ; the last cell touched
 touch_row:  .ds 1
 tick_count: .ds 2               ; ticks since power-on
@@ -390,3 +391,8 @@ inv_pc:     .ds 2               ; INVMENU: the script's PC while the menu reads 
 inv_ops:    .ds 10 + 2 * INV_MAX ; MENU's operands for the carried objects
 inv_text:   .ds INV_NAME * INV_MAX ; their names
 inv_end:
+tap_res:    .ds 1               ; TAP: what the tap was on (0 nothing, 1 the player, 2 an actor
+                                ;   in reach, 3 one out of reach): engine.tap
+tap_actor:  .ds 1               ; TAP: that actor's slot, for TALK
+tap_d:      .ds 2               ; TAP: how far the nearest actor so far is
+tap_end:

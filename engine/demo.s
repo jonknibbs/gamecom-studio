@@ -73,7 +73,7 @@ scene_room:
         .dw 140, 60
         .db DIR_DOWN
         .dw fp_man_talk
-        .dw 0                   ; touch: no script for a tap, no touch regions
+        .dw 0, 0                ; touch: no script for a tap or a let-go, no touch regions
         .db 0
 scene_room_end:
 

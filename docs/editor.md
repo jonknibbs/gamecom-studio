@@ -253,12 +253,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the background. The canvas plays each with its animation, facing down (`areas::frame_of`).
 - **Touch** (a scene's tools): drag over the cells of the 13x10 touch grid (drawn in purple
   while touch regions are being worked on, and always in a point-and-click scene) for a touch
-  region; its inspector has its cells and a "when tapped" script. Drag it to move it, cell
+  region; its inspector has its cells and "when tapped" and "when the stylus is let go" scripts. Drag it to move it, cell
   by cell. The scene's **Kind** is "walk around" (a player with the D-pad), "platformer"
-  or "point and click" (no player: the start and arrival markers aren't drawn); every scene has a "when
-  tapped elsewhere" script. In Play, clicking the screen taps it. **Wait for a button** has
-  "a tap on the screen counts too", and expressions can read `engine.touch_col`,
-  `engine.touch_row` and `engine.tick`.
+  or "point and click" (no player: the start and arrival markers aren't drawn); every scene has "when
+  tapped elsewhere" and "when the stylus is let go elsewhere" scripts (phase 16, milestone 5). In Play, clicking the screen taps it. **Wait for a button** has
+  "a tap on the screen counts too" and "letting go of the stylus counts too", and expressions can read `engine.touch_col`,
+  `engine.touch_row`, `engine.touch_held` and `engine.tick`.
 - **Platformers**: in a platformer scene **Walls** offers three brushes: Wall, One-way
   (drawn as an orange plank) and Ladder (green rails). Clicking a cell of the brush's kind
   rubs it out, and a stroke that starts that way rubs out only that kind. Changing the kind

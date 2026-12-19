@@ -105,7 +105,10 @@ while the stylus is held). A touch is reported as a button of its own, `pad2` bi
 it too; the cell goes in `touch_col` and `touch_row` and stays there after the stylus lifts.
 On a new tap, unless the text box is open or the player is locked, `check_tap` starts the
 tap script of the touch region holding the cell or, outside every region, the scene's touch
-script (owned by the scene). Holding the stylus down is one tap.
+script (owned by the scene). Holding the stylus down is one tap. Letting it go sets
+`pad2_new` bit 6 (`PAD2_UP`, never in `pad2`) for a tick, and `check_tap` then starts the
+let-go script of the region holding the cell last touched, or the scene's (phase 16,
+milestone 5, below).
 
 ## RAM (extended RAM, `E004-F3FB`)
 
@@ -282,8 +285,8 @@ them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHO
   (byte), then their image banks (DMBR) row by row; collision grid (far pointer); init script
   (word, 0: none); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
   script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
-  facing and talk script word each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
-most 32, then 6 bytes each: column, row, columns, rows, tap script word); then the far
+  facing and talk script word each); then touch: the scene's touch and let-go scripts (words, 0: none) and touch regions (count, at
+most 32, then 8 bytes each: column, row, columns, rows, tap script word, let-go script word); then the far
 pointers of its own scripts, which those words (and its scripts) point at in `scene_ram`. Actor 0 is the
 player; a point-and-click scene's player record is inactive (flags 0), so nothing moves,
 draws, talks or steps on triggers as the player. When the player's hitbox comes to overlap a trigger, its
@@ -386,7 +389,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 41 | LOADSAVE | table | if the record holds a save: read them back, push 1; else change nothing, push 0 |
 | 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
 | 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
-| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any), 5 the level playing (`cur_level`, kept across scenes; 0 before any) |
+| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any), 5 the level playing (`cur_level`, kept across scenes; 0 before any), 6 the room (Objects, below), 7 1 while the stylus is held, 8 what the last TAP found (`tap_res`, Touch in Objects, below) |
 | 45 | MUSIC | song (word) | play it from the start on channels 0-2 (0: stop the music) |
 | 46 | SFX | effect (word) | play it on its channel, over the music |
 | 47 | PWSHOW | table (word), bytes, chars | show the password in the text box; wait for A (Passwords, below) |
@@ -1126,6 +1129,32 @@ The rest of the genre's platforming is made of what is there, in the editor's ki
 does, and **Energy** is the other choice to lives; a scene's `showName` prints the room's name
 at the bottom. The energy bar waits for phase 27's HUD (it is a number until then), and the
 world's collectables counted on the screen for milestone 8.
+
+**Touch (milestone 5, 2026-12-19).** First the stylus held and let go: `read_input` sets
+`PAD2_UP` in `pad2_new` the tick bit 7 of `pad2` goes from set to clear, and `check_tap`
+starts the let-go script of the region holding the last cell, or the scene's (`release` in
+the scene's and the regions' `scripts`), as it starts the tap ones. `engine.touch_held`
+(ENGINE 7) reads `pad2` bit 7, and `input.wait` with `"release": true` waits for the let-go
+(`PAD2_UP` in WAITBTN's second mask). Then the adventure's tap, one event for a scene's touch
+script, `inventory.tap`, made of ordinary script around two new opcodes:
+
+| Opcode | |
+|---|---|
+| `TAP` (79) | `ob_tap` (save bank): the touch cell as a box in the world (`tp_x`, a cell 15 by 16 pixels, moved by the camera); of the active, visible actors whose hitboxes overlap it, the one whose hitbox's middle is nearest the cell's. `tap_res` = 0 none (or no player), 1 the player, 2 another actor (its slot in `tap_actor`) that the player reaches once it faces it (USEON's reach, `ob_reach`), 3 one it doesn't. For an actor the player turns to face it: the way across or, further up or down outside a platformer, the way up or down |
+| `TALK` (80) | the actor `tap_actor` starts its talk script, owned by it, as the talk button does (not while one of its scripts runs). An object's talk script is its pick-up, so tapping an object in reach picks it up |
+
+`inventory.tap` is `TAP`, then by `engine.tap` (ENGINE 8) and the object in hand (`INV 1`):
+the player with nothing in hand opens the inventory (`inventory.open`, its menu taken with a
+tap as any menu is), and with one in hand puts it down (`object.drop $used`); an actor in
+reach is talked to with nothing in hand, else the object in hand is used on it (`object.use
+$used`, which turns the player to it first); anywhere else, the object in hand is used
+there. A use or a put-down empties the hand (`INVPICK $FF`). So the inventory is the menu a
+tap on the player pulls up, not a strip of its own on the screen. `ob_tap` keeps `r5`, the
+count `run_threads` is in. The save bank grew by 365 bytes (2,992), the engine by the two
+stubs and the let-go. `tests/touch.rs` holds and lets go in regions and outside them;
+`tests/objects.rs` opens the inventory with a tap on the player, uses the bone on the dog
+with a tap on it, uses an object where nothing fits, puts one down with a tap on the player,
+and talks to the dog with a tap, under both BIOSes.
 
 ## Milestone 1 (2026-11-30)
 

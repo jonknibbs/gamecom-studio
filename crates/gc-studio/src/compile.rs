@@ -1029,7 +1029,9 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, bodies: &mut V
         }
     }
     let taps = s.touch_regions.iter().filter_map(|t| t.tap.as_ref().map(|sc| (format!("g_tap_{}", t.id), sc)));
-    for (label, sc) in taps.chain(s.touch.as_ref().map(|sc| (format!("g_st_{}", s.id), sc))) {
+    let lets = s.touch_regions.iter().filter_map(|t| t.release.as_ref().map(|sc| (format!("g_tlg_{}", t.id), sc)));
+    let own = s.touch.as_ref().map(|sc| (format!("g_st_{}", s.id), sc)).into_iter().chain(s.release.as_ref().map(|sc| (format!("g_slg_{}", s.id), sc)));
+    for (label, sc) in taps.chain(lets).chain(own) {
         match g.compile(&cx, &label, &[], Some(sc), End::Stop) {
             Ok(b) => bodies.push((label.clone(), b)),
             Err(e) => fail(r, e),
@@ -1328,8 +1330,8 @@ fn scene_local(p: &Project, bodies: &[(String, Body)], owners: &[Option<usize>],
         let mut refs: Vec<String> = scene_init[si].iter().cloned().collect();
         refs.extend(sc.triggers.iter().flat_map(|t| [format!("g_te_{}", t.id), format!("g_tl_{}", t.id)]));
         refs.extend(w.scene_actors[si].iter().filter_map(|a| a.talk.clone()));
-        refs.push(format!("g_st_{}", sc.id));
-        refs.extend(sc.touch_regions.iter().map(|t| format!("g_tap_{}", t.id)));
+        refs.extend([format!("g_st_{}", sc.id), format!("g_slg_{}", sc.id)]);
+        refs.extend(sc.touch_regions.iter().flat_map(|t| [format!("g_tap_{}", t.id), format!("g_tlg_{}", t.id)]));
         for r in &refs {
             scan(r, Some(si));
         }
@@ -1382,13 +1384,14 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
         db(&mut l, &mut n, 1, format!(".db {}", a.dir as u8));
         db(&mut l, &mut n, 2, format!(".dw {}", a.talk.as_deref().unwrap_or("0")));
     }
-    // Touch: the scene's script for a tap outside the regions, then the regions.
-    db(&mut l, &mut n, 2, format!(".dw {}", sc.touch.as_ref().map_or("0".into(), |_| format!("g_st_{}", sc.id))));
+    // Touch: the scene's scripts for a tap and a let-go outside the regions, then the regions
+    // (each with its tap and let-go scripts).
+    let word = |s: &Option<project::Script>, label: String| if s.is_some() { label } else { "0".into() };
+    db(&mut l, &mut n, 4, format!(".dw {}, {}", word(&sc.touch, format!("g_st_{}", sc.id)), word(&sc.release, format!("g_slg_{}", sc.id))));
     db(&mut l, &mut n, 1, format!(".db {}", sc.touch_regions.len()));
     for t in &sc.touch_regions {
-        let tap = t.tap.as_ref().map_or("0".into(), |_| format!("g_tap_{}", t.id));
         db(&mut l, &mut n, 4, format!(".db {}, {}, {}, {}", t.col, t.row, t.cols, t.rows));
-        db(&mut l, &mut n, 2, format!(".dw {tap}"));
+        db(&mut l, &mut n, 4, format!(".dw {}, {}", word(&t.tap, format!("g_tap_{}", t.id)), word(&t.release, format!("g_tlg_{}", t.id))));
     }
     // The far pointers of its own scripts (scene_local), at scene_ram once it starts.
     for label in local {

@@ -251,11 +251,11 @@
       "additionalProperties": false
     },
     "exprEngine": {
-      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), carried (how many objects the player carries), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
+      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), carried (how many objects the player carries), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), touch_held (1 while the stylus is on the screen), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
       "type": "object",
       "properties": {
         "engine": {
-          "enum": ["scene", "room", "carried", "tick", "touch_col", "touch_row", "choice", "saved", "level"]
+          "enum": ["scene", "room", "carried", "tick", "touch_col", "touch_row", "touch_held", "choice", "saved", "level"]
         }
       },
       "required": ["engine"],
@@ -322,7 +322,7 @@
             "sound.music", "sound.stop_music", "sound.effect",
             "save.save", "save.load", "save.if_saved", "save.erase",
             "object.move", "object.remove", "object.reset", "object.carry", "object.drop", "object.use",
-            "inventory.open",
+            "inventory.open", "inventory.tap",
             "password.show", "password.enter",
             "raw.bytecode"
           ]
@@ -365,6 +365,7 @@
         { "if": { "properties": { "type": { "const": "object.drop" } } }, "then": { "$ref": "#/$defs/ev_object_drop" } },
         { "if": { "properties": { "type": { "const": "object.use" } } }, "then": { "$ref": "#/$defs/ev_object_use" } },
         { "if": { "properties": { "type": { "const": "inventory.open" } } }, "then": { "$ref": "#/$defs/ev_inventory_open" } },
+        { "if": { "properties": { "type": { "const": "inventory.tap" } } }, "then": { "$ref": "#/$defs/ev_inventory_tap" } },
         { "if": { "properties": { "type": { "const": "actor.wait_signal" } } }, "then": { "$ref": "#/$defs/ev_actor_signal" } },
         { "if": { "properties": { "type": { "const": "text.show" } } }, "then": { "$ref": "#/$defs/ev_text_show" } },
         { "if": { "properties": { "type": { "const": "text.print" } } }, "then": { "$ref": "#/$defs/ev_text_print" } },
@@ -483,6 +484,10 @@
       "properties": {
         "cancel": { "type": "boolean", "default": true }
       }
+    },
+    "ev_inventory_tap": {
+      "description": "The adventure's tap, for a scene's touch script: on the player, the inventory (with an object in hand, put it down there); on an actor the player reaches once it faces it, talk to it, or use the object in hand on it; elsewhere, use the object in hand there. A use or a put-down empties the hand. Needs objects. docs/engine.md, Touch.",
+      "properties": {}
     },
     "ev_object_move": {
       "description": "The object goes to a scene, its sprite's origin at x, y there (kept by the 8x8 cell its hitbox's top-left is nearest). In the scene playing it appears, or goes, at once. docs/engine.md, Objects.",
@@ -704,7 +709,8 @@
           "minItems": 1,
           "uniqueItems": true
         },
-        "touch": { "description": "A tap anywhere also counts.", "type": "boolean", "default": false }
+        "touch": { "description": "A tap anywhere also counts.", "type": "boolean", "default": false },
+        "release": { "description": "Letting go of the stylus also counts.", "type": "boolean", "default": false }
       },
       "required": ["buttons"]
     },

@@ -74,6 +74,7 @@
         "init": { "$ref": "common.schema.json#/$defs/script" },
         "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
         "touch": { "description": "A tap outside every touch region.", "$ref": "common.schema.json#/$defs/script" },
+        "release": { "description": "The stylus let go outside every touch region (where it last touched).", "$ref": "common.schema.json#/$defs/script" },
         "playerHit": { "description": "An actor or projectile of a group in playerHitBy starts to touch the player.", "$ref": "common.schema.json#/$defs/script" }
       },
       "additionalProperties": false
@@ -198,7 +199,8 @@
         "scripts": {
           "type": "object",
           "properties": {
-            "tap": { "$ref": "common.schema.json#/$defs/script" }
+            "tap": { "$ref": "common.schema.json#/$defs/script" },
+            "release": { "description": "The stylus let go, having last touched this region.", "$ref": "common.schema.json#/$defs/script" }
           },
           "additionalProperties": false
         }

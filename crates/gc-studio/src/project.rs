@@ -295,6 +295,8 @@ pub struct Scene {
     pub touch_regions: Vec<TouchRegion>,
     /// Runs on a tap outside every touch region.
     pub touch: Option<Script>,
+    /// Runs when the stylus is let go outside every touch region.
+    pub release: Option<Script>,
     /// Runs when an actor of a group in `player_hit_by` starts to touch the player.
     pub player_hit: Option<Script>,
     /// GROUP_* bits.
@@ -464,6 +466,8 @@ pub struct TouchRegion {
     pub cols: u8,
     pub rows: u8,
     pub tap: Option<Script>,
+    /// Runs when the stylus is let go, the cell last touched in the region.
+    pub release: Option<Script>,
 }
 
 pub const TOUCH_COLS: u8 = 13;
@@ -1240,7 +1244,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
             }
             let scripts = g.get("scripts");
             let tap = script(file, scripts.as_ref().and_then(|s| s.get("tap")));
-            touch_regions.push(TouchRegion { id: id.to_owned(), col, row, cols, rows, tap });
+            let release = script(file, scripts.as_ref().and_then(|s| s.get("release")));
+            touch_regions.push(TouchRegion { id: id.to_owned(), col, row, cols, rows, tap, release });
         }
     }
     if touch_regions.len() > 32 {
@@ -1380,6 +1385,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         kind,
         touch_regions,
         touch: slot("touch"),
+        release: slot("release"),
         player_hit: slot("playerHit"),
         player_hit_by: group_mask(n.get("playerHitBy"), 2 | 4 | 8)?,
         props: crate::props::parse(n)?.into_iter().map(|p| (p, true)).collect(),

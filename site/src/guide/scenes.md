@@ -227,8 +227,10 @@ Drag it to move it; click it to set where it is exactly and which way the player
 
 The Game.com's screen is a touch screen. The console reads it as a grid of 13 by 10 cells,
 each about 15 by 16 pixels, so a **touch region** is a group of whole cells. Its **When
-tapped** script runs when the player taps one of its cells. A tap anywhere else runs the
-scene's **When tapped elsewhere** script.
+tapped** script runs when the player taps one of its cells, and its **When the stylus is let
+go** script when the stylus is lifted after touching one of them. A tap anywhere else runs the
+scene's **When tapped elsewhere** script, and letting go there its **When the stylus is let go
+elsewhere** script.
 
 In Play, click the game's screen to tap it.
 
@@ -242,6 +244,7 @@ its name, kind and background, it has scripts:
 | On entering the scene | once, when the player arrives |
 | Every tick | about 60 times a second, for as long as the player is here |
 | When tapped elsewhere | on a tap outside every touch region |
+| When the stylus is let go elsewhere | when the stylus is lifted outside every touch region |
 | When the player is hit | when something touches the player (see [Characters](actors.md#hitting-things)) |
 
 ## Scenes larger than the screen
