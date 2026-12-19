@@ -21,6 +21,7 @@ mod feedback;
 mod first_time;
 mod import;
 mod keys;
+mod layers;
 mod library;
 mod look;
 mod make_prop;
