@@ -67,10 +67,11 @@ tools have the library's stamps beside the picture, by set:
 - **Indoors**, **Dungeon**, **Cave** and **Castle** sets.
 - **Objects**: a tree, a bush, a rock, a sign and more.
 
-The **Terrain brush** paints the library's terrains: a dirt path, a pond and a rock face,
-each fitting its edges and corners as you paint. A library stamp needs no adding: painting
-with it copies it into your game. Stamps can bring walls into the scene too (water and rock
-are solid). See [Stamps](art.md#drawing) in Pictures and animation.
+The **Terrain brush** paints the library's terrains, each fitting its edges and corners as
+you paint: a dirt path, a cobbled path, a pond, a hedge and a ploughed field outdoors, a rock
+face in caves, a pit in dungeons, a rug indoors and a carpet runner in castles. A library stamp needs no adding: painting
+with it copies it into your game. Stamps can bring walls into the scene too (water, rock,
+hedges and pits are solid). See [Stamps](art.md#drawing) in Pictures and animation.
 
 ## My library
 

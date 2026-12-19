@@ -10,11 +10,12 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 2,
+  "revision": 3,
   "files": {
     "stone_floor.png": "stamps/stone_floor.png",
     "brick.png": "stamps/brick.png",
-    "wall_top__stone.png": "stamps/wall_top__stone.png"
+    "wall_top__stone.png": "stamps/wall_top__stone.png",
+    "pit.png": "stamps/pit.png"
   },
   "stamps": {
     "brick.png": {
@@ -23,6 +24,13 @@
       ]
     },
     "wall_top__stone.png": {
+      "walls": [
+        "#"
+      ]
+    },
+    "pit.png": {
+      "terrain": true,
+      "ground": "stone_floor.png",
       "walls": [
         "#"
       ]

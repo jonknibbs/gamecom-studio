@@ -993,7 +993,17 @@ mod tests {
     #[test]
     fn the_library_s_terrains_paint_and_read_back() {
         let p = blank_project("T");
-        for (path, ground) in [("stamps/dirt_path.png", "stamps/grass.png"), ("stamps/pond.png", "stamps/grass.png"), ("stamps/rock_face.png", "stamps/cave_back.png")] {
+        for (path, ground) in [
+            ("stamps/dirt_path.png", "stamps/grass.png"),
+            ("stamps/pond.png", "stamps/grass.png"),
+            ("stamps/cobbled_path.png", "stamps/grass.png"),
+            ("stamps/hedge.png", "stamps/grass.png"),
+            ("stamps/ploughed_field.png", "stamps/grass.png"),
+            ("stamps/rock_face.png", "stamps/cave_back.png"),
+            ("stamps/pit.png", "stamps/stone_floor.png"),
+            ("stamps/rug.png", "stamps/wood_floor.png"),
+            ("stamps/runner.png", "stamps/checked_floor.png"),
+        ] {
             let t = find(&p, path).unwrap_or_else(|| panic!("{path} in the library"));
             assert_eq!((t.terrain, terrain_cell(&t), t.ground.as_deref()), (true, Some(8), Some(ground)), "{path}");
             let g = find(&p, ground).unwrap();
@@ -1010,17 +1020,21 @@ mod tests {
                 }
             }
         }
-        // The pond and the rock face are solid, the path isn't.
+        // The pond, the rock face, the hedge and the pit are solid; paths and floors aren't.
         assert_eq!(terrain_wall(&find(&p, "stamps/pond.png").unwrap()), '#');
         assert_eq!(terrain_wall(&find(&p, "stamps/rock_face.png").unwrap()), '#');
-        assert_eq!(terrain_wall(&find(&p, "stamps/dirt_path.png").unwrap()), '.');
+        assert_eq!(terrain_wall(&find(&p, "stamps/hedge.png").unwrap()), '#');
+        assert_eq!(terrain_wall(&find(&p, "stamps/pit.png").unwrap()), '#');
+        for open in ["dirt_path", "cobbled_path", "ploughed_field", "rug", "runner"] {
+            assert_eq!(terrain_wall(&find(&p, &format!("stamps/{open}.png")).unwrap()), '.', "{open}");
+        }
         // Brought in with its ground.
         let q = bring(&p, &find(&p, "stamps/pond.png").unwrap());
         assert_eq!(walls_of(&q, "stamps/pond.png"), ["#"], "and its walls");
         assert!(find(&q, "stamps/pond.png").unwrap().terrain && q.files.contains_key("stamps/grass.png"));
         // Only the terrain brush offers them: the palette's terrains are these.
         let terrains: Vec<String> = palette(&p, "").into_iter().flat_map(|s| s.choices).filter(|c| c.terrain).map(|c| c.name).collect();
-        assert_eq!(terrains, ["Rock face", "Dirt path", "Pond"]);
+        assert_eq!(terrains, ["Runner", "Rock face", "Pit", "Rug", "Dirt path", "Pond", "Cobbled path", "Hedge", "Ploughed field"]);
     }
 
     #[test]

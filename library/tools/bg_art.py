@@ -853,13 +853,63 @@ def _rock_edge(x, y, ring, up):
     return 3 if ring == 0 else (2 if (x + y) % 4 == 1 else 1) if ring == 1 and up else None
 
 
+def _cobble_edge(x, y, ring, up):
+    # Kerb stones, dark where they meet the grass.
+    return 2 if ring == 0 else None
+
+
+def _hedge_edge(x, y, ring, up):
+    # Leaves outlined, the top lit.
+    if ring == 0:
+        return T if (x * 3 + y) % 5 == 0 else 3
+    return (1 if (x + y) % 2 else 2) if ring == 1 and up else None
+
+
+def _field_edge(x, y, ring, up):
+    # A grassy border round the ploughed rows.
+    return 2 if ring == 0 else None
+
+
+def _pit_edge(x, y, ring, up):
+    # A dark rim; below the top edge, the far wall's stones going down into the dark.
+    if ring == 0:
+        return 3
+    if up and ring == 1:
+        return 3 if x % 4 == 0 else 1
+    if up and ring == 2:
+        return 3 if x % 4 == 2 else 2
+    return None
+
+
+def _rug_edge(x, y, ring, up):
+    # A fringe, then a dark border.
+    return (2 if (x + y) % 2 else T) if ring == 0 else 3 if ring == 1 else None
+
+
+def _runner_edge(x, y, ring, up):
+    # A black border with a light trim inside it.
+    return 3 if ring == 0 else 1 if ring == 1 else None
+
+
+COBBLES = grid(["10000210", "10000210", "12222110", "11111111", "00021000", "00021000", "22211222", "11111111"], 'cobbles', 8, 8)
+LEAVES = grid(["2#2212#2", "21#2222#", "222#2122", "#2222#22", "2212#222", "2#22221#", "22#2#222", "1222222#"], 'leaves', 8, 8)
+FURROWS = grid(["22222222", "11111111", "11211112", "00000000", "22222222", "11111111", "12111211", "00000000"], 'furrows', 8, 8)
+DARK_PIT = grid(["########", "########", "###2####", "########", "########", "#######2", "########", "########"], 'pit', 8, 8)
+RUG = grid(["11111111", "11121111", "11202111", "12000211", "11202111", "11121111", "11111111", "11111111"], 'rug', 8, 8)
+
 # Each terrain: its sheet, its ground (a stamp of the same set), its set.
 TERRAINS = {
     'dirt path': (terrain_sheet(STAMPS['path'], _path_edge), 'grass', 'Outdoors'),
     'pond': (terrain_sheet(STAMPS['water'], _pond_edge), 'grass', 'Outdoors'),
+    'cobbled path': (terrain_sheet(COBBLES, _cobble_edge), 'grass', 'Outdoors'),
+    'hedge': (terrain_sheet(LEAVES, _hedge_edge), 'grass', 'Outdoors'),
+    'ploughed field': (terrain_sheet(FURROWS, _field_edge), 'grass', 'Outdoors'),
     'rock face': (terrain_sheet(STAMPS['rock'], _rock_edge), 'cave back', 'Cave'),
+    'pit': (terrain_sheet(DARK_PIT, _pit_edge), 'stone floor', 'Dungeon'),
+    'rug': (terrain_sheet(RUG, _rug_edge), 'wood floor', 'Indoors'),
+    'runner': (terrain_sheet(STAMPS['carpet'], _runner_edge), 'checked floor', 'Castle'),
 }
 assert all(g in STAMP_SETS[s][0] for _, g, s in TERRAINS.values()), "a terrain's ground is in its set"
 # The wall each cell of a terrain gives a scene (as STAMP_WALLS, one cell).
-TERRAIN_WALLS = {'pond': ['#'], 'rock face': ['#']}
+TERRAIN_WALLS = {'pond': ['#'], 'rock face': ['#'], 'hedge': ['#'], 'pit': ['#']}
 assert set(TERRAIN_WALLS) <= set(TERRAINS)

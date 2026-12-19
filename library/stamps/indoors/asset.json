@@ -11,12 +11,13 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 2,
+  "revision": 3,
   "files": {
     "wood_floor.png": "stamps/wood_floor.png",
     "wallpaper.png": "stamps/wallpaper.png",
     "skirting.png": "stamps/skirting.png",
-    "wall_top.png": "stamps/wall_top.png"
+    "wall_top.png": "stamps/wall_top.png",
+    "rug.png": "stamps/rug.png"
   },
   "stamps": {
     "wallpaper.png": {
@@ -33,6 +34,10 @@
       "walls": [
         "#"
       ]
+    },
+    "rug.png": {
+      "terrain": true,
+      "ground": "wood_floor.png"
     }
   }
 }

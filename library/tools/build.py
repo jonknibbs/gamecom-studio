@@ -70,7 +70,7 @@ CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'object
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed.
-REVISIONS = {'stamps/outdoors': 6, 'stamps/indoors': 2, 'stamps/dungeon': 2, 'stamps/cave': 5, 'stamps/castle': 2}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles
+REVISIONS = {'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 3, 'stamps/cave': 5, 'stamps/castle': 3}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles; 7 (outdoors), 3 (indoors, dungeon, castle): more terrains
 
 
 def sprite_rows(a):
