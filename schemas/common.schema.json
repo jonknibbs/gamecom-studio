@@ -224,15 +224,16 @@
       ]
     },
     "exprObject": {
-      "description": "1 or 0: whether an object is in a scene (its id; here, the scene playing; carried; nowhere, out of the world), or in the scene playing with its hitbox within near pixels of the player's.",
+      "description": "1 or 0: whether an object is in a scene (its id; here, the scene playing; carried; nowhere, out of the world), in the scene playing with its hitbox within near pixels of the player's, or the one last picked in the inventory (used).",
       "type": "object",
       "properties": {
         "object": { "$ref": "#/$defs/id" },
         "in": { "$ref": "#/$defs/id" },
-        "near": { "type": "integer", "minimum": 0, "maximum": 255 }
+        "near": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "used": { "const": true }
       },
       "required": ["object"],
-      "oneOf": [{ "required": ["in"] }, { "required": ["near"] }],
+      "oneOf": [{ "required": ["in"] }, { "required": ["near"] }, { "required": ["used"] }],
       "additionalProperties": false
     },
     "exprVar": {
@@ -250,11 +251,11 @@
       "additionalProperties": false
     },
     "exprEngine": {
-      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
+      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), carried (how many objects the player carries), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
       "type": "object",
       "properties": {
         "engine": {
-          "enum": ["scene", "room", "tick", "touch_col", "touch_row", "choice", "saved", "level"]
+          "enum": ["scene", "room", "carried", "tick", "touch_col", "touch_row", "choice", "saved", "level"]
         }
       },
       "required": ["engine"],
@@ -320,7 +321,8 @@
             "input.wait", "input.attach", "input.detach",
             "sound.music", "sound.stop_music", "sound.effect",
             "save.save", "save.load", "save.if_saved", "save.erase",
-            "object.move", "object.remove", "object.reset",
+            "object.move", "object.remove", "object.reset", "object.carry", "object.drop",
+            "inventory.open",
             "password.show", "password.enter",
             "raw.bytecode"
           ]
@@ -359,6 +361,9 @@
         { "if": { "properties": { "type": { "const": "actor.remove" } } }, "then": { "$ref": "#/$defs/ev_actor" } },
         { "if": { "properties": { "type": { "const": "object.move" } } }, "then": { "$ref": "#/$defs/ev_object_move" } },
         { "if": { "properties": { "type": { "const": "object.remove" } } }, "then": { "$ref": "#/$defs/ev_object" } },
+        { "if": { "properties": { "type": { "const": "object.carry" } } }, "then": { "$ref": "#/$defs/ev_object" } },
+        { "if": { "properties": { "type": { "const": "object.drop" } } }, "then": { "$ref": "#/$defs/ev_object_drop" } },
+        { "if": { "properties": { "type": { "const": "inventory.open" } } }, "then": { "$ref": "#/$defs/ev_inventory_open" } },
         { "if": { "properties": { "type": { "const": "actor.wait_signal" } } }, "then": { "$ref": "#/$defs/ev_actor_signal" } },
         { "if": { "properties": { "type": { "const": "text.show" } } }, "then": { "$ref": "#/$defs/ev_text_show" } },
         { "if": { "properties": { "type": { "const": "text.print" } } }, "then": { "$ref": "#/$defs/ev_text_print" } },
@@ -454,9 +459,22 @@
       "required": ["actor"]
     },
     "ev_object": {
-      "description": "object.remove: the object goes out of the world (engine/ram.s OB_GONE) until it is moved or reset.",
+      "description": "object.remove: the object goes out of the world (engine/ram.s OB_GONE) until it is moved or reset. object.carry: the player carries it (past the inventory's size, it isn't listed in the inventory's menu).",
       "properties": { "object": { "$ref": "#/$defs/id" } },
       "required": ["object"]
+    },
+    "ev_object_drop": {
+      "description": "The object (or $used, the one last picked in the inventory) goes where the player stands in the scene playing, its hitbox's bottom on the player's. With no actor slot free it stays where it was, and the inventory's noRoomText shows.",
+      "properties": {
+        "object": { "type": "string", "pattern": "^(\\$used|[A-Za-z0-9_]{1,40})$" }
+      },
+      "required": ["object"]
+    },
+    "ev_inventory_open": {
+      "description": "A menu of the objects carried, in the order they were picked up, where project.json's inventory says. The one picked is the object last used (the condition { object, used }); B cancels unless cancel is false, and then none is.",
+      "properties": {
+        "cancel": { "type": "boolean", "default": true }
+      }
     },
     "ev_object_move": {
       "description": "The object goes to a scene, its sprite's origin at x, y there (kept by the 8x8 cell its hitbox's top-left is nearest). In the scene playing it appears, or goes, at once. docs/engine.md, Objects.",

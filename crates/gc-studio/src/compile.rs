@@ -160,11 +160,11 @@ fn save_layout(p: &Project, syms: &HashMap<String, Sym>, scene_size: &[(usize, u
     if p.level_saved {
         save.insert(0, (level_entry.0, level_entry.1.to_string(), level_entry.2));
     }
-    // Objects something moves: each one's room (signed: out of the world and carried are -2
+    // Objects something moves (an event, or the player picking it up): each one's room (signed: out of the world and carried are -2
     // and -1), then its cells, bytes in `objects` (engine/ram.s, docs/engine.md Objects).
-    let mut moved: BTreeSet<String> = BTreeSet::new();
+    let mut moved: BTreeSet<String> = p.objects.iter().filter(|o| o.carry).map(|o| o.id.clone()).collect();
     for sc in all_scripts(p) {
-        for ty in ["object.move", "object.remove"] {
+        for ty in ["object.move", "object.remove", "object.carry", "object.drop"] {
             let mut evs = vec![];
             events_of(&sc.events, ty, &mut evs);
             for e in evs {
@@ -426,8 +426,8 @@ struct Sprites {
     launch_sprites: HashMap<String, usize>,
     scene_actors: Vec<Vec<ActorRec>>,
     /// The objects' table (`g_obj`, engine/ram.s GO_*): per object its sprite, actor flags,
-    /// home room and home cells.
-    objects: Vec<(usize, &'static str, usize, i32, i32)>,
+    /// home room and home cells, and its hitbox's height.
+    objects: Vec<(usize, &'static str, usize, i32, i32, i32)>,
 }
 
 fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(usize, usize)], names: &Names, r: &mut Report) -> Option<Sprites> {
@@ -528,14 +528,14 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     for o in &p.objects {
         let Some(v) = variant(r, "project.json", &o.sprite, "idle") else { continue };
         let Some(room) = p.scenes.iter().position(|s| s.id == o.scene) else { continue };
-        let (hx, hy, ..) = hitbox_of(&o.sprite);
+        let (hx, hy, _, hh) = hitbox_of(&o.sprite);
         let (cx, cy) = crate::script::object_cell(o.x + hx, o.y + hy);
         let (sw, sh) = scene_size[room];
         if !(0..sw as i32 / 8).contains(&cx) || !(0..sh as i32 / 8).contains(&cy) {
             r.error("project.json", format!("object \"{}\" is off scene \"{}\" ({}, {})", o.id, o.scene, o.x, o.y));
         }
         let flags = if o.solid { "F_ACTIVE | F_VISIBLE | F_SOLID" } else { "F_ACTIVE | F_VISIBLE" };
-        objects.push((v, flags, room, cx, cy));
+        objects.push((v, flags, room, cx, cy, hh));
     }
     if !r.errors.is_empty() {
         return None;
@@ -719,6 +719,28 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         let (hx, hy, ..) = p.sprites.iter().find(|s| s.id == o.sprite).map_or((0, 0, 1, 1), |s| s.hitbox);
         g.object_hitbox.insert(o.id.clone(), (hx, hy));
     }
+    // The inventory's menu: laid out for as many of the longest name as it holds.
+    let inv = &p.inventory;
+    let mut longest = String::new();
+    for o in p.objects.iter().filter(|o| o.carry) {
+        match script::layout_width(&o.name, 1, usize::MAX) {
+            Ok((b, ids)) if b.len() <= 15 && ids.is_empty() => {
+                if b.len() > longest.len() {
+                    longest = o.name.clone();
+                }
+            }
+            Ok(_) => r.error("project.json", format!("object \"{}\": a name carried shows in the inventory's menu, so it is at most 15 characters, without values", o.id)),
+            Err(e) => r.error("project.json", format!("object \"{}\": its name: {e}", o.id)),
+        }
+    }
+    if p.objects.iter().any(|o| o.carry) {
+        let texts = vec![longest.as_str(); inv.size as usize];
+        match script::menu_place(&texts, inv.column.map(usize::from), inv.row as usize, inv.two, 1) {
+            Ok(l) => g.inventory_menu = [l.column as u8, l.column2 as u8, l.row as u8, l.two as u8],
+            Err(e) => r.error("project.json", format!("inventory: {e}")),
+        }
+    }
+    g.no_room_text = inv.no_room_text.clone();
     g.saves = !save.is_empty();
     g.levels = p.levels.len();
     g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
@@ -747,6 +769,40 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         bodies.push((label.clone(), b));
         owners.push(p.scenes.iter().position(|s| s.file == file));
         entries.push((file, label));
+    }
+    // Each object carried has a pick-up script, its actor's talk script (the talk button,
+    // facing it): into the hands, or with them full, a word or a swap.
+    for o in p.objects.iter().filter(|o| o.carry) {
+        let label = format!("g_pick_{}", o.id);
+        let (id, size) = (&o.id, inv.size);
+        let full = format!(r#"{{ "op": ">=", "args": [{{ "engine": "carried" }}, {size}] }}"#);
+        let carry = format!(r#"{{ "id": "g_pk_{id}_c", "type": "object.carry", "object": "{id}" }}"#);
+        let text = |t: &str| format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"));
+        let events = if inv.swap {
+            format!(
+                r#"[{{ "id": "g_pk_{id}_s", "type": "control.if", "condition": {full}, "then": [
+                     {{ "id": "g_pk_{id}_m", "type": "inventory.open" }},
+                     {{ "id": "g_pk_{id}_u", "type": "control.if", "condition": {{ "op": "<", "args": [{{ "engine": "choice" }}, 8] }}, "then": [
+                       {{ "id": "g_pk_{id}_d", "type": "object.drop", "object": "$used" }} ] }} ] }},
+                   {{ "id": "g_pk_{id}_t", "type": "control.if", "condition": {{ "op": "not", "args": [{full}] }}, "then": [ {carry} ] }}]"#
+            )
+        } else {
+            format!(
+                r#"[{{ "id": "g_pk_{id}_s", "type": "control.if", "condition": {full},
+                     "then": [{{ "id": "g_pk_{id}_f", "type": "text.show", "pages": [{}] }}], "else": [ {carry} ] }}]"#,
+                text(&inv.full_text)
+            )
+        };
+        let script = project::Script { file: "project.json".into(), path: format!("objects.{id}"), events: json::parse(&events).expect("a pick-up script parses") };
+        let cx = Ctx { scene: None, actor: None, custom: None };
+        match g.compile(&cx, &label, &[], Some(&script), End::Stop) {
+            Ok(b) => {
+                bodies.push((label.clone(), b));
+                owners.push(None);
+                entries.push(("project.json".into(), label));
+            }
+            Err(e) => fail(r, e),
+        }
     }
     check_stack_depth(&bodies, &customs, &entries, r);
     r.warnings.append(&mut g.warnings);
@@ -1260,7 +1316,7 @@ struct DataBanks {
 
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32)], ib: &mut ImageBanks, r: &mut Report) -> Option<(String, DataBanks)> {
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1351,8 +1407,18 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     // The objects' table (engine/ram.s, GO_*), read by save.s in the save bank too.
     line("g_obj:");
     line(&format!("        .db {}", objects.len()));
-    for (sprite, flags, room, cx, cy) in objects {
+    for ((sprite, flags, room, cx, cy, h), o) in objects.iter().zip(&p.objects) {
+        // Its actor's talk script picks it up; its name is for the inventory's menu.
+        let (pick, name) = if o.carry { (format!("g_pick_{}", o.id), format!("g_oname_{}", o.id)) } else { ("0".into(), "0".into()) };
         line(&format!("        .db {sprite}, {flags}, {room}, {cx}, {cy}"));
+        line(&format!("        .dw {pick}, {name}"));
+        line(&format!("        .db {h}"));
+    }
+    for o in p.objects.iter().filter(|o| o.carry) {
+        let (mut bytes, _) = script::layout_width(&o.name, 1, usize::MAX).unwrap_or_default();
+        bytes.push(0);
+        line(&format!("g_oname_{}:", o.id));
+        line(&script::db_string(&bytes));
     }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));

@@ -106,11 +106,26 @@
           "x": { "description": "Where its sprite's origin starts; it is kept by the 8x8 cell its hitbox's top-left is nearest.", "$ref": "common.schema.json#/$defs/int16" },
           "y": { "$ref": "common.schema.json#/$defs/int16" },
           "solid": { "type": "boolean", "default": false },
-          "saved": { "description": "Its place is kept in the save, when an event moves it.", "type": "boolean", "default": true }
+          "saved": { "description": "Its place is kept in the save, when the player can pick it up or an event moves it.", "type": "boolean", "default": true },
+          "carry": { "description": "The player picks it up with the talk button (A; B in a platformer), facing it. Its name then shows in the inventory's menu: at most 15 characters.", "type": "boolean", "default": true }
         },
         "required": ["name", "sprite", "scene", "x", "y"],
         "additionalProperties": false
       }
+    },
+    "inventory": {
+      "description": "What the player carries (docs/engine.md, Objects).",
+      "type": "object",
+      "properties": {
+        "size": { "description": "The most objects carried.", "type": "integer", "minimum": 1, "maximum": 8, "default": 3 },
+        "whenFull": { "description": "Picking one up with full hands: leave it (fullText shows), or swap (the inventory's menu asks which to put down in its place).", "enum": ["leave", "swap"], "default": "leave" },
+        "fullText": { "$ref": "common.schema.json#/$defs/text", "default": "Your hands are full." },
+        "noRoomText": { "$ref": "common.schema.json#/$defs/text", "default": "There's no room to put it down." },
+        "row": { "description": "The inventory menu's first row.", "type": "integer", "minimum": 0, "maximum": 12, "default": 1 },
+        "column": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 32 }, { "const": "center" }], "default": "center" },
+        "columns": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1 }
+      },
+      "additionalProperties": false
     },
     "constants": {
       "description": "Compile-time numbers, keyed by id. They take no RAM.",

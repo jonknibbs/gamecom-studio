@@ -222,7 +222,8 @@ the first half of the next image bank, whose other half goes to the data banks; 
 `vmtest.s` put them in `$2A`, `$2B` and `$2C`. `the_text_and_save_banks_reach_only_what_stays_mapped`
 (`tests/text.rs`) checks every call and label out of `text.s`, `menu.s` and `save.s` against
 the build. Since phase 13's milestone 5 (2026-12-07) the text bank has its whole 8 KiB (3,383
-bytes used); the save bank's code is held to 5,376 bytes (1,411 used) so the largest tables fit
+bytes used); the save bank's code is held to 3,584 bytes (2,475 used since phase 16's objects;
+5,376 before them) so the largest tables, the objects' too, fit
 after it.
 
 The motion bank (`motion.s`, since phase 11's milestone 0, 2026-12-07) holds platformer
@@ -968,10 +969,10 @@ object per scene. So:
   It fills the record from `g_obj` and the cells (x and y = cells x 8), runs `restart_anim`,
   and writes the slot into the table. A slot reused keeps the rectangles it was last drawn
   in (`A_RECT0`, `A_RECT1`), so the renderer still restores what was under them. The code
-  is in the save bank (`save.s`, `ob_*`, about 490 bytes; the bank's code is 1,903 of its
-  5,376), entered through stubs beside the save opcodes (`obj_reset`, `obj_spawn`,
+  is in the save bank (`save.s`, `ob_*` and `iv_*`, about 1,060 bytes with milestone 2's
+  inventory), entered through stubs beside the save opcodes (`obj_reset`, `obj_spawn`,
   `op_objat` and the rest); it reaches the engine through the motion bank's `m_` wrappers.
-  The engine grew 124 bytes, to 8,997.
+  The engine grew 183 bytes, to 9,056 (milestones 1 and 2).
 - An event that names an object (move it, show its animation) acts on the slot in the
   table. The compiler wraps each such event in "if it is in this room", so the VM's actor
   operand stays a slot number (0-15, `SELF`) and `vm_actor` is unchanged.
@@ -1041,6 +1042,32 @@ objects that an `object.move` or `object.remove` names are saved (and `saved` is
 false). `crates/gc-studio/tests/objects.rs` plays them under both BIOSes: moved to another
 scene and found there, the conditions, moved within the scene playing (drawn there at
 once), out of the world and reset, and kept in the save through a power cycle.
+
+**The inventory (milestone 2, 2026-12-19).** `inventory` in project.json: `size` (1-8, 3),
+`whenFull` (`leave`, saying `fullText`, or `swap`), `noRoomText`, and where its menu goes
+(`row`, `column`, `columns`). An object with `carry` (the default) gets a pick-up script
+(`g_pick_<id>`, compiled from ordinary events) as its actor's talk script, so the talk button
+(A, or B in a platformer, facing it within 4 pixels) picks it up: into the hands, or with
+them full, `fullText`, or the inventory's menu to choose what to put down in its place.
+The objects carried are also listed in `inv_list` in the order they were picked up (rebuilt
+in the table's order after a load). Moving an object's actor away no longer ends the
+threads it owned: they go on, owned by the scene, so a pick-up script runs to its end.
+
+| Opcode | |
+|---|---|
+| `OBJDROP` object (`$FF`: the one last used) | the object goes where the player stands in the scene playing: its x the player's, its hitbox's bottom on the player's, each to the nearest cell. Push 1, or 0 when no slot is free (it stays where it was) |
+| `INVMENU` actor, column, column 2, row, flags, cancel | `iv_menu` writes MENU's operands for the objects carried into `inv_ops`, their names into `inv_text` (the menu reads strings where they are, and the save bank isn't mapped while the text bank runs), pushes the mask and points the PC there; `op_invmenu` shows it as MENU does and puts the PC back. Push the option picked (`$FE`: B; `$FF`: nothing carried) |
+| `INVPICK` | pop the pick: `inv_used` is that object, or `$FF` |
+| `INV` what | push 0 the objects carried (`engine.carried`), 1 the one last used |
+
+The events: `object.carry`, `object.drop` (an object, or `$used`; no slot free shows
+`noRoomText`), `inventory.open` (`cancel`, true when left out), and the condition
+`{ "object", "used": true }`. The menu shows names only: the objects' pictures beside them
+wait for the editor's milestone (6). An object's name in the menu is at most 15 characters
+(`INV_NAME`). `g_obj` grows to 10 bytes an object (`GO_TALK`, `GO_NAME`, `GO_H`), and the
+names follow it. `tests/objects.rs` picks an object up with A, leaves one and swaps one with
+full hands, picks one to put down from the menu and cancels it, finds no room to put one
+down, and loads what was carried from the save, under both BIOSes.
 
 **(d) The genre's jump.** A choice of a platformer scene, `jump: "fixed"`:
 

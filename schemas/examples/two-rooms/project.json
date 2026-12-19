@@ -24,6 +24,7 @@
     "v_met_man": { "name": "met_old_man", "kind": "flag" },
     "v_answer": { "name": "answer", "kind": "number" }
   },
+  "inventory": { "size": 2, "whenFull": "swap" },
   "objects": {
     "o_torch": { "name": "Torch", "sprite": "sp_torch", "scene": "sc_house", "x": 40, "y": 60 }
   },

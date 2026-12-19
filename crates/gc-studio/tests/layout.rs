@@ -179,9 +179,9 @@ fn the_text_bank_stays_inside_its_budget() {
 }
 
 /// Bytes of the save bank (engine/save.s, run at $6000 through MMU3) its code may take. The
-/// game's save and password tables follow it in the bank, so this budget plus the largest
-/// tables the compiler allows must fit the bank's 8 KiB.
-const SAVE_BANK_BUDGET: i64 = 5_376;
+/// game's save, password and objects' tables follow it in the bank, so this budget plus the
+/// largest tables the compiler allows must fit the bank's 8 KiB.
+const SAVE_BANK_BUDGET: i64 = 3_584;
 
 #[test]
 fn the_save_bank_stays_inside_its_budget() {
@@ -189,8 +189,10 @@ fn the_save_bank_stays_inside_its_budget() {
     let size = label(&b, "save_end") - 0x6000;
     assert!(size <= SAVE_BANK_BUDGET, "the save bank's code takes {size} bytes, over its budget of {SAVE_BANK_BUDGET}");
     // The largest tables: an entry (5 bytes) for every bit a save or a password holds, after
-    // a 4-byte header each.
-    let tables = (4 + 5 * gc_studio::SAVE_BITS + 4 + 5 * gc_studio::password::MAX_BITS) as i64;
+    // a 4-byte header each; then the objects' (a count, GO_SIZE bytes an object) and their
+    // names in the inventory (15 characters and a 0).
+    let objects = 1 + (constant(&b, "GO_SIZE") as usize + constant(&b, "INV_NAME") as usize) * engine::ram::OBJ_MAX;
+    let tables = (4 + 5 * gc_studio::SAVE_BITS + 4 + 5 * gc_studio::password::MAX_BITS + objects) as i64;
     assert!(SAVE_BANK_BUDGET + tables <= 0x2000, "the budget leaves {} bytes for tables of up to {tables}", 0x2000 - SAVE_BANK_BUDGET);
     println!("save bank: {size} of {SAVE_BANK_BUDGET} bytes budgeted; tables up to {tables}");
 }

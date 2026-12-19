@@ -119,7 +119,13 @@ back home; in the scene playing an object appears or goes at once. The condition
 `near` pixels of the player; `engine.room` is the scene playing's index. An object that an
 event moves and that is `saved` is kept in the save beside the variables. At most 64 objects,
 and a scene's player, actors, animated areas and the objects that start there take at most 16
-slots. The editor's Objects (the sidebar, the canvas and the events) come with milestone 6.
+slots. The inventory (milestone 2): an object with `carry` (true when left out) is picked up
+with the talk button, facing it; `inventory` in project.json gives the `size` (1-8, 3),
+`whenFull` (`leave` with `fullText`, or `swap`), `noRoomText` and the menu's `row`, `column`
+and `columns`. `object.carry` gives the player an object, `object.drop` puts one (or `$used`)
+where the player stands, `inventory.open` shows the menu of what's carried (names of at most
+15 characters), `{ "object", "used": true }` is the one picked there, and `engine.carried`
+counts them. The editor's Objects (the sidebar, the canvas and the events) come with milestone 6.
 
 Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
 is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:

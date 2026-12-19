@@ -438,10 +438,24 @@ obj_spawn:
         ret
 op_objat:
         farcall ob_at
-        mov r0, T_STATE(rr14)   ; its actor owned this thread: that ends too
-        cmp r0, #TS_FREE
-        jmp z, op_stop
         jmp vm_next
+op_objdrop:
+        farcall ob_drop
+        jmp push_next
+op_inv: farcall iv_value
+        jmp push_next
+op_invpick:
+        farcall iv_pick
+        jmp vm_next
+; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC
+; back past the real ones.
+op_invmenu:
+        farcall iv_menu
+        call vm_actor
+        farcall mn_show
+        movw rr12, inv_pc
+        mov r0, #TS_MENU
+        jmp text_wait
 op_objwhere:
         farcall ob_where
         jmp push_next
@@ -450,9 +464,6 @@ op_objnear:
         jmp push_next
 op_objreset:
         farcall ob_resetall
-        mov r0, T_STATE(rr14)
-        cmp r0, #TS_FREE
-        jmp z, op_stop
         jmp vm_next
 
 ; Printed text (text.s): PRINT and CLEARTXT change the cells and wipe the rows that changed;

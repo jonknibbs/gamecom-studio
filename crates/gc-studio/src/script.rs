@@ -90,6 +90,10 @@ pub struct Gen<'a> {
     /// Each object's sprite's hitbox offset from its origin (objects are kept by their
     /// hitbox's top-left cell).
     pub object_hitbox: HashMap<String, (i32, i32)>,
+    /// The inventory's menu operands (column, column 2, row, flags), and what object.drop
+    /// says when no slot is free.
+    pub inventory_menu: [u8; 4],
+    pub no_room_text: String,
 }
 
 enum Item {
@@ -128,6 +132,8 @@ impl<'a> Gen<'a> {
             rooms: HashMap::new(),
             room_cells: HashMap::new(),
             object_hitbox: HashMap::new(),
+            inventory_menu: [0, 0, 1, 0],
+            no_room_text: String::new(),
         }
     }
 
@@ -900,6 +906,44 @@ impl Sc<'_, '_, '_> {
                 }
             }
             "object.reset" => self.op("OBJRESET", 0),
+            "object.carry" => {
+                let (k, _) = self.object(&e.req("object")?)?;
+                self.op("OBJAT", 0);
+                self.b(k.to_string());
+                self.b("OB_CARRIED");
+                self.b("0");
+                self.b("0");
+            }
+            "object.drop" => {
+                // Where the player stands; with no slot free, it stays carried and says so.
+                let on = e.req("object")?;
+                let k = if on.str()? == "$used" { "$FF".to_owned() } else { self.object(&on)?.0.to_string() };
+                self.op("OBJDROP", 1);
+                self.b(k);
+                let ok = self.g.label();
+                self.op("JNZ", -1);
+                self.w(&ok);
+                let text = self.g.no_room_text.clone();
+                if !text.is_empty() {
+                    let (label, values) = self.text_of(e, &text, &[])?;
+                    self.op("TEXT", -values);
+                    self.w(label);
+                }
+                self.place(&ok);
+            }
+            "inventory.open" => {
+                // The menu of the objects carried; the one picked is the object last used
+                // (none when B cancels, or nothing is carried).
+                let [col, col2, row, flags] = self.g.inventory_menu;
+                self.op("INVMENU", 1);
+                self.b("0");
+                self.b(col.to_string());
+                self.b(col2.to_string());
+                self.b(row.to_string());
+                self.b(flags.to_string());
+                self.b(if e.opt_bool("cancel", true)? { "$FE" } else { "$FF" });
+                self.op("INVPICK", -1);
+            }
             "save.save" | "save.load" | "save.erase" | "save.if_saved" => {
                 if !self.g.saves {
                     return Err(e.err("no variable is saved: tick \"saved\" on the ones a save keeps"));
@@ -1098,6 +1142,11 @@ impl Sc<'_, '_, '_> {
 
     /// Push engine value `name` (engine.saved, engine.level, ...); `v` for errors.
     fn engine_value(&mut self, v: &N, name: &str) -> Result<(), String> {
+        if name == "carried" {
+            self.op("INV", 1);
+            self.b("0");
+            return Ok(());
+        }
         if name == "saved" {
             // 1 if there's a save: HASSAVE, which needs the save table.
             if !self.g.saves {
@@ -1305,6 +1354,14 @@ impl Sc<'_, '_, '_> {
             // 1 if the object is near the player, or in a room ("here": this scene; carried;
             // nowhere: out of the world), else 0.
             let (k, _) = self.object(&on)?;
+            if e.get("used").is_some() {
+                // The object last picked in the inventory.
+                self.op("INV", 1);
+                self.b("1");
+                self.push_const(k as i32);
+                self.alu("EQ");
+                return Ok(());
+            }
             if let Some(d) = e.get("near") {
                 let px = d.int_in(0, 255)?;
                 self.op("OBJNEAR", 1);

@@ -107,7 +107,13 @@ OP_OBJWHERE = 71                ; object: push its room (a scene's index, OB_CAR
 OP_OBJNEAR = 72                 ; object, pixels: push 1 if it's in this scene within that many
                                 ; pixels of the player, else 0
 OP_OBJRESET = 73                ; every object back at its home
-VM_OP_COUNT = 74
+OP_OBJDROP = 74                 ; object ($FF: the one last picked in the inventory): put it
+                                ; where the player stands; push 1, or 0 if no slot is free
+OP_INVMENU = 75                 ; actor, column, column 2, row, flags, cancel: MENU of the
+                                ; objects carried (save.s, iv_menu); push the option picked
+OP_INV = 76                     ; what: push 0 the objects carried, 1 the one last picked
+OP_INVPICK = 77                 ; pop the inventory menu's pick: the object last picked
+VM_OP_COUNT = 78
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -333,7 +339,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
         .dw op_print, op_cleartxt, op_menu, op_level, op_objat, op_objwhere, op_objnear
-        .dw op_objreset
+        .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:

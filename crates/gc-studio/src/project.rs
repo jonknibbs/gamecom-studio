@@ -179,6 +179,30 @@ pub struct Object {
     pub solid: bool,
     /// Its place is kept in the save (when something moves it).
     pub saved: bool,
+    /// The player picks it up (the talk button, near it).
+    pub carry: bool,
+}
+
+/// What the player carries (project.json `inventory`; docs/engine.md, Objects).
+pub struct Inventory {
+    /// The most objects carried, 1-8.
+    pub size: u8,
+    /// With full hands, picking one up asks which to put down in its place.
+    pub swap: bool,
+    /// Said when the hands are full (and `swap` is off).
+    pub full_text: String,
+    /// Said when an object can't be put down: no actor slot is free here.
+    pub no_room_text: String,
+    /// Where the inventory's menu is: its row, its column (None: centred), two columns.
+    pub row: u8,
+    pub column: Option<u8>,
+    pub two: bool,
+}
+
+impl Default for Inventory {
+    fn default() -> Self {
+        Inventory { size: 3, swap: false, full_text: "Your hands are full.".into(), no_room_text: "There's no room to put it down.".into(), row: 1, column: None, two: false }
+    }
 }
 
 pub struct Project {
@@ -199,6 +223,7 @@ pub struct Project {
     pub vars: Vec<Var>,
     /// In the order of the engine's table (`g_obj`).
     pub objects: Vec<Object>,
+    pub inventory: Inventory,
     /// Written into the save record; old saves with another version read as no save.
     pub save_version: u8,
     /// The variables a password holds (save.password), in order.
@@ -999,8 +1024,35 @@ fn load_project(n: &N) -> Result<Project, String> {
                 y: o.req("y")?.int_in(-32768, 32767)? as i32,
                 solid: o.opt_bool("solid", false)?,
                 saved: o.opt_bool("saved", true)?,
+                carry: o.opt_bool("carry", true)?,
             });
         }
+    }
+    let mut inventory = Inventory::default();
+    if let Some(iv) = n.get("inventory") {
+        if let Some(size) = iv.opt_int_in("size", 1, 8)? {
+            inventory.size = size as u8;
+        }
+        inventory.swap = match iv.opt_str("whenFull")? {
+            None | Some("leave") => false,
+            Some("swap") => true,
+            Some(other) => return Err(iv.err(format!("whenFull \"{other}\" is leave or swap"))),
+        };
+        if let Some(t) = iv.opt_str("fullText")? {
+            inventory.full_text = t.to_owned();
+        }
+        if let Some(t) = iv.opt_str("noRoomText")? {
+            inventory.no_room_text = t.to_owned();
+        }
+        if let Some(r) = iv.opt_int_in("row", 0, 12)? {
+            inventory.row = r as u8;
+        }
+        inventory.column = match iv.get("column") {
+            None => None,
+            Some(c) if c.str().is_ok_and(|s| s == "center") => None,
+            Some(c) => Some(c.int_in(0, 32)? as u8),
+        };
+        inventory.two = iv.opt_int_in("columns", 1, 2)?.unwrap_or(1) == 2;
     }
     let mut consts = BTreeMap::new();
     if let Some(cs) = n.get("constants") {
@@ -1022,6 +1074,7 @@ fn load_project(n: &N) -> Result<Project, String> {
         shot,
         vars,
         objects,
+        inventory,
         save_version: match n.get("save") {
             Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
             None => 1,

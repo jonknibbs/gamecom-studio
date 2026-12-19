@@ -43,6 +43,10 @@
       ] },
       { "id": "e_g10", "type": "control.if", "condition": { "object": "o_torch", "near": 16 }, "then": [
         { "id": "e_g11", "type": "object.remove", "object": "o_torch" }
+      ] },
+      { "id": "e_g12", "type": "inventory.open" },
+      { "id": "e_g13", "type": "control.if", "condition": { "object": "o_torch", "used": true }, "then": [
+        { "id": "e_g14", "type": "object.drop", "object": "$used" }
       ] }
     ],
     "touch": [

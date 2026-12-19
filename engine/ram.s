@@ -368,11 +368,24 @@ OB_CY = 2
 OB_SLOT = 3                     ; its actor in the scene playing ($FF: none)
 OB_CARRIED = $FF
 OB_GONE = $FE
-GO_SIZE = 5                     ; g_obj: a count, then per object its sprite, actor flags
-GO_SPRITE = 0                   ;   (F_*), home room and home cells
-GO_FLAGS = 1
-GO_ROOM = 2
+GO_SIZE = 10                    ; g_obj: a count, then per object its sprite, actor flags
+GO_SPRITE = 0                   ;   (F_*), home room and home cells, the talk script its
+GO_FLAGS = 1                    ;   actor gets (word: picking it up; 0 none), its name in the
+GO_ROOM = 2                     ;   inventory (word: a string in the save bank; 0 none) and
+GO_TALK = 5                     ;   its hitbox's height
+GO_NAME = 7
+GO_H = 9
+INV_MAX = 8                     ; the most objects carried
+INV_NAME = 16                   ; a name in the inventory's menu: 15 characters, then 0
 cur_room:   .ds 1               ; the scene playing's index (scene data): engine.room
 ob_left:    .ds 1               ; objects still to look at (ob_spawn)
 objects:    .ds OBJ_SIZE * OBJ_MAX
 objects_end:
+ob_i:       .ds 1               ; the object an opcode names (ob_ptrs)
+inv_n:      .ds 1               ; objects carried
+inv_used:   .ds 1               ; the object last picked in the inventory ($FF: none)
+inv_list:   .ds INV_MAX         ; the objects carried, in the order they were picked up
+inv_pc:     .ds 2               ; INVMENU: the script's PC while the menu reads inv_ops
+inv_ops:    .ds 10 + 2 * INV_MAX ; MENU's operands for the carried objects
+inv_text:   .ds INV_NAME * INV_MAX ; their names
+inv_end:

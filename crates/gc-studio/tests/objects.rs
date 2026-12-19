@@ -249,9 +249,9 @@ fn an_objects_place_is_kept_in_the_save() {
         { "id": "a8", "type": "var.set", "var": "v_done", "value": 1 }
       ] }"#;
     let build = common::compiled(&project(a, ""));
-    // Only the bone is moved by anything: its room (sc_a, sc_b, carried or gone: 2 bits)
-    // and its cells (25 across: 5 bits; 20 down: 5 bits).
-    assert_eq!(build.usage.save_bits, 12);
+    // Each object the player can pick up (all three): its room (sc_a, sc_b, carried or
+    // gone: 2 bits) and its cells (25 across: 5 bits; 20 down: 5 bits).
+    assert_eq!(build.usage.save_bits, 3 * 12);
     let first = Console::play(&build, &[0; 0x280]);
     assert_eq!(first.var("v_done"), 1);
     assert_eq!(first.place(BONE), [0, 2, 2, 15], "moved again after the save");
@@ -290,4 +290,171 @@ fn the_compiler_checks_objects() {
     // 64 objects at most.
     let world: String = (0..62).map(|i| format!(r#", "o_{i}": {{ "name": "N{i}", "sprite": "sp_box", "scene": "sc_b", "x": 100, "y": 100 }}"#)).collect();
     assert!(errors("", &world).contains("65 objects is more than 64"));
+}
+
+// ---------------------------------------------------------------- the inventory (milestone 2)
+
+/// As `project_with`, with `inventory` in project.json (a JSON object) and the bone just
+/// below the player, where A (the talk button in a top-down scene) reaches it.
+fn inventory_project(init_a: &str, inventory: &str, more: &str) -> MemFiles {
+    let mut f = project_with(init_a, "", more);
+    let pj = String::from_utf8(f.0["project.json"].clone()).unwrap();
+    let pj = pj
+        .replace(r#""scene": "sc_a", "x": 52, "y": 52"#, r#""scene": "sc_a", "x": 100, "y": 84"#)
+        .replace(r#""save": {"#, &format!(r#""inventory": {inventory}, "save": {{"#));
+    f.0.insert("project.json".into(), pj.into_bytes());
+    f
+}
+
+impl Console {
+    fn press(&mut self, buttons: u16) {
+        self.sys.input_mut().buttons = buttons;
+        self.frames(3);
+        self.sys.input_mut().buttons = 0;
+        self.frames(30);
+    }
+
+    fn byte(&self, b: &Build, label: &str) -> u8 {
+        self.sys.peek(b.label(label).unwrap_or_else(|| panic!("no {label}")))
+    }
+
+    /// The objects carried, in order.
+    fn carried(&self, b: &Build) -> Vec<u8> {
+        let list = b.label("inv_list").unwrap();
+        (0..self.byte(b, "inv_n") as u16).map(|i| self.sys.peek(list + i)).collect()
+    }
+
+    /// Printed text row `row` (engine/ram.s pt_cells: 33 cells a row, bit 7 the ink).
+    fn printed(&self, b: &Build, row: u16) -> Vec<u8> {
+        let cells = b.label("pt_cells").unwrap() + row * 33;
+        (0..33).map(|c| self.sys.peek(cells + c) & 0x7F).collect()
+    }
+}
+
+fn shows(row: &[u8], name: &str) -> bool {
+    let (bytes, _) = gc_studio::script::layout_width(name, 1, usize::MAX).unwrap();
+    row.windows(bytes.len()).any(|w| w == bytes)
+}
+
+#[test]
+fn the_talk_button_picks_an_object_up() {
+    let build = common::compiled(&inventory_project("", "{}", ""));
+    let mut c = Console::play(&build, &[]);
+    assert_eq!(c.place(BONE), [0, 12, 10, 15], "the bone is just below the player");
+    c.press(gc_core::button::A);
+    assert_eq!(c.place(BONE)[0], 0xFF, "carried");
+    assert_eq!(c.place(BONE)[3], 0xFF, "its actor gone");
+    assert!(!c.actor(15).0);
+    assert_eq!(c.carried(&build), [0]);
+}
+
+#[test]
+fn with_full_hands_an_object_is_left_where_it_is() {
+    // One hand, holding the cake: the bone stays, and the box says so.
+    let a = r#"{ "id": "a1", "type": "object.carry", "object": "o_cake" }"#;
+    let build = common::compiled(&inventory_project(a, r#"{ "size": 1, "fullText": "Too much." }"#, ""));
+    let mut c = Console::play(&build, &[]);
+    assert_eq!(c.carried(&build), [CAKE as u8]);
+    c.press(gc_core::button::A);
+    assert_eq!(c.place(BONE)[0], 0, "still in sc_a");
+    assert_ne!(c.byte(&build, "text_open"), 0, "Too much.");
+    assert_eq!(c.carried(&build), [CAKE as u8]);
+}
+
+#[test]
+fn with_full_hands_an_object_can_be_swapped() {
+    // One hand, holding the cake: A on the bone asks which to put down (the cake, the only
+    // one), and A picks it: the cake goes at the player's feet, the bone into the hand.
+    let a = r#"{ "id": "a1", "type": "object.carry", "object": "o_cake" }"#;
+    let build = common::compiled(&inventory_project(a, r#"{ "size": 1, "whenFull": "swap", "row": 2 }"#, ""));
+    let mut c = Console::play(&build, &[]);
+    c.press(gc_core::button::A);
+    assert_ne!(c.byte(&build, "menu_open"), 0, "the menu of what's carried");
+    assert!(shows(&c.printed(&build, 2), "Cake"), "{:?}", c.printed(&build, 2));
+    c.press(gc_core::button::A);
+    assert_eq!(c.carried(&build), [BONE as u8]);
+    // The cake: at the player's x (96, cell 12) with its bottom on the player's (76 + 4 - 4:
+    // cell 10 of 76, the nearest).
+    assert_eq!(c.place(CAKE)[..3], [0, 12, 10]);
+    assert_ne!(c.place(CAKE)[3], 0xFF, "drawn: it has an actor");
+}
+
+#[test]
+fn the_inventory_picks_an_object_to_drop() {
+    // Carrying the bone and the cake, the menu lists both in the order they were picked up;
+    // Down and A pick the cake, which is put down; then B cancels a second menu.
+    let a = r#"
+      { "id": "a1", "type": "object.carry", "object": "o_bone" },
+      { "id": "a2", "type": "object.carry", "object": "o_cake" },
+      { "id": "a3", "type": "var.set", "var": "v_a", "value": { "engine": "carried" } },
+      { "id": "a4", "type": "inventory.open" },
+      { "id": "a5", "type": "var.set", "var": "v_b", "value": { "object": "o_cake", "used": true } },
+      { "id": "a6", "type": "object.drop", "object": "$used" },
+      { "id": "a7", "type": "var.set", "var": "v_c", "value": { "engine": "carried" } },
+      { "id": "a8", "type": "inventory.open" },
+      { "id": "a9", "type": "var.set", "var": "v_d", "value": { "object": "o_bone", "used": true } },
+      { "id": "a10", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let build = common::compiled(&inventory_project(a, r#"{ "row": 3 }"#, ""));
+    let mut c = Console::play(&build, &[]);
+    assert_eq!(c.var("v_a"), 2);
+    assert!(shows(&c.printed(&build, 3), "Bone") && shows(&c.printed(&build, 4), "Cake"));
+    c.press(gc_core::button::DOWN);
+    c.press(gc_core::button::A);
+    assert_eq!((c.var("v_b"), c.var("v_c")), (1, 1), "the cake was picked, and put down");
+    assert_eq!(c.place(CAKE)[..3], [0, 12, 10]);
+    assert_eq!(c.carried(&build), [BONE as u8]);
+    c.press(gc_core::button::B);
+    assert_eq!(c.var("v_done"), 1);
+    assert_eq!(c.var("v_d"), 0, "cancelled: nothing used");
+    assert_eq!(c.byte(&build, "inv_used"), 0xFF);
+}
+
+#[test]
+fn an_object_isnt_put_down_where_there_is_no_room() {
+    // sc_a full: the player and 15 objects. Carrying the bone frees a slot; the bucket,
+    // moved in, takes it; then the bone can't be put down.
+    let more: String = (0..13).map(|i| format!(r#", "o_{i}": {{ "name": "N{i}", "sprite": "sp_box", "scene": "sc_a", "x": {}, "y": 140 }}"#, 10 + i * 12)).collect();
+    let a = r#"
+      { "id": "a1", "type": "object.carry", "object": "o_bone" },
+      { "id": "a2", "type": "object.move", "object": "o_bucket", "scene": "sc_a", "x": 20, "y": 20 },
+      { "id": "a3", "type": "object.drop", "object": "o_bone" },
+      { "id": "a4", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let build = common::compiled(&inventory_project(a, r#"{ "noRoomText": "No room." }"#, &more));
+    let mut c = Console::play(&build, &[]);
+    assert_eq!(c.var("v_done"), 0, "waiting on the box");
+    assert_ne!(c.byte(&build, "text_open"), 0, "No room.");
+    assert_eq!(c.carried(&build), [BONE as u8]);
+    c.press(gc_core::button::A);
+    assert_eq!(c.var("v_done"), 1);
+}
+
+#[test]
+fn what_is_carried_is_kept_in_the_save() {
+    let a = r#"
+      { "id": "a1", "type": "save.if_saved", "then": [
+        { "id": "a2", "type": "save.load" },
+        { "id": "a3", "type": "var.set", "var": "v_a", "value": { "engine": "carried" } },
+        { "id": "a4", "type": "var.set", "var": "v_done", "value": 2 }
+      ], "else": [
+        { "id": "a5", "type": "object.carry", "object": "o_cake" },
+        { "id": "a6", "type": "save.save" },
+        { "id": "a7", "type": "var.set", "var": "v_done", "value": 1 }
+      ] }"#;
+    let build = common::compiled(&inventory_project(a, "{}", ""));
+    let first = Console::play(&build, &[0; 0x280]);
+    assert_eq!(first.var("v_done"), 1);
+    let again = Console::play(&build, &first.battery());
+    assert_eq!((again.var("v_done"), again.var("v_a")), (2, 1));
+    assert_eq!(again.carried(&build), [CAKE as u8]);
+    assert_eq!(again.place(CAKE)[3], 0xFF, "carried: no actor in sc_a");
+}
+
+#[test]
+fn the_compiler_checks_the_inventory() {
+    let long = r#", "o_long": { "name": "A very long name here", "sprite": "sp_box", "scene": "sc_a", "x": 10, "y": 10 }"#;
+    assert!(common::errors_of(&inventory_project("", "{}", long)).contains("at most 15 characters"));
+    let fixed = r#", "o_long": { "name": "A very long name here", "sprite": "sp_box", "scene": "sc_a", "x": 10, "y": 10, "carry": false }"#;
+    assert_eq!(common::errors_of(&inventory_project("", "{}", fixed)), "", "not carried: its name never shows");
+    assert!(common::errors_of(&inventory_project("", r#"{ "size": 9 }"#, "")).contains("size"));
+    assert!(common::errors_of(&inventory_project("", r#"{ "whenFull": "drop" }"#, "")).contains("leave or swap"));
 }
