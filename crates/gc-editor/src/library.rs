@@ -316,6 +316,12 @@ fn picture_part(a: &Asset) -> Option<(Vec<u8>, String)> {
     Some((bytes(a, f)?, to.clone()))
 }
 
+/// An asset's files where a project puts them, as a project of their own.
+pub fn placed(a: &Asset) -> Project {
+    let files = a.files.iter().filter_map(|(f, to)| Some((to.clone(), Arc::new(bytes(a, f)?)))).collect();
+    Project { name: a.name.clone(), files: Arc::new(files) }
+}
+
 /// The studio's library as a project whose files keep their library paths (`sprites/
 /// enemies/slime/slime.png`), made once, so the editor's pictures can be made and kept
 /// from it.
@@ -340,7 +346,13 @@ pub fn json(a: &Asset) -> Option<Value> {
 /// The library paths of an asset's pictures, in order (a stamp set has one a stamp), in
 /// `project_of(a)`.
 pub fn pictures(a: &Asset) -> Vec<String> {
-    a.files.iter().filter(|(f, _)| f.ends_with(".png") || assets::is_aseprite(f)).map(|(f, _)| format!("{}/{f}", a.local)).collect()
+    let mut out: Vec<String> = a.files.iter().filter(|(f, _)| f.ends_with(".png") || assets::is_aseprite(f)).map(|(f, _)| format!("{}/{f}", a.local)).collect();
+    // A layered background shows its flattened picture, not a layer's.
+    if a.kind == "background" {
+        out.sort_by_key(|f| !f.ends_with(".flat.png"));
+        out.retain(|f| !f.contains("/stamps/"));
+    }
+    out
 }
 
 /// The heading an asset is listed under in the Library view: My library's all under one.
@@ -605,9 +617,15 @@ fn picture(p: &Project, a: &Asset, kind: Kind, ids: &mut Vec<(String, String)>) 
     let (src, path) = assets::free_paths(p, dir, &assets::stem_of(&name), ext);
     v["id"] = new.clone().into();
     v["name"] = name.into();
-    v["source"] = src.clone().into();
     v["from"] = from_of(a);
     ids.push((old, new.clone()));
+    // A layered background: each layer's picture and the stamps it places come too.
+    if kind == Kind::Background && crate::layers::is_layered(&v) {
+        let stem = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".json").to_owned();
+        let (q, v) = crate::layers::take_files(&placed(a), &v, p.clone(), &stem);
+        return Ok((q.with_json(&path, &v), new));
+    }
+    v["source"] = src.clone().into();
     Ok((p.with_file(&src, Some(pic)).with_json(&path, &v), new))
 }
 

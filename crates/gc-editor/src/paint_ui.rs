@@ -108,6 +108,27 @@ pub struct PaintUi {
     /// Where the canvas was drawn: the picture's rectangle on screen (it may reach past the
     /// view), the zoom and the area's top-left (for tests).
     pub canvas: Option<(Rect, f32, (i64, i64))>,
+    /// The layer drawn on, a background's (`layers.rs`): its id (None: the top one).
+    pub layer: Option<String>,
+    /// Fill, Pick and Make a stamp go by what's seen, every layer, not the layer alone.
+    pub sample_all: bool,
+    /// The layer drawn on shown alone, its see-through pixels showing the checker.
+    pub alone: bool,
+    /// What the eraser, Clear, Cut and moves leave: shade 0, or see-through on a layer above
+    /// the bottom one.
+    pub erase_pen: u8,
+    /// Where drawing is saved: a background (its id) and its layer (None: the picture).
+    target: Option<(String, String)>,
+    /// What's under and over the layer drawn on, for the canvas, and a stamp layer's stamps
+    /// drawn, kept while the project and the layer are the same (the project's files, the
+    /// layer).
+    stack: Option<(usize, String, Pens, Pens, Option<Pens>)>,
+    /// A stamp layer's stamps, while one is the layer chosen (they're placed, not drawn), and
+    /// its background and id.
+    pub items: Option<Vec<crate::layers::Placed>>,
+    items_layer: Option<(String, String)>,
+    /// The stamp layer's stamp chosen: its place in the list.
+    pub item: Option<usize>,
 }
 
 impl PaintUi {
@@ -137,7 +158,7 @@ impl PaintUi {
     pub fn brush(&self) -> Brush {
         let eraser = self.tool == Tool::Eraser;
         Brush {
-            pen: if eraser { 0 } else { self.pen },
+            pen: if eraser { self.erase_pen } else { self.pen },
             size: self.size,
             dither: if eraser { None } else { self.dither },
             mirror_x: self.mirror.0,
@@ -197,6 +218,15 @@ impl Default for PaintUi {
             blocks: vec![],
             problem: None,
             canvas: None,
+            layer: None,
+            sample_all: false,
+            alone: false,
+            erase_pen: 0,
+            target: None,
+            stack: None,
+            items: None,
+            items_layer: None,
+            item: None,
         }
     }
 }
@@ -239,6 +269,8 @@ enum Drag {
     /// The origin, or the hitbox moved or (by its corner) resized.
     Origin,
     Hitbox { from: (i64, i64), start: Area, resize: bool },
+    /// A stamp layer's stamp `k` dragged from `from`.
+    Item { from: (i64, i64), k: usize },
     /// Moving the view.
     Pan,
     /// A press whose work is done (fill, pick): wait for the release.
@@ -250,6 +282,10 @@ enum Drag {
 pub type Onion = (Area, (i64, i64));
 
 fn save(h: &mut History, ps: &mut PaintUi, kind: Kind, id: &str, pens: &Pens, tag: Option<String>) {
+    // A stamp layer's stamps are placed, never drawn: nothing to save.
+    if ps.items.is_some() {
+        return;
+    }
     // A library's stamp painted with comes into the game in the same step.
     let mut base = match ps.bring.take() {
         Some(c) => crate::stamps::bring(&h.present, &c),
@@ -261,7 +297,11 @@ fn save(h: &mut History, ps: &mut PaintUi, kind: Kind, id: &str, pens: &Pens, ta
         let painted = crate::stamps::paint_walls(rows, &marks);
         base = crate::model::update_scene(&base, sid, |s| s["collision"] = serde_json::json!(painted));
     }
-    match paint::save(&base, kind, id, pens) {
+    let saved = match &ps.target {
+        Some((bg, layer)) => crate::layers::save_pens(&base, bg, layer, pens),
+        None => paint::save(&base, kind, id, pens),
+    };
+    match saved {
         Ok(np) => {
             h.apply(np, tag.as_deref());
             ps.problem = None;
@@ -291,6 +331,83 @@ fn same_region(p: &Pens, a: Area, pens: &[u8]) -> bool {
     })
 }
 
+/// For a layered background: the layer chosen (the top one unless another was) and its pens,
+/// with `ps` set to draw on it (or, for a stamp layer, to place its stamps). None for a sprite
+/// or a background without layers.
+fn layered(ps: &mut PaintUi, images: &mut Images, p: &crate::project::Project, kind: Kind, owner: &Value, (w, h): (usize, usize)) -> Option<(crate::layers::Layer, Pens)> {
+    use crate::layers::{CLEAR, Content};
+    ps.target = None;
+    ps.items = None;
+    ps.items_layer = None;
+    ps.erase_pen = 0;
+    if kind != Kind::Background || !crate::layers::is_layered(owner) {
+        ps.stack = None;
+        return None;
+    }
+    let list = crate::layers::list(owner);
+    let k = ps.layer.as_ref().and_then(|l| list.iter().position(|x| &x.id == l)).unwrap_or(list.len() - 1);
+    let l = list[k].clone();
+    ps.layer = Some(l.id.clone());
+    ps.erase_pen = if k == 0 { 0 } else { CLEAR };
+    let key = std::sync::Arc::as_ptr(&p.files) as usize;
+    if ps.stack.as_ref().is_none_or(|s| s.0 != key || s.1 != l.id) {
+        if ps.stack.as_ref().is_some_and(|s| s.1 != l.id) {
+            ps.item = None;
+            ps.sel = None;
+        }
+        let items = l.is_stamps().then(|| crate::layers::stamps_pens(p, l.items(), w, h));
+        ps.stack = crate::layers::stack(p, owner, &l.id).ok().map(|(b, a)| (key, l.id.clone(), b, a, items));
+    }
+    let pens = match &l.content {
+        Content::Stamps(items) => {
+            ps.items = Some(items.clone());
+            ps.items_layer = Some((owner["id"].as_str().unwrap_or("").to_owned(), l.id.clone()));
+            if ps.item.is_some_and(|i| i >= items.len()) {
+                ps.item = None;
+            }
+            ps.stack.as_ref().and_then(|s| s.4.clone()).unwrap_or_else(|| crate::layers::stamps_pens(p, items, w, h))
+        }
+        Content::Picture { path, import } => {
+            ps.target = Some((owner["id"].as_str().unwrap_or("").to_owned(), l.id.clone()));
+            match images.layer(p, path, import).as_ref() {
+                Ok(pens) => crate::layers::fit(pens.clone(), w, h),
+                Err(_) => Pens { w, h, px: vec![CLEAR; w * h] },
+            }
+        }
+    };
+    Some((l, pens))
+}
+
+/// Whether layer `l` can't be drawn on (locked, or an imported picture), saying why above the
+/// canvas with what changes it.
+fn layer_locked(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate::project::Project, bg: &str, l: &crate::layers::Layer) -> bool {
+    let warn = ui.visuals().warn_fg_color;
+    if l.locked {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(warn, format!("{} is locked, so nothing draws on it.", l.name));
+            if ui.button("Unlock").on_hover_text("Unlock the layer to draw on it").clicked()
+                && let Ok(q) = crate::layers::set_locked(p, bg, &l.id, false)
+            {
+                h.apply(q, None);
+            }
+        });
+        return true;
+    }
+    if l.imported() {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(warn, format!("{} is an imported picture, turned into the four shades as it's imported. Drawing on it saves those shades as a picture of its own; the original stays in the project.", l.name));
+            if ui.button("Turn it into shades").on_hover_text("Then draw on it; Adjust the picture... won't apply to it any more").clicked() {
+                match crate::layers::make_drawn(p, bg, &l.id) {
+                    Ok(q) => h.apply(q, None),
+                    Err(e) => ps.problem = Some(e),
+                }
+            }
+        });
+        return true;
+    }
+    false
+}
+
 /// The tools, the shades and the view settings, then the canvas for `area` of the picture of
 /// `owner` (a sprite's or background's JSON).
 #[allow(clippy::too_many_arguments)]
@@ -300,7 +417,13 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
     let source = owner["source"].as_str().unwrap_or("").to_owned();
     let pic = images.picture(&p, &source, owner);
     let Ok(pic) = pic.as_ref() else { return };
-    let pens = pic.pens.clone();
+    // A layered background draws on its chosen layer, the others shown round it.
+    let layer = layered(ps, images, &p, kind, owner, (pic.pens.w, pic.pens.h));
+    let pens = match &layer {
+        Some((_, pens)) => pens.clone(),
+        None => pic.pens.clone(),
+    };
+    let layer = layer.map(|(l, _)| l);
     let area = paint::clip(&pens, (0, 0, pens.w as i64, pens.h as i64), area);
     if ps.sel.is_some_and(|s| paint::clip(&pens, area, s) != s || s.2 == 0) {
         ps.sel = None;
@@ -316,9 +439,12 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         ps.stamp_variant = None;
     }
 
-    // A picture that isn't kept as shades is turned into them before it's drawn on.
-    let locked = !paint::exact(&p, owner);
-    if locked {
+    // A locked layer, or one imported (turned into shades as it's imported), isn't drawn on.
+    let locked = match &layer {
+        Some(l) => layer_locked(ui, h, ps, &p, &id, l),
+        None => !paint::exact(&p, owner),
+    };
+    if locked && layer.is_none() {
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(ui.visuals().warn_fg_color, "This picture is turned into the four shades as it's imported, so drawing on it saves those shades in its place. The original picture is kept in the project beside it.");
             if ui.button("Turn it into shades").on_hover_text("Then draw on it; Adjust the picture... won't apply any more").clicked() {
@@ -392,6 +518,13 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         });
     }
 
+    // What the eraser, Clear and moves leave; and what's seen, for tools that go by it.
+    let empty = ps.erase_pen;
+    let seen = || match &ps.stack {
+        Some((_, _, below, above, _)) if layer.is_some() => crate::layers::compose(below, &pens, above),
+        _ => pens.clone(),
+    };
+    let seen_now = (layer.is_some() && ps.sample_all).then(seen);
     // The chosen tool's options, then what acts on the selection, then the view, in one bar.
     let mut changed: Option<Pens> = None;
     let mut rotated: Option<Pens> = None;
@@ -438,6 +571,9 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
         if matches!(ps.tool, Tool::Rect | Tool::Ellipse) {
             ui.checkbox(&mut ps.filled, "Filled");
         }
+        if layer.as_ref().is_some_and(|l| !l.is_stamps()) && matches!(ps.tool, Tool::Fill | Tool::Pick | Tool::Select) {
+            ui.checkbox(&mut ps.sample_all, "Sample all layers").on_hover_text("Fill, Pick a shade and Make a stamp go by what's seen, every layer, instead of this layer alone");
+        }
         if matches!(ps.tool, Tool::Pencil | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Fill) {
             let mut on = ps.dither.is_some();
             if ui.checkbox(&mut on, "Dither").on_hover_text("Lay a checker of the chosen shade and another: more tones from four shades (key D)").changed() {
@@ -468,104 +604,111 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             let selected = ps.sel.map(|s| paint::copy(&pens, s));
             stamp_options(ui, h, images, ps, &p, &stamps, stamp.as_ref(), kind == Kind::Background, selected.as_ref());
         }
-        ui.separator();
-        // What acts on the selection (or everything): the transforms in a menu.
-        let what = if ps.sel.is_some() { "the selection" } else { "everything" };
-        let mut act = |f: &dyn Fn(&mut Pens)| {
-            let mut n = pens.clone();
-            f(&mut n);
-            changed = Some(n);
-        };
-        let stay = egui::containers::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let m = egui::containers::menu::MenuButton::new((crate::theme::icon(crate::icons::TRANSFORM), "Transform")).config(stay).ui(ui, |ui| {
-            ui.weak(format!("On {what}"));
-            if ui.button("Flip left-right").clicked() {
-                act(&|n| paint::mirror(n, target, true));
-            }
-            if ui.button("Flip top-bottom").clicked() {
-                act(&|n| paint::mirror(n, target, false));
-            }
-            ui.horizontal(|ui| {
-                ui.label("Shift a pixel");
-                for (name, dx, dy, arrow) in [("Shift left", -1, 0, "←"), ("Shift right", 1, 0, "→"), ("Shift up", 0, -1, "↑"), ("Shift down", 0, 1, "↓")] {
-                    let r = ui.button(arrow).on_hover_text(format!("{name}: what goes off one side comes in at the other"));
-                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-                    if r.clicked() {
-                        act(&|n| paint::shift(n, target, dx, dy));
-                    }
-                }
-            });
-            let square = target.2 == target.3;
-            for (name, cw) in [("Rotate right", true), ("Rotate left", false)] {
-                let r = ui.add_enabled(ps.sel.is_some() || square, egui::Button::new(name)).on_hover_text(format!("A quarter turn of {what}")).on_disabled_hover_text("Select part of the picture to turn it");
-                if r.clicked() {
-                    let mut n = pens.clone();
-                    let s = paint::rotate(&mut n, area, target, cw);
-                    if ps.sel.is_some() {
-                        ps.sel = (s.2 > 0 && s.3 > 0).then_some(s);
-                    }
-                    rotated = Some(n);
-                }
-            }
-            if ui.button("Outline").on_hover_text(format!("The chosen shade round what's drawn in {what} (anything not shade 0)")).clicked() {
-                act(&|n| paint::outline(n, area, target, ps.pen));
-            }
+        if ps.items.is_some() {
+            item_options(ui, h, ps);
+        } else {
             ui.separator();
-            // Buttons, not a drop-down: its list would lie outside the menu, which closes then.
-            ui.horizontal(|ui| {
-                ui.label("Replace shade");
-                for (k, colour) in (0..4u8).map(crate::images::shade).enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(20.0, 18.0), Sense::click());
-                    let name = format!("Replace shade {k}");
-                    let on = ps.replace_from == k as u8;
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
-                    ui.painter().rect_filled(r, 3.0, colour);
-                    if on {
-                        ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, crate::theme::palette(ui).accent), StrokeKind::Outside);
+            // What acts on the selection (or everything): the transforms in a menu.
+            let what = if ps.sel.is_some() { "the selection" } else { "everything" };
+            let mut act = |f: &dyn Fn(&mut Pens)| {
+                let mut n = pens.clone();
+                f(&mut n);
+                changed = Some(n);
+            };
+            let stay = egui::containers::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            let m = egui::containers::menu::MenuButton::new((crate::theme::icon(crate::icons::TRANSFORM), "Transform")).config(stay).ui(ui, |ui| {
+                ui.weak(format!("On {what}"));
+                if ui.button("Flip left-right").clicked() {
+                    act(&|n| paint::mirror(n, target, true));
+                }
+                if ui.button("Flip top-bottom").clicked() {
+                    act(&|n| paint::mirror(n, target, false));
+                }
+                ui.horizontal(|ui| {
+                    ui.label("Shift a pixel");
+                    for (name, dx, dy, arrow) in [("Shift left", -1, 0, "←"), ("Shift right", 1, 0, "→"), ("Shift up", 0, -1, "↑"), ("Shift down", 0, 1, "↓")] {
+                        let r = ui.button(arrow).on_hover_text(format!("{name}: what goes off one side comes in at the other"));
+                        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                        if r.clicked() {
+                            act(&|n| paint::shift(n, target, dx, dy));
+                        }
                     }
-                    if resp.on_hover_text(crate::script_ui::PENS[k]).clicked() {
-                        ps.replace_from = k as u8;
+                });
+                let square = target.2 == target.3;
+                for (name, cw) in [("Rotate right", true), ("Rotate left", false)] {
+                    let r = ui.add_enabled(ps.sel.is_some() || square, egui::Button::new(name)).on_hover_text(format!("A quarter turn of {what}")).on_disabled_hover_text("Select part of the picture to turn it");
+                    if r.clicked() {
+                        let mut n = pens.clone();
+                        let s = paint::rotate(&mut n, area, target, cw, empty);
+                        if ps.sel.is_some() {
+                            ps.sel = (s.2 > 0 && s.3 > 0).then_some(s);
+                        }
+                        rotated = Some(n);
                     }
+                }
+                if ui.button("Outline").on_hover_text(format!("The chosen shade round what's drawn in {what} (anything not shade 0)")).clicked() {
+                    act(&|n| paint::outline(n, area, target, ps.pen, empty));
+                }
+                ui.separator();
+                // Buttons, not a drop-down: its list would lie outside the menu, which closes then.
+                ui.horizontal(|ui| {
+                    ui.label("Replace shade");
+                    for (k, colour) in (0..4u8).map(crate::images::shade).enumerate() {
+                        let (r, resp) = ui.allocate_exact_size(vec2(20.0, 18.0), Sense::click());
+                        let name = format!("Replace shade {k}");
+                        let on = ps.replace_from == k as u8;
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
+                        ui.painter().rect_filled(r, 3.0, colour);
+                        if on {
+                            ui.painter().rect_stroke(r, 3.0, Stroke::new(2.0, crate::theme::palette(ui).accent), StrokeKind::Outside);
+                        }
+                        if resp.on_hover_text(crate::script_ui::PENS[k]).clicked() {
+                            ps.replace_from = k as u8;
+                        }
+                    }
+                });
+                let whole = (0, 0, pens.w as i64, pens.h as i64);
+                let every = kind == Kind::Sprite && ps.every_frame && ps.sel.is_none();
+                if ui.button("with the chosen one").on_hover_text(format!("In {}", if every { "every frame" } else { what })).clicked() {
+                    let (from, to) = (ps.replace_from, ps.pen);
+                    if every {
+                        act(&|n| paint::replace(n, whole, whole, from, to));
+                    } else {
+                        act(&|n| paint::replace(n, area, target, from, to));
+                    }
+                }
+                if kind == Kind::Sprite && ps.sel.is_none() {
+                    ui.checkbox(&mut ps.every_frame, "in every frame");
                 }
             });
-            let whole = (0, 0, pens.w as i64, pens.h as i64);
-            let every = kind == Kind::Sprite && ps.every_frame && ps.sel.is_none();
-            if ui.button("with the chosen one").on_hover_text(format!("In {}", if every { "every frame" } else { what })).clicked() {
-                let (from, to) = (ps.replace_from, ps.pen);
-                if every {
-                    act(&|n| paint::replace(n, whole, whole, from, to));
-                } else {
-                    act(&|n| paint::replace(n, area, target, from, to));
+            m.0.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Transform"));
+            crate::theme::hint(m.0, "Flip, shift, turn, outline and replace shades: of the selection, or everything");
+            if let Some(s) = ps.sel {
+                let tip = if empty == crate::layers::CLEAR { "Make the selection see-through" } else { "Shade 0 in the selection" };
+                if ui.button("Clear").on_hover_text(tip).clicked() {
+                    act(&|n| paint::clear(n, area, target, empty));
+                }
+                if ps.can_animate && ui.button("Animate this area").on_hover_text("Make the selection an animated area: frames drawn over the background, played in the game (water, torches)").clicked() {
+                    ps.animate = Some(s);
+                }
+                if ui.button("Make a stamp").on_hover_text("Keep the selection as a stamp, to draw with (Stamp) or fill with (Pattern fill)").clicked() {
+                    // From the layer alone, or from what's seen.
+                    let from = seen_now.as_ref().unwrap_or(&pens);
+                    let (np, path) = assets::add_stamp(&p, &paint::copy(from, s));
+                    h.apply(np, None);
+                    ps.stamp = Some(path);
+                    ps.tool = Tool::Stamp;
+                }
+                if ui.button("Copy").on_hover_text("Ctrl+C; paste it into any frame, sprite or background with Ctrl+V").clicked() {
+                    clip_act = Some(ClipAct::Copy);
+                }
+                if ui.button("Deselect").on_hover_text("Esc").clicked() {
+                    ps.sel = None;
                 }
             }
-            if kind == Kind::Sprite && ps.sel.is_none() {
-                ui.checkbox(&mut ps.every_frame, "in every frame");
+            if ui.ctx().data(|d| d.get_temp::<Pens>(egui::Id::unique(CLIP_ID)).is_some()) && ui.button("Paste").on_hover_text("Ctrl+V: what was copied, at the top-left (or the selection's), selected to drag into place").clicked() {
+                clip_act = Some(ClipAct::Paste);
             }
-        });
-        m.0.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Transform"));
-        crate::theme::hint(m.0, "Flip, shift, turn, outline and replace shades: of the selection, or everything");
-        if let Some(s) = ps.sel {
-            if ui.button("Clear").on_hover_text("Shade 0 in the selection").clicked() {
-                act(&|n| paint::clear(n, area, target, 0));
-            }
-            if ps.can_animate && ui.button("Animate this area").on_hover_text("Make the selection an animated area: frames drawn over the background, played in the game (water, torches)").clicked() {
-                ps.animate = Some(s);
-            }
-            if ui.button("Make a stamp").on_hover_text("Keep the selection as a stamp, to draw with (Stamp) or fill with (Pattern fill)").clicked() {
-                let (np, path) = assets::add_stamp(&p, &paint::copy(&pens, s));
-                h.apply(np, None);
-                ps.stamp = Some(path);
-                ps.tool = Tool::Stamp;
-            }
-            if ui.button("Copy").on_hover_text("Ctrl+C; paste it into any frame, sprite or background with Ctrl+V").clicked() {
-                clip_act = Some(ClipAct::Copy);
-            }
-            if ui.button("Deselect").on_hover_text("Esc").clicked() {
-                ps.sel = None;
-            }
-        }
-        if ui.ctx().data(|d| d.get_temp::<Pens>(egui::Id::unique(CLIP_ID)).is_some()) && ui.button("Paste").on_hover_text("Ctrl+V: what was copied, at the top-left (or the selection's), selected to drag into place").clicked() {
-            clip_act = Some(ClipAct::Paste);
         }
         // The view, at the right (on a row of its own when there's no room).
         if ui.available_size_before_wrap().x < VIEW_BAR {
@@ -591,7 +734,7 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
             ui.ctx().data_mut(|d| d.insert_temp(clip_id, c));
             if clip_act == Some(ClipAct::Cut) && !locked {
                 let mut n = pens.clone();
-                paint::clear(&mut n, area, s, 0);
+                paint::clear(&mut n, area, s, empty);
                 save(h, ps, kind, &id, &n, None);
             }
         }
@@ -869,6 +1012,178 @@ fn tool_palette(ui: &mut Ui, ps: &mut PaintUi) {
     });
 }
 
+/// How far stamp `s`, dragged from `from` to `now`, moves: on the snap's grid if there is one.
+fn item_offset(s: &crate::layers::Placed, from: (i64, i64), now: (i64, i64), snap: i64) -> (i64, i64) {
+    let (x, y) = (s.x + now.0 - from.0, s.y + now.1 - from.1);
+    let (x, y) = if snap > 0 { ((x as f64 / snap as f64).round() as i64 * snap, (y as f64 / snap as f64).round() as i64 * snap) } else { (x, y) };
+    (x - s.x, y - s.y)
+}
+
+/// The stamp of `items` under `at`, the top one (where it paints, not its see-through pixels).
+pub fn item_at(p: &crate::project::Project, items: &[crate::layers::Placed], at: (i64, i64)) -> Option<usize> {
+    items.iter().enumerate().rev().find(|(_, s)| {
+        crate::layers::placed_choice(p, s).is_some_and(|c| {
+            let (x, y) = (at.0 - s.x, at.1 - s.y);
+            x >= 0 && y >= 0 && (x as usize) < c.pens.w && (y as usize) < c.pens.h && c.mask[y as usize * c.pens.w + x as usize]
+        })
+    }).map(|(k, _)| k)
+}
+
+/// `q` with the walls stamp `s` brings moved in the scene shown, from where it was to (dx, dy)
+/// from there (an empty `items` change: put down, or taken away with `gone`).
+fn move_item_walls(q: crate::project::Project, ps: &PaintUi, s: &crate::layers::Placed, d: Option<(i64, i64)>) -> crate::project::Project {
+    let (true, Some((sid, platformer)), Some(rows)) = (ps.stamp_walls, &ps.walls_scene, &ps.walls) else { return q };
+    let Some(c) = crate::layers::placed_choice(&q, s) else { return q };
+    if c.walls.is_empty() && crate::stamps::walls_of(&q, &s.stamp).is_empty() {
+        return q;
+    }
+    let c = crate::stamps::Choice { walls: if s.flip { crate::stamps::walls_of(&q, &s.stamp).iter().map(|r| r.chars().rev().collect()).collect() } else { crate::stamps::walls_of(&q, &s.stamp) }, ..c };
+    let size = (rows.first().map_or(0, |r| r.len()), rows.len());
+    let old: Vec<(usize, usize, char)> = crate::stamps::wall_marks(&c, (s.x, s.y), size, *platformer).into_iter().map(|(x, y, _)| (x, y, '.')).collect();
+    let mut marks = old;
+    if let Some((dx, dy)) = d {
+        marks.extend(crate::stamps::wall_marks(&c, (s.x + dx, s.y + dy), size, *platformer));
+    }
+    let painted = crate::stamps::paint_walls(rows, &marks);
+    crate::model::update_scene(&q, sid, |sc| sc["collision"] = serde_json::json!(painted))
+}
+
+/// A stamp layer on the canvas: Stamp places a stamp as an item (a library's comes into the
+/// game with it), and any other tool picks the stamp under the pointer and drags it.
+#[allow(clippy::too_many_arguments)]
+fn items_canvas(h: &mut History, ps: &mut PaintUi, stamp: Option<&crate::stamps::Choice>, items: &[crate::layers::Placed], px: (i64, i64), resp: &egui::Response, released: bool, area: Area) {
+    let Some((bg, lid)) = ps.items_layer.clone() else { return };
+    let p = h.present.clone();
+    let down = resp.is_pointer_button_down_on();
+    if ps.tool == Tool::Stamp {
+        if (resp.clicked() || down) && ps.drag.is_none() {
+            ps.drag = Some(Drag::Done);
+            let Some(st) = stamp else {
+                ps.problem = Some("Choose a stamp first: pick one beside the picture.".into());
+                return;
+            };
+            let at = crate::stamps::place(px, st.size(), ps.stamp_snap);
+            let variant = ps.stamp_variant.unwrap_or_else(|| crate::stamps::variant_at(at, st.variants)).min(st.variants.max(1) - 1);
+            let placed = crate::layers::Placed { stamp: st.path.clone(), x: at.0, y: at.1, flip: ps.stamp_flip && !st.terrain, variant };
+            let mut list = items.to_vec();
+            list.push(placed.clone());
+            let base = crate::stamps::bring(&p, st);
+            match crate::layers::set_items(&base, &bg, &lid, list) {
+                Ok(q) => {
+                    let q = move_item_walls(q, ps, &placed, Some((0, 0)));
+                    h.apply(q, None);
+                    ps.item = Some(items.len());
+                    ps.problem = None;
+                }
+                Err(e) => ps.problem = Some(e),
+            }
+        }
+        if released && !down {
+            ps.drag = None;
+        }
+        return;
+    }
+    if down && ps.drag.is_none() {
+        ps.strokes += 1;
+        ps.item = item_at(&p, items, px);
+        ps.drag = Some(match ps.item {
+            Some(k) => Drag::Item { from: px, k },
+            None => Drag::Done,
+        });
+        if ps.item.is_none() && ps.tool != Tool::Select {
+            ps.problem = Some("This is a stamp layer: Stamp places stamps on it, and a click picks one up to move. To draw on it, Turn into pixels (in Layers).".into());
+        }
+    } else if down && let Some(Drag::Item { from, k }) = ps.drag {
+        let (dx, dy) = item_offset(&items[k], from, px, ps.stamp_snap);
+        let mut moved = items.to_vec();
+        moved[k].x += dx;
+        moved[k].y += dy;
+        ps.work = Some(crate::layers::stamps_pens(&p, &moved, area.2 as usize, area.3 as usize));
+    }
+    if released && !down {
+        if let Some(Drag::Item { from, k }) = ps.drag.take() {
+            let (dx, dy) = item_offset(&items[k], from, px, ps.stamp_snap);
+            if (dx, dy) != (0, 0) {
+                let mut moved = items.to_vec();
+                moved[k].x += dx;
+                moved[k].y += dy;
+                if let Ok(q) = crate::layers::set_items(&p, &bg, &lid, moved) {
+                    h.apply(move_item_walls(q, ps, &items[k], Some((dx, dy))), None);
+                }
+            }
+        }
+        ps.work = None;
+        ps.drag = None;
+    }
+}
+
+/// What can be done to a stamp layer's stamp chosen: flip it, put it in front or behind,
+/// copy it, delete it (also the Delete key; the arrows nudge it, Shift by 8).
+fn item_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi) {
+    let (Some(items), Some(k), Some((bg, lid))) = (ps.items.clone(), ps.item, ps.items_layer.clone()) else { return };
+    let Some(s) = items.get(k).cloned() else { return };
+    let p = h.present.clone();
+    let set = |h: &mut History, ps: &mut PaintUi, list: Vec<crate::layers::Placed>, walls: Option<(i64, i64)>, item: Option<usize>| {
+        if let Ok(q) = crate::layers::set_items(&p, &bg, &lid, list) {
+            let q = match walls {
+                Some(d) if d == (i64::MIN, i64::MIN) => move_item_walls(q, ps, &s, None),
+                Some(d) => move_item_walls(q, ps, &s, Some(d)),
+                None => q,
+            };
+            h.apply(q, None);
+            ps.item = item;
+        }
+    };
+    ui.separator();
+    ui.label(egui::RichText::new(crate::stamps::name_of(&s.stamp)).strong());
+    if ui.button("Flip").on_hover_text("Mirror it left to right").clicked() {
+        let mut l = items.clone();
+        l[k].flip = !l[k].flip;
+        set(h, ps, l, None, Some(k));
+    }
+    if ui.add_enabled(k + 1 < items.len(), egui::Button::new("To front")).on_hover_text("Over the other stamps on this layer").clicked() {
+        let mut l = items.clone();
+        let it = l.remove(k);
+        l.push(it);
+        set(h, ps, l, None, Some(items.len() - 1));
+    }
+    if ui.add_enabled(k > 0, egui::Button::new("To back")).on_hover_text("Under the other stamps on this layer").clicked() {
+        let mut l = items.clone();
+        let it = l.remove(k);
+        l.insert(0, it);
+        set(h, ps, l, None, Some(0));
+    }
+    if ui.button("Copy").on_hover_text("Another of it beside this one").clicked() {
+        let mut l = items.clone();
+        l.push(crate::layers::Placed { x: s.x + 8, y: s.y + 8, ..s.clone() });
+        set(h, ps, l, None, Some(items.len()));
+    }
+    let keys = crate::theme::keys_free(ui.ctx());
+    let (del, nudge) = ui.input(|i| {
+        let step = if i.modifiers.shift { 8 } else { 1 };
+        let d = [(egui::Key::ArrowLeft, (-step, 0)), (egui::Key::ArrowRight, (step, 0)), (egui::Key::ArrowUp, (0, -step)), (egui::Key::ArrowDown, (0, step))].into_iter().find(|(key, _)| i.key_pressed(*key)).map(|(_, d)| d);
+        (i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace), d)
+    });
+    if crate::theme::danger(ui, "Delete").on_hover_text("Take it off the layer (Delete)").clicked() || (keys && del) {
+        let mut l = items.clone();
+        l.remove(k);
+        set(h, ps, l, Some((i64::MIN, i64::MIN)), None);
+    } else if keys && let Some((dx, dy)) = nudge {
+        let mut l = items.clone();
+        l[k].x += dx;
+        l[k].y += dy;
+        set(h, ps, l, Some((dx, dy)), Some(k));
+    }
+}
+
+/// Pick a shade: the layer's (its see-through pixels pick nothing), or what's seen.
+fn pick(ps: &mut PaintUi, pens: &Pens, seen: &Pens, px: (i64, i64)) {
+    let v = paint::get(if ps.sample_all { seen } else { pens }, px.0, px.1);
+    if v != crate::layers::CLEAR {
+        ps.pen = v;
+    }
+}
+
 /// A pen's name for its tooltip: "Pen 0, the lightest".
 fn pen_name(k: u8) -> String {
     let what = ["the lightest", "light", "dark", "the darkest"][k as usize & 3];
@@ -1064,7 +1379,10 @@ fn game_stamp_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi, p: &crate:
     if ui.button("Save to My library").on_hover_text("Keep a copy in My library's stamps, for every game of yours").clicked() {
         ps.save_stamp = Some(path.clone());
     }
-    if crate::theme::danger(ui, if ps.tool == Tool::Terrain { "Delete terrain" } else { "Delete stamp" }).clicked() {
+    let users = crate::layers::stamp_users(p, &path);
+    if !users.is_empty() {
+        ui.weak(format!("Placed on the stamp layers of {}: take it off them to delete it.", users.join(", ")));
+    } else if crate::theme::danger(ui, if ps.tool == Tool::Terrain { "Delete terrain" } else { "Delete stamp" }).clicked() {
         h.apply(p.with_file(&path, None).with_file(&crate::stamps::beside(&path), None), None);
         ps.stamp = None;
     }
@@ -1322,6 +1640,21 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
     ps.canvas = Some((rect, z, (area.0, area.1)));
     let painter = ui.painter_at(view);
     let shown = ps.work.clone().unwrap_or_else(|| pens.clone());
+    // A layer between the ones below and above it, as the cart shows them; or alone, over
+    // a checker where it's see-through.
+    let layered = ps.target.is_some() || ps.items.is_some();
+    let seen = match &ps.stack {
+        Some((_, _, below, above, _)) if layered => std::borrow::Cow::Owned(crate::layers::compose(below, &pens, above)),
+        _ => std::borrow::Cow::Borrowed(&pens),
+    };
+    let shown = match &ps.stack {
+        Some(_) if layered && ps.alone => {
+            painter.rect_filled(rect.intersect(view), 0.0, Color32::from_rgb(0x3a, 0x40, 0x48));
+            shown
+        }
+        Some((_, _, below, above, _)) if layered => crate::layers::compose(below, &shown, above),
+        _ => shown,
+    };
 
     // What shows through shade 0: an animated area's background.
     let transparent = ps.backdrop.is_some();
@@ -1476,6 +1809,22 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
         painter.rect_stroke(r, 0.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
     }
+    // A stamp layer's stamp chosen (where it's being dragged to, while it is).
+    if let (Some(items), Some(k)) = (&ps.items, ps.item)
+        && let Some(s) = items.get(k)
+        && let Some(c) = crate::layers::placed_choice(&h.present, s)
+    {
+        let (dx, dy) = match (&ps.drag, resp.interact_pointer_pos()) {
+            (Some(Drag::Item { from, .. }), Some(pos)) => {
+                let now = (area.0 + ((pos.x - rect.min.x) / z).floor() as i64, area.1 + ((pos.y - rect.min.y) / z).floor() as i64);
+                item_offset(s, *from, now, ps.stamp_snap)
+            }
+            _ => (0, 0),
+        };
+        let r = Rect::from_min_size(rect.min + vec2((s.x + dx - area.0) as f32 * z, (s.y + dy - area.1) as f32 * z), vec2(c.pens.w as f32 * z, c.pens.h as f32 * z));
+        painter.rect_stroke(r, 0.0, Stroke::new(2.0, Color32::from_rgb(60, 200, 255)), StrokeKind::Outside);
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
+    }
 
     // The pointer.
     let at = |pos: Pos2| (area.0 + ((pos.x - rect.min.x) / z).floor() as i64, area.1 + ((pos.y - rect.min.y) / z).floor() as i64);
@@ -1566,6 +1915,10 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
     if locked {
         return;
     }
+    if let Some(items) = ps.items.clone() {
+        items_canvas(h, ps, stamp, &items, px, &resp, released, area);
+        return;
+    }
     let brush = ps.brush();
     let need_stamp = |ps: &mut PaintUi| {
         ps.problem = Some("Choose a stamp first: pick one beside the picture, or select part of a picture, then Make a stamp.".into());
@@ -1594,8 +1947,9 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
         ps.wall_marks.clear();
         match ps.tool {
             Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse => paint::dab(&mut n, area, &brush, px.0, px.1),
+            Tool::Fill if ps.sample_all && layered => paint::fill_brush_by(&mut n, &seen, area, px, &brush),
             Tool::Fill => paint::fill_brush(&mut n, area, px, &brush),
-            Tool::Pick => ps.pen = paint::get(&pens, px.0, px.1),
+            Tool::Pick => pick(ps, &pens, &seen, px),
             Tool::Select => ps.sel = None,
             Tool::Origin => ps.new_origin = Some(px),
             Tool::Stamp => match &stamp {
@@ -1652,7 +2006,11 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                 Drag::Shape { from: px, base: pens.clone() }
             }
             Tool::Fill => {
-                paint::fill_brush(&mut n, area, px, &brush);
+                if ps.sample_all && layered {
+                    paint::fill_brush_by(&mut n, &seen, area, px, &brush);
+                } else {
+                    paint::fill_brush(&mut n, area, px, &brush);
+                }
                 now = Some(n.clone());
                 Drag::Done
             }
@@ -1701,7 +2059,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                 Drag::Terrain { last: px }
             }
             Tool::Pick => {
-                ps.pen = paint::get(&pens, px.0, px.1);
+                pick(ps, &pens, &seen, px);
                 Drag::Done
             }
             Tool::Origin => match ps.hitbox {
@@ -1724,7 +2082,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                             || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, modifiers, .. } if modifiers.command || modifiers.ctrl))
                     });
                     if !copying {
-                        paint::clear(&mut base, area, s, 0);
+                        paint::clear(&mut base, area, s, ps.erase_pen);
                     }
                     Drag::Move { from: px, base, lifted, sel: s }
                 }
@@ -1820,7 +2178,7 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
                 let (dx, dy) = (px.0 - from.0, px.1 - from.1);
                 ps.new_hitbox = Some(if *resize { (start.0, start.1, (start.2 + dx).clamp(1, 255), (start.3 + dy).clamp(1, 255)) } else { (start.0 + dx, start.1 + dy, start.2, start.3) });
             }
-            Drag::Pan | Drag::Done => {}
+            Drag::Pan | Drag::Done | Drag::Item { .. } => {}
         }
     }
     if !down && released {

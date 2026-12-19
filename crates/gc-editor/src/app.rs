@@ -102,6 +102,9 @@ enum Dialog {
     WhatsNew,
     /// What a check for a newer version found (`app/updates.rs`).
     Update(crate::update::Found),
+    /// Layered backgrounds whose flattened picture another program changed: keep the change
+    /// as a layer, or put the layers' picture back.
+    Stale(Vec<String>),
     /// The Actors' +: the libraries' actors, to place in the scene open.
     PlaceActor,
     /// A library asset that uses game variables, before it's added: each matched to one of
@@ -276,6 +279,9 @@ pub struct App {
     pub update_fetcher: crate::update::Fetcher,
     update_at_start: bool,
     update_found: Option<crate::update::Found>,
+    /// Look for layered backgrounds changed elsewhere (after opening and reloading), once no
+    /// dialog is up.
+    stale_due: bool,
 }
 
 /// What an import says about where the picture went.
@@ -370,6 +376,7 @@ impl App {
             update_fetcher: crate::update::github(),
             update_at_start: false,
             update_found: None,
+            stale_due: false,
         };
         // A folder, or its project.json (Windows' Open with).
         match open.map(|o| project_dir(&o)) {
@@ -565,13 +572,20 @@ impl App {
 
     /// Open the import window as a picture's view asked.
     pub fn open_import(&mut self, r: Request) {
-        let Some(a) = assets::find(self.project(), r.kind, match &r.target {
-            Target::Adjust(id) | Target::Replace(id) => id,
-            Target::New => return,
-        }) else {
-            return;
+        let Some(a) = r.target.asset().and_then(|id| assets::find(self.project(), r.kind, id)) else { return };
+        // A layer's own picture and settings; a new layer starts from none.
+        let layer = match &r.target {
+            Target::AdjustLayer(_, l) | Target::ReplaceLayer(_, l) => crate::layers::list(&a.v).into_iter().find(|x| &x.id == l),
+            _ => None,
         };
-        let mut settings = a.v["import"].as_object().cloned().unwrap_or_default();
+        let mut settings = match (&r.target, &layer) {
+            (Target::Layer(..), _) => Default::default(),
+            (_, Some(l)) => match &l.content {
+                crate::layers::Content::Picture { import, .. } => import.as_object().cloned().unwrap_or_default(),
+                crate::layers::Content::Stamps(_) => return,
+            },
+            _ => a.v["import"].as_object().cloned().unwrap_or_default(),
+        };
         let (file, data, want) = match r.file {
             Some((f, d)) => {
                 // A new picture: keep the adjustments and the background's size, not the crop.
@@ -582,7 +596,7 @@ impl App {
                 (f, d, want)
             }
             None => {
-                let src = a.source().to_owned();
+                let src = layer.as_ref().and_then(|l| l.picture()).unwrap_or(a.source()).to_owned();
                 let Some(d) = self.project().files.get(&src) else { return };
                 (src, d.to_vec(), None)
             }
@@ -604,6 +618,14 @@ impl App {
         match done {
             Some(Outcome::Done(np, note, open)) => {
                 let kind = w.kind;
+                // A picture imported as a layer: that layer is chosen, to draw on.
+                if let crate::import_ui::Target::Layer(bg, _) = &w.target
+                    && let Some(st) = &mut self.background_ui
+                {
+                    let ids = |p: &Project| crate::assets::find(p, Kind::Background, bg).map(|a| crate::layers::list(&a.v).into_iter().map(|l| l.id).collect::<Vec<_>>()).unwrap_or_default();
+                    let before = ids(&p);
+                    st.paint.layer = ids(&np).into_iter().find(|i| !before.contains(i)).or(st.paint.layer.take());
+                }
                 self.import = None;
                 // A new picture lands on the shelf: in the project, not yet in the game.
                 let (np, note) = match &open {
@@ -750,6 +772,34 @@ impl App {
         self.building = None;
         self.problems_open = false;
         self.notices.clear();
+        self.stale_due = true;
+    }
+
+    /// Layered backgrounds whose flattened picture was changed outside: asked about once
+    /// no other dialog is up.
+    fn stale_check(&mut self) {
+        if !self.stale_due || self.dialog.is_some() || self.import.is_some() || self.closing {
+            return;
+        }
+        self.stale_due = false;
+        let ids = crate::layers::stale(self.project());
+        if !ids.is_empty() {
+            self.dialog = Some(Dialog::Stale(ids));
+        }
+    }
+
+    /// The Stale dialog's answer: each background's changed picture kept as a layer on top
+    /// (true) or put back from its layers (false). One undo step.
+    pub fn settle_stale(&mut self, ids: &[String], keep: bool) {
+        let mut p = self.project().clone();
+        for id in ids {
+            let r = if keep { crate::layers::keep_source(&p, id).map(|(q, _)| q) } else { crate::layers::use_layers(&p, id) };
+            match r {
+                Ok(q) => p = q,
+                Err(e) => self.say_error(e),
+            }
+        }
+        self.history.apply(p, None);
     }
 
     /// Load, asking first if there is unsaved work.
@@ -911,6 +961,7 @@ impl App {
             }
         }
         self.history.apply(p, None);
+        self.stale_due = true;
         if was_saved {
             self.saved = Some(self.project().clone());
         }
@@ -936,8 +987,13 @@ impl App {
     /// Open a sprite's or background's picture in another program: Aseprite for Aseprite
     /// files, else the system's choice. The project must be saved, the picture too.
     pub fn open_outside(&mut self, kind: crate::assets::Kind, id: &str) {
+        self.open_outside_file(kind, id, None);
+    }
+
+    /// Opens `file` (None: the asset's source) in another program.
+    pub fn open_outside_file(&mut self, kind: crate::assets::Kind, id: &str, file: Option<String>) {
         let Some(a) = crate::assets::find(self.project(), kind, id) else { return };
-        let source = a.v["source"].as_str().unwrap_or("").to_owned();
+        let source = file.unwrap_or_else(|| a.v["source"].as_str().unwrap_or("").to_owned());
         let Some(dir) = self.dir.clone() else {
             self.say_error("Save the project first: the picture opens from its folder.");
             return;
@@ -1372,6 +1428,7 @@ impl eframe::App for App {
         self.run_preview(ui);
         self.run_audition(ui);
         self.reload_pictures(ui);
+        self.stale_check();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         self.track_window(ui);
         if self.home {
@@ -1439,7 +1496,14 @@ impl eframe::App for App {
                     } else if let Some(path) = st.paint.save_stamp.take() {
                         self.save_stamp_to_my_library(&path);
                     } else if std::mem::take(&mut st.open_outside) {
-                        self.open_outside(crate::assets::Kind::Background, &id);
+                        // A layered background opens its chosen layer's picture.
+                        let layer = st.paint.layer.clone();
+                        let file = crate::assets::find(self.project(), crate::assets::Kind::Background, &id).and_then(|a| {
+                            let list = crate::layers::list(&a.v);
+                            let l = layer.and_then(|l| list.iter().find(|x| x.id == l).cloned()).or_else(|| list.last().cloned());
+                            crate::layers::is_layered(&a.v).then(|| l.and_then(|l| l.picture().map(str::to_owned))).flatten()
+                        });
+                        self.open_outside_file(crate::assets::Kind::Background, &id, file);
                     }
                 }
                 View::Music(id) => {

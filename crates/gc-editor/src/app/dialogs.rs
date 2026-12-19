@@ -685,6 +685,22 @@ impl App {
                         close = true;
                     }
                 }
+                Dialog::Stale(ids) => {
+                    ui.set_width(420.0);
+                    let names: Vec<String> = ids.iter().filter_map(|id| crate::assets::find(present, Kind::Background, id).map(|a| a.name().to_owned())).collect();
+                    ui.heading("Changed in another program");
+                    ui.label(format!(
+                        "{} drawn in layers, and another program changed the picture made from them.",
+                        if names.len() == 1 { format!("{} is", names[0]) } else { format!("{} are", names.join(", ")) }
+                    ));
+                    ui.label("Keep it as a layer puts the changed picture on top as a layer of its own, so nothing is lost. Use the layers puts back the picture the layers make.");
+                    let ids = ids.clone();
+                    match crate::theme::dialog_buttons(ui, "Keep it as a layer", Ok(()), &["Use the layers"], None) {
+                        Pressed::Primary => action = Some(Box::new(move |app: &mut App| app.settle_stale(&ids, true))),
+                        Pressed::Other(_) => action = Some(Box::new(move |app: &mut App| app.settle_stale(&ids, false))),
+                        _ => {}
+                    }
+                }
                 Dialog::Recover(f) => {
                     ui.heading("Recovered work");
                     let when = crate::recovery::ago(f.saved_at, crate::recovery::now());

@@ -29,6 +29,8 @@ impl History {
         // Naming a shelved asset adds it to the game, in the same step.
         let asked = crate::shelf::list(&next);
         let next = crate::shelf::settle(&self.present, next);
+        // A layered background's flattened picture follows its layers, in the same step.
+        let next = crate::layers::settle(&self.present, &next);
         let after = crate::shelf::list(&next);
         self.unshelved.extend(asked.into_iter().filter(|id| !after.contains(id)));
         self.future.clear();
