@@ -69,8 +69,9 @@ SETS = ['all', 'down', 'up', 'side', 'left']  # the editor's order (assets::SETS
 CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'objects', 'collectable': 'collectables', 'effect': 'effects'}
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
-# An asset's revision, raised whenever it changes (by its id); 1 unless listed.
-REVISIONS = {'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 3, 'stamps/cave': 5, 'stamps/castle': 3}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles; 7 (outdoors), 3 (indoors, dungeon, castle): more terrains
+# An asset's revision, raised whenever it changes (by its id); 1 unless listed. The
+# backgrounds' 2: drawn in layers.
+REVISIONS = {**{f'backgrounds/{b}': 2 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'cave', 'castle_hall', 'starfield')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 3, 'stamps/cave': 5, 'stamps/castle': 3}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles; 7 (outdoors), 3 (indoors, dungeon, castle): more terrains
 
 
 def sprite_rows(a):
@@ -305,14 +306,29 @@ def write_backgrounds():
     for b in bg_art.BACKGROUNDS:
         sl = slug(b['name'])
         folder = os.path.join(ROOT, 'backgrounds', sl)
-        grey_png(b['pixels'], os.path.join(folder, sl + '.png'), transparent=False)
-        write_json(os.path.join(folder, sl + '.json'), {
-            'format': 'gcs-background', 'version': 1, 'id': 'bg_' + sl, 'name': b['name'],
-            'source': f'backgrounds/{sl}.png',
-        })
-        write_json(os.path.join(folder, 'asset.json'), asset_json(
-            f'backgrounds/{sl}', b['name'], 'background',
-            {sl + '.png': f'backgrounds/{sl}.png', sl + '.json': f'backgrounds/{sl}.json'}, b['tags']))
+        v = {'format': 'gcs-background', 'version': 1, 'id': 'bg_' + sl, 'name': b['name']}
+        if b['layers']:
+            # Drawn in layers (docs/studio.md, Background layers): each a picture with
+            # see-through pixels, and the picture they flatten to as its source.
+            grey_png(b['pixels'], os.path.join(folder, sl + '.flat.png'), transparent=False)
+            files = {sl + '.flat.png': f'backgrounds/{sl}.flat.png'}
+            layers = []
+            for name, g in b['layers']:
+                lid = 'ly_' + slug(name)
+                # Beside the others in the asset's folder; in a project, in the layers' folder.
+                to = f'backgrounds/{sl}.layers/{lid}.png'
+                grey_png(g, os.path.join(folder, f'{sl}.{lid}.png'), transparent=False)
+                files[f'{sl}.{lid}.png'] = to
+                layers.append({'id': lid, 'name': name, 'picture': to})
+            v['source'] = f'backgrounds/{sl}.flat.png'
+            v['layers'] = layers
+        else:
+            grey_png(b['pixels'], os.path.join(folder, sl + '.png'), transparent=False)
+            files = {sl + '.png': f'backgrounds/{sl}.png'}
+            v['source'] = f'backgrounds/{sl}.png'
+        files[sl + '.json'] = f'backgrounds/{sl}.json'
+        write_json(os.path.join(folder, sl + '.json'), v)
+        write_json(os.path.join(folder, 'asset.json'), asset_json(f'backgrounds/{sl}', b['name'], 'background', files, b['tags']))
         # Its scene template: the background with its walls painted, nothing else.
         folder = os.path.join(ROOT, 'scenes', sl)
         write_json(os.path.join(folder, sl + '.json'), {

@@ -82,12 +82,19 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
         Kind::Sprite => "Sprite",
         Kind::Background => "Background",
     };
+    // A layered background's pictures are its layers': the Layers section replaces, adjusts
+    // and opens the chosen one.
+    let layered = kind == Kind::Background && crate::layers::is_layered(v);
     crate::theme::section(ui, title, true, |ui| {
         let mut name = v["name"].as_str().unwrap_or("").to_owned();
         let nr = crate::theme::row(ui, "Name", |ui| ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
         crate::keys::rename_target(&nr, 0);
         if nr.changed() {
             h.apply(assets::update(p, kind, &id, |v| v["name"] = name.clone().into()), Some(&format!("asset:{id}:name")));
+        }
+        if layered {
+            ui.weak(format!("Its layers, flattened into {} each time they change.", v["source"].as_str().unwrap_or("?")));
+            return;
         }
         ui.horizontal_wrapped(|ui| {
             ui.weak(format!("Picture: {}", v["source"].as_str().unwrap_or("?")));
@@ -135,6 +142,9 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
             }
         });
     });
+    if layered {
+        return;
+    }
     crate::theme::section(ui, "Shades", true, |ui| {
         import_settings(ui, h, p, images, kind, v);
         if !assets::is_aseprite(v["source"].as_str().unwrap_or(""))

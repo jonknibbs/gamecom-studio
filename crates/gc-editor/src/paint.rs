@@ -284,7 +284,7 @@ pub fn fill(p: &mut Pens, area: Area, at: (i64, i64), pen: u8) {
 }
 
 /// The run of same-pen pixels around `at` (sideways and up and down), as a mask.
-fn region_of(p: &Pens, area: Area, at: (i64, i64)) -> Vec<bool> {
+pub fn region_of(p: &Pens, area: Area, at: (i64, i64)) -> Vec<bool> {
     let mut seen = vec![false; p.w * p.h];
     if !inside(p, area, at.0, at.1) {
         return seen;
@@ -304,8 +304,14 @@ fn region_of(p: &Pens, area: Area, at: (i64, i64)) -> Vec<bool> {
 /// Fill with the brush's shade, or its checker: the area around `at`, and around its mirrored
 /// copies.
 pub fn fill_brush(p: &mut Pens, area: Area, at: (i64, i64), b: &Brush) {
+    let guide = p.clone();
+    fill_brush_by(p, &guide, area, at, b);
+}
+
+/// `fill_brush`, the area to fill found in `guide` (what's seen, over the layer drawn on).
+pub fn fill_brush_by(p: &mut Pens, guide: &Pens, area: Area, at: (i64, i64), b: &Brush) {
     for (x, y) in mirrored(area, b, at.0, at.1) {
-        let seen = region_of(p, area, (x, y));
+        let seen = region_of(guide, area, (x, y));
         for (i, s) in seen.iter().enumerate() {
             if *s {
                 p.px[i] = b.pen_at((i % p.w) as i64, (i / p.w) as i64);
@@ -326,8 +332,9 @@ pub fn replace(p: &mut Pens, area: Area, sel: Area, from: u8, to: u8) {
 }
 
 /// Turn the pixels of `sel` a quarter turn (clockwise, or not) about its middle, leaving
-/// shade 0 where they were; the new selection, clipped to the area.
-pub fn rotate(p: &mut Pens, area: Area, sel: Area, clockwise: bool) -> Area {
+/// `empty` where they were (shade 0, or see-through on a layer); the new selection, clipped
+/// to the area.
+pub fn rotate(p: &mut Pens, area: Area, sel: Area, clockwise: bool, empty: u8) -> Area {
     let c = copy(p, sel);
     let (w, h) = (c.w, c.h);
     let mut r = Pens::new(h, w);
@@ -339,19 +346,19 @@ pub fn rotate(p: &mut Pens, area: Area, sel: Area, clockwise: bool) -> Area {
     }
     let (w, h) = (w as i64, h as i64);
     let at = (sel.0 + (w - h) / 2, sel.1 + (h - w) / 2);
-    clear(p, area, sel, 0);
+    clear(p, area, sel, empty);
     paste(p, area, &r, at);
     clip(p, area, (at.0, at.1, h, w))
 }
 
-/// Draw `pen` round what's drawn in `sel`: every shade-0 pixel beside (not diagonally) one
-/// that isn't.
-pub fn outline(p: &mut Pens, area: Area, sel: Area, pen: u8) {
+/// Draw `pen` round what's drawn in `sel`: every `empty` pixel (shade 0, or see-through on a
+/// layer) beside (not diagonally) one that isn't.
+pub fn outline(p: &mut Pens, area: Area, sel: Area, pen: u8, empty: u8) {
     let before = p.clone();
-    let solid = |x: i64, y: i64| inside(&before, area, x, y) && x >= sel.0 && y >= sel.1 && x < sel.0 + sel.2 && y < sel.1 + sel.3 && get(&before, x, y) != 0;
+    let solid = |x: i64, y: i64| inside(&before, area, x, y) && x >= sel.0 && y >= sel.1 && x < sel.0 + sel.2 && y < sel.1 + sel.3 && get(&before, x, y) != empty;
     for y in sel.1..sel.1 + sel.3 {
         for x in sel.0..sel.0 + sel.2 {
-            if inside(p, area, x, y) && get(&before, x, y) == 0 && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| solid(x + dx, y + dy)) {
+            if inside(p, area, x, y) && get(&before, x, y) == empty && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| solid(x + dx, y + dy)) {
                 put(p, area, x, y, pen);
             }
         }
@@ -432,11 +439,15 @@ pub fn copy(p: &Pens, sel: Area) -> Pens {
     p.crop(sel.0 as usize, sel.1 as usize, sel.2 as usize, sel.3 as usize)
 }
 
-/// Draw `src` with its top-left at `at`, clipped to the area.
+/// Draw `src` with its top-left at `at`, clipped to the area. Its see-through pixels (a
+/// layer's) leave what's under them.
 pub fn paste(p: &mut Pens, area: Area, src: &Pens, at: (i64, i64)) {
     for y in 0..src.h {
         for x in 0..src.w {
-            put(p, area, at.0 + x as i64, at.1 + y as i64, src.px[y * src.w + x]);
+            let v = src.px[y * src.w + x];
+            if v != crate::layers::CLEAR {
+                put(p, area, at.0 + x as i64, at.1 + y as i64, v);
+            }
         }
     }
 }
@@ -646,16 +657,16 @@ mod tests {
 
         // A 3x1 selection turned clockwise about its middle, then back.
         let mut p = pens(&["000", "123", "000"]);
-        let s = rotate(&mut p, ALL, (0, 1, 3, 1), true);
+        let s = rotate(&mut p, ALL, (0, 1, 3, 1), true, 0);
         assert_eq!((rows(&p), s), (vec!["010".into(), "020".into(), "030".into()], (1, 0, 1, 3)));
-        let s = rotate(&mut p, ALL, s, false);
+        let s = rotate(&mut p, ALL, s, false, 0);
         assert_eq!((rows(&p), s), (vec!["000".into(), "123".into(), "000".into()], (0, 1, 3, 1)));
         let mut p = pens(&["12", "30"]);
-        rotate(&mut p, ALL, (0, 0, 2, 2), true);
+        rotate(&mut p, ALL, (0, 0, 2, 2), true, 0);
         assert_eq!(rows(&p), ["31", "02"]);
 
         let mut p = pens(&["00000", "00200", "00000", "00000"]);
-        outline(&mut p, ALL, (0, 0, 5, 3), 3);
+        outline(&mut p, ALL, (0, 0, 5, 3), 3, 0);
         assert_eq!(rows(&p), ["00300", "03230", "00300", "00000"], "kept inside the selection");
     }
 

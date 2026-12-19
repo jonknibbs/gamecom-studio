@@ -4,5 +4,19 @@
   "version": 1,
   "id": "bg_house",
   "name": "House",
-  "source": "backgrounds/house.png"
+  "source": "backgrounds/house.flat.png",
+  "layers": [
+    { "id": "ly_floor", "name": "Floor", "picture": "backgrounds/house.png" },
+    { "id": "ly_rug", "name": "Rug", "picture": "backgrounds/house.layers/ly_rug.png" },
+    {
+      "id": "ly_furniture",
+      "name": "Furniture",
+      "stamps": [
+        { "stamp": "stamps/table.png", "x": 96, "y": 64 },
+        { "stamp": "stamps/plant.png", "x": 16, "y": 24, "flip": true, "variant": 1 }
+      ]
+    },
+    { "id": "ly_photo", "name": "Window view", "picture": "backgrounds/house.layers/view.jpg", "import": { "dither": "ordered" } },
+    { "id": "ly_notes", "name": "Notes", "picture": "backgrounds/house.layers/ly_notes.png", "hidden": true, "locked": true }
+  ]
 }

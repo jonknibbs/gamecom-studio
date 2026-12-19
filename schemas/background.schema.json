@@ -18,8 +18,57 @@
       "type": "object",
       "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
       "additionalProperties": { "$ref": "scene.schema.json#/$defs/animatedArea" }
+    },
+    "layers": {
+      "description": "The background drawn as layers, bottom first (phase 29). The editor flattens the shown ones into `source` on every save, so the compiler and other tools read `source` alone and never these. Without it the background is its one picture, as before.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/layer" }
     }
   },
   "required": ["format", "version", "id", "name", "source"],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "layer": {
+      "description": "A picture layer (`picture`, and `import` for an imported one) or a stamp layer (`stamps`).",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/id" },
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "hidden": { "description": "Left out of the canvas and the flattened picture (so out of the cart): a layer of notes or a guide.", "type": "boolean" },
+        "locked": { "description": "The editor won't draw on it. Nothing else.", "type": "boolean" },
+        "picture": {
+          "description": "A picture the background's size. A layer the editor drew is a PNG of the four greys with see-through pixels (alpha 0); an imported one is the original picture, turned into shades by `import`, its see-through pixels see-through.",
+          "$ref": "common.schema.json#/$defs/picturePath"
+        },
+        "import": { "$ref": "common.schema.json#/$defs/imageImport" },
+        "stamps": {
+          "description": "Stamps placed as items, in drawing order (later ones on top), drawn from the stamps each time.",
+          "type": "array",
+          "maxItems": 1024,
+          "items": { "$ref": "#/$defs/placedStamp" }
+        }
+      },
+      "required": ["id", "name"],
+      "oneOf": [
+        { "required": ["picture"], "not": { "required": ["stamps"] } },
+        { "required": ["stamps"], "not": { "anyOf": [{ "required": ["picture"] }, { "required": ["import"] }] } }
+      ],
+      "additionalProperties": false
+    },
+    "placedStamp": {
+      "description": "A stamp on a stamp layer: the stamp's PNG in the game, where its top-left is, mirrored or not, and which of its variants.",
+      "type": "object",
+      "properties": {
+        "stamp": { "$ref": "common.schema.json#/$defs/pngPath" },
+        "x": { "$ref": "common.schema.json#/$defs/int16" },
+        "y": { "$ref": "common.schema.json#/$defs/int16" },
+        "flip": { "type": "boolean" },
+        "variant": { "type": "integer", "minimum": 0, "maximum": 255 }
+      },
+      "required": ["stamp", "x", "y"],
+      "additionalProperties": false
+    }
+  }
 }

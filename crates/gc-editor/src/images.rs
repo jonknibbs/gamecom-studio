@@ -59,7 +59,13 @@ pub struct Images {
     pictures: HashMap<(String, String), (usize, Converted)>,
     textures: HashMap<String, (usize, TextureHandle)>,
     originals: HashMap<String, (usize, Arc<Result<Rgba, String>>)>,
+    /// A background layer's picture, as `layers::picture_pens` makes it, by (path, import
+    /// settings).
+    layers: HashMap<(String, String), Cached<Pens>>,
 }
+
+/// A picture made once and kept, with the project version it was made for.
+type Cached<T> = (usize, Arc<Result<T, String>>);
 
 impl Images {
     /// `path` converted with the import settings of `owner` (its background or sprite JSON).
@@ -75,6 +81,20 @@ impl Images {
         let pic = Arc::new(convert(path, data, owner));
         self.pictures.insert(key, (ptr, pic.clone()));
         pic
+    }
+
+    /// A background layer's picture as pens, see-through pixels `layers::CLEAR`.
+    pub fn layer(&mut self, p: &Project, path: &str, import: &Value) -> Arc<Result<Pens, String>> {
+        let ptr = p.files.get(path).map_or(0, |d| Arc::as_ptr(d) as usize);
+        let key = (path.to_owned(), import.to_string());
+        if let Some((at, pens)) = self.layers.get(&key)
+            && *at == ptr
+        {
+            return pens.clone();
+        }
+        let pens = Arc::new(crate::layers::picture_pens(p, path, import));
+        self.layers.insert(key, (ptr, pens.clone()));
+        pens
     }
 
     /// `path` as its file has it, in colour (for "before" previews).
@@ -136,7 +156,7 @@ pub fn color_image(p: &Pens, r: (usize, usize, usize, usize), mirror: bool, tran
         for x in 0..rw {
             let sx = rx + if mirror { rw - 1 - x } else { x };
             let v = if sx < p.w && ry + y < p.h { p.at(sx, ry + y) } else { 0 };
-            px.push(if transparent && v == 0 { Color32::TRANSPARENT } else { shade(v) });
+            px.push(if v == crate::layers::CLEAR || (transparent && v == 0) { Color32::TRANSPARENT } else { shade(v) });
         }
     }
     ColorImage::new([rw, rh], px)

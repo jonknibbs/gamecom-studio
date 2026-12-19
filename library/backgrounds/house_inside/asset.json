@@ -11,9 +11,12 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
-    "house_inside.png": "backgrounds/house_inside.png",
+    "house_inside.flat.png": "backgrounds/house_inside.flat.png",
+    "house_inside.ly_floor.png": "backgrounds/house_inside.layers/ly_floor.png",
+    "house_inside.ly_walls.png": "backgrounds/house_inside.layers/ly_walls.png",
+    "house_inside.ly_furniture.png": "backgrounds/house_inside.layers/ly_furniture.png",
     "house_inside.json": "backgrounds/house_inside.json"
   }
 }

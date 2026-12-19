@@ -261,7 +261,21 @@ impl Saving {
         let revision = revision_in(&self.dir, local).map_or(1, |r| r + 1);
         let mut files = serde_json::Map::new();
         let mut out: Vec<(String, Vec<u8>)> = vec![];
+        // A layered background: its layers' pictures and the stamps it places, not its
+        // flattened picture (made again when it's taken).
+        if let Some(g) = game.filter(|g| crate::layers::is_layered(g)) {
+            let (parts, v) = crate::layers::library_files(&self.p, g, &leaf);
+            saved["layers"] = v["layers"].clone();
+            saved["source"] = v["source"].clone();
+            for (file, to, data) in parts {
+                files.insert(file.clone(), to.into());
+                out.push((file, data));
+            }
+        }
         for key in ["source", "sample"] {
+            if game.is_some_and(crate::layers::is_layered) {
+                break;
+            }
             let Some(path) = game.and_then(|g| g[key].as_str()) else { continue };
             let data = self.p.files.get(path).ok_or_else(|| format!("{path} is missing"))?;
             let ext = path.rsplit_once('.').map_or("png", |(_, e)| e);
@@ -421,6 +435,29 @@ pub fn update(p: &Project, id: &str) -> Result<Project, String> {
     let a = newer(&v).ok_or("Its library has nothing newer.")?;
     let mut next = library::json(&a).ok_or("The library's copy can't be read.")?;
     let mut q = p.clone();
+    // A layered background: the old pictures go, the library's layers come, under the copy's
+    // name.
+    if crate::layers::is_layered(&next) || crate::layers::is_layered(&v) {
+        for f in crate::layers::files_of(&v).into_iter().chain(v["source"].as_str().map(str::to_owned)) {
+            q = q.with_file(&f, None);
+        }
+        let stem = item.path.rsplit('/').next().unwrap_or(&item.path).trim_end_matches(".json").to_owned();
+        let (nq, nv) = if crate::layers::is_layered(&next) {
+            crate::layers::take_files(&library::placed(&a), &next, q, &stem)
+        } else {
+            let lib_path = next["source"].as_str().unwrap_or("").to_owned();
+            let data = library::placed(&a).files.get(&lib_path).map(|b| b.to_vec()).ok_or_else(|| format!("{lib_path} is missing from the library"))?;
+            let path = assets::free_paths(&q, item.folder, &stem, lib_path.rsplit_once('.').map_or("png", |(_, e)| e)).0;
+            let mut nv = next.clone();
+            nv["source"] = path.clone().into();
+            (q.with_file(&path, Some(data)), nv)
+        };
+        let mut nv = nv;
+        nv["id"] = v["id"].clone();
+        nv["name"] = v["name"].clone();
+        nv["from"] = library::from_of(&a);
+        return Ok(nq.with_json(&item.path, &nv));
+    }
     for key in ["source", "sample"] {
         let Some(lib_path) = next[key].as_str().map(str::to_owned) else { continue };
         let (f, _) = a.files.iter().find(|(_, to)| *to == lib_path).ok_or_else(|| format!("{lib_path} is missing from the library"))?;
@@ -478,6 +515,39 @@ mod tests {
 
     fn model_sprites(p: &Project) -> Vec<Value> {
         crate::model::sprites(p)
+    }
+
+    #[test]
+    fn a_layered_background_is_saved_with_its_layers_and_stamps_and_taken_whole() {
+        let (_g, dir) = mine("layers");
+        let p = crate::template::blank_project("Layers");
+        let (p, id) = assets::new_background(&p, "Field", 200, 160, 1).unwrap();
+        let mut tree = gc_studio::image::Pens::new(4, 4);
+        tree.px.fill(3);
+        let p = p.with_file("stamps/tree.png", Some(crate::stamps::encode_masked(&tree, &[true; 16])));
+        let (p, l) = crate::layers::add(&p, &id, None, true).unwrap();
+        let p = crate::layers::set_items(&p, &id, &l, vec![crate::layers::Placed { stamp: "stamps/tree.png".into(), x: 8, y: 8, flip: false, variant: 0 }]).unwrap();
+        let flat = |p: &Project, id: &str| crate::layers::flatten(p, &assets::find(p, assets::Kind::Background, id).unwrap().v).unwrap();
+        let (p, key) = save(&p, &id).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(dir.join("backgrounds/field/asset.json")).unwrap()).unwrap();
+        assert_eq!(v["files"]["stamp.tree.png"], "stamps/tree.png", "{v}");
+        assert_eq!(v["files"]["field.ly_picture.png"], "backgrounds/field.layers/ly_picture.png", "{v}");
+        assert!(v["files"].as_object().unwrap().keys().all(|f| !f.contains('/')), "{v}");
+        // Into a game without the stamp: it comes too, and the picture is the same.
+        let (q, new) = library::add(&crate::template::blank_project("Other"), &key).unwrap();
+        assert!(q.files.contains_key("stamps/tree.png"));
+        let copy = assets::find(&q, assets::Kind::Background, &new).unwrap();
+        assert_eq!(crate::layers::stamps_used(&copy.v), ["stamps/tree.png"]);
+        assert_eq!(flat(&q, &new), flat(&p, &id));
+        assert!(crate::layers::stale(&q).is_empty());
+        gc_studio::build(&q.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        // Changed and saved again: the other copy updates to the new layers.
+        let p = crate::layers::set_items(&p, &id, &l, vec![]).unwrap();
+        let (p, _) = save(&p, &id).unwrap();
+        let q = update(&q, &new).unwrap();
+        assert_eq!(flat(&q, &new), flat(&p, &id));
+        assert_eq!(flat(&q, &new).at(9, 9), 1, "the tree's gone");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

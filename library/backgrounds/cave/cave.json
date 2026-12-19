@@ -3,5 +3,22 @@
   "version": 1,
   "id": "bg_cave",
   "name": "Cave",
-  "source": "backgrounds/cave.png"
+  "source": "backgrounds/cave.flat.png",
+  "layers": [
+    {
+      "id": "ly_cave",
+      "name": "Cave",
+      "picture": "backgrounds/cave.layers/ly_cave.png"
+    },
+    {
+      "id": "ly_rock_and_ledges",
+      "name": "Rock and ledges",
+      "picture": "backgrounds/cave.layers/ly_rock_and_ledges.png"
+    },
+    {
+      "id": "ly_crates_and_rocks",
+      "name": "Crates and rocks",
+      "picture": "backgrounds/cave.layers/ly_crates_and_rocks.png"
+    }
+  ]
 }

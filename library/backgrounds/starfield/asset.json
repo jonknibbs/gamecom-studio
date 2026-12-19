@@ -10,9 +10,11 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
-    "starfield.png": "backgrounds/starfield.png",
+    "starfield.flat.png": "backgrounds/starfield.flat.png",
+    "starfield.ly_stars.png": "backgrounds/starfield.layers/ly_stars.png",
+    "starfield.ly_planet_and_moon.png": "backgrounds/starfield.layers/ly_planet_and_moon.png",
     "starfield.json": "backgrounds/starfield.json"
   }
 }

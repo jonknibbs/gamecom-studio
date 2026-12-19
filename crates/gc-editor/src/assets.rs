@@ -270,10 +270,11 @@ pub fn stamps(p: &Project) -> Vec<Stamp> {
     out
 }
 
-/// Keep `pens` as a new stamp; returns its path.
+/// Keep `pens` as a new stamp (a layer's see-through pixels see-through); returns its path.
 pub fn add_stamp(p: &Project, pens: &Pens) -> (Project, String) {
     let path = (1..).map(|n| format!("stamps/stamp_{n}.png")).find(|f| !p.files.contains_key(f)).unwrap();
-    (p.with_file(&path, Some(gc_studio::image::encode_png(pens, false))), path)
+    let data = if pens.px.contains(&crate::layers::CLEAR) { crate::layers::encode(pens) } else { gc_studio::image::encode_png(pens, false) };
+    (p.with_file(&path, Some(data)), path)
 }
 
 /// Rename the stamp at `path`: its file becomes `stamps/<name>.png` (letters and digits kept,
@@ -295,7 +296,9 @@ pub fn rename_stamp(p: &Project, path: &str, name: &str) -> Result<(Project, Str
     // Its walls and variants go with it.
     let meta = p.files.get(&crate::stamps::beside(path)).map(|b| b.to_vec());
     let q = p.with_file(path, None).with_file(&crate::stamps::beside(path), None).with_file(&new, Some(data));
-    Ok((q.with_file(&crate::stamps::beside(&new), meta), new))
+    // Stamp layers placing it place it under its new name.
+    let q = crate::layers::rename_stamp(&q.with_file(&crate::stamps::beside(&new), meta), path, &new);
+    Ok((q, new))
 }
 
 /// Change a sprite's or background's import settings (and, for a background, its picture
@@ -572,7 +575,14 @@ pub fn delete(p: &Project, kind: Kind, id: &str) -> Result<Project, String> {
     let src = a.source().to_owned();
     let shared = [Kind::Sprite, Kind::Background].iter().any(|&k| all(&next, k).iter().any(|o| o.source() == src))
         || project_json(&next)["cart"]["icon"]["source"] == src.as_str();
-    Ok(if shared { next } else { next.with_file(&src, None) })
+    let mut next = if shared { next } else { next.with_file(&src, None) };
+    // A layered background's layer pictures go too, unless another background uses them.
+    for f in crate::layers::files_of(&a.v) {
+        if !all(&next, Kind::Background).iter().any(|o| crate::layers::files_of(&o.v).contains(&f) || o.source() == f) {
+            next = next.with_file(&f, None);
+        }
+    }
+    Ok(next)
 }
 
 /// The colours of a picture, up to 5 (5 means "more than 4"): opaque pixels only, as the

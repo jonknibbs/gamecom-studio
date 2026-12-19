@@ -26,6 +26,22 @@ pub enum Target {
     Adjust(String),
     /// Give this background a new picture (and settings).
     Replace(String),
+    /// Add a picture to this background as a layer, over this layer (None: on top).
+    Layer(String, Option<String>),
+    /// Change the import settings of this background's layer.
+    AdjustLayer(String, String),
+    /// Give this background's layer a new picture (and settings).
+    ReplaceLayer(String, String),
+}
+
+impl Target {
+    /// The sprite or background it changes (None: a new one).
+    pub fn asset(&self) -> Option<&str> {
+        match self {
+            Target::New => None,
+            Target::Adjust(id) | Target::Replace(id) | Target::Layer(id, _) | Target::AdjustLayer(id, _) | Target::ReplaceLayer(id, _) => Some(id),
+        }
+    }
 }
 
 /// A request from a picture's view to open the window.
@@ -428,6 +444,11 @@ impl ImportUi {
             Target::Replace(id) => {
                 Outcome::Done(assets::set_import(p, self.kind, id, &s, Some((&self.file, &self.data)))?, format!("Picture replaced with {name}."), None)
             }
+            Target::Layer(bg, over) => Outcome::Done(crate::layers::add_imported(p, bg, over.as_deref(), &self.file, &self.data, &s)?.0, format!("Added {name} as a layer."), None),
+            Target::AdjustLayer(bg, layer) => Outcome::Done(crate::layers::set_import(p, bg, layer, &s, None)?, "Layer adjusted.".into(), None),
+            Target::ReplaceLayer(bg, layer) => {
+                Outcome::Done(crate::layers::set_import(p, bg, layer, &s, Some((&self.file, &self.data)))?, format!("Layer's picture replaced with {name}."), None)
+            }
         })
     }
 
@@ -439,6 +460,9 @@ impl ImportUi {
             (Target::New, Kind::Sprite) => "Import a sprite",
             (Target::Adjust(_), _) => "Adjust the picture",
             (Target::Replace(_), _) => "Replace the picture",
+            (Target::Layer(..), _) => "Import as a layer",
+            (Target::AdjustLayer(..), _) => "Adjust the layer's picture",
+            (Target::ReplaceLayer(..), _) => "Replace the layer's picture",
         });
         let name = self.file.rsplit(['/', '\\']).next().unwrap_or(&self.file).to_owned();
         ui.weak(format!("{name}: {}x{} pixels", self.src.w, self.src.h));
