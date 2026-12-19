@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "gc-asm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gc-core",
  "gc-pack",
@@ -1548,7 +1548,7 @@ source = "git+https://github.com/jonknibbs/COMplete?tag=v0.2.0#1c1f30c01d6c47385
 
 [[package]]
 name = "gc-editor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "eframe",
@@ -1581,11 +1581,11 @@ source = "git+https://github.com/jonknibbs/COMplete?tag=v0.2.0#1c1f30c01d6c47385
 
 [[package]]
 name = "gc-pack"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "gc-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gc-asm",
  "gc-core",
@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "gcs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gc-asm",
  "gc-core",
@@ -5255,7 +5255,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "zip",
 ]

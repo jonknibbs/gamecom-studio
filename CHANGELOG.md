@@ -3,7 +3,7 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
-## 0.2.0 (not released yet)
+## 0.2.0 (2026-12-19)
 
 A library of art and ready-made pieces to start from, and new ways to paint backgrounds.
 
