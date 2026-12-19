@@ -734,7 +734,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 
 The library is built into the editor (`build.rs` includes `library/`; `src/library.rs` lists
 it and adds an asset to a project as copies, with what it needs, renaming names, ids and
-files that are taken). The kits' sprites come from it. What is built so far:
+files that are taken). The kits' sprites come from it. What it has (phase 23, done 2026-12-18):
 
 - **The Library view** (milestone 3, `src/library_ui.rs`, `src/app/library_view.rs`), under
   Variables in the sidebar, in the View menu and in Go to anything. Cards under their
@@ -832,7 +832,7 @@ files that are taken). The kits' sprites come from it. What is built so far:
   `tests/starters.rs` plays each in the emulator; `tests/library.rs` drives the dialog.
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
-library, the shelf and props. What the editor will do with them:
+library, the shelf and props. What the editor does with them:
 
 - **Two libraries.** The studio's (`library/`, beside the editor in the zip) and My library
   (`%APPDATA%\gcstudio\library` unless the settings choose another folder). The Library

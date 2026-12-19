@@ -5,7 +5,7 @@ scenes, placing actors and wiring up events, then press Play to run it in an
 embedded emulator and Export to get a `.tgc` that runs in emulators and, through
 a flash cart, on real hardware.
 
-## Status (2026-12-09)
+## Status (2026-12-18)
 
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
 Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 is done but
@@ -23,8 +23,9 @@ in the studio, adventures with items and puzzles, touch-heavy games (tower defen
 puzzles, turn-based RPGs, virtual pets and rhythm games. Phase 22, the engine's RAM around
 the BIOS's store, is done (2026-12-17): a studio game no longer wipes the console's battery RAM.
 Phase 23, a starter library for new users (assets to browse and add, props drawn into the
-background, example backgrounds), is planned (2026-12-17), and so is phase 24, particle
-effects (bursts, emitters and weather drawn by the engine, designed in the editor). Phase 26,
+background, example backgrounds), is done (2026-12-18). Phase 24, particle effects
+(bursts, emitters and weather drawn by the engine, designed in the editor), is planned
+(2026-12-17). Phase 26,
 link play and online play over the link port, is planned too (2026-12-17), and so is phase 27,
 a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18), and phase
 28, drawing walls faster (shapes, copy and paste, wall stamps, and the wall grid over a
@@ -55,7 +56,7 @@ background while it's drawn).
 | 20 | Virtual pets | Planned (2026-12-13; §4): the BIOS's real-time clock in the engine, needs that change over real hours, times of day, a pet template |
 | 21 | Rhythm games | Planned (2026-12-13; §4): charts of notes timed to the music driver, hits judged in ticks, the score, a chart view beside the piano roll |
 | 22 | The engine's RAM around the BIOS's store | Done (2026-12-17; §4): the engine's RAM in `E004-F3FB`, boot keeps the store empty and signed, a warning before erasing data in it, the open BIOS signs it too; a save lasts a power cycle under the console's BIOS |
-| 23 | A starter library for new users | Started (2026-12-17; §4; milestones 0-3a and most of 3b done, on the `phase-23-library` branch): original, ready-to-use assets in the studio (animated characters, enemies, objects, collectables, example backgrounds), a Library view to browse them, a shelf (a carousel of anything a project holds, from sprites, backgrounds, music and sounds to scripts, actors and scenes, that the project can see but doesn't use, costing nothing until added to the game), **My library** (the user's own store of assets, shared by all their projects), props: library pictures placed in a scene that the build draws into its background, so they cost no actor slot and no RAM, and the library's stamps (ground, paths with their edges, trees, blocks) on a palette beside the background editor's canvas. The art is drawn and approved (2026-12-17, `library/`) |
+| 23 | A starter library for new users | Done (2026-12-18; §4): `library/`, original CC0 art (characters, enemies, objects, collectables, backgrounds, stamp sets with variants and terrains, scene templates, ready-made actors); the Library view; the shelf (`shelf` in project.json: imported assets cost nothing until added to the game); **My library**, shared by all of a user's projects, carrying a script's, actor's or scene's needs and variables; New game's starters; props drawn into the background at build, with no actor slot or RAM; the stamp palette, pattern brush and terrain brush, with stamps' walls. A first-time tester made and played a two-room game from the library alone, without drawing a pixel or reading the docs |
 | 24 | Particle effects | Planned (2026-12-17; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
 | 25 | A VS Code extension | Planned (2026-12-17; §4): highlighting for gc-asm's and Tiger's syntax, build and run tasks, `gcs lsp` (problems as you type, go to definition, hover with bytes and cycles) and `gcs dap` (F5 plays the cart in COMplete and stops on a line of the source, bank-aware, with steps, registers and memory), sharing phase 15's code view and breakpoints |
 | 26 | Link play and online play | Planned (2026-12-17; §4): two-player studio games over the Compete.com cable in lockstep (and over the network between two COMplete windows), and online play through a gateway on the link port (COMplete's, or an ESP32 adapter on a real console): score tables, echoes of other players, phrase chat and turn-based games against a server in this repo; Play two and Play online in the editor, offline with a local server |
@@ -686,7 +687,7 @@ power cycle under the console's BIOS keeps its save.
 | 3 | Tests: every example project, under both BIOSes, leaves `E000-F3FF` as the BIOS left it (as Starfall's test); a power cycle under the console's BIOS (gc-core's `set_battery_ram`) keeps a save; the warning's A and B with a store holding an entry | Done: `tests/store.rs`, `save.rs`'s `a_save_lasts_a_power_cycle` (it fails on the old layout); the boot helper's `power_cycle` answers the BIOS's "DATA FOUND" with A |
 | 4 | The open BIOS writes an empty, signed store at power-on, as the console's does at a cold boot, so the two start alike | Done: when battery RAM is unsigned; it clears nothing else (`docs/bios.md`; `open_bios.rs`) |
 
-### Phase 23 milestones (planned 2026-12-17): a starter library for new users
+### Phase 23 milestones (planned 2026-12-17, done 2026-12-18): a starter library for new users
 
 A new game starts empty, so someone new must draw a hero, an enemy, a coin and a room before
 anything moves, and drawing is where many stop. The kits draw a few sprites in code
