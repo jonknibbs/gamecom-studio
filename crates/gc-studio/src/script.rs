@@ -161,7 +161,12 @@ impl<'a> Gen<'a> {
 
     /// Compile `prologue` (opcode lines, stack-neutral) then the script's events, then the end.
     pub fn compile(&mut self, cx: &Ctx, label: &str, prologue: &[&str], script: Option<&Script>, end: End) -> Result<Body, Diag> {
-        let file = script.map_or(String::new(), |s| s.file.clone());
+        self.compile_after(cx, label, prologue, None, script, end)
+    }
+
+    /// As compile, with the events of `before` (from the same file) ahead of the script's.
+    pub fn compile_after(&mut self, cx: &Ctx, label: &str, prologue: &[&str], before: Option<&Script>, script: Option<&Script>, end: End) -> Result<Body, Diag> {
+        let file = script.or(before).map_or(String::new(), |s| s.file.clone());
         let mut sc = Sc { g: self, cx, items: vec![], depth: 0, max: 0, calls: vec![], file: file.clone(), data: vec![], data_size: 0 };
         sc.items.push(Item::Label(label.to_owned()));
         for p in prologue {
@@ -171,7 +176,7 @@ impl<'a> Gen<'a> {
         }
         let top = sc.g.label();
         sc.items.push(Item::Label(top.clone()));
-        if let Some(s) = script {
+        for s in before.into_iter().chain(script) {
             sc.events(&s.node()).map_err(|message| Diag { file: file.clone(), message })?;
         }
         match end {

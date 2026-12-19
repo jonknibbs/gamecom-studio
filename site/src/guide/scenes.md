@@ -24,7 +24,7 @@ as you like:
 | Title card | **Print text** puts the game's name on row 3, PRESS A blinks on row 10, and A goes to level 1 (always the first, even after a game over or Quit to title). Tick **The game starts here** to make it the start. Add events above **Repeat forever**: it never ends, so nothing after it runs |
 | Intermission card | Prints LEVEL and the number of the level coming, waits two seconds, and goes to it. Have each level end by going to this card, so one card serves every level |
 | Menu screen | A **Menu** of New game (level 1), Continue and Options (a message, for you to replace). Continue is there only when the game saves something, and shows only once there's a save; it loads it and goes to the saved level, so tick **The save keeps the level** in Game settings |
-| Game over card | Prints GAME OVER, waits two and a half seconds, puts the lives back to full (in a game with [lives](#lives)) and goes to the start |
+| Game over card | Prints GAME OVER, waits two and a half seconds, puts the lives or energy back to full (in a game with [lives](#lives) or [energy](#energy)) and goes to the start |
 
 The cards use the scene's picture, so draw your title on it. A new card's name follows its
 kind (Title, Intermission, Menu, Game over) until you type one.
@@ -155,8 +155,28 @@ In a scene with a player, **Lives** in **Add to the scene** gives the player liv
 What hits the player is set by **The player's "When the player is hit" runs when it is
 touched by**, in the same inspector, and each character's **Group**. Add lives to
 each level's scene; they all share the one variable and the one script. To take a life
-another way, add a **Call a script** event for **Lose a life** to that script. A [pit](action.md#pits-and-checkpoints)
+another way, add a **Call a script** event for **Lose a life** to that script. A [pit or a hazard](action.md#pits-hazards-and-checkpoints)
 does that itself.
+
+## Energy
+
+**Energy**, in **Add to the scene**, is the other choice to lives, as in an arcade adventure.
+A game has one or the other: once it has energy, **Lives** is greyed, and the other way round.
+
+- The game gets an **energy** variable, 100 at the start, unless it has one.
+- **On entering the scene** prints ENERGY and the number at the top left.
+- **When the player is hit** calls the custom script **Lose energy**, which takes 25, prints
+  the number again and flashes the player, who can't lose more for a second. At none, the
+  game goes to the **Game over** card, which puts the energy back to full.
+
+Change how much a hit takes in **Lose energy** itself. A pit or a hazard calls it too.
+
+## A room's name
+
+**Show its name at the bottom**, in the scene's inspector, prints the scene's name centred on
+the screen's bottom row as the scene starts, before **On entering the scene** runs: the room's
+name in an adventure. It changes when you rename the scene, and must fit on one line (33
+characters).
 
 ## Coins
 

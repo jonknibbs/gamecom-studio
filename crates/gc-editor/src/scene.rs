@@ -1625,6 +1625,20 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 if nr.changed() {
                     h.apply(model::update_scene(p, &sid, |s| s["name"] = name.clone().into()), Some(&format!("scene:{sid}:name")));
                 }
+                // showName: true (or a row and ink, kept as they are when ticked again).
+                let mut show = scene["showName"].as_bool().unwrap_or(scene["showName"].is_object());
+                let tip = "The scene's name is printed centred on the screen's bottom row as the scene starts, before On entering the scene: a room's name in an adventure. It must fit a line (33 characters).";
+                if ui.checkbox(&mut show, "Show its name at the bottom").on_hover_text(tip).changed() {
+                    h.apply(
+                        model::update_scene(p, &sid, |s| match s.as_object_mut() {
+                            Some(o) if !show => {
+                                o.remove("showName");
+                            }
+                            _ => s["showName"] = true.into(),
+                        }),
+                        None,
+                    );
+                }
                 let bgs = model::backgrounds(p);
                 let cur = scene["background"].as_str().unwrap_or("").to_owned();
                 let shown = bgs.iter().find(|b| b["id"] == cur.as_str()).and_then(|b| b["name"].as_str()).unwrap_or(&cur).to_owned();
@@ -1743,8 +1757,12 @@ fn kits(kind: &str) -> Vec<Kit> {
         Kit { name: "Pause menu", glyph: crate::icons::PAUSE_MENU, line: "Pause shows Resume, Restart level and Quit to title", about: "Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene." },
         Kit { name: "Lives", glyph: crate::icons::LIVES, line: "Lives on the screen, lost on a hit, then Game over", about: "LIVES and the number at the top left; a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none." },
         Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted on the screen", about: "A coin to collect: touching it calls the script Collect a coin, which counts it and prints COINS n at the top right, with a life every 100 in a game with lives. Click again for another, or select one and Duplicate it; drag each where you want it." },
-        Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit", about: "A trigger: entering it makes that the place the player comes back to after a pit. Drag it where you want it." },
+        Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit or hazard", about: "A trigger: entering it makes that the place the player comes back to after a pit or a hazard. Drag it where you want it." },
     ];
+    if kind == "topdown" || kind == "platformer" {
+        out.insert(2, Kit { name: "Energy", glyph: crate::icons::ENERGY, line: "An energy count, lost on a hit, instead of lives", about: "ENERGY and the number at the top left, 100 to start; a hit calls the script Lose energy, which takes 25 and flashes the player (nothing takes more for a second), and at none goes to a Game over card, then the start. A game has lives or energy. Makes the energy and the card if the game has none." });
+        out.push(Kit { name: "Hazard", glyph: crate::icons::HAZARD, line: "Spikes, fire or water: touching it puts the player back", about: "A trigger to drag and size over something deadly: touching it puts the player back where it came into the scene (or at the last checkpoint), and takes a life, or energy, in a game that counts them." });
+    }
     if kind == "topdown" || kind == "platformer" {
         out.splice(0..0, [
             Kit { name: "Character", glyph: crate::icons::PERSON, line: "Someone the player can talk to", about: "A character with a sprite of the game's, who says Hello! when the player walks up and presses A. Change what they say, and their sprite, in the inspector. Drag them where you want them." },
@@ -1778,7 +1796,10 @@ pub fn actor_kits(kind: &str) -> Vec<Kit> {
 pub fn kit_has(p: &Project, scene: &Value, name: &str) -> Option<&'static str> {
     match name {
         "Pause menu" => crate::template::has_pause_menu(scene).then_some("The scene has one: Pause is attached in On entering the scene."),
+        "Lives" if crate::template::energy_var(p).is_some() => Some("The game counts energy instead: a game has lives or energy."),
+        "Energy" if crate::template::lives_var(p).is_some() => Some("The game counts lives instead: a game has lives or energy."),
         "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
+        "Energy" => crate::template::has_energy(p, scene).then_some("The scene has it: When the player is hit calls Lose energy."),
         "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
         "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
         "Character" => model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
@@ -1797,6 +1818,8 @@ pub fn apply_kit(p: &Project, sid: &str, name: &str) -> Project {
         "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
         "Pause menu" => crate::template::add_pause_menu(p, sid),
         "Lives" => crate::template::add_lives(p, sid),
+        "Energy" => crate::template::add_energy(p, sid),
+        "Hazard" => crate::template::add_hazard(p, sid, x - 8, y - 8),
         "Coin" => crate::template::add_coin(p, sid, x, y),
         "Checkpoint" => crate::template::add_checkpoint(p, sid, x - 8, y - 24),
         "Sword" => crate::template::add_sword(p, sid),

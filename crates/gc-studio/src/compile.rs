@@ -1039,10 +1039,10 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, bodies: &mut V
     if threads > engine::ram::MAX_THREADS {
         r.error(&s.file, format!("{threads} scripts run at the start of the scene; the engine runs {}", engine::ram::MAX_THREADS));
     }
-    if s.init.is_some() || !pro.is_empty() {
+    if s.init.is_some() || s.show_name.is_some() || !pro.is_empty() {
         let label = format!("g_si_{}", s.id);
         let pro: Vec<&str> = pro.iter().map(String::as_str).collect();
-        match g.compile(&cx, &label, &pro, s.init.as_ref(), End::Stop) {
+        match g.compile_after(&cx, &label, &pro, s.show_name.as_ref(), s.init.as_ref(), End::Stop) {
             Ok(b) => bodies.push((label.clone(), b)),
             Err(e) => fail(r, e),
         }

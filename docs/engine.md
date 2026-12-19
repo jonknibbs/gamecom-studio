@@ -1108,6 +1108,25 @@ Left and Right while in the air, and the cut is skipped. That is about 40 bytes 
 bank, which has 634 to spare. The editor's walking preview gets the same rule, and
 `it_jumps_falls_and_climbs_as_the_engine_does` gains a fixed-arc run.
 
+**Built (milestone 4, 2026-12-19)**, for the whole game rather than a scene, as the jump's
+height and gravity are: `player.platform.jump: "fixed"`. `plat_jump` (RAM) holds bit 7 in a
+jump and the way it keeps (`PAD_LEFT`, `PAD_RIGHT`); on the ground or a ladder it is cleared,
+and `scene_start` clears it (the player stands still at an exit). A step across that
+`try_move` refuses (`wall_stop`) drops the way. The facing follows the way it moves
+(`plat_dirs`) in both kinds of jump. The motion bank assembles the code only with
+`JUMP_FIXED` (`.if`), so a steered game's is as it was but for one branch made long: 3 bytes
+(3,465 of 4,096), and the engine 4 (9,075). `ANIM_ROLL` is the `roll` animation (the jump one
+without). `tests/platformer.rs` plays the whole height from a tap, the way kept with Right let
+go, no steering, falling straight off a ledge and stopping at a wall's face; the editor's
+`a_fixed_jump_keeps_its_way_as_the_engine_does` compares the preview with the engine tick by
+tick.
+
+The rest of the genre's platforming is made of what is there, in the editor's kits: a
+**Hazard** puts the player back where it came into the room (or at a checkpoint), as a pit
+does, and **Energy** is the other choice to lives; a scene's `showName` prints the room's name
+at the bottom. The energy bar waits for phase 27's HUD (it is a number until then), and the
+world's collectables counted on the screen for milestone 8.
+
 ## Milestone 1 (2026-11-30)
 
 `gcs demo` builds `engine/demo.s`: one room, a player moved by the D-pad and a standing NPC.

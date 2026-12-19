@@ -525,3 +525,37 @@ fn a_pause_menu_holds_the_game_still_and_lets_it_go_on() {
     r.press(button::B);
     assert_eq!((r.var("v_c"), r.var("v_d")), (0, 2), "B: Resume");
 }
+
+#[test]
+fn a_scene_shows_its_name_at_the_bottom_before_its_init() {
+    // Cellar (6 characters) centred on row 12: columns 13-18, over the white half. The
+    // init's first event prints X over its first letter: the name came first.
+    let named = |show: &str, events: &str| {
+        let mut f = halves(events, false);
+        let s = String::from_utf8(f.0["scenes/sc_main.json"].clone()).unwrap().replace(r#""name": "sc_main", "type": "pointclick","#, &format!(r#""name": "Cellar", "type": "pointclick", "showName": {show},"#));
+        f.0.insert("scenes/sc_main.json".into(), s.into_bytes());
+        f
+    };
+    let b = compiled(&named("true", r#"{ "id": "p1", "type": "text.print", "text": "X", "column": 13, "row": 12 }"#));
+    let mut r = Run::start(&b);
+    let (_, black) = shades(&r);
+    printed_both(&mut r, "XELLAR", 13, 12, black, None);
+
+    // Elsewhere, in light ink, with no init of its own.
+    let b = compiled(&named(r#"{ "row": 3, "ink": "light" }"#, ""));
+    let r = Run::start(&b);
+    // (pt_cells: 33 cells a row, the character's code, bit 7 the light ink.)
+    let cells = b.label("pt_cells").unwrap() + 3 * 33;
+    let row: Vec<u8> = (0..33).map(|c| r.sys.peek(cells + c)).collect();
+    let (name, _) = gc_studio::script::layout_width("Cellar", 1, usize::MAX).unwrap();
+    assert_eq!(row[13..19].iter().map(|c| c & 0x7F).collect::<Vec<_>>(), name, "row 3: {row:?}");
+    assert!(row[13..19].iter().all(|c| c & 0x80 != 0), "in light ink");
+
+    let e = errors_of(&named(r#"{ "ink": "grey" }"#, ""));
+    assert!(e.contains("ink \"grey\" is dark or light"), "{e}");
+    let mut f = named("true", "");
+    let s = String::from_utf8(f.0["scenes/sc_main.json"].clone()).unwrap().replace(r#""name": "Cellar""#, r#""name": "A name far too long to fit on one line""#);
+    f.0.insert("scenes/sc_main.json".into(), s.into_bytes());
+    let e = errors_of(&f);
+    assert!(e.contains("showName: the scene's name doesn't fit a line"), "{e}");
+}

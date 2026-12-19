@@ -19,6 +19,14 @@
       "description": "Where the editor's World view draws this scene. No effect on the game.",
       "$ref": "common.schema.json#/$defs/point"
     },
+    "showName": {
+      "description": "Print the scene's name, centred, as it starts (before its init): a room's name. true: on the bottom row (12) in dark ink. It must fit one line (33 characters).",
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "object", "properties": { "row": { "type": "integer", "minimum": 0, "maximum": 12, "default": 12 }, "ink": { "enum": ["dark", "light"], "default": "dark" } }, "additionalProperties": false }
+      ],
+      "default": false
+    },
     "background": { "$ref": "common.schema.json#/$defs/id" },
     "collision": {
       "description": "Cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid; in platformer scenes also '-' one-way (stood on from above, passed through from below and the sides) and 'H' ladder (climbed; its top is stood on). A scene is its background's size: 200x160 (20 rows of 25) for one screen, up to 2040x2040 (255 rows of 255) for one that scrolls, at most 8 KiB of cells.",

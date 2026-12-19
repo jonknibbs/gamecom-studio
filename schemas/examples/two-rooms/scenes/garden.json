@@ -6,6 +6,7 @@
   "name": "Garden",
   "type": "pointclick",
   "world": { "x": 240, "y": 0 },
+  "showName": true,
   "background": "bg_garden",
   "touchRegions": {
     "tr_well": {

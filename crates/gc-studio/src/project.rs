@@ -288,6 +288,8 @@ pub struct Scene {
     pub triggers: Vec<Trigger>,
     pub areas: Vec<Area>,
     pub init: Option<Script>,
+    /// `showName`: printing the scene's name as it starts, before `init` (a text.print).
+    pub show_name: Option<Script>,
     pub update: Option<Script>,
     pub kind: SceneKind,
     pub touch_regions: Vec<TouchRegion>,
@@ -789,6 +791,35 @@ fn use_entry(u: &N) -> Result<Use, String> {
         },
     };
     Ok(Use { on, script: script("project.json", u.get("script")), then })
+}
+
+/// A scene's `showName` (true, or `{ row, ink }`: row 12 and dark by default) as a script of
+/// one text.print of its name, centred; None when it is left out or false.
+fn show_name(file: &str, n: &N) -> Result<Option<Script>, String> {
+    let Some(sn) = n.get("showName") else { return Ok(None) };
+    let (row, ink) = match sn.v {
+        Value::Bool(false) => return Ok(None),
+        Value::Bool(true) => (12, "dark"),
+        Value::Obj(_) => {
+            let ink = sn.opt_str("ink")?.unwrap_or("dark");
+            if ink != "dark" && ink != "light" {
+                return Err(sn.err(format!("ink \"{ink}\" is dark or light")));
+            }
+            (sn.opt_int_in("row", 0, 12)?.unwrap_or(12), ink)
+        }
+        v => return Err(sn.err(format!("expected true, false or {{ \"row\", \"ink\" }}, found {}", v.kind()))),
+    };
+    let name = n.req("name")?.str()?;
+    crate::script::check_print(name, None).map_err(|m| sn.err(format!("the scene's name doesn't fit a line: {m}")))?;
+    let s = |t: &str| Value::Str(t.to_owned());
+    let print = Value::Obj(vec![
+        ("id".into(), s(&format!("show_name_{}", n.req("id")?.str()?))),
+        ("type".into(), s("text.print")),
+        ("text".into(), s(name)),
+        ("row".into(), Value::Num(row as f64)),
+        ("ink".into(), s(ink)),
+    ]);
+    Ok(Some(Script { file: file.to_owned(), path: sn.path.clone(), events: Value::Arr(vec![print]) }))
 }
 
 fn script(file: &str, n: Option<N>) -> Option<Script> {
@@ -1331,6 +1362,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let scripts = n.get("scripts");
     let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
     let _ = r;
+    let show_name = show_name(file, n)?;
     Ok(Scene {
         file: file.to_owned(),
         id: n.req("id")?.str()?.to_owned(),
@@ -1343,6 +1375,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         triggers,
         areas,
         init: slot("init"),
+        show_name,
         update: slot("update"),
         kind,
         touch_regions,

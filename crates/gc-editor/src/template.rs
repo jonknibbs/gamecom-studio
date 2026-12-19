@@ -105,7 +105,7 @@ pub const CARDS: [(Card, &str, &str); 5] = [
     (Card::Title, "Title card", "No player: the picture, the game's name, a blinking PRESS A, and A goes to the first level."),
     (Card::Intermission, "Intermission card", "No player: LEVEL and the number of the level coming, a wait, then on to it. Go to it at the end of each level."),
     (Card::Menu, "Menu screen", "No player: a menu of New game, Continue (when the game saves) and Options."),
-    (Card::GameOver, "Game over card", "No player: GAME OVER, a wait, then back to the start, with the lives back to full if the game has them."),
+    (Card::GameOver, "Game over card", "No player: GAME OVER, a wait, then back to the start, with the lives or energy back to full if the game has them."),
 ];
 
 /// The game's name for its title card: the cart's name, which the font always has.
@@ -230,7 +230,7 @@ fn card_script(p: &Project, card: Card) -> (Value, Value) {
                 json!({ "id": "", "type": "text.print", "text": "GAME OVER", "row": 5 }),
                 json!({ "id": "", "type": "control.wait", "ticks": 150 }),
             ];
-            if let Some((v, full)) = lives_var(p) {
+            for (v, full) in lives_var(p).into_iter().chain(energy_var(p)) {
                 init.push(json!({ "id": "", "type": "var.set", "var": v, "value": full }));
             }
             init.push(to_start(&j));
@@ -397,19 +397,104 @@ pub fn add_pit(p: &Project, id: &str) -> Project {
     let (w, h) = crate::model::scene_size(p, &scene.scene);
     let (q, rx, ry) = respawn_kit(p, id);
     let (q, tid) = crate::model::add_trigger(&q, id, 0, h as i64 - 8, w as i64, 8);
-    let mut enter = vec![json!({ "id": "", "type": "actor.set_position", "actor": "$player", "x": { "var": rx }, "y": { "var": ry } })];
-    if let Some((_, hurt)) = lives_var(&q).zip(global(&q, "hurt")).map(|(l, h)| (l, h.0))
-        && let Some(lose) = crate::model::custom_scripts(&q).into_iter().find(|s| s.name() == LOSE_A_LIFE)
-    {
-        enter.push(json!({ "id": "", "type": "var.set", "var": hurt, "value": 0 }));
-        enter.push(json!({ "id": "", "type": "control.call", "script": lose.id() }));
-    }
-    let mut enter = Value::Array(enter);
+    let mut enter = Value::Array(put_back(&q, &rx, &ry));
     number(&q, &mut enter);
     crate::model::update_scene(&q, id, |s| {
         s["triggers"][&tid]["name"] = "Pit".into();
         s["triggers"][&tid]["scripts"] = json!({ "enter": enter });
     })
+}
+
+/// What a pit or a hazard does: the player back at `rx`, `ry` (where it came into the scene,
+/// or the last checkpoint), then, in a game with lives, Lose a life, or with energy, Lose
+/// energy (even while hurt).
+fn put_back(p: &Project, rx: &str, ry: &str) -> Vec<Value> {
+    let mut v = vec![json!({ "id": "", "type": "actor.set_position", "actor": "$player", "x": { "var": rx }, "y": { "var": ry } })];
+    let loss = if lives_var(p).is_some() { LOSE_A_LIFE } else { LOSE_ENERGY };
+    if let Some((hurt, _)) = global(p, "hurt")
+        && let Some(lose) = crate::model::custom_scripts(p).into_iter().find(|s| s.name() == loss)
+    {
+        v.push(json!({ "id": "", "type": "var.set", "var": hurt, "value": 0 }));
+        v.push(json!({ "id": "", "type": "control.call", "script": lose.id() }));
+    }
+    v
+}
+
+/// A hazard in scene `id` at x, y (a 16x8 trigger, to drag and size over spikes, fire or
+/// water): touching it puts the player back where it came into the scene or at the last
+/// checkpoint, and takes a life, or energy, in a game that counts them.
+pub fn add_hazard(p: &Project, id: &str, x: i64, y: i64) -> Project {
+    let (q, rx, ry) = respawn_kit(p, id);
+    let (q, tid) = crate::model::add_trigger(&q, id, x, y, 16, 8);
+    let n = crate::model::scene_by_id(&q, id).map_or(0, |s| s.scene["triggers"].as_object().map_or(0, |t| t.values().filter(|t| t["name"].as_str().is_some_and(|n| n.starts_with("Hazard"))).count()));
+    let mut enter = Value::Array(put_back(&q, &rx, &ry));
+    number(&q, &mut enter);
+    crate::model::update_scene(&q, id, |s| {
+        s["triggers"][&tid]["name"] = if n == 0 { "Hazard".into() } else { format!("Hazard {}", n + 1).into() };
+        s["triggers"][&tid]["scripts"] = json!({ "enter": enter });
+    })
+}
+
+pub const LOSE_ENERGY: &str = "Lose energy";
+/// The energy a hit takes, of `ENERGY_FULL`.
+pub const ENERGY_HIT: i64 = 25;
+pub const ENERGY_FULL: i64 = 100;
+
+/// The game's energy: the global number variable named `energy`, and its initial value.
+pub fn energy_var(p: &Project) -> Option<(String, i64)> {
+    global(p, "energy")
+}
+
+/// "ENERGY n" at the top left.
+fn energy_print(energy: &str) -> Value {
+    json!({ "id": "", "type": "text.print", "text": format!("ENERGY {{${energy}}}  "), "row": 0, "column": 0 })
+}
+
+/// Whether the scene's player-hit script takes energy.
+pub fn has_energy(p: &Project, scene: &Value) -> bool {
+    let text = scene["scripts"]["playerHit"].to_string();
+    crate::model::custom_scripts(p).iter().any(|s| s.name() == LOSE_ENERGY && text.contains(&format!("\"script\":\"{}\"", s.id())))
+}
+
+/// The game's energy, the other choice to lives, made if it has none: `energy` (100), `hurt`,
+/// the Game over card, and the custom script Lose energy, which takes 25 (unless hurt),
+/// prints it, flashes the player, and at none goes to the card. A start with no player puts
+/// the energy back. Returns the script's id.
+fn energy_kit(p: &Project, bg: Option<&str>) -> (Project, String, String, String) {
+    let (q, energy) = global_or_new(p, "energy", ENERGY_FULL, "Energy left: each hit takes some, and at none the game is over.");
+    let (q, hurt) = global_or_new(&q, "hurt", 0, "1 for a second after a hit: nothing hurts the player again meanwhile.");
+    let (mut q, over) = match crate::model::scenes(&q).iter().find(|s| s.name() == "Game over") {
+        Some(s) => (q.clone(), s.id().to_owned()),
+        None => add_card(&q, Card::GameOver, "Game over", bg, false),
+    };
+    q = reset_at_start(&q, &energy, energy_var(&q).map_or(ENERGY_FULL, |e| e.1));
+    let var = |v: &str| json!({ "var": v });
+    let (energy2, hurt2, over2) = (energy.clone(), hurt.clone(), over.clone());
+    let (q, script) = custom_or_new(&q, LOSE_ENERGY, move |_| {
+        json!([{ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt2), 0] }, "then": [
+            { "id": "", "type": "var.set", "var": hurt2, "value": 1 },
+            { "id": "", "type": "var.add", "var": energy2, "value": -ENERGY_HIT },
+            { "id": "", "type": "control.if", "condition": { "op": "<", "args": [var(&energy2), 0] },
+              "then": [{ "id": "", "type": "var.set", "var": energy2, "value": 0 }] },
+            energy_print(&energy2),
+            { "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } },
+            { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&energy2), 0] },
+              "then": [{ "id": "", "type": "scene.change", "scene": over2, "transition": "fade" }],
+              "else": [
+                { "id": "", "type": "control.wait", "ticks": 60 },
+                { "id": "", "type": "var.set", "var": hurt2, "value": 0 } ] }
+        ] }])
+    });
+    (q, script, energy, hurt)
+}
+
+/// Energy for scene `id` (`energy_kit`): it prints ENERGY n at the top left as it starts (and
+/// nothing hurts the player yet), and a hit (When the player is hit) calls Lose energy.
+pub fn add_energy(p: &Project, id: &str) -> Project {
+    let Some(scene) = crate::model::scene_by_id(p, id) else { return p.clone() };
+    let (q, script, energy, hurt) = energy_kit(p, scene.scene["background"].as_str());
+    let q = add_events(&q, id, "init", vec![energy_print(&energy), json!({ "id": "", "type": "var.set", "var": hurt, "value": 0 })], true);
+    add_events(&q, id, "playerHit", vec![json!({ "id": "", "type": "control.call", "script": script })], false)
 }
 
 /// A character in scene `id` at x, y who says hello when talked to: the first sprite that
@@ -1069,6 +1154,69 @@ mod tests {
         g.hold(gc_core::button::RIGHT, 40);
         g.frames(60);
         assert_eq!(g.row(0), "LIVES 1", "the next fall too, though it came soon after");
+    }
+
+    /// A hazard on the ledge, in the player's way: touching it puts the player back where the
+    /// scene began. With energy, each touch takes 25 of 100, and at none, the Game over card.
+    /// A game has lives or energy: the kits say so.
+    #[test]
+    fn a_hazard_puts_the_player_back_and_takes_energy() {
+        let p = ledge(&blank_project("T"));
+        let start = Game::start(&p).xy();
+        // 16 wide, tall enough to meet the player wherever its origin is.
+        let hazard = |p: &Project| {
+            let q = add_hazard(p, "sc_start", start.0 as i64 + 16, start.1 as i64 - 24);
+            let room = crate::model::scene_by_id(&q, "sc_start").unwrap().scene;
+            let (tid, t) = room["triggers"].as_object().unwrap().iter().find(|(_, t)| t["name"] == "Hazard").map(|(k, t)| (k.clone(), t.clone())).expect("a Hazard trigger");
+            assert_eq!((t["rect"]["w"].as_i64(), t["rect"]["h"].as_i64()), (Some(16), Some(8)));
+            crate::model::update_scene(&q, "sc_start", |s| s["triggers"][&tid]["rect"]["h"] = 48.into())
+        };
+        // Right until it is put back (it had walked away from the start), then let go.
+        let into = |g: &mut Game| {
+            let mut away = false;
+            for _ in 0..60 {
+                g.hold(gc_core::button::RIGHT, 1);
+                away |= g.xy().0 > start.0;
+                // (Back where it stood as the scene began, a little above the ledge.)
+                if away && g.xy().0 == start.0 {
+                    return true;
+                }
+            }
+            false
+        };
+        let p1 = hazard(&p);
+        let mut g = Game::start(&p1);
+        assert!(into(&mut g), "touched it, came back");
+        // A second one is Hazard 2.
+        let p2 = add_hazard(&p1, "sc_start", 0, 0);
+        let room = crate::model::scene_by_id(&p2, "sc_start").unwrap().scene;
+        assert!(room["triggers"].as_object().unwrap().values().any(|t| t["name"] == "Hazard 2"));
+
+        let p = add_energy(&p, "sc_start");
+        let (energy, full) = energy_var(&p).expect("an energy variable");
+        assert_eq!(full, 100);
+        let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
+        assert!(has_energy(&p, &room) && !has_lives(&p, &room));
+        assert_eq!(room["scripts"]["init"][0]["text"], format!("ENERGY {{${energy}}}  "));
+        assert!(crate::scene::kit_has(&p, &room, "Lives").is_some_and(|m| m.contains("energy instead")));
+        assert!(crate::scene::kit_has(&p, &room, "Energy").is_some(), "the scene has it");
+        let lives = add_lives(&ledge(&blank_project("T")), "sc_start");
+        assert!(crate::scene::kit_has(&lives, &crate::model::scene_by_id(&lives, "sc_start").unwrap().scene, "Energy").is_some_and(|m| m.contains("lives instead")));
+
+        let p = hazard(&p);
+        let mut g = Game::start(&p);
+        assert_eq!(g.row(0), "ENERGY 100");
+        for left in [75, 50, 25] {
+            assert!(into(&mut g));
+            g.frames(2);
+            assert_eq!(g.row(0), format!("ENERGY {left}"));
+            g.frames(70);
+        }
+        assert!(into(&mut g));
+        g.frames(100);
+        assert_eq!(g.row(5), "GAME OVER", "row 0: {}", g.row(0));
+        g.frames(200);
+        assert_eq!(g.row(0), "ENERGY 100", "back at the start with all of it");
     }
 
     /// Two coins, the second a duplicate of the first, in the player's way: each counts once

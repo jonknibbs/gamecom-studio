@@ -266,6 +266,28 @@ fn platform(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serde
             h.apply(update_project_json(p, |j| j["player"]["platform"][key] = v), Some(&format!("settings:{key}")));
         }
     }
+    // The jump: steered (left out) or fixed (player.platform.jump).
+    let fixed = pf["jump"] == "fixed";
+    let jumps = [(false, "Steered: Left and Right steer it, a tap jumps lower"), (true, "Fixed: the way it starts, the whole height, rolling")];
+    row(ui, "Jump", |ui| {
+        combo(ui, "jump-kind", jumps[fixed as usize].1.to_owned(), |ui| {
+            for (f, label) in jumps {
+                if ui.selectable_label(fixed == f, label).clicked() && fixed != f {
+                    h.apply(
+                        update_project_json(p, |j| {
+                            if f {
+                                j["player"]["platform"]["jump"] = "fixed".into();
+                            } else if let Some(o) = j["player"]["platform"].as_object_mut() {
+                                o.remove("jump");
+                            }
+                        }),
+                        None,
+                    );
+                }
+            }
+        })
+    })
+    .on_hover_text("Fixed, as in an arcade adventure: a jump goes the way Left or Right was held as it started (or straight up), always the whole height, with the \"roll\" animation (or the jump one); a wall stops it going across, and walking off a ledge falls straight down.");
     // Running: a button held (player.platform.runButton) and its speed.
     let run = pf["runButton"].as_str().unwrap_or("none").to_owned();
     let shown = |b: &str| if b == "none" { "nothing (no running)".to_owned() } else { b.to_uppercase() };

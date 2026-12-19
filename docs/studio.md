@@ -137,8 +137,12 @@ is held) and climbs, pulled down by gravity, and talks with B; collision cells `
 stood on from above, passed through otherwise) and `H` (ladder), which other scene types
 refuse; `player.platform` in project.json (`jumpHeight` in pixels, `gravity` and `maxFall` in
 pixels a tick; since phase 12 `runButton`, `none`, `b`, `c` or `d`, and `runSpeed` in pixels a
-tick); and the player's `jump`, `fall`, `climb` and (with a run button) `run` animations, picked by name
-(`docs/engine.md`, Platformers). `examples/platformer` is a two-screen example.
+tick; since phase 16 `jump`, `steer` or `fixed`); and the player's `jump`, `fall`, `climb`, (with a run button) `run` and (with a fixed jump) `roll` animations, picked by name
+(`docs/engine.md`, Platformers). `examples/platformer` is a two-screen example. A fixed jump
+(an adventure's) keeps the way Left or Right was held as it started, at the whole height,
+rolling; a wall stops its way across, and walking off a ledge falls straight down. A scene's
+`showName` (`true`, or `{ "row", "ink" }`) prints its `name` centred on row 12 as it starts,
+before its init; the name must fit a line.
 
 Actors that move themselves and hit things (phase 7): `movement` (`wander`, `follow`,
 `patrol`; `speed` in pixels a tick, half a pixel when left out) becomes an AMOVET in the
