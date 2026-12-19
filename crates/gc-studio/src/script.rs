@@ -94,6 +94,21 @@ pub struct Gen<'a> {
     /// says when no slot is free.
     pub inventory_menu: [u8; 4],
     pub no_room_text: String,
+    /// Each object's Use table, compiled: per entry where it fits (its room, and 0 an actor
+    /// faced or 1 a trigger stood in, and which; None: anywhere), the custom script it calls
+    /// (its id), and then whether the object goes, and what is carried in its place.
+    pub use_tables: HashMap<String, Vec<UseRow>>,
+    /// Said when using an object fits none of its Use table.
+    pub use_text: String,
+}
+
+/// One compiled Use table entry (Gen::use_tables).
+#[derive(Clone)]
+pub struct UseRow {
+    pub on: Option<(u8, u8, u8)>,
+    pub call: Option<String>,
+    pub take: bool,
+    pub swap: Option<u8>,
 }
 
 enum Item {
@@ -134,6 +149,8 @@ impl<'a> Gen<'a> {
             object_hitbox: HashMap::new(),
             inventory_menu: [0, 0, 1, 0],
             no_room_text: String::new(),
+            use_tables: HashMap::new(),
+            use_text: String::new(),
         }
     }
 
@@ -906,6 +923,96 @@ impl Sc<'_, '_, '_> {
                 }
             }
             "object.reset" => self.op("OBJRESET", 0),
+            "object.use" => {
+                // The object's Use table (or, for $used, the table of the one last picked in
+                // the inventory), each a custom script of its own (compile.rs).
+                let on = e.req("object")?;
+                let id = if on.str()? == "$used" { "_use_any".to_owned() } else { format!("_use_{}", self.object(&on)?.1) };
+                self.calls.push((self.depth, id.clone()));
+                self.op("CALL", 0);
+                self.w(format!("g_scr_{id}"));
+            }
+            "object.use_table" => {
+                // Inside _use_<id>: the first entry that fits, else the default line.
+                let (k, oid) = self.object(&e.req("object")?)?;
+                let rows = self.g.use_tables.get(&oid).cloned().unwrap_or_default();
+                let end = self.g.label();
+                for row in rows {
+                    let next = self.g.label();
+                    if let Some((room, kind, n)) = row.on {
+                        self.op("ENGINE", 1);
+                        self.b("ENGINE_ROOM");
+                        self.push_const(room as i32);
+                        self.alu("EQ");
+                        self.op("JZ", -1);
+                        self.w(&next);
+                        self.op("USEON", 1);
+                        self.b(kind.to_string());
+                        self.b(n.to_string());
+                        self.op("JZ", -1);
+                        self.w(&next);
+                    }
+                    if let Some(c) = &row.call {
+                        self.calls.push((self.depth, c.clone()));
+                        self.op("CALL", 0);
+                        self.w(format!("g_scr_{c}"));
+                    }
+                    if row.take {
+                        self.op("OBJAT", 0);
+                        for b in [k.to_string(), "OB_GONE".into(), "0".into(), "0".into()] {
+                            self.b(b);
+                        }
+                    }
+                    if let Some(o) = row.swap {
+                        self.op("OBJAT", 0);
+                        for b in [o.to_string(), "OB_CARRIED".into(), "0".into(), "0".into()] {
+                            self.b(b);
+                        }
+                    }
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&next);
+                }
+                let text = self.g.use_text.clone();
+                if !text.is_empty() {
+                    let (label, values) = self.text_of(e, &text, &[])?;
+                    self.op("TEXT", -values);
+                    self.w(label);
+                }
+                self.place(&end);
+            }
+            "object.use_any" => {
+                // Inside _use_any: the Use table of the object last picked in the inventory.
+                let end = self.g.label();
+                let objects: Vec<(u8, String)> = self
+                    .g
+                    .syms
+                    .iter()
+                    .filter_map(|(id, s)| match s {
+                        Sym::Object(k) => Some((*k, id.clone())),
+                        _ => None,
+                    })
+                    .collect::<std::collections::BTreeMap<_, _>>()
+                    .into_iter()
+                    .collect();
+                for (k, oid) in objects {
+                    let next = self.g.label();
+                    self.op("INV", 1);
+                    self.b("1");
+                    self.push_const(k as i32);
+                    self.alu("EQ");
+                    self.op("JZ", -1);
+                    self.w(&next);
+                    let id = format!("_use_{oid}");
+                    self.calls.push((self.depth, id.clone()));
+                    self.op("CALL", 0);
+                    self.w(format!("g_scr_{id}"));
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&next);
+                }
+                self.place(&end);
+            }
             "object.carry" => {
                 let (k, _) = self.object(&e.req("object")?)?;
                 self.op("OBJAT", 0);

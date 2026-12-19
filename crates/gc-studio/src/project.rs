@@ -181,6 +181,31 @@ pub struct Object {
     pub saved: bool,
     /// The player picks it up (the talk button, near it).
     pub carry: bool,
+    /// What using it does (`object.use`), the first that fits.
+    pub uses: Vec<Use>,
+}
+
+/// One entry of an object's Use table: what it is used on, the script, and what becomes of it.
+pub struct Use {
+    pub on: UseOn,
+    pub script: Option<Script>,
+    pub then: UseThen,
+}
+
+pub enum UseOn {
+    /// An actor (by id, in its scene) the player faces, as talking needs.
+    Actor(String),
+    /// A trigger (by id, in its scene) the player stands in.
+    Trigger(String),
+    Anywhere,
+}
+
+pub enum UseThen {
+    Keep,
+    /// It goes out of the world.
+    Take,
+    /// It goes out of the world, and the player carries this one.
+    Swap(String),
 }
 
 /// What the player carries (project.json `inventory`; docs/engine.md, Objects).
@@ -193,6 +218,8 @@ pub struct Inventory {
     pub full_text: String,
     /// Said when an object can't be put down: no actor slot is free here.
     pub no_room_text: String,
+    /// Said when using an object fits none of its Use table.
+    pub use_text: String,
     /// Where the inventory's menu is: its row, its column (None: centred), two columns.
     pub row: u8,
     pub column: Option<u8>,
@@ -201,7 +228,7 @@ pub struct Inventory {
 
 impl Default for Inventory {
     fn default() -> Self {
-        Inventory { size: 3, swap: false, full_text: "Your hands are full.".into(), no_room_text: "There's no room to put it down.".into(), row: 1, column: None, two: false }
+        Inventory { size: 3, swap: false, full_text: "Your hands are full.".into(), no_room_text: "There's no room to put it down.".into(), use_text: "That doesn't help.".into(), row: 1, column: None, two: false }
     }
 }
 
@@ -739,6 +766,29 @@ fn rect(n: &N) -> Result<(i32, i32, i32, i32), String> {
     ))
 }
 
+fn use_entry(u: &N) -> Result<Use, String> {
+    let on = u.req("on")?;
+    let on = match on.str() {
+        Ok("anywhere") => UseOn::Anywhere,
+        Ok(other) => return Err(on.err(format!("\"{other}\": a use is on anywhere, an actor or a trigger"))),
+        Err(_) => match (on.get("actor"), on.get("trigger")) {
+            (Some(a), None) => UseOn::Actor(a.str()?.to_owned()),
+            (None, Some(t)) => UseOn::Trigger(t.str()?.to_owned()),
+            _ => return Err(on.err("a use is on anywhere, { \"actor\" } or { \"trigger\" }")),
+        },
+    };
+    let then = match u.get("then") {
+        None => UseThen::Keep,
+        Some(t) => match t.str() {
+            Ok("keep") => UseThen::Keep,
+            Ok("take") => UseThen::Take,
+            Ok(other) => return Err(t.err(format!("then \"{other}\" is keep, take or {{ \"swap\" }}"))),
+            Err(_) => UseThen::Swap(t.req("swap")?.str()?.to_owned()),
+        },
+    };
+    Ok(Use { on, script: script("project.json", u.get("script")), then })
+}
+
 fn script(file: &str, n: Option<N>) -> Option<Script> {
     n.map(|n| Script { file: file.to_owned(), path: n.path.clone(), events: n.v.clone() })
 }
@@ -1025,6 +1075,10 @@ fn load_project(n: &N) -> Result<Project, String> {
                 solid: o.opt_bool("solid", false)?,
                 saved: o.opt_bool("saved", true)?,
                 carry: o.opt_bool("carry", true)?,
+                uses: match o.get("uses") {
+                    None => vec![],
+                    Some(us) => us.arr()?.iter().map(use_entry).collect::<Result<_, _>>()?,
+                },
             });
         }
     }
@@ -1043,6 +1097,9 @@ fn load_project(n: &N) -> Result<Project, String> {
         }
         if let Some(t) = iv.opt_str("noRoomText")? {
             inventory.no_room_text = t.to_owned();
+        }
+        if let Some(t) = iv.opt_str("useText")? {
+            inventory.use_text = t.to_owned();
         }
         if let Some(r) = iv.opt_int_in("row", 0, 12)? {
             inventory.row = r as u8;

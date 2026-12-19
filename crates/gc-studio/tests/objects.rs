@@ -458,3 +458,105 @@ fn the_compiler_checks_the_inventory() {
     assert!(common::errors_of(&inventory_project("", r#"{ "size": 9 }"#, "")).contains("size"));
     assert!(common::errors_of(&inventory_project("", r#"{ "whenFull": "drop" }"#, "")).contains("leave or swap"));
 }
+
+// ---------------------------------------------------------------- using objects (milestone 3)
+
+/// sc_a with a dog just below the player (A reaches it facing down) and a fire round the
+/// player; the bone is used on the dog (then taken), the bucket on the fire (then swapped for
+/// the cake), and the cake on nothing.
+fn use_project(init_a: &str) -> MemFiles {
+    let mut f = inventory_project(init_a, r#"{ "useText": "Nothing happens." }"#, "");
+    let pj = String::from_utf8(f.0["project.json"].clone()).unwrap()
+        .replace(
+            r#""scene": "sc_a", "x": 100, "y": 84 }"#,
+            r#""scene": "sc_b", "x": 60, "y": 60, "uses": [
+              { "on": { "actor": "a_dog" }, "script": [{ "id": "u1", "type": "var.set", "var": "v_a", "value": 1 }], "then": "take" } ] }"#,
+        )
+        .replace(
+            r#""scene": "sc_b", "x": 140, "y": 132 }"#,
+            r#""scene": "sc_b", "x": 140, "y": 132, "uses": [
+              { "on": { "actor": "a_dog" }, "script": [{ "id": "u2", "type": "var.set", "var": "v_e", "value": 1 }] },
+              { "on": { "trigger": "t_fire" }, "script": [{ "id": "u3", "type": "var.set", "var": "v_b", "value": 1 }], "then": { "swap": "o_cake" } } ] }"#,
+        );
+    f.0.insert("project.json".into(), pj.into_bytes());
+    let sc = String::from_utf8(f.0["scenes/sc_a.json"].clone()).unwrap().replace(
+        r#""background": "bg_plain","#,
+        r#""background": "bg_plain",
+           "actors": { "a_dog": { "name": "Dog", "sprite": "sp_box", "x": 100, "y": 84 } },
+           "triggers": { "t_fire": { "name": "Fire", "rect": { "x": 80, "y": 60, "w": 40, "h": 30 } } },"#,
+    );
+    f.0.insert("scenes/sc_a.json".into(), sc.into_bytes());
+    f
+}
+
+#[test]
+fn an_object_is_used_on_what_fits() {
+    // Facing up, then down at the dog: the first entry that fits is used each time.
+    let a = r#"
+      { "id": "a1", "type": "object.carry", "object": "o_bone" },
+      { "id": "a2", "type": "object.carry", "object": "o_bucket" },
+      { "id": "a3", "type": "actor.face", "actor": "$player", "direction": "up" },
+      { "id": "a4", "type": "object.use", "object": "o_bucket" },
+      { "id": "a5", "type": "object.use", "object": "o_bone" },
+      { "id": "a6", "type": "var.set", "var": "v_c", "value": { "engine": "carried" } },
+      { "id": "a7", "type": "actor.face", "actor": "$player", "direction": "down" },
+      { "id": "a8", "type": "object.use", "object": "o_bone" },
+      { "id": "a9", "type": "object.use", "object": "o_cake" },
+      { "id": "a10", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let build = common::compiled(&use_project(a));
+    let mut c = Console::play(&build, &[]);
+    // Facing up, away from the dog: the bucket on the fire round the player, swapped for
+    // the cake; the bone fits nothing ("Nothing happens.", waiting for A).
+    assert_eq!((c.var("v_b"), c.var("v_e")), (1, -1), "the fire's entry, not the dog's (-1: never set)");
+    assert_eq!(c.place(BUCKET)[0], 0xFE, "the bucket went");
+    assert_eq!(c.var("v_a"), -1);
+    assert_ne!(c.byte(&build, "text_open"), 0, "Nothing happens.");
+    // A closes the box and the script runs on (v_c was set on the way, before the dog).
+    c.press(gc_core::button::A);
+    assert_eq!(c.var("v_c"), 2, "the bone and the cake");
+    // Facing the dog: the bone on it, taken; then the cake fits nothing.
+    assert_eq!(c.var("v_a"), 1);
+    assert_eq!(c.place(BONE)[0], 0xFE);
+    assert_ne!(c.byte(&build, "text_open"), 0);
+    c.press(gc_core::button::A);
+    assert_eq!(c.var("v_done"), 1);
+    assert_eq!(c.carried(&build), [CAKE as u8]);
+}
+
+#[test]
+fn the_object_picked_in_the_inventory_is_used() {
+    let a = r#"
+      { "id": "a1", "type": "object.carry", "object": "o_cake" },
+      { "id": "a2", "type": "object.carry", "object": "o_bone" },
+      { "id": "a3", "type": "inventory.open" },
+      { "id": "a4", "type": "object.use", "object": "$used" },
+      { "id": "a5", "type": "inventory.open" },
+      { "id": "a6", "type": "object.use", "object": "$used" },
+      { "id": "a7", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let build = common::compiled(&use_project(a));
+    let mut c = Console::play(&build, &[]);
+    c.press(gc_core::button::DOWN);
+    c.press(gc_core::button::A);
+    assert_eq!(c.var("v_a"), 1, "the bone, picked, was used on the dog");
+    assert_eq!(c.carried(&build), [CAKE as u8]);
+    // B: nothing picked, nothing used, nothing said.
+    c.press(gc_core::button::B);
+    assert_eq!(c.var("v_done"), 1);
+    assert_eq!(c.byte(&build, "text_open"), 0);
+}
+
+#[test]
+fn the_compiler_checks_use_tables() {
+    let bad = |uses: &str| {
+        let mut f = use_project("");
+        let pj = String::from_utf8(f.0["project.json"].clone()).unwrap().replace(r#""name": "Cake","#, &format!(r#""name": "Cake", "uses": [{uses}],"#));
+        f.0.insert("project.json".into(), pj.into_bytes());
+        common::errors_of(&f)
+    };
+    assert!(bad(r#"{ "on": { "actor": "a_cat" } }"#).contains("there is no actor \"a_cat\""));
+    assert!(bad(r#"{ "on": { "trigger": "t_ice" } }"#).contains("there is no trigger \"t_ice\""));
+    assert!(bad(r#"{ "on": "anywhere", "then": { "swap": "v_a" } }"#).contains("\"v_a\" to swap it for is not an object"));
+    assert!(bad(r#"{ "on": "somewhere" }"#).contains("a use is on anywhere"));
+    assert!(bad(r#"{ "on": "anywhere", "then": "eat" }"#).contains("keep, take or"));
+    assert_eq!(bad(r#"{ "on": "anywhere", "script": [{ "id": "u9", "type": "actor.face", "actor": "$player", "direction": "up" }] }"#), "");
+}

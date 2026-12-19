@@ -447,6 +447,9 @@ op_inv: farcall iv_value
 op_invpick:
         farcall iv_pick
         jmp vm_next
+op_useon:
+        farcall ob_useon
+        jmp push_next
 ; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC
 ; back past the real ones.
 op_invmenu:

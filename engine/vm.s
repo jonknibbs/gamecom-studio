@@ -113,7 +113,9 @@ OP_INVMENU = 75                 ; actor, column, column 2, row, flags, cancel: M
                                 ; objects carried (save.s, iv_menu); push the option picked
 OP_INV = 76                     ; what: push 0 the objects carried, 1 the one last picked
 OP_INVPICK = 77                 ; pop the inventory menu's pick: the object last picked
-VM_OP_COUNT = 78
+OP_USEON = 78                   ; kind, n: push 1 if the player faces actor n (kind 0, as
+                                ; talking needs) or stands in trigger n (kind 1), else 0
+VM_OP_COUNT = 79
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -339,7 +341,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
         .dw op_print, op_cleartxt, op_menu, op_level, op_objat, op_objwhere, op_objnear
-        .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick
+        .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick, op_useon
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:

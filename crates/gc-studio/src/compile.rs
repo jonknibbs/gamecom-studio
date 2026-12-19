@@ -163,6 +163,20 @@ fn save_layout(p: &Project, syms: &HashMap<String, Sym>, scene_size: &[(usize, u
     // Objects something moves (an event, or the player picking it up): each one's room (signed: out of the world and carried are -2
     // and -1), then its cells, bytes in `objects` (engine/ram.s, docs/engine.md Objects).
     let mut moved: BTreeSet<String> = p.objects.iter().filter(|o| o.carry).map(|o| o.id.clone()).collect();
+    for o in &p.objects {
+        for u in &o.uses {
+            match &u.then {
+                project::UseThen::Keep => {}
+                project::UseThen::Take => {
+                    moved.insert(o.id.clone());
+                }
+                project::UseThen::Swap(other) => {
+                    moved.insert(o.id.clone());
+                    moved.insert(other.clone());
+                }
+            }
+        }
+    }
     for sc in all_scripts(p) {
         for ty in ["object.move", "object.remove", "object.carry", "object.drop"] {
             let mut evs = vec![];
@@ -753,6 +767,81 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         match g.compile(&cx, &format!("g_scr_{}", c.id), &[], Some(&c.body), End::Ret) {
             Ok(b) => {
                 customs.insert(c.id.clone(), b);
+            }
+            Err(e) => fail(r, e),
+        }
+    }
+    g.use_text = inv.use_text.clone();
+    // Using objects (object.use): each Use table entry's script is a custom script of its
+    // own (`_use_<object>_<n>`), in its scene's context when it's on an actor or a trigger;
+    // each object's table is `_use_<object>`, and `_use_any` picks the table of the object
+    // last used in the inventory.
+    let syn = |events: String| project::Script { file: "project.json".into(), path: "objects".into(), events: json::parse(&events).expect("a generated script parses") };
+    for o in &p.objects {
+        let mut rows = vec![];
+        for (n, u) in o.uses.iter().enumerate() {
+            let what = format!("object \"{}\", use {}", o.id, n + 1);
+            let (on, scene) = match &u.on {
+                project::UseOn::Anywhere => (None, None),
+                project::UseOn::Actor(a) => match p.scenes.iter().enumerate().find_map(|(i, s)| s.actors.iter().position(|x| &x.id == a).map(|k| (i, s, k))) {
+                    Some((i, s, k)) => (Some((i as u8, 0, k as u8 + 1)), Some(s.id.as_str())),
+                    None => {
+                        r.error("project.json", format!("{what}: there is no actor \"{a}\""));
+                        continue;
+                    }
+                },
+                project::UseOn::Trigger(t) => match p.scenes.iter().enumerate().find_map(|(i, s)| s.triggers.iter().position(|x| &x.id == t).map(|k| (i, s, k))) {
+                    Some((i, s, k)) => (Some((i as u8, 1, k as u8)), Some(s.id.as_str())),
+                    None => {
+                        r.error("project.json", format!("{what}: there is no trigger \"{t}\""));
+                        continue;
+                    }
+                },
+            };
+            let swap = match &u.then {
+                project::UseThen::Swap(other) => match syms.get(other) {
+                    Some(Sym::Object(k)) => Some(*k),
+                    _ => {
+                        r.error("project.json", format!("{what}: \"{other}\" to swap it for is not an object"));
+                        continue;
+                    }
+                },
+                _ => None,
+            };
+            let call = match &u.script {
+                Some(sc) => {
+                    let id = format!("_use_{}_{n}", o.id);
+                    let cx = Ctx { scene, actor: None, custom: None };
+                    match g.compile(&cx, &format!("g_scr_{id}"), &[], Some(sc), End::Ret) {
+                        Ok(b) => {
+                            customs.insert(id.clone(), b);
+                        }
+                        Err(e) => fail(r, e),
+                    }
+                    Some(id)
+                }
+                None => None,
+            };
+            rows.push(script::UseRow { on, call, take: matches!(u.then, project::UseThen::Take | project::UseThen::Swap(_)), swap });
+        }
+        g.use_tables.insert(o.id.clone(), rows);
+    }
+    if !p.objects.is_empty() {
+        let cx = Ctx { scene: None, actor: None, custom: None };
+        for o in &p.objects {
+            let id = format!("_use_{}", o.id);
+            let table = syn(format!(r#"[{{ "id": "g_ut_{}", "type": "object.use_table", "object": "{}" }}]"#, o.id, o.id));
+            match g.compile(&cx, &format!("g_scr_{id}"), &[], Some(&table), End::Ret) {
+                Ok(b) => {
+                    customs.insert(id, b);
+                }
+                Err(e) => fail(r, e),
+            }
+        }
+        let any = syn(r#"[{ "id": "g_ut__any", "type": "object.use_any" }]"#.into());
+        match g.compile(&cx, "g_scr__use_any", &[], Some(&any), End::Ret) {
+            Ok(b) => {
+                customs.insert("_use_any".into(), b);
             }
             Err(e) => fail(r, e),
         }

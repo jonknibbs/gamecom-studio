@@ -1051,6 +1051,65 @@ ob_near:
 .no:    movw rr0, #0
         ret
 
+; USEON kind, n: rr0 = 1 if the player faces actor n (kind 0: the actor is active and its
+; hitbox overlaps the player's moved 4 pixels the way it faces, as talking needs) or stands
+; in trigger n (kind 1: bit n of trig_in), else 0.
+ob_useon:
+        mov r4, (rr12)+
+        mov r1, (rr12)+
+        cmp r4, #0
+        br z, .actor
+        mov r3, trig_in+1       ; triggers 0-7
+        cmp r1, #8
+        br c, .sh
+        mov r3, trig_in         ; 8-15
+        sub r1, #8
+.sh:    cmp r1, #0
+        br z, .bit
+        srl r3
+        dec r1
+        br .sh
+.bit:   and r3, #1
+        clr r0
+        mov r1, r3
+        ret
+.actor: mov r0, r1
+        call ob_actor
+        mov r4, A_FLAGS(rr10)
+        bbc r4, #0, .no
+        pushw rr12
+        movw rr12, rr10         ; the actor, for box_overlaps
+        movw rr10, #actors
+        call m_actor_box        ; the player's hitbox moved 4 pixels the way it faces
+        mov r4, A_DIR(rr10)
+        mov r1, box_y+1
+        mov r0, box_y
+        cmp r4, #DIR_DOWN
+        br nz, .up
+        addw rr0, #4
+.up:    cmp r4, #DIR_UP
+        br nz, .ys
+        subw rr0, #4
+.ys:    mov box_y, r0
+        mov box_y+1, r1
+        mov r1, box_x+1
+        mov r0, box_x
+        cmp r4, #DIR_RIGHT
+        br nz, .left
+        addw rr0, #4
+.left:  cmp r4, #DIR_LEFT
+        br nz, .xs
+        subw rr0, #4
+.xs:    mov box_x, r0
+        mov box_x+1, r1
+        call m_box_overlaps
+        popw rr12
+        clr r0
+        mov r1, r4
+        ret
+.no:    movw rr0, #0
+        ret
+
 ; OBJRESET: every object back at its home.
 ob_resetall:
         call ob_unspawn

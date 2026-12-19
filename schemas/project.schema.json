@@ -107,7 +107,34 @@
           "y": { "$ref": "common.schema.json#/$defs/int16" },
           "solid": { "type": "boolean", "default": false },
           "saved": { "description": "Its place is kept in the save, when the player can pick it up or an event moves it.", "type": "boolean", "default": true },
-          "carry": { "description": "The player picks it up with the talk button (A; B in a platformer), facing it. Its name then shows in the inventory's menu: at most 15 characters.", "type": "boolean", "default": true }
+          "carry": { "description": "The player picks it up with the talk button (A; B in a platformer), facing it. Its name then shows in the inventory's menu: at most 15 characters.", "type": "boolean", "default": true },
+          "uses": {
+            "description": "What happens when it is used (object.use): the first entry that fits, in order. An entry fits when the player, in the entry's scene, faces its actor within reach or stands in its trigger; anywhere always fits.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "on": {
+                  "oneOf": [
+                    { "const": "anywhere" },
+                    { "type": "object", "properties": { "actor": { "$ref": "common.schema.json#/$defs/id" } }, "required": ["actor"], "additionalProperties": false },
+                    { "type": "object", "properties": { "trigger": { "$ref": "common.schema.json#/$defs/id" } }, "required": ["trigger"], "additionalProperties": false }
+                  ]
+                },
+                "script": { "$ref": "common.schema.json#/$defs/script" },
+                "then": {
+                  "description": "After its script: keep the object, take it (it goes out of the world), or swap it for another object, which the player then carries.",
+                  "oneOf": [
+                    { "enum": ["keep", "take"] },
+                    { "type": "object", "properties": { "swap": { "$ref": "common.schema.json#/$defs/id" } }, "required": ["swap"], "additionalProperties": false }
+                  ],
+                  "default": "keep"
+                }
+              },
+              "required": ["on"],
+              "additionalProperties": false
+            }
+          }
         },
         "required": ["name", "sprite", "scene", "x", "y"],
         "additionalProperties": false
@@ -121,6 +148,7 @@
         "whenFull": { "description": "Picking one up with full hands: leave it (fullText shows), or swap (the inventory's menu asks which to put down in its place).", "enum": ["leave", "swap"], "default": "leave" },
         "fullText": { "$ref": "common.schema.json#/$defs/text", "default": "Your hands are full." },
         "noRoomText": { "$ref": "common.schema.json#/$defs/text", "default": "There's no room to put it down." },
+        "useText": { "description": "Shown when an object is used and none of its uses fits.", "$ref": "common.schema.json#/$defs/text", "default": "That doesn't help." },
         "row": { "description": "The inventory menu's first row.", "type": "integer", "minimum": 0, "maximum": 12, "default": 1 },
         "column": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 32 }, { "const": "center" }], "default": "center" },
         "columns": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1 }

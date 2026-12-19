@@ -106,7 +106,7 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
-`save.erase`, `object.move`, `object.remove`, `object.reset`, `raw.bytecode`. Disabled events are left out.
+`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `raw.bytecode`. Disabled events are left out.
 
 Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
 by id, each a `name`, a `sprite`, a home `scene` with `x` and `y` (its sprite's origin; it is
@@ -125,7 +125,12 @@ with the talk button, facing it; `inventory` in project.json gives the `size` (1
 and `columns`. `object.carry` gives the player an object, `object.drop` puts one (or `$used`)
 where the player stands, `inventory.open` shows the menu of what's carried (names of at most
 15 characters), `{ "object", "used": true }` is the one picked there, and `engine.carried`
-counts them. The editor's Objects (the sidebar, the canvas and the events) come with milestone 6.
+counts them. Using objects (milestone 3): an object's `uses` lists what it does, each entry
+`on` an actor, a trigger or `anywhere`, with a `script` and `then` (`keep`, `take`, or
+`{ "swap": object }`); `object.use` (an object, or `$used`) runs the first entry that fits
+(the player in the entry's scene facing its actor within reach, or in its trigger), or shows
+the inventory's `useText` when none does. The editor's Objects (the sidebar, the canvas and
+the events) come with milestone 6.
 
 Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
 is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:

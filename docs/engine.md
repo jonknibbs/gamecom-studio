@@ -958,7 +958,7 @@ object per scene. So:
   playing (`$FF`: none). At most 64 objects (`OBJ_MAX`): 256 bytes.
 - The compiler writes each object's fixed part in the save bank, after the save and
   password tables (`g_obj`: a count, then 5 bytes an object, `GO_*`: sprite, actor flags,
-  the home room and cells; milestone 3 adds its Use table). A scene's data gains its index
+  the home room and cells; milestone 3's Use tables are compiled scripts instead, Using objects below). A scene's data gains its index
   (a byte after its height), which `scene_start` keeps in `cur_room` (`engine.room`), so the
   engine knows the room without searching for its far pointer.
 - Boot copies each object's home into the table, and so does a new event, `object.reset`
@@ -969,10 +969,10 @@ object per scene. So:
   It fills the record from `g_obj` and the cells (x and y = cells x 8), runs `restart_anim`,
   and writes the slot into the table. A slot reused keeps the rectangles it was last drawn
   in (`A_RECT0`, `A_RECT1`), so the renderer still restores what was under them. The code
-  is in the save bank (`save.s`, `ob_*` and `iv_*`, about 1,060 bytes with milestone 2's
-  inventory), entered through stubs beside the save opcodes (`obj_reset`, `obj_spawn`,
+  is in the save bank (`save.s`, `ob_*` and `iv_*`, about 1,210 bytes with milestones 2's
+  inventory and 3's use), entered through stubs beside the save opcodes (`obj_reset`, `obj_spawn`,
   `op_objat` and the rest); it reaches the engine through the motion bank's `m_` wrappers.
-  The engine grew 183 bytes, to 9,056 (milestones 1 and 2).
+  The engine grew 198 bytes, to 9,071 (milestones 1-3).
 - An event that names an object (move it, show its animation) acts on the slot in the
   table. The compiler wraps each such event in "if it is in this room", so the VM's actor
   operand stays a slot number (0-15, `SELF`) and `vm_actor` is unchanged.
@@ -1068,6 +1068,31 @@ wait for the editor's milestone (6). An object's name in the menu is at most 15 
 names follow it. `tests/objects.rs` picks an object up with A, leaves one and swaps one with
 full hands, picks one to put down from the menu and cancels it, finds no room to put one
 down, and loads what was carried from the save, under both BIOSes.
+
+**Using objects (milestone 3, 2026-12-19).** An object's `uses` in project.json is a list of
+entries, each `on` an actor (`{ "actor" }`), a trigger (`{ "trigger" }`) or `anywhere`, with
+a `script` and `then`: `keep` (the default), `take` (the object goes out of the world) or
+`{ "swap": object }` (taken, and the other carried in its place). The event `object.use` (an
+object, or `$used`, the one picked in the inventory) runs the first entry that fits; when
+none does, the inventory's `useText` ("That doesn't help."). The compiler makes it of
+ordinary script, so the table costs no RAM and no engine data: each entry's script is a
+custom script (`_use_<object>_<n>`, its scene the target's), and each object's table is
+`_use_<object>`, called by `object.use`. For each entry, the room is checked first
+(`engine.room` against the target's scene), then one new opcode:
+
+| Opcode | |
+|---|---|
+| `USEON` kind, n | push 1 if it fits, else 0. Kind 0, an actor slot: the actor is active and its hitbox overlaps the player's moved 4 pixels the way the player faces (the talk button's reach). Kind 1, a trigger: the player is in trigger n (`trig_in`) |
+
+then CALL the entry's script, then OBJAT the object to `OB_GONE` (take, swap) and the other
+to `OB_CARRIED` (swap). `$used` calls `_use_any`, which compares `INV 1` with each object
+and calls its table, so nothing happens when nothing was picked (B in the menu). An object
+used, taken or swapped for is saved as a moved one. Talking characters take and give
+objects with what is there: `{ "object", "in": "carried" }` in their talk script, then
+`object.remove` or `object.carry`. `tests/objects.rs` uses the bucket on a fire (a trigger)
+and swaps it for a cake while the dog (an actor) is behind the player, finds that the bone
+fits nothing facing away and the dog's entry facing it, uses the object picked in the
+inventory, and checks the compiler's errors, under both BIOSes.
 
 **(d) The genre's jump.** A choice of a platformer scene, `jump: "fixed"`:
 

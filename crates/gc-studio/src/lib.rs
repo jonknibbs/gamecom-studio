@@ -465,6 +465,7 @@ fn all_scripts(p: &Project) -> Vec<&project::Script> {
         v.extend(s.touch_regions.iter().filter_map(|t| t.tap.as_ref()));
     }
     v.extend(p.customs.iter().map(|c| &c.body));
+    v.extend(p.objects.iter().flat_map(|o| o.uses.iter().filter_map(|u| u.script.as_ref())));
     v
 }
 

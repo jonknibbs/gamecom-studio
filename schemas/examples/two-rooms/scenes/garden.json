@@ -47,7 +47,8 @@
       { "id": "e_g12", "type": "inventory.open" },
       { "id": "e_g13", "type": "control.if", "condition": { "object": "o_torch", "used": true }, "then": [
         { "id": "e_g14", "type": "object.drop", "object": "$used" }
-      ] }
+      ] },
+      { "id": "e_g15", "type": "object.use", "object": "$used" }
     ],
     "touch": [
       { "id": "e_g7", "type": "text.show", "pages": ["Nothing there."], "disabled": true }
