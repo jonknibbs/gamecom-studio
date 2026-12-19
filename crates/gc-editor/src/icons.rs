@@ -28,6 +28,7 @@ pub const SCENE: &str = "\u{E26E}"; // game controller
 pub const SCRIPT: &str = "\u{E1BC}"; // code
 pub const MUSIC: &str = "\u{E340}";
 pub const SPRITE: &str = "\u{E3A8}"; // person
+pub const OBJECT: &str = "\u{E390}"; // package
 pub const IMAGE: &str = "\u{E2CA}";
 pub const FILM: &str = "\u{E792}";
 

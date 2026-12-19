@@ -46,13 +46,20 @@ pub struct Scope {
     /// Scenes by expression name (`Big room` is `big_room`): (id, name), to compare with
     /// `engine.scene`.
     pub scenes: Vec<(String, String)>,
+    /// The game's objects by expression name (`Old key` is `old_key`): (name, id), for
+    /// `key.carried`, `key.in(garden)` and the rest.
+    pub objects: Vec<(String, String)>,
 }
 
 /// Words that can't be variable names.
 pub const KEYWORDS: [&str; 13] =
     ["and", "or", "not", "min", "max", "abs", "rnd", "true", "false", "self", "player", "engine", "this"];
 const PROPS: [&str; 4] = ["x", "y", "direction", "visible"];
-const ENGINE: [&str; 8] = ["scene", "tick", "touch_col", "touch_row", "touch_held", "choice", "saved", "level"];
+const ENGINE: [&str; 11] = ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried"];
+/// What an object can be asked: where it is, and whether it was picked in the inventory.
+const OBJECT_PROPS: [&str; 6] = ["carried", "here", "gone", "used", "near", "in"];
+/// `key.near` without a distance: within this many pixels of the player.
+pub const NEAR: i64 = 16;
 
 /// An actor's name as expressions write it: `Old man` is `old_man`.
 pub fn ident(name: &str) -> String {
@@ -103,6 +110,9 @@ impl Scope {
         for sc in model::scenes(p) {
             let name = sc.scene["name"].as_str().unwrap_or(sc.id()).to_owned();
             s.scenes.push((sc.id().to_owned(), ident(&name)));
+        }
+        for (id, o) in pj["objects"].as_object().into_iter().flatten() {
+            s.objects.push((ident(o["name"].as_str().unwrap_or(id)), id.clone()));
         }
         if at.actor.is_some() {
             s.actors.push(("self".into(), "$self".into(), "this actor".into()));
@@ -403,8 +413,11 @@ impl Parser<'_> {
                     false => Err(format!("the engine has no value \"{prop}\" ({})", ENGINE.join(", "))),
                 };
             }
+            if let Some(o) = self.scope.objects.iter().find(|o| o.0 == n).filter(|_| OBJECT_PROPS.contains(&prop.as_str()) || !self.scope.actors.iter().any(|a| a.0 == n)) {
+                return self.object(o.1.clone(), &prop);
+            }
             let Some(a) = self.scope.actors.iter().find(|a| a.0 == n) else {
-                return Err(format!("no actor called \"{n}\" here"));
+                return Err(format!("no actor or object called \"{n}\" here"));
             };
             if !PROPS.contains(&prop.as_str()) {
                 return Err(format!("actors have {}, not \"{prop}\"", PROPS.join(", ")));
@@ -423,7 +436,45 @@ impl Parser<'_> {
         if self.scope.actors.iter().any(|a| a.0 == n) {
             return Err(format!("\"{n}\" is an actor: use {n}.x, {n}.y, {n}.direction or {n}.visible"));
         }
+        if self.scope.objects.iter().any(|o| o.0 == n) {
+            return Err(format!("\"{n}\" is an object: use {n}.carried, {n}.here, {n}.gone, {n}.used, {n}.near or {n}.in(scene)"));
+        }
         Err(format!("there's no variable called \"{n}\""))
+    }
+}
+
+impl Parser<'_> {
+    /// After `key.`: where object `id` is, or whether it was picked in the inventory.
+    fn object(&mut self, id: String, prop: &str) -> Result<Value, String> {
+        Ok(match prop {
+            "carried" => json!({ "object": id, "in": "carried" }),
+            "here" => json!({ "object": id, "in": "here" }),
+            "gone" => json!({ "object": id, "in": "nowhere" }),
+            "used" => json!({ "object": id, "used": true }),
+            "near" => {
+                let mut px = NEAR;
+                if self.eat("(") {
+                    let Some(Tok::Num(n)) = self.peek().cloned() else { return Err("near takes a number of pixels: near(24)".into()) };
+                    self.at += 1;
+                    if !(0..=255).contains(&n) {
+                        return Err("near is 0 to 255 pixels".into());
+                    }
+                    px = n;
+                    self.expect(")")?;
+                }
+                json!({ "object": id, "near": px })
+            }
+            "in" => {
+                self.expect("(")?;
+                let Some(Tok::Name(s)) = self.peek().cloned() else { return Err("in takes a scene: in(garden)".into()) };
+                self.at += 1;
+                let Some(sc) = self.scope.scenes.iter().find(|sc| sc.1 == s) else { return Err(format!("no scene called \"{s}\"")) };
+                let sc = sc.0.clone();
+                self.expect(")")?;
+                json!({ "object": id, "in": sc })
+            }
+            _ => return Err(format!("objects have {}, not \"{prop}\"", OBJECT_PROPS.join(", "))),
+        })
     }
 }
 
@@ -494,6 +545,20 @@ fn write(v: &Value, scope: &Scope, min: u8, out: &mut String) {
     }
     if let Some(a) = v["actor"].as_str() {
         out.push_str(&format!("{}.{}", scope.actor_ident(a), v["prop"].as_str().unwrap_or("?")));
+        return;
+    }
+    if let Some(o) = v["object"].as_str() {
+        let name = scope.objects.iter().find(|x| x.1 == o).map_or_else(|| format!("?{o}"), |x| x.0.clone());
+        let what = match (v["in"].as_str(), v["near"].as_i64()) {
+            (Some("carried"), _) => "carried".to_owned(),
+            (Some("here"), _) => "here".to_owned(),
+            (Some("nowhere"), _) => "gone".to_owned(),
+            (Some(sc), _) => format!("in({})", scope.scenes.iter().find(|x| x.0 == sc).map_or_else(|| format!("?{sc}"), |x| x.1.clone())),
+            (None, Some(NEAR)) => "near".to_owned(),
+            (None, Some(px)) => format!("near({px})"),
+            _ => "used".to_owned(),
+        };
+        out.push_str(&format!("{name}.{what}"));
         return;
     }
     let Some(o) = v["op"].as_str() else {
@@ -585,6 +650,26 @@ mod tests {
         for t in ["{$talks} and {$visits}", "no refs", "{$", "{$}", "{$talks"] {
             assert_eq!(text_names(&text_ids(t, &s), &s), t, "{t}");
         }
+    }
+
+    #[test]
+    fn objects_are_asked_where_they_are() {
+        let p = crate::model::update_project_json(&example(), |j| {
+            j["objects"] = json!({ "o_key": { "name": "Old key", "sprite": "sp_hero", "scene": "sc_room", "x": 8, "y": 8 } })
+        });
+        let s = Scope::new(&p, &Place { scene: Some("sc_room".into()), actor: None, custom: None });
+        let q = |t: &str| parse(t, &s).unwrap();
+        assert_eq!(q("old_key.carried"), json!({ "object": "o_key", "in": "carried" }));
+        assert_eq!(q("old_key.gone"), json!({ "object": "o_key", "in": "nowhere" }));
+        assert_eq!(q("old_key.in(garden)"), json!({ "object": "o_key", "in": "sc_garden" }));
+        assert_eq!(q("old_key.near"), json!({ "object": "o_key", "near": NEAR }));
+        assert_eq!(q("old_key.used and not old_key.here"), json!({ "op": "and", "args": [{ "object": "o_key", "used": true }, { "op": "not", "args": [{ "object": "o_key", "in": "here" }] }] }));
+        for t in ["old_key.carried", "old_key.here", "old_key.gone", "old_key.used", "old_key.near", "old_key.near(40)", "old_key.in(garden)", "engine.carried > 2", "engine.room == 1"] {
+            assert_eq!(print(&q(t), &s), t);
+        }
+        assert!(parse("old_key", &s).unwrap_err().contains("is an object"));
+        assert!(parse("old_key.x", &s).unwrap_err().contains("objects have"));
+        assert!(parse("old_key.in(nowhere_at_all)", &s).unwrap_err().contains("no scene"));
     }
 
     #[test]

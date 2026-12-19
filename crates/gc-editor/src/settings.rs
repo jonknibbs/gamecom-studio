@@ -171,6 +171,86 @@ fn settings(ui: &mut Ui, h: &mut History, images: &mut Images) {
     if scenes(&p).iter().any(|s| s.scene["type"] == "shmup") {
         section(ui, "The player's shot", |ui| shot(ui, h, &p, &j));
     }
+    // What the player carries (inventory; defaults as gc_studio::project::Inventory).
+    if j["objects"].as_object().is_some_and(|o| !o.is_empty()) {
+        section(ui, "Inventory", |ui| inventory(ui, h, &p, &j));
+    }
+}
+
+/// The inventory: how many the player carries, what full hands do, its lines, and where its
+/// menu is.
+fn inventory(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serde_json::Value) {
+    use crate::theme::row;
+    use serde_json::json;
+    let iv = &j["inventory"];
+    let set = |h: &mut History, key: &str, v: Option<serde_json::Value>| {
+        h.apply(
+            update_project_json(p, |j| {
+                if !j["inventory"].is_object() {
+                    j["inventory"] = json!({});
+                }
+                match v {
+                    Some(v) => j["inventory"][key] = v,
+                    None => {
+                        j["inventory"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+                if j["inventory"].as_object().is_some_and(|o| o.is_empty()) {
+                    j.as_object_mut().unwrap().remove("inventory");
+                }
+            }),
+            Some(&format!("settings:inventory:{key}")),
+        );
+    };
+    let mut size = iv["size"].as_i64().unwrap_or(3);
+    if row(ui, "Carries", |ui| ui.add(DragValue::new(&mut size).range(1..=8).suffix(" at most"))).on_hover_text("How many objects the player can carry at once").changed() {
+        set(h, "size", Some(json!(size)));
+    }
+    let swap = iv["whenFull"] == "swap";
+    let ways = [(false, "Leave it: the \"full\" line shows"), (true, "Swap: the inventory asks which to put down")];
+    row(ui, "Hands full", |ui| {
+        combo(ui, "inventory-full", ways[swap as usize].1.to_owned(), |ui| {
+            for (s, label) in ways {
+                if ui.selectable_label(swap == s, label).clicked() && swap != s {
+                    set(h, "whenFull", s.then(|| json!("swap")));
+                }
+            }
+        })
+    })
+    .on_hover_text("Picking an object up with full hands");
+    for (key, label, default, tip) in [
+        ("fullText", "\"Full\" line", "Your hands are full.", "Said when the player can't carry more"),
+        ("noRoomText", "\"No room\" line", "There's no room to put it down.", "Said when an object can't be put down here"),
+        ("useText", "\"Nothing happens\"", "That doesn't help.", "Said when an object is used where nothing in its Use table fits"),
+    ] {
+        let mut t = iv[key].as_str().unwrap_or(default).to_owned();
+        if row(ui, label, |ui| ui.add(TextEdit::singleline(&mut t).desired_width(f32::INFINITY))).on_hover_text(tip).changed() {
+            set(h, key, (t != default).then(|| json!(t)));
+        }
+    }
+    ui.weak("Its menu (Open the inventory) lists what's carried by name, in the order it was picked up:");
+    let mut first = iv["row"].as_i64().unwrap_or(1);
+    if row(ui, "First row", |ui| ui.add(DragValue::new(&mut first).range(0..=12))).on_hover_text("The text row (0-12, 12 pixels apart) of its first line").changed() {
+        set(h, "row", Some(json!(first)));
+    }
+    let centred = !iv["column"].is_i64();
+    let mut col = iv["column"].as_i64().unwrap_or(10);
+    row(ui, "Column", |ui| {
+        ui.horizontal(|ui| {
+            let mut c = centred;
+            if ui.checkbox(&mut c, "centred").changed() {
+                set(h, "column", (!c).then(|| json!(col)));
+            }
+            if !centred && ui.add(DragValue::new(&mut col).range(0..=32)).changed() {
+                set(h, "column", Some(json!(col)));
+            }
+        })
+        .response
+    });
+    let mut two = iv["columns"] == 2;
+    if ui.checkbox(&mut two, "Two columns").changed() {
+        set(h, "columns", two.then(|| json!(2)));
+    }
 }
 
 /// The cartridge icon: the picture as the console will show it, Choose picture... and Remove.

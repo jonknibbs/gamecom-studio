@@ -614,6 +614,21 @@ impl Cx<'_> {
             .labelled_by(l);
     }
 
+    /// The object an event names; with `used`, the one picked in the inventory is offered too.
+    fn object(&mut self, ui: &mut Ui, e: &Value, id: &str, used: bool) {
+        let all = crate::objects::all(self.p);
+        let mut opts: Vec<(String, String)> = vec![];
+        if used {
+            opts.push(("$used".into(), "the one picked in the inventory".into()));
+        }
+        opts.extend(all.iter().map(|(k, o)| (k.clone(), o["name"].as_str().unwrap_or(k).to_owned())));
+        let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        self.choose(ui, e, id, "object", "Object", &o);
+        if all.is_empty() {
+            ui.colored_label(ui.visuals().warn_fg_color, "The game has no objects yet: New object (in a scene's tools, or the sidebar's Objects) makes one.");
+        }
+    }
+
     fn choose(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, options: &[(&str, &str)]) {
         let cur = e[field].as_str().unwrap_or("").to_owned();
         let l = ui.label(label).id;
@@ -1452,6 +1467,62 @@ impl Cx<'_> {
                 });
                 if model::password_vars(self.p).is_empty() {
                     ui.colored_label(ui.visuals().warn_fg_color, "No variable is in the password yet: tick \"password\" on the ones it keeps, in Variables.");
+                }
+            }
+            "object.carry" | "object.remove" => {
+                self.object(ui, e, id, false);
+                ui.weak(if ty == "object.carry" {
+                    "The player carries it from now on, wherever it was (even past the inventory's size)."
+                } else {
+                    "It goes out of the world: no scene has it and the player doesn't carry it, until it's moved or the objects are put back."
+                });
+            }
+            "object.drop" | "object.use" => {
+                self.object(ui, e, id, true);
+                ui.weak(if ty == "object.drop" {
+                    "It goes where the player stands, in the scene playing. With no room for it there it stays where it was, and the inventory's \"no room\" line shows (Game settings)."
+                } else {
+                    "The first entry of its Use table (in its inspector) that fits runs: the player facing the actor within reach, standing in the trigger, or anywhere. When none does, the inventory's \"nothing happens\" line shows."
+                });
+            }
+            "object.move" => {
+                self.object(ui, e, id, false);
+                let all = model::scenes(self.p);
+                let opts: Vec<(String, String)> = all.iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();
+                let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                self.choose(ui, e, id, "scene", "To the scene", &o);
+                ui.horizontal(|ui| {
+                    ui.label("at");
+                    for k in ["x", "y"] {
+                        let mut v = e[k].as_i64().unwrap_or(0);
+                        let l = ui.label(k).id;
+                        if ui.add(DragValue::new(&mut v).range(0..=4095)).labelled_by(l).changed() {
+                            self.set(id, k, |e| e[k] = v.into());
+                        }
+                    }
+                });
+                ui.weak("Where its sprite's origin goes. In the scene playing it appears, or goes, at once.");
+            }
+            "object.reset" => {
+                ui.weak("Every object goes back where it started, and the player carries none: for a new game.");
+            }
+            "inventory.open" => {
+                let mut cancel = e["cancel"] != false;
+                if ui.checkbox(&mut cancel, "B closes it, picking nothing").changed() {
+                    self.set(id, "cancel", |e| {
+                        if cancel {
+                            e.as_object_mut().unwrap().remove("cancel");
+                        } else {
+                            e["cancel"] = false.into();
+                        }
+                    });
+                }
+                ui.weak("A menu of what the player carries, where Game settings' Inventory puts it. The one picked is \"the one picked in the inventory\" for Use and Put down, and in expressions (bone.used).");
+            }
+            "inventory.tap" => {
+                ui.weak("For a scene's \"when tapped elsewhere\" script: a tap on the player opens the inventory, or puts down the object in hand. A tap on a character within reach talks to it (an object: picks it up), or uses the object in hand on it. A tap anywhere else uses the object in hand there.");
+                if crate::objects::all(self.p).is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "The game has no objects yet: it needs some to carry.");
                 }
             }
             "raw.bytecode" => {

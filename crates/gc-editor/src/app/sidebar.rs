@@ -66,6 +66,8 @@ enum Ask {
     Update(String),
     /// Select an actor of a scene: the scene opened, the actor chosen.
     Actor(String, String),
+    /// Select an object: its scene opened, the object chosen.
+    Object(String, String),
 }
 
 impl App {
@@ -120,6 +122,13 @@ impl App {
         vec![
             Kind_ { title: "Scenes", glyph: icons::SCENE, add: Some(("New scene", "A new room, title card, intermission card or menu screen")), items: scenes, folder: "scenes" },
             Kind_ { title: "Actors", glyph: icons::PERSON, add: Some(("Place an actor", "A character, an enemy, a key and more, ready-made or from the library: placed in the scene open")), items: vec![], folder: "actors" },
+            Kind_ {
+                title: "Objects",
+                glyph: icons::OBJECT,
+                add: Some(("New object", "A thing the player can pick up, carry and use, that stays where it's left: placed in the scene open")),
+                items: vec![],
+                folder: "objects",
+            },
             Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: Some(("New script", "A script any other script can call")), items: scripts, folder: "scripts" },
             Kind_ { title: "Music", glyph: icons::MUSIC, add: Some(("New music", "A tune: rows of notes on up to three channels")), items: sounds(true), folder: "music" },
             Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: Some(("New sound", "A sound effect: notes on one channel, or a recording")), items: sounds(false), folder: "sounds" },
@@ -164,7 +173,23 @@ impl App {
                 ui.add_space(theme::space::S);
                 let items: Vec<&Item> = k.items.iter().filter(|i| filter.is_empty() || i.name.to_lowercase().contains(&filter)).collect();
                 let actors = k.folder == "actors"; // no list of its own
-                if !filter.is_empty() && (items.is_empty() || actors) {
+                // Objects list themselves: each opens its scene, selected there.
+                let objects: Vec<(String, String, String, String)> = if k.folder == "objects" {
+                    let p = self.project();
+                    crate::objects::all(p)
+                        .into_iter()
+                        .map(|(id, o)| {
+                            let sc = o["scene"].as_str().unwrap_or("").to_owned();
+                            let scene_name = model::scene_by_id(p, &sc).map_or(format!("?{sc}"), |s| s.name().to_owned());
+                            (id.clone(), o["name"].as_str().unwrap_or(&id).to_owned(), sc, scene_name)
+                        })
+                        .filter(|o| filter.is_empty() || o.1.to_lowercase().contains(&filter))
+                        .collect()
+                } else {
+                    vec![]
+                };
+                let listed = k.folder == "objects";
+                if !filter.is_empty() && ((items.is_empty() && !listed) || actors || (listed && objects.is_empty())) {
                     continue;
                 }
                 let id = ui.make_persistent_id(("sidebar", k.title));
@@ -175,7 +200,8 @@ impl App {
                         theme::group_label(ui, k.title);
                         if let Some(add) = k.add {
                             if !actors {
-                                ui.label(RichText::new(k.items.len().to_string()).size(theme::size::SMALL).color(pal.weak));
+                                let n = if listed { objects.len() } else { k.items.len() };
+                                ui.label(RichText::new(n.to_string()).size(theme::size::SMALL).color(pal.weak));
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if theme::icon_button_tip(ui, icons::PLUS, add.0, add.1).clicked() {
@@ -200,6 +226,19 @@ impl App {
                                 let on = matches!(sel, Some(crate::scene::Sel::Actor(a)) if *a == id);
                                 if row(ui, k.glyph, &actor, &format!("{actor}, in {name}"), on, None).clicked() {
                                     ask = Some(Ask::Actor(sid.clone(), id));
+                                }
+                            }
+                            return;
+                        }
+                        if listed {
+                            if objects.is_empty() {
+                                ui.label(RichText::new("None yet: + puts one in the scene open.").size(theme::size::SMALL).color(pal.weak));
+                            }
+                            let sel = open.as_ref().and_then(|o| o.2.clone());
+                            for (id, name, sc, scene_name) in &objects {
+                                let on = matches!(&sel, Some(crate::scene::Sel::Object(a)) if a == id);
+                                if row(ui, k.glyph, name, &format!("{name}, starts in {scene_name}"), on, None).on_hover_text(format!("Starts in {scene_name}")).clicked() {
+                                    ask = Some(Ask::Object(sc.clone(), id.clone()));
                                 }
                             }
                             return;
@@ -230,6 +269,13 @@ impl App {
                     st.sel = Some(crate::scene::Sel::Actor(id));
                 }
             }
+            Some(Ask::Object(sc, id)) => {
+                self.go(View::Scene(sc));
+                if let Some(st) = &mut self.scene_ui {
+                    st.sel = Some(crate::scene::Sel::Object(id));
+                }
+            }
+            Some(Ask::New("New object")) => self.new_object(),
             Some(Ask::New(what)) => self.new_thing(what),
             Some(Ask::StartRename(v, name)) => {
                 self.sidebar.renaming = Some((v, name));
@@ -376,6 +422,24 @@ impl App {
             Action::Stop => self.stop_preview(),
             Action::Kit(name) => self.place_kit(&name),
             Action::Character(key) => self.place_character(&key),
+        }
+    }
+
+    /// Objects' +: a new object in the scene open (else the start), opened and selected.
+    fn new_object(&mut self) {
+        let p = self.project().clone();
+        let open = self.scene_ui.as_ref().map(|s| s.scene.clone()).filter(|_| matches!(self.view, View::Scene(_)));
+        let start = model::project_json(&p)["start"]["scene"].as_str().map(str::to_owned);
+        let Some(sc) = open.or(start).or_else(|| model::scenes(&p).first().map(|s| s.id().to_owned())) else {
+            self.say_error("Make a scene first: an object starts in one.".to_owned());
+            return;
+        };
+        let (x, y) = model::free_spot(&p, &sc);
+        let (q, id) = crate::objects::add(&p, &sc, x, y);
+        self.history.apply(q, None);
+        self.go(View::Scene(sc));
+        if let Some(st) = &mut self.scene_ui {
+            st.sel = Some(crate::scene::Sel::Object(id));
         }
     }
 

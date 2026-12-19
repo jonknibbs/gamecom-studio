@@ -16,6 +16,7 @@ pub mod pack;
 pub mod password;
 pub mod project;
 pub mod props;
+mod puzzles;
 pub mod script;
 pub mod sound;
 
@@ -164,6 +165,7 @@ pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut shelf = vec![];
     let built = project::load(files, &mut r).and_then(|p| {
         shelf = p.shelf.clone();
+        puzzles::check(&p, &mut r);
         compile::compile(files, &p, &mut r)
     });
     project::name_shelved(&shelf, &mut r.errors);

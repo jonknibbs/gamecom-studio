@@ -26,6 +26,7 @@ mod look;
 mod make_prop;
 mod music;
 mod my_library;
+mod objects;
 mod outside;
 mod props;
 mod schemas;

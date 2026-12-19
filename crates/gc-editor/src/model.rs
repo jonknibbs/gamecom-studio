@@ -371,6 +371,9 @@ pub fn delete_scene(p: &Project, id: &str) -> Result<Project, String> {
     if j["levels"]["after"]["scene"] == id {
         return Err("The game goes here after the last level: pick another in Game settings first.".into());
     }
+    if let Some((_, o)) = crate::objects::in_scene(p, id).first() {
+        return Err(format!("{} starts in this scene: give it another (its inspector's Starts in) first.", o["name"].as_str().unwrap_or("An object")));
+    }
     Ok(match scene_by_id(p, id) {
         Some(s) => p.with_file(&s.path, None),
         None => p.clone(),

@@ -277,6 +277,8 @@ pub struct Project {
 pub struct Scene {
     pub file: String,
     pub id: String,
+    /// Its name, for people (the id when it has none).
+    pub name: String,
     pub background: String,
     /// `grid_cols` x `grid_rows` cells, row by row (CELL_*). Empty when the scene has no
     /// collision: open cells the size of its background.
@@ -1368,9 +1370,11 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
     let _ = r;
     let show_name = show_name(file, n)?;
+    let id = n.req("id")?.str()?.to_owned();
     Ok(Scene {
         file: file.to_owned(),
-        id: n.req("id")?.str()?.to_owned(),
+        name: n.opt_str("name")?.map_or_else(|| id.clone(), str::to_owned),
+        id,
         background: n.req("background")?.str()?.to_owned(),
         grid,
         grid_cols,

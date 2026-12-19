@@ -132,8 +132,14 @@ counts them. Using objects (milestone 3): an object's `uses` lists what it does,
 the inventory's `useText` when none does. Played with the stylus (milestone 5): `inventory.tap`
 in a scene's `touch` script makes a tap on the player open the inventory (or, with an object
 in hand, put it down), a tap on an actor in reach talk to it (an object: pick it up) or use
-the object in hand on it, and a tap elsewhere use the object in hand there. The editor's Objects (the sidebar, the canvas and
-the events) come with milestone 6.
+the object in hand on it, and a tap elsewhere use the object in hand there. The editor edits
+objects in their home scene (milestone 6, `docs/editor.md`). The build checks that each
+puzzle can be solved (`puzzles.rs`): it plays the world out loosely, from the start scene
+through the scripts that can run (an If's branches by the values its variables can hold),
+gathering the scenes reached, the objects got and the uses that can happen, and warns about
+an object that can never be got (`objects.<id>`) or an entry of its Use table that can never
+happen (`objects.<id>.uses[n]`), as when the only way to it is through the door it opens.
+What it can't follow counts as possible, so it only warns about what can never happen.
 
 Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
 is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:

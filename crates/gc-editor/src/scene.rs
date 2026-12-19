@@ -39,6 +39,8 @@ pub enum Sel {
     Level(usize),
     /// A prop, by its id.
     Prop(String),
+    /// An object (project.json `objects`) that starts in this scene.
+    Object(String),
 }
 
 enum Drag {
@@ -77,6 +79,8 @@ pub struct SceneUi {
     pub save_actor: Option<String>,
     /// The Props tool: the picture it places, and snapping.
     pub props: crate::props_ui::PropsUi,
+    /// Set when the object selected moved to another scene: open it there.
+    pub follow: Option<(String, String)>,
 }
 
 impl SceneUi {
@@ -98,6 +102,7 @@ impl SceneUi {
             start_with: Default::default(),
             save_actor: None,
             props: Default::default(),
+            follow: None,
         }
     }
 
@@ -123,7 +128,7 @@ impl SceneUi {
 
     /// Whether something that Delete removes is selected.
     pub fn can_remove(&self) -> bool {
-        matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_)))
+        matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_) | Sel::Object(_)))
     }
 }
 
@@ -271,6 +276,20 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                     }
                     None => st.problem = Some("Add a sprite first.".into()),
                 }
+            }
+            let object = crate::theme::icon_toggle(
+                ui,
+                false,
+                crate::icons::OBJECT,
+                "New object",
+                "New object: a thing the player can pick up, carry and use, that stays where it's left in every scene; pick its sprite and its uses beside",
+            );
+            if object.clicked() {
+                let (x, y) = model::free_spot(&p, &sid);
+                let (np, id) = crate::objects::add(&p, &sid, x, y);
+                h.apply(np, None);
+                st.sel = Some(Sel::Object(id));
+                st.tool = Tool::Select;
             }
             let area = crate::theme::icon_toggle(ui, false, crate::icons::FILM_STRIP, "New area", "New area: a sprite's animation playing in a spot (water, torches), not solid; pick the sprite and animation beside");
             if area.clicked() {
@@ -471,6 +490,7 @@ pub fn remove_selected(h: &mut History, st: &mut SceneUi) {
         Some(Sel::Touch(id)) => h.apply(model::remove(&p, &st.scene, "touchRegions", &id), None),
         Some(Sel::Area(id)) => h.apply(model::remove(&p, &st.scene, "animatedAreas", &id), None),
         Some(Sel::Prop(id)) => h.apply(crate::props::remove(&p, &st.scene, &id), None),
+        Some(Sel::Object(id)) => h.apply(crate::objects::remove(&p, &id), None),
         other => st.sel = other,
     }
 }
@@ -707,6 +727,13 @@ fn canvas(
         let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
         draw(Sel::Actor(id.clone()), b, tex);
     }
+    // Objects that start here, named over them: they stay where the player leaves them.
+    let objects = crate::objects::in_scene(p, &st.scene);
+    for (id, o) in &objects {
+        let (b, tex) = place(ui, p, images, sprites, o["sprite"].as_str().unwrap_or(""), o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0), "down", None);
+        draw(Sel::Object(id.clone()), b, tex);
+        tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, o["name"].as_str().unwrap_or(id), Color32::from_rgb(255, 214, 110));
+    }
     if is_start && scene["type"] != "pointclick" {
         let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
         draw(Sel::Start, b, tex);
@@ -935,6 +962,7 @@ fn canvas(
                             }
                             Sel::Level(i) => level_marks.iter().find(|m| m.0 == *i).map_or((0, 0), |m| (m.1, m.2)),
                             Sel::Prop(id) => crate::props::get(scene, id).map_or((0, 0), |v| crate::props::at(&v)),
+                            Sel::Object(id) => objects.iter().find(|o| &o.0 == id).map_or((0, 0), |o| (o.1["x"].as_i64().unwrap_or(0), o.1["y"].as_i64().unwrap_or(0))),
                         };
                         Drag::Move { sel, dx: x - ox, dy: y - oy }
                     });
@@ -1003,6 +1031,10 @@ fn canvas(
                         let (c, r) = model::touch_cell(nx + 7, ny + 8);
                         model::move_touch_region(p, &sid, id, c, r)
                     }
+                    Sel::Object(id) => crate::objects::update(p, id, |o| {
+                        o["x"] = nx.into();
+                        o["y"] = ny.into();
+                    }),
                     Sel::Prop(id) => {
                         let free = !st.props.snap || ui.input(|i| i.modifiers.alt);
                         crate::props::move_to(p, &sid, id, if free { (nx, ny) } else { crate::props::snap((nx, ny)) })
@@ -1518,6 +1550,11 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 remove_selected(h, st);
             }
         }
+        Some(Sel::Object(id)) if crate::objects::get(p, &id).is_some() => match crate::objects::inspector(ui, h, su, &id) {
+            Some(crate::objects::Asked::Deleted) => st.sel = None,
+            Some(crate::objects::Asked::MovedTo(to)) => st.follow = Some((to, id)),
+            None => {}
+        },
         Some(Sel::Prop(id)) if crate::props::get(scene, &id).is_some() => {
             match crate::props_ui::inspector(ui, h, p, &sid, scene, &id) {
                 Some(crate::props_ui::Then::Select(new)) => st.sel = Some(Sel::Prop(new)),
