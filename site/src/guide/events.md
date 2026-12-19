@@ -85,6 +85,25 @@ A move walks across first, then up or down. Without **Stop at walls** it goes th
 anything in its way; with it, a move blocked on its way across stops there, without going
 on up or down.
 
+## Objects
+
+Objects are things the player picks up, carries and uses, that stay where they're left in
+every scene and in the save. **New object**, in a scene's tools, makes one; its inspector
+says what using it does ([Objects and puzzles](objects.md)).
+
+| Event | What it does |
+|---|---|
+| Give an object | The player carries it from now on, wherever it was |
+| Put an object down | Puts it (or the one picked in the inventory) where the player stands. With no room for it there, the inventory's "no room" line shows |
+| Use an object | Runs the first entry of its **Using it** table that fits: the player facing the actor within reach, standing in the trigger, or anywhere. When none fits, the inventory's "nothing happens" line shows |
+| Move an object | Puts it in a scene at an x and y. In the scene playing it appears, or goes, at once |
+| Take an object away | Takes it out of the world: no scene has it and the player doesn't carry it |
+| Put every object back | Every object goes back where it started, and the player carries none: for a new game |
+| Open the inventory | A menu of what the player carries. The one picked is "the one picked in the inventory" for Use and Put down, and `key.used` in expressions. **B closes it** can be turned off |
+| The adventure's tap | For a scene's **When tapped elsewhere** script: a tap on the player opens the inventory, or puts down the object in hand; a tap on a character within reach talks to it (an object: picks it up), or uses the object in hand on it; a tap anywhere else uses the object in hand there |
+| If all are collected | Runs **Then** if every one of a kind of collectable has been collected, in this scene or the whole game; else **Else** ([Collectables](collectables.md)) |
+| Put collectables back | Every collectable of a kind, or of every kind, is back where it was placed, and none are counted collected: for a new game |
+
 ## Scene
 
 | Event | What it does |
@@ -98,7 +117,7 @@ on up or down.
 
 | Event | What it does |
 |---|---|
-| Wait for a button | Waits until one of the ticked buttons is pressed. **A tap on the screen counts too** makes a tap count as well |
+| Wait for a button | Waits until one of the ticked buttons is pressed. **A tap on the screen counts too** makes a tap count as well, and **letting go of the stylus counts too** the stylus lifted |
 | When a button is pressed | From now on, until the scene ends, each press of the button runs the events under **Do**. Not while the text box is open, and not again while they still run. Handy for a menu on Pause, or a jump or an attack of your own |
 | Forget a button | The button no longer runs the events **When a button is pressed** gave it |
 

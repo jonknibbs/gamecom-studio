@@ -233,7 +233,8 @@ mod tests {
         assert_eq!(player_name(&p).as_deref(), Some("Hero (platformer)"));
         assert!(j["player"]["platform"].is_object());
         let actors: Vec<&str> = start.scene["actors"].as_object().unwrap().values().map(|a| a["name"].as_str().unwrap()).collect();
-        assert!(actors.contains(&"Enemy") && actors.contains(&"Coin"), "{actors:?}");
+        assert!(actors.contains(&"Enemy"), "{actors:?}");
+        assert_eq!(crate::collectables::count_line(&p, &start.scene).as_deref(), Some("1 Coin"));
         assert!(start.scene.to_string().contains("\"stompable\":true"));
 
         let p = new_game("G", Starter::Shmup);

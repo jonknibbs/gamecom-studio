@@ -1,5 +1,6 @@
 //! Game settings (project.json): the cart's name, id and icon, where the game starts, the player's
-//! speed, how a platformer's player jumps and falls, a shmup's shot, and the level list.
+//! speed, how a platformer's player jumps and falls, a shmup's shot, the kinds of collectable,
+//! and the level list.
 
 use egui::{ComboBox, DragValue, TextEdit, Ui};
 
@@ -9,10 +10,11 @@ use crate::model::{self, DIRS, WAYS, project_json, scenes, sprites, update_proje
 
 const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
 
-pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images) {
+pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, su: &mut crate::script_ui::ScriptUi) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.set_max_width(640.0);
         settings(ui, h, images);
+        section(ui, "Collectables", |ui| crate::collectables::settings(ui, h, su));
         section(ui, "Levels", |ui| levels(ui, h));
     });
 }
@@ -171,6 +173,98 @@ fn settings(ui: &mut Ui, h: &mut History, images: &mut Images) {
     if scenes(&p).iter().any(|s| s.scene["type"] == "shmup") {
         section(ui, "The player's shot", |ui| shot(ui, h, &p, &j));
     }
+    // What the player carries (inventory; defaults as gc_studio::project::Inventory).
+    if j["objects"].as_object().is_some_and(|o| !o.is_empty()) {
+        section(ui, "Inventory", |ui| inventory(ui, h, &p, &j));
+    }
+}
+
+/// The inventory: how many the player carries, what full hands do, its lines, and where its
+/// menu is.
+fn inventory(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serde_json::Value) {
+    use crate::theme::row;
+    use serde_json::json;
+    let iv = &j["inventory"];
+    let set = |h: &mut History, key: &str, v: Option<serde_json::Value>| {
+        h.apply(
+            update_project_json(p, |j| {
+                if !j["inventory"].is_object() {
+                    j["inventory"] = json!({});
+                }
+                match v {
+                    Some(v) => j["inventory"][key] = v,
+                    None => {
+                        j["inventory"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+                if j["inventory"].as_object().is_some_and(|o| o.is_empty()) {
+                    j.as_object_mut().unwrap().remove("inventory");
+                }
+            }),
+            Some(&format!("settings:inventory:{key}")),
+        );
+    };
+    let mut size = iv["size"].as_i64().unwrap_or(3);
+    if row(ui, "Carries", |ui| ui.add(DragValue::new(&mut size).range(1..=8).suffix(" at most"))).on_hover_text("How many objects the player can carry at once").changed() {
+        set(h, "size", Some(json!(size)));
+    }
+    let swap = iv["whenFull"] == "swap";
+    let ways = [(false, "Leave it: the \"full\" line shows"), (true, "Swap: the inventory asks which to put down")];
+    row(ui, "Hands full", |ui| {
+        combo(ui, "inventory-full", ways[swap as usize].1.to_owned(), |ui| {
+            for (s, label) in ways {
+                if ui.selectable_label(swap == s, label).clicked() && swap != s {
+                    set(h, "whenFull", s.then(|| json!("swap")));
+                }
+            }
+        })
+    })
+    .on_hover_text("Picking an object up with full hands");
+    for (key, label, default, tip) in [
+        ("fullText", "\"Full\" line", "Your hands are full.", "Said when the player can't carry more"),
+        ("noRoomText", "\"No room\" line", "There's no room to put it down.", "Said when an object can't be put down here"),
+        ("useText", "\"Nothing happens\"", "That doesn't help.", "Said when an object is used where nothing in its Use table fits"),
+    ] {
+        let mut t = iv[key].as_str().unwrap_or(default).to_owned();
+        if row(ui, label, |ui| ui.add(TextEdit::singleline(&mut t).desired_width(f32::INFINITY))).on_hover_text(tip).changed() {
+            set(h, key, (t != default).then(|| json!(t)));
+        }
+    }
+    // The bag's button in every scene: B (or C where B is taken), and the stylus.
+    let missing: Vec<String> = scenes(p).iter().filter(|s| s.scene["type"] != "pointclick" && !crate::template::has_bag(p, &s.scene)).map(|s| s.name().to_owned()).collect();
+    let key = crate::template::bag_button(p).to_uppercase();
+    if missing.is_empty() {
+        ui.weak(format!("{key} opens it in every scene, and a tap on the player."));
+    } else if ui
+        .button(format!("+ Open it with {key} in every scene"))
+        .on_hover_text(format!("{key} opens the inventory, and the object picked is used where the player stands (the custom script Use something). With the stylus: a tap on the player opens it, a tap on something picks it up, talks or uses what's in hand. Not yet in: {}", missing.join(", ")))
+        .clicked()
+    {
+        h.apply(crate::template::add_bag(p), None);
+    }
+    ui.weak("Its menu (Open the inventory) lists what's carried by name, in the order it was picked up:");
+    let mut first = iv["row"].as_i64().unwrap_or(1);
+    if row(ui, "First row", |ui| ui.add(DragValue::new(&mut first).range(0..=12))).on_hover_text("The text row (0-12, 12 pixels apart) of its first line").changed() {
+        set(h, "row", Some(json!(first)));
+    }
+    let centred = !iv["column"].is_i64();
+    let mut col = iv["column"].as_i64().unwrap_or(10);
+    row(ui, "Column", |ui| {
+        ui.horizontal(|ui| {
+            let mut c = centred;
+            if ui.checkbox(&mut c, "centred").changed() {
+                set(h, "column", (!c).then(|| json!(col)));
+            }
+            if !centred && ui.add(DragValue::new(&mut col).range(0..=32)).changed() {
+                set(h, "column", Some(json!(col)));
+            }
+        })
+        .response
+    });
+    let mut two = iv["columns"] == 2;
+    if ui.checkbox(&mut two, "Two columns").changed() {
+        set(h, "columns", two.then(|| json!(2)));
+    }
 }
 
 /// The cartridge icon: the picture as the console will show it, Choose picture... and Remove.
@@ -266,6 +360,28 @@ fn platform(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serde
             h.apply(update_project_json(p, |j| j["player"]["platform"][key] = v), Some(&format!("settings:{key}")));
         }
     }
+    // The jump: steered (left out) or fixed (player.platform.jump).
+    let fixed = pf["jump"] == "fixed";
+    let jumps = [(false, "Steered: Left and Right steer it, a tap jumps lower"), (true, "Fixed: the way it starts, the whole height, rolling")];
+    row(ui, "Jump", |ui| {
+        combo(ui, "jump-kind", jumps[fixed as usize].1.to_owned(), |ui| {
+            for (f, label) in jumps {
+                if ui.selectable_label(fixed == f, label).clicked() && fixed != f {
+                    h.apply(
+                        update_project_json(p, |j| {
+                            if f {
+                                j["player"]["platform"]["jump"] = "fixed".into();
+                            } else if let Some(o) = j["player"]["platform"].as_object_mut() {
+                                o.remove("jump");
+                            }
+                        }),
+                        None,
+                    );
+                }
+            }
+        })
+    })
+    .on_hover_text("Fixed, as in an arcade adventure: a jump goes the way Left or Right was held as it started (or straight up), always the whole height, with the \"roll\" animation (or the jump one); a wall stops it going across, and walking off a ledge falls straight down.");
     // Running: a button held (player.platform.runButton) and its speed.
     let run = pf["runButton"].as_str().unwrap_or("none").to_owned();
     let shown = |b: &str| if b == "none" { "nothing (no running)".to_owned() } else { b.to_uppercase() };

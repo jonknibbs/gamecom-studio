@@ -118,6 +118,19 @@ fn broken_copies_are_rejected() {
     let house = "scenes/house.json";
     let cases: Vec<(&str, Value)> = vec![
         ("unknown event type", broken(house, |d| push(d, TALK, json!({ "id": "x", "type": "actor.fly" })))),
+        ("object move without a scene", broken(house, |d| push(d, TALK, json!({ "id": "x", "type": "object.move", "object": "o_torch", "x": 1, "y": 1 })))),
+        (
+            "object condition both in and near",
+            broken(house, |d| {
+                push(d, TALK, json!({ "id": "x", "type": "var.set", "var": "v_coins", "value": { "object": "o_torch", "in": "here", "near": 8 } }))
+            }),
+        ),
+        (
+            "object use that ends neither kept, taken nor swapped",
+            broken("project.json", |d| {
+                set(d, "/objects/o_torch", "uses", json!([{ "on": "anywhere", "then": "eat" }]))
+            }),
+        ),
         ("event missing a field", broken(house, |d| push(d, TALK, json!({ "id": "x", "type": "var.set", "var": "v_coins" })))),
         (
             "event with a stray field",

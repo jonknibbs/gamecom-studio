@@ -1,0 +1,148 @@
+{
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_fields",
+  "name": "Fields",
+  "type": "topdown",
+  "world": {
+    "x": 480,
+    "y": 200
+  },
+  "background": "bg_grass_field",
+  "collision": [
+    ".........................",
+    ".........................",
+    ".........................",
+    "............####.....##..",
+    "..#........#######.......",
+    "...........########......",
+    "........##..######.......",
+    ".............####....###.",
+    ".....##..................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    "..###....................",
+    "..###....................",
+    ".........................",
+    "...............##........",
+    ".......###..........##...",
+    ".......###...............",
+    "........................."
+  ],
+  "showName": true,
+  "actors": {
+    "a_villager": {
+      "name": "Villager",
+      "sprite": "sp_villager",
+      "x": 120,
+      "y": 120,
+      "direction": "down",
+      "scripts": {
+        "interact": [
+          {
+            "id": "e_22",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "var": "v_trade"
+                },
+                0
+              ]
+            },
+            "then": [
+              {
+                "id": "e_20",
+                "type": "text.show",
+                "pages": [
+                  "I dropped my lucky gem in the forest, south of the village.",
+                  "Bring it back and you can have my old key."
+                ]
+              }
+            ],
+            "else": [
+              {
+                "id": "e_21",
+                "type": "text.show",
+                "pages": [
+                  "My lucky gem! I'll never lose it again."
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "t_fields_west": {
+      "name": "To the village",
+      "rect": {
+        "x": 0,
+        "y": 64,
+        "w": 4,
+        "h": 48
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_23",
+            "type": "scene.change",
+            "scene": "sc_village",
+            "x": 188,
+            "y": 92,
+            "direction": "left",
+            "transition": "fade"
+          }
+        ]
+      }
+    },
+    "t_fields_east": {
+      "name": "To the dungeon",
+      "rect": {
+        "x": 196,
+        "y": 64,
+        "w": 4,
+        "h": 48
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_24",
+            "type": "scene.change",
+            "scene": "sc_dungeon",
+            "x": 10,
+            "y": 84,
+            "direction": "right",
+            "transition": "fade"
+          }
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "init": [
+      {
+        "id": "e_26",
+        "type": "input.attach",
+        "button": "b",
+        "script": [
+          {
+            "id": "e_25",
+            "type": "control.call",
+            "script": "cs_use"
+          }
+        ]
+      }
+    ],
+    "touch": [
+      {
+        "id": "e_27",
+        "type": "inventory.tap"
+      }
+    ]
+  }
+}

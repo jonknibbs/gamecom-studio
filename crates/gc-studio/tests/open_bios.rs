@@ -12,7 +12,7 @@ fn example(name: &str) -> gc_studio::Build {
     gc_studio::build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{name}: {:?}", f.errors))
 }
 
-const EXAMPLES: [&str; 5] = ["demo", "platformer", "shmup", "scroller", "quest"];
+const EXAMPLES: [&str; 6] = ["demo", "platformer", "shmup", "scroller", "quest", "adventure"];
 
 /// Power on with `rom` in slot 1 and run to the moment the cart is entered with r2 = 0 (run),
 /// tapping the menu's Cartridge icon on the way (the open BIOS has no menu and ignores it).

@@ -1,0 +1,29 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_forest_path",
+  "name": "Forest path",
+  "source": "backgrounds/forest_path.flat.png",
+  "layers": [
+    {
+      "id": "ly_grass",
+      "name": "Grass",
+      "picture": "backgrounds/forest_path.layers/ly_grass.png"
+    },
+    {
+      "id": "ly_path",
+      "name": "Path",
+      "picture": "backgrounds/forest_path.layers/ly_path.png"
+    },
+    {
+      "id": "ly_trees",
+      "name": "Trees",
+      "picture": "backgrounds/forest_path.layers/ly_trees.png"
+    }
+  ],
+  "from": {
+    "library": "studio",
+    "asset": "backgrounds/forest_path",
+    "revision": 2
+  }
+}

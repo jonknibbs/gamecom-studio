@@ -19,6 +19,14 @@
       "description": "Where the editor's World view draws this scene. No effect on the game.",
       "$ref": "common.schema.json#/$defs/point"
     },
+    "showName": {
+      "description": "Print the scene's name, centred, as it starts (before its init): a room's name. true: on the bottom row (12) in dark ink. It must fit one line (33 characters).",
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "object", "properties": { "row": { "type": "integer", "minimum": 0, "maximum": 12, "default": 12 }, "ink": { "enum": ["dark", "light"], "default": "dark" } }, "additionalProperties": false }
+      ],
+      "default": false
+    },
     "background": { "$ref": "common.schema.json#/$defs/id" },
     "collision": {
       "description": "Cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid; in platformer scenes also '-' one-way (stood on from above, passed through from below and the sides) and 'H' ladder (climbed; its top is stood on). A scene is its background's size: 200x160 (20 rows of 25) for one screen, up to 2040x2040 (255 rows of 255) for one that scrolls, at most 8 KiB of cells.",
@@ -39,6 +47,21 @@
       "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
       "additionalProperties": { "$ref": "#/$defs/actor" },
       "maxProperties": 15
+    },
+    "collectables": {
+      "description": "The collectables placed in this scene, keyed by id (unique in the project). Each takes an actor slot while it is there: with the actors, at most 15.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": { "description": "One of project.json's collectables.", "$ref": "common.schema.json#/$defs/id" },
+          "x": { "description": "Its sprite's origin.", "$ref": "common.schema.json#/$defs/int16" },
+          "y": { "$ref": "common.schema.json#/$defs/int16" }
+        },
+        "required": ["kind", "x", "y"],
+        "additionalProperties": false
+      }
     },
     "triggers": {
       "type": "object",
@@ -66,6 +89,7 @@
         "init": { "$ref": "common.schema.json#/$defs/script" },
         "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
         "touch": { "description": "A tap outside every touch region.", "$ref": "common.schema.json#/$defs/script" },
+        "release": { "description": "The stylus let go outside every touch region (where it last touched).", "$ref": "common.schema.json#/$defs/script" },
         "playerHit": { "description": "An actor or projectile of a group in playerHitBy starts to touch the player.", "$ref": "common.schema.json#/$defs/script" }
       },
       "additionalProperties": false
@@ -190,7 +214,8 @@
         "scripts": {
           "type": "object",
           "properties": {
-            "tap": { "$ref": "common.schema.json#/$defs/script" }
+            "tap": { "$ref": "common.schema.json#/$defs/script" },
+            "release": { "description": "The stylus let go, having last touched this region.", "$ref": "common.schema.json#/$defs/script" }
           },
           "additionalProperties": false
         }

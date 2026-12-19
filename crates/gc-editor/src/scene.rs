@@ -39,6 +39,10 @@ pub enum Sel {
     Level(usize),
     /// A prop, by its id.
     Prop(String),
+    /// An object (project.json `objects`) that starts in this scene.
+    Object(String),
+    /// A collectable placed in this scene.
+    Collectable(String),
 }
 
 enum Drag {
@@ -77,6 +81,8 @@ pub struct SceneUi {
     pub save_actor: Option<String>,
     /// The Props tool: the picture it places, and snapping.
     pub props: crate::props_ui::PropsUi,
+    /// Set when the object selected moved to another scene: open it there.
+    pub follow: Option<(String, String)>,
 }
 
 impl SceneUi {
@@ -98,6 +104,7 @@ impl SceneUi {
             start_with: Default::default(),
             save_actor: None,
             props: Default::default(),
+            follow: None,
         }
     }
 
@@ -123,7 +130,7 @@ impl SceneUi {
 
     /// Whether something that Delete removes is selected.
     pub fn can_remove(&self) -> bool {
-        matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_)))
+        matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_) | Sel::Object(_) | Sel::Collectable(_)))
     }
 }
 
@@ -271,6 +278,40 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                     }
                     None => st.problem = Some("Add a sprite first.".into()),
                 }
+            }
+            let object = crate::theme::icon_toggle(
+                ui,
+                false,
+                crate::icons::OBJECT,
+                "New object",
+                "New object: a thing the player can pick up, carry and use, that stays where it's left in every scene; pick its sprite and its uses beside",
+            );
+            if object.clicked() {
+                let (x, y) = model::free_spot(&p, &sid);
+                let (np, id) = crate::objects::add(&p, &sid, x, y);
+                h.apply(np, None);
+                st.sel = Some(Sel::Object(id));
+                st.tool = Tool::Select;
+            }
+            let collectable = crate::theme::icon_toggle(
+                ui,
+                false,
+                crate::icons::COIN,
+                "New collectable",
+                "New collectable: a coin, a gem, a heart to collect, counted, that stays taken; pick its kind beside",
+            );
+            if collectable.clicked() {
+                let (x, y) = model::free_spot(&p, &sid);
+                // The kind last placed here, else the game's first, else a new Coin.
+                let last = crate::collectables::placed(&scene).last().and_then(|c| c.1["kind"].as_str().map(str::to_owned));
+                let (q, kind) = match last.or(crate::collectables::kinds(&p).first().map(|k| k.0.clone())) {
+                    Some(k) => (p.clone(), k),
+                    None => crate::collectables::add_kind(&p, "Coin"),
+                };
+                let (np, id) = crate::collectables::place(&q, &sid, &kind, x, y);
+                h.apply(np, None);
+                st.sel = Some(Sel::Collectable(id));
+                st.tool = Tool::Select;
             }
             let area = crate::theme::icon_toggle(ui, false, crate::icons::FILM_STRIP, "New area", "New area: a sprite's animation playing in a spot (water, torches), not solid; pick the sprite and animation beside");
             if area.clicked() {
@@ -471,6 +512,8 @@ pub fn remove_selected(h: &mut History, st: &mut SceneUi) {
         Some(Sel::Touch(id)) => h.apply(model::remove(&p, &st.scene, "touchRegions", &id), None),
         Some(Sel::Area(id)) => h.apply(model::remove(&p, &st.scene, "animatedAreas", &id), None),
         Some(Sel::Prop(id)) => h.apply(crate::props::remove(&p, &st.scene, &id), None),
+        Some(Sel::Object(id)) => h.apply(crate::objects::remove(&p, &id), None),
+        Some(Sel::Collectable(id)) => h.apply(crate::collectables::remove(&p, &st.scene, &id), None),
         other => st.sel = other,
     }
 }
@@ -707,6 +750,20 @@ fn canvas(
         let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
         draw(Sel::Actor(id.clone()), b, tex);
     }
+    // Objects that start here, named over them: they stay where the player leaves them.
+    let objects = crate::objects::in_scene(p, &st.scene);
+    for (id, o) in &objects {
+        let (b, tex) = place(ui, p, images, sprites, o["sprite"].as_str().unwrap_or(""), o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0), "down", None);
+        draw(Sel::Object(id.clone()), b, tex);
+        tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, o["name"].as_str().unwrap_or(id), Color32::from_rgb(255, 214, 110));
+    }
+    // Collectables, each with its kind's sprite.
+    let placed = crate::collectables::placed(scene);
+    for (id, c) in &placed {
+        let sprite = crate::collectables::kind(p, c["kind"].as_str().unwrap_or("")).and_then(|k| k["sprite"].as_str().map(str::to_owned)).unwrap_or_default();
+        let (b, tex) = place(ui, p, images, sprites, &sprite, c["x"].as_i64().unwrap_or(0), c["y"].as_i64().unwrap_or(0), "down", None);
+        draw(Sel::Collectable(id.clone()), b, tex);
+    }
     if is_start && scene["type"] != "pointclick" {
         let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
         draw(Sel::Start, b, tex);
@@ -935,6 +992,8 @@ fn canvas(
                             }
                             Sel::Level(i) => level_marks.iter().find(|m| m.0 == *i).map_or((0, 0), |m| (m.1, m.2)),
                             Sel::Prop(id) => crate::props::get(scene, id).map_or((0, 0), |v| crate::props::at(&v)),
+                            Sel::Object(id) => objects.iter().find(|o| &o.0 == id).map_or((0, 0), |o| (o.1["x"].as_i64().unwrap_or(0), o.1["y"].as_i64().unwrap_or(0))),
+                            Sel::Collectable(id) => (scene["collectables"][id]["x"].as_i64().unwrap_or(0), scene["collectables"][id]["y"].as_i64().unwrap_or(0)),
                         };
                         Drag::Move { sel, dx: x - ox, dy: y - oy }
                     });
@@ -1003,6 +1062,14 @@ fn canvas(
                         let (c, r) = model::touch_cell(nx + 7, ny + 8);
                         model::move_touch_region(p, &sid, id, c, r)
                     }
+                    Sel::Object(id) => crate::objects::update(p, id, |o| {
+                        o["x"] = nx.into();
+                        o["y"] = ny.into();
+                    }),
+                    Sel::Collectable(id) => crate::collectables::update(p, &sid, id, |c| {
+                        c["x"] = nx.into();
+                        c["y"] = ny.into();
+                    }),
                     Sel::Prop(id) => {
                         let free = !st.props.snap || ui.input(|i| i.modifiers.alt);
                         crate::props::move_to(p, &sid, id, if free { (nx, ny) } else { crate::props::snap((nx, ny)) })
@@ -1518,6 +1585,16 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 remove_selected(h, st);
             }
         }
+        Some(Sel::Object(id)) if crate::objects::get(p, &id).is_some() => match crate::objects::inspector(ui, h, su, &id) {
+            Some(crate::objects::Asked::Deleted) => st.sel = None,
+            Some(crate::objects::Asked::MovedTo(to)) => st.follow = Some((to, id)),
+            None => {}
+        },
+        Some(Sel::Collectable(id)) if crate::collectables::get(scene, &id).is_some() => {
+            if let Some(crate::collectables::Asked::Deleted) = crate::collectables::inspector(ui, h, su, &sid, &id) {
+                st.sel = None;
+            }
+        }
         Some(Sel::Prop(id)) if crate::props::get(scene, &id).is_some() => {
             match crate::props_ui::inspector(ui, h, p, &sid, scene, &id) {
                 Some(crate::props_ui::Then::Select(new)) => st.sel = Some(Sel::Prop(new)),
@@ -1624,6 +1701,20 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 crate::keys::rename_target(&nr, 0);
                 if nr.changed() {
                     h.apply(model::update_scene(p, &sid, |s| s["name"] = name.clone().into()), Some(&format!("scene:{sid}:name")));
+                }
+                // showName: true (or a row and ink, kept as they are when ticked again).
+                let mut show = scene["showName"].as_bool().unwrap_or(scene["showName"].is_object());
+                let tip = "The scene's name is printed centred on the screen's bottom row as the scene starts, before On entering the scene: a room's name in an adventure. It must fit a line (33 characters).";
+                if ui.checkbox(&mut show, "Show its name at the bottom").on_hover_text(tip).changed() {
+                    h.apply(
+                        model::update_scene(p, &sid, |s| match s.as_object_mut() {
+                            Some(o) if !show => {
+                                o.remove("showName");
+                            }
+                            _ => s["showName"] = true.into(),
+                        }),
+                        None,
+                    );
                 }
                 let bgs = model::backgrounds(p);
                 let cur = scene["background"].as_str().unwrap_or("").to_owned();
@@ -1742,9 +1833,13 @@ fn kits(kind: &str) -> Vec<Kit> {
     let mut out = vec![
         Kit { name: "Pause menu", glyph: crate::icons::PAUSE_MENU, line: "Pause shows Resume, Restart level and Quit to title", about: "Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene." },
         Kit { name: "Lives", glyph: crate::icons::LIVES, line: "Lives on the screen, lost on a hit, then Game over", about: "LIVES and the number at the top left; a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none." },
-        Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted on the screen", about: "A coin to collect: touching it calls the script Collect a coin, which counts it and prints COINS n at the top right, with a life every 100 in a game with lives. Click again for another, or select one and Duplicate it; drag each where you want it." },
-        Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit", about: "A trigger: entering it makes that the place the player comes back to after a pit. Drag it where you want it." },
+        Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted on the screen", about: "A coin to collect: touching it counts it and prints COINS n at the top right, with a life every 100 in a game with lives. Coins come back each time the scene starts; Game settings' Collectables changes what one does. Click again for another; drag each where you want it." },
+        Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit or hazard", about: "A trigger: entering it makes that the place the player comes back to after a pit or a hazard. Drag it where you want it." },
     ];
+    if kind == "topdown" || kind == "platformer" {
+        out.insert(2, Kit { name: "Energy", glyph: crate::icons::ENERGY, line: "An energy count, lost on a hit, instead of lives", about: "ENERGY and the number at the top left, 100 to start; a hit calls the script Lose energy, which takes 25 and flashes the player (nothing takes more for a second), and at none goes to a Game over card, then the start. A game has lives or energy. Makes the energy and the card if the game has none." });
+        out.push(Kit { name: "Hazard", glyph: crate::icons::HAZARD, line: "Spikes, fire or water: touching it puts the player back", about: "A trigger to drag and size over something deadly: touching it puts the player back where it came into the scene (or at the last checkpoint), and takes a life, or energy, in a game that counts them." });
+    }
     if kind == "topdown" || kind == "platformer" {
         out.splice(0..0, [
             Kit { name: "Character", glyph: crate::icons::PERSON, line: "Someone the player can talk to", about: "A character with a sprite of the game's, who says Hello! when the player walks up and presses A. Change what they say, and their sprite, in the inspector. Drag them where you want them." },
@@ -1778,7 +1873,10 @@ pub fn actor_kits(kind: &str) -> Vec<Kit> {
 pub fn kit_has(p: &Project, scene: &Value, name: &str) -> Option<&'static str> {
     match name {
         "Pause menu" => crate::template::has_pause_menu(scene).then_some("The scene has one: Pause is attached in On entering the scene."),
+        "Lives" if crate::template::energy_var(p).is_some() => Some("The game counts energy instead: a game has lives or energy."),
+        "Energy" if crate::template::lives_var(p).is_some() => Some("The game counts lives instead: a game has lives or energy."),
         "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
+        "Energy" => crate::template::has_energy(p, scene).then_some("The scene has it: When the player is hit calls Lose energy."),
         "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
         "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
         "Character" => model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
@@ -1797,6 +1895,8 @@ pub fn apply_kit(p: &Project, sid: &str, name: &str) -> Project {
         "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
         "Pause menu" => crate::template::add_pause_menu(p, sid),
         "Lives" => crate::template::add_lives(p, sid),
+        "Energy" => crate::template::add_energy(p, sid),
+        "Hazard" => crate::template::add_hazard(p, sid, x - 8, y - 8),
         "Coin" => crate::template::add_coin(p, sid, x, y),
         "Checkpoint" => crate::template::add_checkpoint(p, sid, x - 8, y - 24),
         "Sword" => crate::template::add_sword(p, sid),

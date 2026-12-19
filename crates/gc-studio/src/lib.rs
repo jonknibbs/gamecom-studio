@@ -16,6 +16,7 @@ pub mod pack;
 pub mod password;
 pub mod project;
 pub mod props;
+mod puzzles;
 pub mod script;
 pub mod sound;
 
@@ -164,6 +165,7 @@ pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut shelf = vec![];
     let built = project::load(files, &mut r).and_then(|p| {
         shelf = p.shelf.clone();
+        puzzles::check(&p, &mut r);
         compile::compile(files, &p, &mut r)
     });
     project::name_shelved(&shelf, &mut r.errors);
@@ -352,11 +354,12 @@ fn sprite_variant(
     };
     add(1, anim_records(t, sheets, s, walk_anim, names)?);
     for (name, &n) in &names.anims {
-        // A platformer's player without a fall animation falls with its jump one, and one
-        // without a run animation runs with its walk one.
+        // A platformer's player without a fall animation falls with its jump one, one
+        // without a run animation runs with its walk one, and one without a roll animation
+        // rolls with its jump one.
         let anim = find(name)
             .or_else(|| match name.as_str() {
-                "fall" => find("jump"),
+                "fall" | "roll" => find("jump"),
                 "run" => find("walk"),
                 _ => None,
             })
@@ -455,16 +458,17 @@ fn anim_records(
 fn all_scripts(p: &Project) -> Vec<&project::Script> {
     let mut v: Vec<&project::Script> = vec![];
     for s in &p.scenes {
-        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.player_hit));
+        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.release).chain(&s.player_hit));
         for a in &s.actors {
             v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped));
         }
         for t in &s.triggers {
             v.extend(t.enter.iter().chain(&t.leave));
         }
-        v.extend(s.touch_regions.iter().filter_map(|t| t.tap.as_ref()));
+        v.extend(s.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
     }
     v.extend(p.customs.iter().map(|c| &c.body));
+    v.extend(p.objects.iter().flat_map(|o| o.uses.iter().filter_map(|u| u.script.as_ref())));
     v
 }
 
@@ -501,6 +505,10 @@ fn names(p: &Project, r: &mut Report) -> Names {
         // And runs with this, when the game has a run button.
         if p.platform.run_button != 0 {
             anims.insert("run".to_owned());
+        }
+        // And rolls through a fixed jump with this.
+        if p.platform.jump_fixed {
+            anims.insert("roll".to_owned());
         }
     }
     // What a once animation goes on to, for every animation that can play.

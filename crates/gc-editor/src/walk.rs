@@ -33,6 +33,7 @@ pub const JUMP: u8 = 2;
 pub const FALL: u8 = 3;
 pub const CLIMB: u8 = 4;
 pub const RUN_ANIM: u8 = 5;
+pub const ROLL: u8 = 6;
 
 /// Collision cells (`CELL_*`).
 pub const SOLID: u8 = 1;
@@ -41,7 +42,7 @@ pub const LADDER: u8 = 3;
 
 /// The sprite's animation for `anim`, as the compiler picks it: idle is `idle` (a sprite
 /// without one stands with its first), walk is `walk`, jump `jump`, climb `climb`, fall
-/// `fall` or else `jump`, run `run` or else `walk`, each else idle.
+/// `fall` or else `jump`, run `run` or else `walk`, roll `roll` or else `jump`, each else idle.
 pub fn anim_name(s: &Value, anim: u8) -> Option<String> {
     let names: Vec<&String> = s["animations"].as_object()?.keys().collect();
     let idle = names.iter().find(|n| **n == "idle").or(names.first())?.to_string();
@@ -52,6 +53,7 @@ pub fn anim_name(s: &Value, anim: u8) -> Option<String> {
         FALL => &["fall", "jump"],
         CLIMB => &["climb"],
         RUN_ANIM => &["run", "walk"],
+        ROLL => &["roll", "jump"],
         _ => &[],
     };
     Some(wants.iter().find(|n| has(n)).map_or(idle, |n| n.to_string()))
@@ -62,8 +64,9 @@ pub fn anim_name(s: &Value, anim: u8) -> Option<String> {
 pub enum Moves {
     TopDown,
     /// Gravity and jumps: the speed down gained each tick, the jump's starting speed (up,
-    /// negative), the fastest fall and the run speed (0: no run button), all 8.8.
-    Platformer { gravity: i32, jump_vy: i32, max_fall: i32, run: u16 },
+    /// negative), the fastest fall and the run speed (0: no run button), all 8.8, and
+    /// whether jumps are fixed (`jump: "fixed"`).
+    Platformer { gravity: i32, jump_vy: i32, max_fall: i32, run: u16, fixed: bool },
     /// As top-down, but it keeps facing the same way (its shots aren't shown).
     Shmup,
 }
@@ -115,7 +118,8 @@ impl World {
                     Some("b" | "c" | "d") => fixed("runSpeed", d.run_speed),
                     _ => 0,
                 };
-                Moves::Platformer { gravity: p.gravity as i32, jump_vy: -(p.jump_speed() as i32), max_fall: p.max_fall as i32, run }
+                let fixed = pl["jump"].as_str() == Some("fixed");
+                Moves::Platformer { gravity: p.gravity as i32, jump_vy: -(p.jump_speed() as i32), max_fall: p.max_fall as i32, run, fixed }
             }
             Some("shmup") => Moves::Shmup,
             _ => Moves::TopDown,
@@ -211,6 +215,8 @@ pub struct Walker {
     pub yfrac: u8,
     pub ground: bool,
     pub climb: bool,
+    /// A fixed jump's (`plat_jump`): bit 7 while it jumps, and the way it keeps.
+    pub kept: u8,
     /// The pad last tick, for the buttons newly pressed (`pad`).
     pub last: u8,
 }
@@ -227,7 +233,7 @@ pub struct Shown {
 impl Walker {
     /// Standing (idle) at x, y facing `dir`, from its first step, as a scene starts.
     pub fn new(s: &Value, x: i32, y: i32, dir: u8) -> Walker {
-        let mut w = Walker { x, y, frac: 0, anim: IDLE, dir, step: 0, timer: 1, ended: false, vy: 0, yfrac: 0, ground: false, climb: false, last: 0 };
+        let mut w = Walker { x, y, frac: 0, anim: IDLE, dir, step: 0, timer: 1, ended: false, vy: 0, yfrac: 0, ground: false, climb: false, kept: 0, last: 0 };
         w.restart(s);
         w
     }
@@ -257,10 +263,10 @@ impl Walker {
         let new = pad & !self.last;
         self.last = pad;
         match world.moves {
-            Moves::Platformer { gravity, jump_vy, max_fall, run } => {
+            Moves::Platformer { gravity, jump_vy, max_fall, run, fixed } => {
                 // Running: the run speed while its button is held.
                 let run = if pad & RUN != 0 { run } else { 0 };
-                self.platform(s, pad, new, (speed, run), world, hitbox, (gravity, jump_vy, max_fall))
+                self.platform(s, pad, new, (speed, run), world, hitbox, (gravity, jump_vy, max_fall, fixed))
             }
             moves => self.top_down(s, pad, speed, world, hitbox, moves == Moves::Shmup),
         }
@@ -311,7 +317,8 @@ impl Walker {
 
     #[allow(clippy::too_many_arguments)]
     /// `speed`: the player's speed and, while it runs, the run speed (else 0).
-    fn platform(&mut self, s: &Value, pad: u8, new: u8, (speed, run): (u16, u16), world: &World, hitbox: (i32, i32), (gravity, jump_vy, max_fall): (i32, i32, i32)) {
+    /// `fixed`: a jump keeps the way it started until it lands (`JUMP_FIXED`).
+    fn platform(&mut self, s: &Value, pad: u8, new: u8, (speed, run): (u16, u16), world: &World, hitbox: (i32, i32), (gravity, jump_vy, max_fall, fixed): (i32, i32, i32, bool)) {
         let mut jump = false;
         if self.climb {
             if new & A != 0 {
@@ -341,19 +348,31 @@ impl Walker {
             self.vy = jump_vy as i16;
             self.ground = false;
             self.yfrac = 0;
+            if fixed {
+                self.kept = 0x80 | pad & (LEFT | RIGHT);
+            }
         }
-        // Left and Right walk, and on a ladder Up and Down climb.
-        let dirs = pad & if self.climb { 0x0F } else { LEFT | RIGHT };
+        // Left and Right walk, and on a ladder Up and Down climb. A fixed jump goes the way
+        // it started (none off a ledge).
+        let dirs = if fixed && !self.climb && !self.ground {
+            self.kept & (LEFT | RIGHT)
+        } else {
+            if fixed {
+                self.kept = 0;
+            }
+            pad & if self.climb { 0x0F } else { LEFT | RIGHT }
+        };
         if dirs != 0 {
             // A ladder is climbed at the player's speed, never run.
             let n = self.steps(if run != 0 && !self.climb { run } else { speed });
             if n > 0 {
                 for _ in 0..n {
-                    if dirs & RIGHT != 0 {
-                        self.try_move(1, 0, world, hitbox);
+                    // A wall stops a fixed jump's way across.
+                    if dirs & RIGHT != 0 && !self.try_move(1, 0, world, hitbox) && fixed {
+                        self.kept &= 0x80;
                     }
-                    if dirs & LEFT != 0 {
-                        self.try_move(-1, 0, world, hitbox);
+                    if dirs & LEFT != 0 && !self.try_move(-1, 0, world, hitbox) && fixed {
+                        self.kept &= 0x80;
                     }
                     if self.climb {
                         if dirs & UP != 0 {
@@ -370,13 +389,13 @@ impl Walker {
                 }
             }
         }
-        self.fall(pad, world, hitbox, gravity, max_fall);
-        // Facing left or right; climbing faces up.
+        self.fall(if fixed { pad | A } else { pad }, world, hitbox, gravity, max_fall);
+        // Facing left or right, the way it moves; climbing faces up.
         let mut dir = self.dir;
-        if pad & RIGHT != 0 {
+        if dirs & RIGHT != 0 {
             dir = DIR_RIGHT;
         }
-        if pad & LEFT != 0 {
+        if dirs & LEFT != 0 {
             dir = DIR_LEFT;
         }
         if self.climb {
@@ -387,7 +406,13 @@ impl Walker {
             dir = DIR_RIGHT;
         }
         let anim = if !self.ground {
-            if self.vy < 0 { JUMP } else { FALL }
+            if self.kept & 0x80 != 0 {
+                ROLL
+            } else if self.vy < 0 {
+                JUMP
+            } else {
+                FALL
+            }
         } else if pad & (LEFT | RIGHT) != 0 {
             if run != 0 { RUN_ANIM } else { WALK }
         } else {
@@ -766,6 +791,7 @@ mod tests {
                 yfrac: k(5),
                 ground: k(0x800 + 10) != 0,
                 climb: k(0x800 + 11) != 0,
+                kept: 0,
                 last: c.sys.peek(pad),
             }
         };
@@ -829,6 +855,18 @@ mod tests {
     /// animation: it falls with its jump one; nor a run one: it runs with its walk one).
     #[test]
     fn it_jumps_falls_and_climbs_as_the_engine_does() {
+        jumps_beside_the_engine(false);
+    }
+
+    /// The same with `jump: "fixed"`: every jump as high, rolling (with the jump animation,
+    /// having no roll one), keeping the way it started; and two more: a jump to the right with
+    /// Right let go keeps going right, and one straight up doesn't steer.
+    #[test]
+    fn a_fixed_jump_keeps_its_way_as_the_engine_does() {
+        jumps_beside_the_engine(true);
+    }
+
+    fn jumps_beside_the_engine(fixed: bool) {
         use crate::play::{BiosChoice, Console};
         use crate::sprites::{NewKind, new_sprite};
         let p = crate::template::blank_project("T");
@@ -847,6 +885,9 @@ mod tests {
         let p = crate::model::update_project_json(&p, |j| {
             j["player"]["speed"] = 1.25.into();
             j["player"]["platform"] = json!({ "jumpHeight": 70, "gravity": 0.25, "maxFall": 4, "runButton": "b", "runSpeed": 2.5 });
+            if fixed {
+                j["player"]["platform"]["jump"] = "fixed".into();
+            }
         });
         let rows = [
             ".........................",
@@ -888,21 +929,20 @@ mod tests {
             c.launch_step();
         }
         const AC: u16 = 0xE100;
-        // The engine numbers climb, fall, jump and run 2, 3, 4 and 5 (the project's named
-        // animations, in order).
+        // The engine numbers the project's named animations (climb, fall, jump, roll, run) from
+        // 2, as the build's ANIM_ constants say.
+        let engine_anim = |name: &str| b.source.lines().find_map(|l| l.strip_prefix(&format!("ANIM_{name} = "))?.parse::<u8>().ok());
+        let anims: Vec<(u8, u8)> =
+            [(CLIMB, "CLIMB"), (FALL, "FALL"), (JUMP, "JUMP"), (ROLL, "ROLL"), (RUN_ANIM, "RUN")].iter().filter_map(|&(a, n)| Some((engine_anim(n)?, a))).collect();
+        assert_eq!(anims.len(), if fixed { 5 } else { 4 });
+        let plat_jump = sym("plat_jump");
         let ram = |c: &Console| {
             let k = |o: u16| c.sys.peek(AC + o);
             Walker {
                 x: k(2) as i32 + 256 * k(0x800 + 25) as i32,
                 y: k(4) as i32 + 256 * k(0x800 + 26) as i32,
                 frac: c.sys.peek(acc),
-                anim: match k(14) {
-                    2 => CLIMB,
-                    3 => FALL,
-                    4 => JUMP,
-                    5 => RUN_ANIM,
-                    a => a,
-                },
+                anim: anims.iter().find(|(e, _)| *e == k(14)).map_or(k(14), |&(_, a)| a),
                 dir: k(15),
                 step: k(16) as usize,
                 timer: k(17),
@@ -911,6 +951,7 @@ mod tests {
                 yfrac: k(5),
                 ground: k(0x800 + 10) != 0,
                 climb: k(0x800 + 11) != 0,
+                kept: c.sys.peek(plat_jump),
                 last: pad_of(c),
             }
         };
@@ -994,7 +1035,22 @@ mod tests {
         assert!(x - w.x >= 20, "running: {x} to {}", w.x);
         run(&mut c, &mut w, b_::LEFT | b_::B | b_::A, 10, &never);
         run(&mut c, &mut w, b_::LEFT | b_::B, 90, &|w| w.ground);
-        assert_eq!(*seen.borrow(), [IDLE, WALK, JUMP, FALL, CLIMB, RUN_ANIM].into(), "every animation");
+        if fixed {
+            // Right and A, then Right let go: it keeps going right until it lands.
+            let x = w.x;
+            run(&mut c, &mut w, b_::RIGHT | b_::A, 1, &never);
+            assert!(run(&mut c, &mut w, 0, 120, &|w| w.ground));
+            assert!(w.x - x >= 10, "kept going right: {x} to {}", w.x);
+            // Straight up, Right held in the air: it doesn't steer.
+            let x = w.x;
+            run(&mut c, &mut w, b_::A, 1, &never);
+            assert!(run(&mut c, &mut w, b_::RIGHT, 120, &|w| w.ground));
+            assert!(w.x - x <= 2, "no steering: {x} to {}", w.x);
+            assert_eq!(*seen.borrow(), [IDLE, WALK, FALL, CLIMB, RUN_ANIM, ROLL].into(), "every animation");
+            assert_eq!(anim_name(&s, ROLL).as_deref(), Some("jump"));
+        } else {
+            assert_eq!(*seen.borrow(), [IDLE, WALK, JUMP, FALL, CLIMB, RUN_ANIM].into(), "every animation");
+        }
         assert_eq!(anim_name(&s, RUN_ANIM).as_deref(), Some("walk"));
         // It fell with the jump animation, having no fall one.
         assert_eq!(anim_name(&s, FALL).as_deref(), Some("jump"));
@@ -1026,6 +1082,6 @@ mod tests {
         assert_eq!((w.anim, w.dir, w.x), (WALK, DIR_UP, 49), "a shmup's player keeps facing up");
         let pl = World::of_scene(&json!({ "type": "platformer" }), &json!({ "player": { "platform": { "jumpHeight": 40, "gravity": 0.5 } } }), 200, 160);
         let want = gc_studio::project::Platform { jump_height: 40, gravity: 128, max_fall: 0x400, ..Default::default() };
-        assert_eq!(pl.moves, Moves::Platformer { gravity: 128, jump_vy: -(want.jump_speed() as i32), max_fall: 0x400, run: 0 });
+        assert_eq!(pl.moves, Moves::Platformer { gravity: 128, jump_vy: -(want.jump_speed() as i32), max_fall: 0x400, run: 0, fixed: false });
     }
 }

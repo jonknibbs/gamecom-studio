@@ -24,6 +24,14 @@
     "v_met_man": { "name": "met_old_man", "kind": "flag" },
     "v_answer": { "name": "answer", "kind": "number" }
   },
+  "inventory": { "size": 2, "whenFull": "swap", "useText": "Not here." },
+  "objects": {
+    "o_torch": { "name": "Torch", "sprite": "sp_torch", "scene": "sc_house", "x": 40, "y": 60, "uses": [
+      { "on": { "actor": "a_old_man" }, "script": [{ "id": "e_u1", "type": "text.show", "pages": ["Thank you!"] }], "then": "take" },
+      { "on": { "trigger": "t_door" }, "then": "keep" },
+      { "on": "anywhere", "script": [{ "id": "e_u2", "type": "text.show", "pages": ["It lights the way."] }] }
+    ] }
+  },
   "constants": {
     "c_key_price": { "name": "KEY_PRICE", "value": 5 }
   },

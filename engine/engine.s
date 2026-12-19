@@ -86,6 +86,7 @@ start:  di
         movw rng, rr0
         movw rr0, #PLAYER_SPEED
         movw player_speed, rr0
+        call obj_reset          ; every object at its home
         movw rr2, #start_scene
         call scene_start
         ei
@@ -428,6 +429,70 @@ op_pwenter:
 pw_tick:
         farcall sv_pw_tick
         ret
+; Objects (save.s, in the save bank too).
+obj_reset:
+        farcall ob_reset
+        ret
+obj_spawn:
+        farcall ob_spawn
+        ret
+op_objat:
+        farcall ob_at
+        jmp vm_next
+op_objdrop:
+        farcall ob_drop
+        jmp push_next
+op_inv: farcall iv_value
+        jmp push_next
+op_invpick:
+        farcall iv_pick
+        jmp vm_next
+op_useon:
+        farcall ob_useon
+        jmp push_next
+; TAP (save.s, ob_tap), then the player faces the actor tapped.
+op_tap: farcall ob_tap          ; r7: the way to face ($FF: as it is)
+        cmp r7, #$FF
+        br z, .done
+        clr r4
+        call actor_ptr
+        mov r1, r7
+        mov r0, A_ANIM(rr10)
+        call set_anim
+.done:  jmp vm_next
+; TALK: the actor TAP found starts its talk script, owned by it, as the talk button does
+; (not while one of its scripts runs).
+op_talk:
+        mov r4, tap_actor
+        call actor_ptr
+        mov r2, tap_actor
+        call thread_busy
+        cmp r4, #0
+        br nz, .no
+        movw rr0, A_SCRIPT(rr10)
+        cmpw rr0, #0
+        br z, .no
+        mov r2, tap_actor
+        call thread_start
+.no:    jmp vm_next
+; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC
+; back past the real ones.
+op_invmenu:
+        farcall iv_menu
+        call vm_actor
+        farcall mn_show
+        movw rr12, inv_pc
+        mov r0, #TS_MENU
+        jmp text_wait
+op_objwhere:
+        farcall ob_where
+        jmp push_next
+op_objnear:
+        farcall ob_near
+        jmp push_next
+op_objreset:
+        farcall ob_resetall
+        jmp vm_next
 
 ; Printed text (text.s): PRINT and CLEARTXT change the cells and wipe the rows that changed;
 ; the renderer draws the text (print_draw, after every frame's actors).
@@ -748,7 +813,7 @@ text_deps_end:
 ; ---------------------------------------------------------------- scenes
 ; rr2 -> the scene's far pointer. Its data there: its size (word: the bytes after it, at most
 ; SCENE_MAX), its width and height in pixels (words, multiples of 8, at least the screen's),
-; its background's 256x256 blocks across (byte) then their image banks row by row, collision
+; its index (byte: the room objects name), its background's 256x256 blocks across (byte) then their image banks row by row, collision
 ; grid (far pointer: width / 8 cells a row), init script (word, 0: none), triggers (count,
 ; then TRIG_SIZE bytes each), actors (count, then flags, sprite, x and y (words), facing and
 ; talk script word each), then touch, then the far pointers of its own scripts, which those
@@ -781,6 +846,7 @@ scene_start:
         mov text_open, r4
         mov menu_open, r4
         mov shake_t, r4
+        mov plat_jump, r4       ; a jump ends at an exit (the player stands still there)
         call redraw_all         ; no page shows this scene yet
         mov r0, (rr2)+          ; the far pointer
         mov MMU4, r0
@@ -805,6 +871,8 @@ scene_start:
         movw scene_h, rr0
         call div8
         mov grid_h, r1
+        mov r0, (rr2)+          ; its index: the objects' room (engine.room)
+        mov cur_room, r0
         mov r0, (rr2)+          ; background blocks across, then their banks
         mov bg_cols, r0
         movw bg_blocks, rr2
@@ -861,6 +929,7 @@ scene_start:
         mov A_GROUP(rr10), r0
         call trig_mask          ; the triggers the player starts in don't fire
         movw trig_in, rr10
+        call obj_spawn          ; the objects in this room, after its own actors
         movw rr0, scene_init
         cmpw rr0, #0
         br z, .done
@@ -1130,19 +1199,26 @@ check_talk:
         jmp thread_start
 
 ; A new tap starts the tap script of the touch region it is in or, outside every region,
-; the scene's touch script. Not while the text box is open or the player is locked.
+; the scene's touch script; the stylus let go, the let-go script of the region holding the
+; cell last touched, or the scene's. Not while the text box is open or the player is locked.
 check_tap:
         mov r0, pad2_new
-        bbc r0, #PAD2_TAP, .no
-        mov r0, lock
-        or r0, text_open
-        or r0, menu_open
-        cmp r0, #0
+        and r0, #(1 << PAD2_TAP) | (1 << PAD2_UP)
+        br z, .no               ; neither: nothing to do (the usual tick)
+        mov r1, lock
+        or r1, text_open
+        or r1, menu_open
+        cmp r1, #0
         br nz, .no
-        movw rr12, scene_touch
-        mov r0, (rr12)+         ; the scene's touch script
-        mov r1, (rr12)+
-        movw rr10, rr0
+        clr r5                  ; the script's place in each: the tap's
+        bbs r0, #PAD2_TAP, .go
+        mov r5, #2              ; or the let-go's
+.go:    movw rr12, scene_touch
+        movw rr8, rr12
+        add r9, r5
+        adc r8, #0
+        movw rr10, @rr8         ; the scene's script
+        addw rr12, #4
         mov r7, (rr12)+         ; regions
         cmp r7, #0
         br z, .scene
@@ -1162,9 +1238,12 @@ check_tap:
         add r1, r4
         cmp r3, r1
         br nc, .next
-        movw rr0, 4(rr12)       ; the region's tap script
+        movw rr8, rr12          ; the region's script
+        add r9, r5
+        adc r8, #0
+        movw rr0, 4(rr8)
         br .start
-.next:  addw rr12, #6
+.next:  addw rr12, #8
         dbnz r7, .r
 .scene: movw rr0, rr10
 .start: cmpw rr0, #0
@@ -2030,9 +2109,14 @@ read_input:
         br z, .up
         or r1, #1 << PAD2_TAP   ; touching: a button of its own
 .up:    mov r3, pad2
+        mov r4, r1              ; held last tick, not now: let go
+        com r4
+        and r4, r3
         com r3
         and r3, r1
-        mov pad2_new, r3
+        bbc r4, #PAD2_TAP, .held
+        or r3, #1 << PAD2_UP
+.held:  mov pad2_new, r3
         mov pad2, r1
         ret
 

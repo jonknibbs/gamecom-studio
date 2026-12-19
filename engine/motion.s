@@ -19,7 +19,9 @@
 ; jumps off with A. Down and A on a one-way cell drops through it. Holding the run button
 ; (RUN_MASK, pad2's bits; 0: none) walks at RUN_SPEED with the run animation (ANIM_RUN, the
 ; walk one if the sprite has none). While locked the buttons count as up, and gravity still
-; pulls.
+; pulls. JUMP_FIXED (an adventure's jump): a jump keeps the way Left or Right was held as it
+; started (plat_jump), or none, until it lands, at the whole height, rolling (ANIM_ROLL); a
+; wall stops its way across; walking off a ledge falls straight down.
 mo_move_platform:
         clr r2                  ; the buttons that count
         clr r3
@@ -39,8 +41,9 @@ mo_move_platform:
         mov r4, A_CLIMB(rr10)
         cmp r4, #0
         br z, .off
-        bbc r3, #PAD_A, .walk   ; on a ladder: A jumps off it
-        clr r4
+        bbs r3, #PAD_A, .off_l  ; on a ladder: A jumps off it
+        jmp .walk
+.off_l: clr r4
         mov A_CLIMB(rr10), r4
         br .jump
 .off:   and r2, #1 << PAD_UP | 1 << PAD_DOWN
@@ -83,9 +86,26 @@ mo_move_platform:
         clr r0
         mov A_GROUND(rr10), r0
         mov A_Y+1(rr10), r0
+.if JUMP_FIXED
+        mov r0, plat_pad        ; the way held now is kept until it lands
+        and r0, #1 << PAD_LEFT | 1 << PAD_RIGHT
+        or r0, #$80
+        mov plat_jump, r0
+.endif
 
 .walk:  mov r4, plat_pad        ; the directions that move it: Left and Right, and on a
         and r4, #$0F            ; ladder Up and Down
+.if JUMP_FIXED
+        mov r0, A_CLIMB(rr10)   ; in the air: the way it jumped (none off a ledge)
+        mov r1, A_GROUND(rr10)
+        or r0, r1
+        br nz, .held
+        mov r4, plat_jump
+        and r4, #1 << PAD_LEFT | 1 << PAD_RIGHT
+        br .dirs
+.held:  clr r0                  ; on the ground or a ladder: no jump
+        mov plat_jump, r0
+.endif
         mov r0, A_CLIMB(rr10)
         cmp r0, #0
         br nz, .dirs
@@ -115,11 +135,17 @@ mo_move_platform:
         mov r0, #1
         clr r1
         call m_try_move
+.if JUMP_FIXED
+        call wall_stop
+.endif
 .s1:    mov r4, plat_dirs
         bbc r4, #PAD_LEFT, .s2
         mov r0, #$FF
         clr r1
         call m_try_move
+.if JUMP_FIXED
+        call wall_stop
+.endif
 .s2:    mov r4, A_CLIMB(rr10)
         cmp r4, #0
         br z, .s4
@@ -154,8 +180,8 @@ mo_move_platform:
 
 .fall:  call fall
 
-.anim:  mov r1, A_DIR(rr10)     ; facing: Left or Right
-        mov r4, plat_pad
+.anim:  mov r1, A_DIR(rr10)     ; facing: Left or Right, the way it moves
+        mov r4, plat_dirs
         bbc r4, #PAD_RIGHT, .a1
         mov r1, #DIR_RIGHT
 .a1:    bbc r4, #PAD_LEFT, .a2
@@ -172,6 +198,11 @@ mo_move_platform:
 .a4:    mov r4, A_GROUND(rr10)
         cmp r4, #0
         br nz, .a5
+.if JUMP_FIXED
+        mov r0, #ANIM_ROLL      ; a jump rolls all the way, up and down
+        mov r4, plat_jump
+        bbs r4, #7, .set
+.endif
         mov r0, #ANIM_JUMP
         mov r4, A_VY(rr10)
         bbs r4, #7, .set
@@ -188,6 +219,17 @@ mo_move_platform:
         mov r0, #ANIM_RUN
 .set:   jmp m_auto_anim
 
+.if JUMP_FIXED
+; After a step across (r4 from try_move): blocked, the jump keeps no way across.
+wall_stop:
+        cmp r4, #0
+        br z, .r
+        mov r0, plat_jump
+        and r0, #$80
+        mov plat_jump, r0
+.r:     ret
+.endif
+
 ; Gravity for the actor at rr10 (F_GRAVITY), unless it climbs: its speed down gains GRAVITY
 ; each tick, up to MAX_FALL (rising without A held in plat_pad, it first halves), and it
 ; moves a pixel at a time, stopped by solid cells and actors, the screen's edges, and, going
@@ -197,11 +239,13 @@ fall:   mov r4, A_CLIMB(rr10)
         br z, .go
         ret
 .go:    movw rr0, A_VY(rr10)
+.if JUMP_FIXED == 0
         bbc r0, #7, .grav       ; rising without A held: half the speed up
         mov r4, plat_pad
         bbs r4, #PAD_A, .grav
         sra r0
         rrc r1
+.endif
 .grav:  addw rr0, #GRAVITY
         cmpw rr0, #MAX_FALL
         br le, .vy

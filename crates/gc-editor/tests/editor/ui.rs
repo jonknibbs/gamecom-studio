@@ -209,6 +209,19 @@ fn a_platformer_scene_gets_one_way_and_ladder_cells() {
     h.get_by_label("nothing (no running)").click();
     h.run();
     assert!(platform(&h).get("runButton").is_none(), "{}", platform(&h));
+    // The jump: fixed, then steered again (left out).
+    h.get_by_label("Jump").click();
+    h.run();
+    h.get_by_label("Fixed: the way it starts, the whole height, rolling").click();
+    h.run();
+    assert_eq!(platform(&h)["jump"], "fixed");
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.source.lines().any(|l| l == "JUMP_FIXED = 1"));
+    h.get_by_label("Jump").click();
+    h.run();
+    h.get_by_label("Steered: Left and Right steer it, a tap jumps lower").click();
+    h.run();
+    assert!(platform(&h).get("jump").is_none(), "{}", platform(&h));
 
     // Back to walking around: the one-way and ladder cells go (undo brings them back).
     h.get_all_by_label("Room").next().unwrap().click();
@@ -1374,6 +1387,40 @@ fn a_walk_around_scene_gets_a_sword_enemies_keys_doors_and_hearts() {
 }
 
 #[test]
+fn an_adventure_room_gets_hazards_energy_and_its_name() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    let room = |h: &Harness<App>| scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+    h.get_by_label("Kind").click();
+    h.run();
+    h.get_by_label("Platformer: the player runs, jumps with A and climbs").click();
+    h.run();
+    for b in ["Hazard", "Hazard", "Energy"] {
+        kit(&mut h, b);
+    }
+    let mut names: Vec<String> = room(&h)["triggers"].as_object().unwrap().values().map(|t| t["name"].as_str().unwrap_or("").to_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["Door to the garden", "Hazard", "Hazard 2"]);
+    assert!(room(&h)["scripts"]["playerHit"].to_string().contains("control.call"), "a hit takes energy");
+    let pj = gc_editor::model::project_json(h.state().project());
+    assert_eq!(pj["variables"].as_object().unwrap().values().filter(|v| v["name"] == "energy").count(), 1);
+    // A game has lives or energy: Lives does nothing now.
+    let before = room(&h);
+    kit(&mut h, "Lives");
+    assert_eq!(room(&h)["scripts"], before["scripts"], "no lives beside the energy");
+
+    // The room's name, shown at the bottom, then not.
+    h.get_by_label("Show its name at the bottom").click();
+    h.run();
+    assert_eq!(room(&h)["showName"], true);
+    h.get_by_label("Show its name at the bottom").click();
+    h.run();
+    assert!(room(&h).get("showName").is_none(), "left out again");
+}
+
+#[test]
 fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
     let mut h = harness();
     h.run();
@@ -1394,7 +1441,11 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
         kit(&mut h, b);
     }
     assert_eq!(names(&h, "triggers"), ["Checkpoint", "Door to the garden", "Pit"]);
-    assert!(names(&h, "actors").contains(&"Coin".to_owned()) && names(&h, "actors").contains(&"Coin 2".to_owned()));
+    let coins = room(&h)["collectables"].as_object().cloned().unwrap_or_default();
+    let kinds = h.state().project().read_json("project.json").unwrap()["collectables"].clone();
+    assert_eq!(coins.len(), 2, "two coins placed: collectables");
+    assert!(coins.values().all(|c| kinds[c["kind"].as_str().unwrap()]["name"] == "Coin"), "of one kind, Coin");
+    assert_eq!(kinds.as_object().unwrap().len(), 1);
     let init = room(&h)["scripts"]["init"].to_string();
     assert_eq!(init.matches("COINS").count(), 1, "the count printed once as the scene starts");
     assert_eq!(init.matches("\"prop\":\"x\"").count(), 1, "the respawn point set once, for the pit and checkpoint both");

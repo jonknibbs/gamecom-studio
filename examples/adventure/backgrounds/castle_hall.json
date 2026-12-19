@@ -1,0 +1,29 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_castle_hall",
+  "name": "Castle hall",
+  "source": "backgrounds/castle_hall.flat.png",
+  "layers": [
+    {
+      "id": "ly_floor",
+      "name": "Floor",
+      "picture": "backgrounds/castle_hall.layers/ly_floor.png"
+    },
+    {
+      "id": "ly_walls_and_carpet",
+      "name": "Walls and carpet",
+      "picture": "backgrounds/castle_hall.layers/ly_walls_and_carpet.png"
+    },
+    {
+      "id": "ly_throne_and_pillars",
+      "name": "Throne and pillars",
+      "picture": "backgrounds/castle_hall.layers/ly_throne_and_pillars.png"
+    }
+  ],
+  "from": {
+    "library": "studio",
+    "asset": "backgrounds/castle_hall",
+    "revision": 2
+  }
+}

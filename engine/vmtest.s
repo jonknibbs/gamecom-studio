@@ -22,6 +22,8 @@ ANIM_CLIMB = 0
 ANIM_RUN = ANIM_WALK
 RUN_MASK = 0                    ; no run button
 RUN_SPEED = $0200
+JUMP_FIXED = 0
+ANIM_ROLL = ANIM_JUMP
 ; A shmup's shot (engine.s, fire): none here
 SHOT_SPRITE = $FF
 SHOT_DIR = DIR_UP
@@ -51,6 +53,7 @@ fp_locker:   farptr t_locker
 scene:
         .dw scene_end - scene - 2
         .dw SCREEN_W, SCREEN_H
+        .db 0                  ; its index (the room objects name)
         .db 1, ROOM
         farptr room_grid
         .dw fp_init
@@ -64,7 +67,7 @@ scene:
         .dw 100, 20
         .db DIR_DOWN
         .dw 0
-        .dw 0                   ; touch: none
+        .dw 0, 0                ; touch: none
         .db 0
 scene_end:
 
@@ -205,3 +208,4 @@ PT_FONT_Y = 0
         .bank $2C               ; run at 6000 through MMU3 (engine.s, op_save)
         .org $6000
         .include "save.s"
+g_obj:  .db 0                   ; no objects

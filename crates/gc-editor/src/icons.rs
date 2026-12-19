@@ -28,6 +28,7 @@ pub const SCENE: &str = "\u{E26E}"; // game controller
 pub const SCRIPT: &str = "\u{E1BC}"; // code
 pub const MUSIC: &str = "\u{E340}";
 pub const SPRITE: &str = "\u{E3A8}"; // person
+pub const OBJECT: &str = "\u{E390}"; // package
 pub const IMAGE: &str = "\u{E2CA}";
 pub const FILM: &str = "\u{E792}";
 
@@ -112,6 +113,8 @@ pub const CHECKPOINT: &str = "\u{EA38}"; // flag checkered
 pub const PIT: &str = "\u{E518}"; // arrow fat down
 pub const PAUSE_MENU: &str = "\u{E3A0}"; // pause circle
 pub const LIVES: &str = "\u{E2AC}"; // heartbeat
+pub const ENERGY: &str = "\u{E2DE}"; // lightning
+pub const HAZARD: &str = "\u{E242}"; // fire
 pub const WALL: &str = "\u{E688}";
 pub const PERSON: &str = "\u{E3A8}";
 pub const FILM_STRIP: &str = "\u{E792}";

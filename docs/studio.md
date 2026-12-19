@@ -106,15 +106,75 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
-`save.erase`, `raw.bytecode`. Disabled events are left out.
+`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `raw.bytecode`. Disabled events are left out.
+
+Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
+by id, each a `name`, a `sprite`, a home `scene` with `x` and `y` (its sprite's origin; it is
+kept by the 8x8 cell its hitbox's top-left is nearest), or `nowhere` with no place (out of the
+world until something gives it, as a character hands something over: milestone 7), `solid`
+and `saved` (true when left out). They stay where they were left, across scenes. `object.move` puts one in a `scene` at
+`x`, `y`, `object.remove` takes it out of the world, and `object.reset` puts every object
+back home; in the scene playing an object appears or goes at once. The condition
+`{ "object", "in" }` is 1 when it is in a scene (an id, `here` for the scene playing,
+`carried` or `nowhere`), and `{ "object", "near" }` when it is in the scene playing within
+`near` pixels of the player; `engine.room` is the scene playing's index. An object that an
+event moves and that is `saved` is kept in the save beside the variables. At most 64 objects,
+and a scene's player, actors, animated areas and the objects that start there take at most 16
+slots. The inventory (milestone 2): an object with `carry` (true when left out) is picked up
+with the talk button, facing it; `inventory` in project.json gives the `size` (1-8, 3),
+`whenFull` (`leave` with `fullText`, or `swap`), `noRoomText` and the menu's `row`, `column`
+and `columns`. `object.carry` gives the player an object, `object.drop` puts one (or `$used`)
+where the player stands, `inventory.open` shows the menu of what's carried (names of at most
+15 characters), `{ "object", "used": true }` is the one picked there, and `engine.carried`
+counts them. Using objects (milestone 3): an object's `uses` lists what it does, each entry
+`on` an actor, a trigger or `anywhere`, with a `script` and `then` (`keep`, `take`, or
+`{ "swap": object }`, done as the use begins, so a script that changes scene still takes it);
+`object.use` (an object, or `$used`) runs the first entry that fits
+(the player in the entry's scene facing its actor within reach, or in its trigger), or shows
+the inventory's `useText` when none does. Played with the stylus (milestone 5): `inventory.tap`
+in a scene's `touch` script makes a tap on the player open the inventory (or, with an object
+in hand, put it down), a tap on an actor in reach talk to it (an object: pick it up) or use
+the object in hand on it, and a tap elsewhere use the object in hand there. The editor edits
+objects in their home scene (milestone 6, `docs/editor.md`). The build checks that each
+puzzle can be solved (`puzzles.rs`): it plays the world out loosely, from the start scene
+through the scripts that can run (an If's branches by the values its variables can hold),
+gathering the scenes reached, the objects got and the uses that can happen, and warns about
+an object that can never be got (`objects.<id>`) or an entry of its Use table that can never
+happen (`objects.<id>.uses[n]`), as when the only way to it is through the door it opens.
+What it can't follow counts as possible, so it only warns about what can never happen.
+
+Collectables (phase 16, milestone 8; `docs/engine.md`, Collectables): `collectables` in
+project.json, keyed by id, are the kinds, each a `name`, a `sprite`, `comesBack` (false when
+left out) and an On collect `script`; a scene's `collectables`, keyed by ids unique in the
+project, place them, each a `kind`, `x` and `y` (its sprite's origin). They need no engine
+code: `load` (`project::expand_collectables`) makes each one placed an actor of the scene
+with its id (not solid, hit by the player), a hidden flag `_has_<id>`, and each kind a hidden
+number `_got_<kind>` (0 to how many are placed) and its script a custom script
+`_collect_<kind>`. Touched, a collectable hides, sets its flag, adds one to its kind's count,
+calls the kind's script and goes. Each scene's init starts with one event for each placed in
+it: one taken goes at once, or, of a kind that comes back, its flag is cleared. The flags and
+counts of a kind that doesn't come back are saved (a bit each, and the count's range); of one
+that does, nothing is, and its count goes on up. `save.load` in a scene also takes away that
+scene's ones the save has taken. The expression `{ "collectable": kind, "count" }` is `taken`
+(the default), `total`, `left` or `here` (left in the scene playing: its own flags in a
+scene's scripts, else each scene's by `engine.room`); text shows `{$kind}`, `{$kind.total}`,
+`{$kind.left}` and `{$kind.here}`. `collectable.if_all` (a `kind`, `in` `scene` or `world`,
+`then` and `else`) and `collectable.reset` (a `kind`, or every kind) clear the flags and the
+count; the ones in the scene playing come back when it next starts. Past the save's bits the
+error says how many are collectables. `crates/gc-studio/tests/collectables.rs`, under both
+BIOSes.
 
 Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
 is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:
 stood on from above, passed through otherwise) and `H` (ladder), which other scene types
 refuse; `player.platform` in project.json (`jumpHeight` in pixels, `gravity` and `maxFall` in
 pixels a tick; since phase 12 `runButton`, `none`, `b`, `c` or `d`, and `runSpeed` in pixels a
-tick); and the player's `jump`, `fall`, `climb` and (with a run button) `run` animations, picked by name
-(`docs/engine.md`, Platformers). `examples/platformer` is a two-screen example.
+tick; since phase 16 `jump`, `steer` or `fixed`); and the player's `jump`, `fall`, `climb`, (with a run button) `run` and (with a fixed jump) `roll` animations, picked by name
+(`docs/engine.md`, Platformers). `examples/platformer` is a two-screen example. A fixed jump
+(an adventure's) keeps the way Left or Right was held as it started, at the whole height,
+rolling; a wall stops its way across, and walking off a ledge falls straight down. A scene's
+`showName` (`true`, or `{ "row", "ink" }`) prints its `name` centred on row 12 as it starts,
+before its init; the name must fit a line.
 
 Actors that move themselves and hit things (phase 7): `movement` (`wander`, `follow`,
 `patrol`; `speed` in pixels a tick, half a pixel when left out) becomes an AMOVET in the
@@ -144,9 +204,10 @@ falling walkers in a platformer; and the diagonal directions `down_left`, `down_
 `examples/shmup` is a one-screen example.
 
 Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
-scripts, the scene's `touch` script for a tap outside them, `input.wait` with `"touch": true`,
-and the engine values `touch_col`, `touch_row` and `tick` in expressions (`engine.touch_col`
-in the editor).
+scripts, the scene's `touch` script for a tap outside them, `release` scripts (the scene's
+and each region's) for letting the stylus go, `input.wait` with `"touch": true` or
+`"release": true`, and the engine values `touch_col`, `touch_row`, `touch_held` and `tick` in
+expressions (`engine.touch_col` in the editor).
 
 The engine value `scene` is the scene playing, compared with a scene by its id in `const`
 (`engine.scene == garden` in the editor, by the scene's name); `choice` is the option last
@@ -190,10 +251,11 @@ an error; so is `then` on an animation that isn't `once`.
 | the engine and the game's tables | 16,352 bytes (banks `$20`-`$21`); about 7.3 KB are free with the demo |
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
-| saved variables | 472 bits (59 bytes of the BIOS's 64-byte record) |
+| saved variables, objects and collectables | 472 bits (59 bytes of the BIOS's 64-byte record) |
 | a password's variables | 88 bits (20 characters) |
 | a sample | 65,535 bytes: about 26 seconds at 4.88 kHz, 4 bits a sample (and the image banks it fills) |
-| actors per scene (player, actors, animated areas) | 16 |
+| actors per scene (player, actors, animated areas, and the objects and collectables in it) | 16 |
+| objects | 64 |
 | triggers per scene | 16 |
 | touch regions per scene | 32 |
 | threads at a scene's start (init, actor init and update threads, scene update) | 8 |

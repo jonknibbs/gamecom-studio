@@ -27,6 +27,8 @@ ANIM_CLIMB = 0
 ANIM_RUN = ANIM_WALK
 RUN_MASK = 0                    ; no run button
 RUN_SPEED = $0200
+JUMP_FIXED = 0
+ANIM_ROLL = ANIM_JUMP
 ; A shmup's shot (engine.s, fire): none here
 SHOT_SPRITE = $FF
 SHOT_DIR = DIR_UP
@@ -55,6 +57,7 @@ fp_man_talk:   farptr man_talk
 scene_room:
         .dw scene_room_end - scene_room - 2
         .dw SCREEN_W, SCREEN_H  ; one screen: one background block, its image bank
+        .db 0                  ; its index (the room objects name)
         .db 1, ROOM
         farptr room_grid
         .dw fp_room_init
@@ -70,13 +73,14 @@ scene_room:
         .dw 140, 60
         .db DIR_DOWN
         .dw fp_man_talk
-        .dw 0                   ; touch: no script for a tap, no touch regions
+        .dw 0, 0                ; touch: no script for a tap or a let-go, no touch regions
         .db 0
 scene_room_end:
 
 scene_garden:
         .dw scene_garden_end - scene_garden - 2
         .dw SCREEN_W, SCREEN_H
+        .db 1                  ; its index (the room objects name)
         .db 1, GARDEN
         farptr garden_grid
         .dw 0
@@ -163,3 +167,4 @@ PT_FONT_Y = 0
         .bank $2C               ; run at 6000 through MMU3 (engine.s, op_save)
         .org $6000
         .include "save.s"
+g_obj:  .db 0                   ; no objects

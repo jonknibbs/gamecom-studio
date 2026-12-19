@@ -1,0 +1,184 @@
+{
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "ADVENTURE",
+    "programId": "0A1D",
+    "icon": {
+      "source": "icon.png"
+    }
+  },
+  "start": {
+    "scene": "sc_home",
+    "x": 100,
+    "y": 128,
+    "direction": "down"
+  },
+  "player": {
+    "sprite": "sp_hero",
+    "speed": 1
+  },
+  "variables": {
+    "v_guard": {
+      "name": "guard",
+      "kind": "number",
+      "description": "1 once the potion helped the guard."
+    },
+    "v_trade": {
+      "name": "traded",
+      "kind": "number",
+      "description": "1 once the villager has her gem back."
+    },
+    "v_chest": {
+      "name": "chest",
+      "kind": "number",
+      "description": "1 once the key opened the chest."
+    }
+  },
+  "save": {
+    "layoutVersion": 1
+  },
+  "inventory": {
+    "size": 3,
+    "useText": "That doesn't help here."
+  },
+  "objects": {
+    "o_potion": {
+      "name": "Potion",
+      "sprite": "sp_potion",
+      "scene": "sc_home",
+      "x": 27,
+      "y": 131,
+      "uses": [
+        {
+          "on": {
+            "actor": "a_guard"
+          },
+          "script": [
+            {
+              "id": "e_50",
+              "type": "text.show",
+              "pages": [
+                "The guard drinks the potion.",
+                "I feel better already! Go on through to the castle."
+              ]
+            },
+            {
+              "id": "e_51",
+              "type": "var.set",
+              "var": "v_guard",
+              "value": 1
+            },
+            {
+              "id": "e_52",
+              "type": "actor.move_to",
+              "actor": "a_guard",
+              "x": 140,
+              "y": 70
+            }
+          ],
+          "then": "take"
+        }
+      ]
+    },
+    "o_gem": {
+      "name": "Gem",
+      "sprite": "sp_gem",
+      "scene": "sc_forest",
+      "x": 107,
+      "y": 115,
+      "uses": [
+        {
+          "on": {
+            "actor": "a_villager"
+          },
+          "script": [
+            {
+              "id": "e_53",
+              "type": "text.show",
+              "pages": [
+                "My lucky gem! Thank you. Here, take my old key."
+              ]
+            },
+            {
+              "id": "e_54",
+              "type": "var.set",
+              "var": "v_trade",
+              "value": 1
+            }
+          ],
+          "then": {
+            "swap": "o_key"
+          }
+        }
+      ]
+    },
+    "o_key": {
+      "name": "Key",
+      "sprite": "sp_key",
+      "scene": "nowhere",
+      "uses": [
+        {
+          "on": {
+            "actor": "a_chest"
+          },
+          "script": [
+            {
+              "id": "e_55",
+              "type": "actor.set_animation",
+              "actor": "a_chest",
+              "animation": "open"
+            },
+            {
+              "id": "e_56",
+              "type": "var.set",
+              "var": "v_chest",
+              "value": 1
+            },
+            {
+              "id": "e_57",
+              "type": "text.show",
+              "pages": [
+                "The key turns. Inside the chest: the castle's star!"
+              ]
+            },
+            {
+              "id": "e_58",
+              "type": "object.carry",
+              "object": "o_star"
+            }
+          ],
+          "then": "take"
+        }
+      ]
+    },
+    "o_star": {
+      "name": "Star",
+      "sprite": "sp_star",
+      "scene": "nowhere",
+      "uses": [
+        {
+          "on": {
+            "trigger": "t_throne"
+          },
+          "script": [
+            {
+              "id": "e_59",
+              "type": "text.show",
+              "pages": [
+                "You set the star above the throne, and the whole castle shines."
+              ]
+            },
+            {
+              "id": "e_60",
+              "type": "scene.change",
+              "scene": "sc_end",
+              "transition": "fade"
+            }
+          ],
+          "then": "take"
+        }
+      ]
+    }
+  }
+}

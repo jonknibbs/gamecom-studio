@@ -219,8 +219,33 @@
         { "$ref": "#/$defs/exprConst" },
         { "$ref": "#/$defs/exprEngine" },
         { "$ref": "#/$defs/exprActor" },
+        { "$ref": "#/$defs/exprObject" },
+        { "$ref": "#/$defs/exprCollectable" },
         { "$ref": "#/$defs/exprOp" }
       ]
+    },
+    "exprObject": {
+      "description": "1 or 0: whether an object is in a scene (its id; here, the scene playing; carried; nowhere, out of the world), in the scene playing with its hitbox within near pixels of the player's, or the one last picked in the inventory (used).",
+      "type": "object",
+      "properties": {
+        "object": { "$ref": "#/$defs/id" },
+        "in": { "$ref": "#/$defs/id" },
+        "near": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "used": { "const": true }
+      },
+      "required": ["object"],
+      "oneOf": [{ "required": ["in"] }, { "required": ["near"] }, { "required": ["used"] }],
+      "additionalProperties": false
+    },
+    "exprCollectable": {
+      "description": "A count of a kind of collectable: taken (the default; in the world, kept in the save), total (placed in the world), left (in the world, not taken) or here (left in the scene playing). Text prints them as {$kind}, {$kind.total}, {$kind.left} and {$kind.here}.",
+      "type": "object",
+      "properties": {
+        "collectable": { "$ref": "#/$defs/id" },
+        "count": { "enum": ["taken", "total", "left", "here"], "default": "taken" }
+      },
+      "required": ["collectable"],
+      "additionalProperties": false
     },
     "exprVar": {
       "description": "Any variable or flag: global, scene, actor or script parameter.",
@@ -237,11 +262,11 @@
       "additionalProperties": false
     },
     "exprEngine": {
-      "description": "Read-only values the engine keeps: scene (the scene playing), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
+      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), carried (how many objects the player carries), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), touch_held (1 while the stylus is on the screen), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
       "type": "object",
       "properties": {
         "engine": {
-          "enum": ["scene", "tick", "touch_col", "touch_row", "choice", "saved", "level"]
+          "enum": ["scene", "room", "carried", "tick", "touch_col", "touch_row", "touch_held", "choice", "saved", "level"]
         }
       },
       "required": ["engine"],
@@ -307,6 +332,9 @@
             "input.wait", "input.attach", "input.detach",
             "sound.music", "sound.stop_music", "sound.effect",
             "save.save", "save.load", "save.if_saved", "save.erase",
+            "object.move", "object.remove", "object.reset", "object.carry", "object.drop", "object.use",
+            "inventory.open", "inventory.tap",
+            "collectable.if_all", "collectable.reset",
             "password.show", "password.enter",
             "raw.bytecode"
           ]
@@ -343,6 +371,15 @@
         { "if": { "properties": { "type": { "const": "actor.set_speed" } } }, "then": { "$ref": "#/$defs/ev_actor_speed" } },
         { "if": { "properties": { "type": { "const": "actor.launch" } } }, "then": { "$ref": "#/$defs/ev_actor_launch" } },
         { "if": { "properties": { "type": { "const": "actor.remove" } } }, "then": { "$ref": "#/$defs/ev_actor" } },
+        { "if": { "properties": { "type": { "const": "object.move" } } }, "then": { "$ref": "#/$defs/ev_object_move" } },
+        { "if": { "properties": { "type": { "const": "object.remove" } } }, "then": { "$ref": "#/$defs/ev_object" } },
+        { "if": { "properties": { "type": { "const": "object.carry" } } }, "then": { "$ref": "#/$defs/ev_object" } },
+        { "if": { "properties": { "type": { "const": "object.drop" } } }, "then": { "$ref": "#/$defs/ev_object_drop" } },
+        { "if": { "properties": { "type": { "const": "object.use" } } }, "then": { "$ref": "#/$defs/ev_object_use" } },
+        { "if": { "properties": { "type": { "const": "inventory.open" } } }, "then": { "$ref": "#/$defs/ev_inventory_open" } },
+        { "if": { "properties": { "type": { "const": "inventory.tap" } } }, "then": { "$ref": "#/$defs/ev_inventory_tap" } },
+        { "if": { "properties": { "type": { "const": "collectable.if_all" } } }, "then": { "$ref": "#/$defs/ev_collectable_if_all" } },
+        { "if": { "properties": { "type": { "const": "collectable.reset" } } }, "then": { "$ref": "#/$defs/ev_collectable_reset" } },
         { "if": { "properties": { "type": { "const": "actor.wait_signal" } } }, "then": { "$ref": "#/$defs/ev_actor_signal" } },
         { "if": { "properties": { "type": { "const": "text.show" } } }, "then": { "$ref": "#/$defs/ev_text_show" } },
         { "if": { "properties": { "type": { "const": "text.print" } } }, "then": { "$ref": "#/$defs/ev_text_print" } },
@@ -436,6 +473,59 @@
     "ev_actor": {
       "properties": { "actor": { "$ref": "#/$defs/actorRef" } },
       "required": ["actor"]
+    },
+    "ev_object": {
+      "description": "object.remove: the object goes out of the world (engine/ram.s OB_GONE) until it is moved or reset. object.carry: the player carries it (past the inventory's size, it isn't listed in the inventory's menu).",
+      "properties": { "object": { "$ref": "#/$defs/id" } },
+      "required": ["object"]
+    },
+    "ev_object_use": {
+      "description": "The object (or $used, the one last picked in the inventory; nothing when none was) is used: the first of its uses that fits, in order, runs (an actor the player faces within reach, a trigger the player is in, or anywhere), then it is kept, taken or swapped. When none fits, the inventory's useText shows.",
+      "properties": {
+        "object": { "type": "string", "pattern": "^(\\$used|[A-Za-z0-9_]{1,40})$" }
+      },
+      "required": ["object"]
+    },
+    "ev_object_drop": {
+      "description": "The object (or $used, the one last picked in the inventory) goes where the player stands in the scene playing, its hitbox's bottom on the player's. With no actor slot free it stays where it was, and the inventory's noRoomText shows.",
+      "properties": {
+        "object": { "type": "string", "pattern": "^(\\$used|[A-Za-z0-9_]{1,40})$" }
+      },
+      "required": ["object"]
+    },
+    "ev_inventory_open": {
+      "description": "A menu of the objects carried, in the order they were picked up, where project.json's inventory says. The one picked is the object last used (the condition { object, used }); B cancels unless cancel is false, and then none is.",
+      "properties": {
+        "cancel": { "type": "boolean", "default": true }
+      }
+    },
+    "ev_inventory_tap": {
+      "description": "The adventure's tap, for a scene's touch script: on the player, the inventory (with an object in hand, put it down there); on an actor the player reaches once it faces it, talk to it, or use the object in hand on it; elsewhere, use the object in hand there. A use or a put-down empties the hand. Needs objects. docs/engine.md, Touch.",
+      "properties": {}
+    },
+    "ev_collectable_if_all": {
+      "description": "If all of a kind of collectable are taken: those placed in the scene playing, or in the whole world.",
+      "properties": {
+        "kind": { "$ref": "#/$defs/id" },
+        "in": { "enum": ["scene", "world"], "default": "world" },
+        "then": { "$ref": "#/$defs/script" },
+        "else": { "$ref": "#/$defs/script" }
+      },
+      "required": ["kind", "then"]
+    },
+    "ev_collectable_reset": {
+      "description": "Every collectable of a kind (or of every kind, with no kind) is back where it was placed and none are counted taken. Those in the scene playing come back when it next starts.",
+      "properties": { "kind": { "$ref": "#/$defs/id" } }
+    },
+    "ev_object_move": {
+      "description": "The object goes to a scene, its sprite's origin at x, y there (kept by the 8x8 cell its hitbox's top-left is nearest). In the scene playing it appears, or goes, at once. docs/engine.md, Objects.",
+      "properties": {
+        "object": { "$ref": "#/$defs/id" },
+        "scene": { "$ref": "#/$defs/id" },
+        "x": { "$ref": "#/$defs/int16" },
+        "y": { "$ref": "#/$defs/int16" }
+      },
+      "required": ["object", "scene", "x", "y"]
     },
     "ev_actor_move_to": {
       "properties": {
@@ -647,7 +737,8 @@
           "minItems": 1,
           "uniqueItems": true
         },
-        "touch": { "description": "A tap anywhere also counts.", "type": "boolean", "default": false }
+        "touch": { "description": "A tap anywhere also counts.", "type": "boolean", "default": false },
+        "release": { "description": "Letting go of the stylus also counts.", "type": "boolean", "default": false }
       },
       "required": ["buttons"]
     },

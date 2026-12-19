@@ -65,7 +65,8 @@
             "gravity": { "description": "Pixels a tick added to the speed down each tick.", "type": "number", "minimum": 0.01, "maximum": 2, "default": 0.25 },
             "maxFall": { "description": "The fastest fall, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 4 },
             "runButton": { "description": "Held, the player runs at runSpeed with its run animation (else its walk one). In a platformer B also talks to the actor the player faces.", "enum": ["none", "b", "c", "d"], "default": "none" },
-            "runSpeed": { "description": "The player's speed while it runs, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 2 }
+            "runSpeed": { "description": "The player's speed while it runs, in pixels a tick.", "type": "number", "minimum": 0.25, "maximum": 8, "default": 2 },
+            "jump": { "description": "steer: Left and Right steer a jump, and letting go of A cuts it short. fixed (an adventure's): a jump keeps the way held as it started, or goes straight up, always the whole height, rolling (its roll animation, else its jump one); a wall stops its way across, and walking off a ledge falls straight down.", "enum": ["steer", "fixed"], "default": "steer" }
           },
           "additionalProperties": false
         },
@@ -91,6 +92,87 @@
       "type": "object",
       "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
       "additionalProperties": { "$ref": "#/$defs/variable" }
+    },
+    "objects": {
+      "description": "Things that stay where they were left, across scenes and in the save, keyed by id: at most 64 (docs/engine.md, Objects). In the scene playing each is an actor, in a slot from 15 down.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "maxProperties": 64,
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/name" },
+          "sprite": { "$ref": "common.schema.json#/$defs/id" },
+          "scene": { "description": "The scene it starts in, or nowhere: out of the world until something gives it (object.carry, a use's swap, object.move), as a character hands something over.", "$ref": "common.schema.json#/$defs/id" },
+          "x": { "description": "Where its sprite's origin starts; it is kept by the 8x8 cell its hitbox's top-left is nearest.", "$ref": "common.schema.json#/$defs/int16" },
+          "y": { "$ref": "common.schema.json#/$defs/int16" },
+          "solid": { "type": "boolean", "default": false },
+          "saved": { "description": "Its place is kept in the save, when the player can pick it up or an event moves it.", "type": "boolean", "default": true },
+          "carry": { "description": "The player picks it up with the talk button (A; B in a platformer), facing it. Its name then shows in the inventory's menu: at most 15 characters.", "type": "boolean", "default": true },
+          "uses": {
+            "description": "What happens when it is used (object.use): the first entry that fits, in order. An entry fits when the player, in the entry's scene, faces its actor within reach or stands in its trigger; anywhere always fits.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "on": {
+                  "oneOf": [
+                    { "const": "anywhere" },
+                    { "type": "object", "properties": { "actor": { "$ref": "common.schema.json#/$defs/id" } }, "required": ["actor"], "additionalProperties": false },
+                    { "type": "object", "properties": { "trigger": { "$ref": "common.schema.json#/$defs/id" } }, "required": ["trigger"], "additionalProperties": false }
+                  ]
+                },
+                "script": { "$ref": "common.schema.json#/$defs/script" },
+                "then": {
+                  "description": "After its script: keep the object, take it (it goes out of the world), or swap it for another object, which the player then carries.",
+                  "oneOf": [
+                    { "enum": ["keep", "take"] },
+                    { "type": "object", "properties": { "swap": { "$ref": "common.schema.json#/$defs/id" } }, "required": ["swap"], "additionalProperties": false }
+                  ],
+                  "default": "keep"
+                }
+              },
+              "required": ["on"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["name", "sprite", "scene"],
+        "if": { "not": { "properties": { "scene": { "const": "nowhere" } } } },
+        "then": { "required": ["x", "y"] },
+        "additionalProperties": false
+      }
+    },
+    "collectables": {
+      "description": "Kinds of collectable (a coin, a gem, a heart), keyed by id. Each one a scene places stays taken once taken: across scenes, in the save (a bit each) and after a Game over, until collectable.reset; a kind that comes back is there again each time its scene starts, and isn't saved. docs/engine.md, Collectables.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/name" },
+          "sprite": { "$ref": "common.schema.json#/$defs/id" },
+          "comesBack": { "description": "Back each time its scene starts, like a coin; not kept in the save.", "type": "boolean", "default": false },
+          "script": { "description": "On collect: runs each time the player takes one, after it is counted (a sound, a score, an extra life).", "$ref": "common.schema.json#/$defs/script" }
+        },
+        "required": ["name", "sprite"],
+        "additionalProperties": false
+      }
+    },
+    "inventory": {
+      "description": "What the player carries (docs/engine.md, Objects).",
+      "type": "object",
+      "properties": {
+        "size": { "description": "The most objects carried.", "type": "integer", "minimum": 1, "maximum": 8, "default": 3 },
+        "whenFull": { "description": "Picking one up with full hands: leave it (fullText shows), or swap (the inventory's menu asks which to put down in its place).", "enum": ["leave", "swap"], "default": "leave" },
+        "fullText": { "$ref": "common.schema.json#/$defs/text", "default": "Your hands are full." },
+        "noRoomText": { "$ref": "common.schema.json#/$defs/text", "default": "There's no room to put it down." },
+        "useText": { "description": "Shown when an object is used and none of its uses fits.", "$ref": "common.schema.json#/$defs/text", "default": "That doesn't help." },
+        "row": { "description": "The inventory menu's first row.", "type": "integer", "minimum": 0, "maximum": 12, "default": 1 },
+        "column": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 32 }, { "const": "center" }], "default": "center" },
+        "columns": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1 }
+      },
+      "additionalProperties": false
     },
     "constants": {
       "description": "Compile-time numbers, keyed by id. They take no RAM.",

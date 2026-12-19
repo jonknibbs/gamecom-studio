@@ -105,7 +105,10 @@ while the stylus is held). A touch is reported as a button of its own, `pad2` bi
 it too; the cell goes in `touch_col` and `touch_row` and stays there after the stylus lifts.
 On a new tap, unless the text box is open or the player is locked, `check_tap` starts the
 tap script of the touch region holding the cell or, outside every region, the scene's touch
-script (owned by the scene). Holding the stylus down is one tap.
+script (owned by the scene). Holding the stylus down is one tap. Letting it go sets
+`pad2_new` bit 6 (`PAD2_UP`, never in `pad2`) for a tick, and `check_tap` then starts the
+let-go script of the region holding the cell last touched, or the scene's (phase 16,
+milestone 5, below).
 
 ## RAM (extended RAM, `E004-F3FB`)
 
@@ -124,7 +127,7 @@ around them (phase 22, 2026-12-17):
   it. A plays, and boot empties the store; B returns from the entry to the BIOS's menu, with
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
-- The engine takes 3,985 bytes, `E004-F0FD`. `F0FE-F3FB` (766 bytes) is unused, and
+- The engine takes 4,243 bytes, `E004-F1FF` (the objects since phase 16). `F200-F3FB` (508 bytes) is unused, and
   `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
@@ -144,6 +147,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
 | `F0DF-F0FD` | the open menu: `menu_open`, MENU's operands, and each slot's option and text length (Menus, below) |
+| `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -221,7 +225,8 @@ the first half of the next image bank, whose other half goes to the data banks; 
 `vmtest.s` put them in `$2A`, `$2B` and `$2C`. `the_text_and_save_banks_reach_only_what_stays_mapped`
 (`tests/text.rs`) checks every call and label out of `text.s`, `menu.s` and `save.s` against
 the build. Since phase 13's milestone 5 (2026-12-07) the text bank has its whole 8 KiB (3,383
-bytes used); the save bank's code is held to 5,376 bytes (1,411 used) so the largest tables fit
+bytes used); the save bank's code is held to 3,584 bytes (2,475 used since phase 16's objects;
+5,376 before them) so the largest tables, the objects' too, fit
 after it.
 
 The motion bank (`motion.s`, since phase 11's milestone 0, 2026-12-07) holds platformer
@@ -275,12 +280,13 @@ them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHO
 (Shmups, below; `SHOT_SPRITE` `$FF`: no shot).
 
 - **Scene** (in a data bank): its size (word: the bytes after it); its width and height in
-  pixels (words, multiples of 8, from 200x160 up to 2040x2040); its background's blocks across
+  pixels (words, multiples of 8, from 200x160 up to 2040x2040); its index (byte: the room
+  objects name, phase 16); its background's blocks across
   (byte), then their image banks (DMBR) row by row; collision grid (far pointer); init script
   (word, 0: none); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
   script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
-  facing and talk script word each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
-most 32, then 6 bytes each: column, row, columns, rows, tap script word); then the far
+  facing and talk script word each); then touch: the scene's touch and let-go scripts (words, 0: none) and touch regions (count, at
+most 32, then 8 bytes each: column, row, columns, rows, tap script word, let-go script word); then the far
 pointers of its own scripts, which those words (and its scripts) point at in `scene_ram`. Actor 0 is the
 player; a point-and-click scene's player record is inactive (flags 0), so nothing moves,
 draws, talks or steps on triggers as the player. When the player's hitbox comes to overlap a trigger, its
@@ -383,7 +389,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 41 | LOADSAVE | table | if the record holds a save: read them back, push 1; else change nothing, push 0 |
 | 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
 | 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
-| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any), 5 the level playing (`cur_level`, kept across scenes; 0 before any) |
+| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any), 5 the level playing (`cur_level`, kept across scenes; 0 before any), 6 the room (Objects, below), 7 1 while the stylus is held, 8 what the last TAP found (`tap_res`, Touch in Objects, below) |
 | 45 | MUSIC | song (word) | play it from the start on channels 0-2 (0: stop the music) |
 | 46 | SFX | effect (word) | play it on its channel, over the music |
 | 47 | PWSHOW | table (word), bytes, chars | show the password in the text box; wait for A (Passwords, below) |
@@ -928,6 +934,253 @@ used for two levels, a top-down level placing and turning the player), `level.go
 variable, to 0 and past the end, and the level kept in a save and in the password; it also
 checks the compiler's errors. `tests/layout.rs` checks that `cur_level` is the word below
 `vars`.
+
+## Objects (phase 16, milestone 0: the design, 2026-12-19)
+
+An adventure's items (the bone, the bucket, the key) are **objects**: things that stay where
+they were left. Today an actor belongs to its scene and is rebuilt from the scene's data
+each time the scene starts, so a key picked up comes back when its room is entered again
+(the Key kit's). Milestone 0 decides how objects persist, how many fit, what the save keeps,
+and the genre's jump. Measured on 2026-12-19: the engine 8,873 of its 10,240 bytes,
+the motion bank 3,462 of 4,096, the text bank 3,673 of 8,192, the save bank 1,411 of 5,376
+(`tests/layout.rs`'s budgets).
+
+**(a) Who keeps them: an object table in RAM, read by the engine.** The other choice was the
+compiler alone: each object a few hidden global variables, and every scene's On enter script
+placing an actor for each object that is there. It needs no engine code, but it doesn't
+work. An object can be dropped in any room, so every room would need an actor of its own for
+every object that can be carried, and 20 objects don't fit 16 slots. The engine has no
+opcode that changes an actor's sprite, so one pool of actors can't stand in for them either.
+It would also take three of the 256 global variables per object and a block of script per
+object per scene. So:
+
+- `objects` in RAM (`F100-F1FF`, after the menu's, with `cur_room` and `ob_left` before
+  it), 4 bytes each (`OB_*`): the room (a scene's index, byte; `OB_CARRIED` `$FF`,
+  `OB_GONE` `$FE` out of the world), the cell across and the cell down (bytes: 8x8 cells,
+  so up to 2,048 pixels each way, the largest scene), and the actor slot it has in the room
+  playing (`$FF`: none). At most 64 objects (`OBJ_MAX`): 256 bytes.
+- The compiler writes each object's fixed part in the save bank, after the save and
+  password tables (`g_obj`: a count, then 5 bytes an object, `GO_*`: sprite, actor flags,
+  the home room and cells; milestone 3's Use tables are compiled scripts instead, Using objects below). A scene's data gains its index
+  (a byte after its height), which `scene_start` keeps in `cur_room` (`engine.room`), so the
+  engine knows the room without searching for its far pointer.
+- Boot copies each object's home into the table, and so does a new event, `object.reset`
+  (all of them home, for a game's New game or a Game over that starts again). A load
+  overwrites them from the save (c).
+- `scene_start`, after the scene's own actors, gives each object in this room a free slot,
+  **from slot 15 down**, so the scene's own actors keep the numbers the compiler gave them.
+  It fills the record from `g_obj` and the cells (x and y = cells x 8), runs `restart_anim`,
+  and writes the slot into the table. A slot reused keeps the rectangles it was last drawn
+  in (`A_RECT0`, `A_RECT1`), so the renderer still restores what was under them. The code
+  is in the save bank (`save.s`, `ob_*` and `iv_*`, about 1,210 bytes with milestones 2's
+  inventory and 3's use), entered through stubs beside the save opcodes (`obj_reset`, `obj_spawn`,
+  `op_objat` and the rest); it reaches the engine through the motion bank's `m_` wrappers.
+  The engine grew 198 bytes, to 9,071 (milestones 1-3).
+- An event that names an object (move it, show its animation) acts on the slot in the
+  table. The compiler wraps each such event in "if it is in this room", so the VM's actor
+  operand stays a slot number (0-15, `SELF`) and `vm_actor` is unchanged.
+
+**(b) How many.** The table allows 64 objects in a world; the build refuses more. A room
+holds 16 actors: the player, the scene's own actors and animated areas, and the objects in
+it. The examples' rooms use 1 to 5 slots, so about 10 are left. The rules:
+
+- The build refuses a scene whose own actors, areas and the objects that start there come
+  to more than 16 (the check `compile.rs` makes today, with the objects added).
+- Dropping is refused when the room has no free slot ("There's no room to put it down."),
+  so the player can't fill a room past 16.
+- `object.move` into a room that turns out to be full leaves the object in the table,
+  unseen until a slot is free. The build warns wherever it can count that a room could
+  overflow.
+- Projectiles take free slots too (ALAUNCH). The editor warns when a room with launchers
+  has fewer than 2 slots free with every object that can reach it.
+
+**(c) The save.** The BIOS keeps 64 bytes per program id, 59 of them for the engine's
+packed values (Saves, above). Objects are packed into those 59 bytes as variables are, each
+field cut to its width:
+
+- the room: enough bits for every scene, plus carried and out of the world (6 rooms: 3
+  bits);
+- the cells across and down: enough bits for the largest scene's grid (one screen,
+  25 x 20: 5 + 5 bits).
+
+That is 13 bits for an object in a world of single screens. Only objects that can move need
+saving: one nothing ever picks up or moves is left out. The save table gains an entry kind
+for this: bit 6 of the width means "a byte at this RAM address" in place of a variable
+index. That is about 10 bytes in the save bank.
+
+Collectables (milestone 8) are flags: one of the 1,024 for each collectable placed, 1 bit
+each in the save. Each scene's On enter removes the ones already taken, a few bytes of
+script each, with no engine code. That's a hidden flag per collectable, so their count is
+bounded by the save, not by RAM.
+
+| A world of single screens | Bits |
+|---|---|
+| 20 objects that move, 13 bits each | 260 |
+| 100 collectables | 100 |
+| the game's own saved variables (lives, energy, score: 8 + 8 + 16) | 32 |
+| in all, of 472 | 392 (49 bytes) |
+
+So a typical adventure fits with room to spare, and the build's existing "the save is too
+big" error counts objects and collectables with the variables, naming what takes the most.
+Two BIOS records (a second program id) would double the room, but the 10 records are shared
+by every game on the console, so not unless a game needs it. Passwords stay for variables
+only: an adventure's world is too many bits to write down.
+
+**Built (milestone 1, 2026-12-19).** The opcodes (`vm.s`, all in the save bank):
+
+| Opcode | |
+|---|---|
+| `OBJAT` object, room, cell x, cell y | the object goes there; its actor, if it had one, is removed (ending the threads it owned), and it gets one if that's the scene playing. Room `OB_GONE`: out of the world (`object.remove`) |
+| `OBJWHERE` object | push its room |
+| `OBJNEAR` object, pixels | push 1 if it has an actor whose hitbox, grown by that many pixels, overlaps the player's, else 0 |
+| `OBJRESET` | every object back at its home, the scene playing's actors with them |
+
+An object whose home `scene` is `nowhere` (milestone 7) has `OB_GONE` as its room in
+`g_obj`: it starts out of the world, and OBJRESET puts it back there, until something gives
+it (`object.carry`, a use's swap, `object.move`). No engine code was needed for it.
+
+`ENGINE_ROOM` (6) is `cur_room`. The compiler turns `{ "object", "in": scene }` into
+OBJWHERE and an `==` with the scene's index (`here`: `engine.room`; `carried`: `$FF`;
+`nowhere`: `OB_GONE`). LOADSAVE puts the objects' actors where the save says (it removes
+them, then spawns the room's again). A save entry with bit 6 of its width is a byte at the
+address in the entry's word, sign-extended with bit 5 too: an object's room is saved as
+-2 to the scenes' count less 1, its cells unsigned, each in the bits its range needs. Only
+objects that an `object.move` or `object.remove` names are saved (and `saved` isn't
+false). `crates/gc-studio/tests/objects.rs` plays them under both BIOSes: moved to another
+scene and found there, the conditions, moved within the scene playing (drawn there at
+once), out of the world and reset, and kept in the save through a power cycle.
+
+**The inventory (milestone 2, 2026-12-19).** `inventory` in project.json: `size` (1-8, 3),
+`whenFull` (`leave`, saying `fullText`, or `swap`), `noRoomText`, and where its menu goes
+(`row`, `column`, `columns`). An object with `carry` (the default) gets a pick-up script
+(`g_pick_<id>`, compiled from ordinary events) as its actor's talk script, so the talk button
+(A, or B in a platformer, facing it within 4 pixels) picks it up: into the hands, or with
+them full, `fullText`, or the inventory's menu to choose what to put down in its place.
+The objects carried are also listed in `inv_list` in the order they were picked up (rebuilt
+in the table's order after a load). Moving an object's actor away no longer ends the
+threads it owned: they go on, owned by the scene, so a pick-up script runs to its end.
+
+| Opcode | |
+|---|---|
+| `OBJDROP` object (`$FF`: the one last used) | the object goes where the player stands in the scene playing: its x the player's, its hitbox's bottom on the player's, each to the nearest cell. Push 1, or 0 when no slot is free (it stays where it was) |
+| `INVMENU` actor, column, column 2, row, flags, cancel | `iv_menu` writes MENU's operands for the objects carried into `inv_ops`, their names into `inv_text` (the menu reads strings where they are, and the save bank isn't mapped while the text bank runs), pushes the mask and points the PC there; `op_invmenu` shows it as MENU does and puts the PC back. Push the option picked (`$FE`: B; `$FF`: nothing carried) |
+| `INVPICK` | pop the pick: `inv_used` is that object, or `$FF` |
+| `INV` what | push 0 the objects carried (`engine.carried`), 1 the one last used |
+
+The events: `object.carry`, `object.drop` (an object, or `$used`; no slot free shows
+`noRoomText`), `inventory.open` (`cancel`, true when left out), and the condition
+`{ "object", "used": true }`. The menu shows names only: the objects' pictures beside them
+wait for the editor's milestone (6). An object's name in the menu is at most 15 characters
+(`INV_NAME`). `g_obj` grows to 10 bytes an object (`GO_TALK`, `GO_NAME`, `GO_H`), and the
+names follow it. `tests/objects.rs` picks an object up with A, leaves one and swaps one with
+full hands, picks one to put down from the menu and cancels it, finds no room to put one
+down, and loads what was carried from the save, under both BIOSes.
+
+**Using objects (milestone 3, 2026-12-19).** An object's `uses` in project.json is a list of
+entries, each `on` an actor (`{ "actor" }`), a trigger (`{ "trigger" }`) or `anywhere`, with
+a `script` and `then`: `keep` (the default), `take` (the object goes out of the world) or
+`{ "swap": object }` (taken, and the other carried in its place). The event `object.use` (an
+object, or `$used`, the one picked in the inventory) runs the first entry that fits; when
+none does, the inventory's `useText` ("That doesn't help."). The compiler makes it of
+ordinary script, so the table costs no RAM and no engine data: each entry's script is a
+custom script (`_use_<object>_<n>`, its scene the target's), and each object's table is
+`_use_<object>`, called by `object.use`. For each entry, the room is checked first
+(`engine.room` against the target's scene), then one new opcode:
+
+| Opcode | |
+|---|---|
+| `USEON` kind, n | push 1 if it fits, else 0. Kind 0, an actor slot: the actor is active and its hitbox overlaps the player's moved 4 pixels the way the player faces (the talk button's reach). Kind 1, a trigger: the player is in trigger n (`trig_in`) |
+
+then OBJAT the object to `OB_GONE` (take, swap) and the other to `OB_CARRIED` (swap), then
+CALL the entry's script. Taken first (milestone 7): a script that changes scene ends there,
+so with the take after it, an ending's object was never used up. `$used` calls `_use_any`, which compares `INV 1` with each object
+and calls its table, so nothing happens when nothing was picked (B in the menu). An object
+used, taken or swapped for is saved as a moved one. Talking characters take and give
+objects with what is there: `{ "object", "in": "carried" }` in their talk script, then
+`object.remove` or `object.carry`. `tests/objects.rs` uses the bucket on a fire (a trigger)
+and swaps it for a cake while the dog (an actor) is behind the player, finds that the bone
+fits nothing facing away and the dog's entry facing it, uses the object picked in the
+inventory, and checks the compiler's errors, under both BIOSes.
+
+**(d) The genre's jump.** A choice of a platformer scene, `jump: "fixed"`:
+
+- A held when A is pressed jumps with the way Left or Right was held, or straight up.
+  Nothing steers it until it lands.
+- Letting go of A doesn't cut it short: every jump is as high as the jump height.
+- Walking off a ledge falls straight down.
+- Hitting a wall stops the jump's way across but not its fall.
+- It plays the `roll` animation if the sprite has one, else `jump`.
+
+In `move_platform` the way is kept at the jump (a RAM byte) and used in place of the pad's
+Left and Right while in the air, and the cut is skipped. That is about 40 bytes in the motion
+bank, which has 634 to spare. The editor's walking preview gets the same rule, and
+`it_jumps_falls_and_climbs_as_the_engine_does` gains a fixed-arc run.
+
+**Built (milestone 4, 2026-12-19)**, for the whole game rather than a scene, as the jump's
+height and gravity are: `player.platform.jump: "fixed"`. `plat_jump` (RAM) holds bit 7 in a
+jump and the way it keeps (`PAD_LEFT`, `PAD_RIGHT`); on the ground or a ladder it is cleared,
+and `scene_start` clears it (the player stands still at an exit). A step across that
+`try_move` refuses (`wall_stop`) drops the way. The facing follows the way it moves
+(`plat_dirs`) in both kinds of jump. The motion bank assembles the code only with
+`JUMP_FIXED` (`.if`), so a steered game's is as it was but for one branch made long: 3 bytes
+(3,465 of 4,096), and the engine 4 (9,075). `ANIM_ROLL` is the `roll` animation (the jump one
+without). `tests/platformer.rs` plays the whole height from a tap, the way kept with Right let
+go, no steering, falling straight off a ledge and stopping at a wall's face; the editor's
+`a_fixed_jump_keeps_its_way_as_the_engine_does` compares the preview with the engine tick by
+tick.
+
+The rest of the genre's platforming is made of what is there, in the editor's kits: a
+**Hazard** puts the player back where it came into the room (or at a checkpoint), as a pit
+does, and **Energy** is the other choice to lives; a scene's `showName` prints the room's name
+at the bottom. The energy bar waits for phase 27's HUD (it is a number until then), and the
+world's collectables counted on the screen for milestone 8.
+
+**Touch (milestone 5, 2026-12-19).** First the stylus held and let go: `read_input` sets
+`PAD2_UP` in `pad2_new` the tick bit 7 of `pad2` goes from set to clear, and `check_tap`
+starts the let-go script of the region holding the last cell, or the scene's (`release` in
+the scene's and the regions' `scripts`), as it starts the tap ones. `engine.touch_held`
+(ENGINE 7) reads `pad2` bit 7, and `input.wait` with `"release": true` waits for the let-go
+(`PAD2_UP` in WAITBTN's second mask). Then the adventure's tap, one event for a scene's touch
+script, `inventory.tap`, made of ordinary script around two new opcodes:
+
+| Opcode | |
+|---|---|
+| `TAP` (79) | `ob_tap` (save bank): the touch cell as a box in the world (`tp_x`, a cell 15 by 16 pixels, moved by the camera); of the active, visible actors whose hitboxes overlap it, the one whose hitbox's middle is nearest the cell's. `tap_res` = 0 none (or no player), 1 the player, 2 another actor (its slot in `tap_actor`) that the player reaches once it faces it (USEON's reach, `ob_reach`), 3 one it doesn't. For an actor the player turns to face it: the way across or, further up or down outside a platformer, the way up or down |
+| `TALK` (80) | the actor `tap_actor` starts its talk script, owned by it, as the talk button does (not while one of its scripts runs). An object's talk script is its pick-up, so tapping an object in reach picks it up |
+
+`inventory.tap` is `TAP`, then by `engine.tap` (ENGINE 8) and the object in hand (`INV 1`):
+the player with nothing in hand opens the inventory (`inventory.open`, its menu taken with a
+tap as any menu is), and with one in hand puts it down (`object.drop $used`); an actor in
+reach is talked to with nothing in hand, else the object in hand is used on it (`object.use
+$used`, which turns the player to it first); anywhere else, the object in hand is used
+there. A use or a put-down empties the hand (`INVPICK $FF`). So the inventory is the menu a
+tap on the player pulls up, not a strip of its own on the screen. `ob_tap` keeps `r5`, the
+count `run_threads` is in. The save bank grew by 365 bytes (2,992), the engine by the two
+stubs and the let-go. `tests/touch.rs` holds and lets go in regions and outside them;
+`tests/objects.rs` opens the inventory with a tap on the player, uses the bone on the dog
+with a tap on it, uses an object where nothing fits, puts one down with a tap on the player,
+and talks to the dog with a tap, under both BIOSes.
+
+## Collectables (phase 16, milestone 8, 2026-12-19)
+
+Coins, gems and hearts counted across the world, in every kind of scene. Milestone 0 (c)
+gave each a flag in the save; that is how they are built, by the compiler alone, with no
+engine code (`docs/studio.md`, Collectables). Each one placed is an actor of its scene (not
+solid, hit by the player: AHIT runs its hit script) with a flag, and each kind a count, both
+ordinary variables, saved unless the kind comes back. Each scene's init begins by removing
+the ones already taken (`actor.remove`, so the slot is free), or, for a kind that comes back,
+by clearing their flags. A collectable's hit script hides it at once, so it can't be taken
+twice in a tick, sets its flag, counts it, calls its kind's On collect and removes it. The
+counts the expression `{ "collectable" }` asks for are sums of the flags (`here` in a script
+that isn't a scene's: a sum for each scene with collectables, picked by `engine.room`).
+
+The cost: a flag (of 1024) for each one placed, the kind's count, a few events in its scene's
+init, and an actor slot while its scene plays, taken or not until the init removes it. A save
+of only collectables holds about 460 (472 bits, less the counts' bits).
+`crates/gc-studio/tests/collectables.rs` takes them in top-down, platformer and shmup scenes,
+leaves and comes back (a gem stays taken, a coin is back), keeps them through a save and a
+power cycle, counts them, tests all taken in the scene and the world, resets them, and checks
+the compiler's errors, under both BIOSes.
 
 ## Milestone 1 (2026-11-30)
 

@@ -11,8 +11,8 @@ green until your game fills most of what's left.
 | Code | the engine and your game's tables (sprites, animations, frames, and a few bytes a scene) share 16 KiB |
 | Banks | the cartridge's 16 KiB banks: pictures, recordings, music and sounds, and your scripts and scenes |
 | Numbers | number variables: the game's, plus the most any one scene has |
-| Flags | flags |
-| Save data | the bits the saved variables take |
+| Flags | flags, and a flag for each collectable placed |
+| Save data | the bits the saved variables, objects and collectables take |
 
 ## The numbers
 
@@ -20,10 +20,10 @@ green until your game fills most of what's left.
 |---|---|
 | Cartridge | up to 2 MiB |
 | Number variables (the game's plus the largest scene's) | 256 |
-| Flags | 1024 |
+| Flags (a collectable placed is one) | 1024 |
 | A save | 472 bits (59 bytes) |
 | A password | 88 bits (20 characters) |
-| Actors in a scene, the player and projectiles included | 16 |
+| Actors in a scene, the player, projectiles, objects and collectables included | 16 |
 | Triggers in a scene | 16 |
 | Touch regions in a scene | 32 |
 | Scripts running at once when a scene starts (at the start and every tick scripts) | 8 |

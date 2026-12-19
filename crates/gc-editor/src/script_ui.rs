@@ -614,6 +614,21 @@ impl Cx<'_> {
             .labelled_by(l);
     }
 
+    /// The object an event names; with `used`, the one picked in the inventory is offered too.
+    fn object(&mut self, ui: &mut Ui, e: &Value, id: &str, used: bool) {
+        let all = crate::objects::all(self.p);
+        let mut opts: Vec<(String, String)> = vec![];
+        if used {
+            opts.push(("$used".into(), "the one picked in the inventory".into()));
+        }
+        opts.extend(all.iter().map(|(k, o)| (k.clone(), o["name"].as_str().unwrap_or(k).to_owned())));
+        let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        self.choose(ui, e, id, "object", "Object", &o);
+        if all.is_empty() {
+            ui.colored_label(ui.visuals().warn_fg_color, "The game has no objects yet: New object (in a scene's tools, or the sidebar's Objects) makes one.");
+        }
+    }
+
     fn choose(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, options: &[(&str, &str)]) {
         let cur = e[field].as_str().unwrap_or("").to_owned();
         let l = ui.label(label).id;
@@ -1376,24 +1391,35 @@ impl Cx<'_> {
                 ui.label("Wait until one of these is pressed:");
                 let cur: Vec<String> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect();
                 let touch = e["touch"] == true;
+                let release = e["release"] == true;
                 ui.horizontal_wrapped(|ui| {
                     for b in BUTTONS {
                         let mut on = cur.iter().any(|c| c == b);
                         if ui.checkbox(&mut on, b).changed() {
                             let next: Vec<&str> = BUTTONS.iter().copied().filter(|x| if *x == b { on } else { cur.iter().any(|c| c == x) }).collect();
-                            if !next.is_empty() || touch {
+                            if !next.is_empty() || touch || release {
                                 self.set(id, "buttons", |e| e["buttons"] = json!(next));
                             }
                         }
                     }
                 });
                 let mut tap = touch;
-                if ui.checkbox(&mut tap, "a tap on the screen counts too").changed() && (tap || !cur.is_empty()) {
+                if ui.checkbox(&mut tap, "a tap on the screen counts too").changed() && (tap || release || !cur.is_empty()) {
                     self.set(id, "touch", |e| {
                         if tap {
                             e["touch"] = true.into();
                         } else if let Some(o) = e.as_object_mut() {
                             o.remove("touch");
+                        }
+                    });
+                }
+                let mut up = release;
+                if ui.checkbox(&mut up, "letting go of the stylus counts too").changed() && (up || touch || !cur.is_empty()) {
+                    self.set(id, "release", |e| {
+                        if up {
+                            e["release"] = true.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("release");
                         }
                     });
                 }
@@ -1441,6 +1467,99 @@ impl Cx<'_> {
                 });
                 if model::password_vars(self.p).is_empty() {
                     ui.colored_label(ui.visuals().warn_fg_color, "No variable is in the password yet: tick \"password\" on the ones it keeps, in Variables.");
+                }
+            }
+            "object.carry" | "object.remove" => {
+                self.object(ui, e, id, false);
+                ui.weak(if ty == "object.carry" {
+                    "The player carries it from now on, wherever it was (even past the inventory's size)."
+                } else {
+                    "It goes out of the world: no scene has it and the player doesn't carry it, until it's moved or the objects are put back."
+                });
+            }
+            "object.drop" | "object.use" => {
+                self.object(ui, e, id, true);
+                ui.weak(if ty == "object.drop" {
+                    "It goes where the player stands, in the scene playing. With no room for it there it stays where it was, and the inventory's \"no room\" line shows (Game settings)."
+                } else {
+                    "The first entry of its Use table (in its inspector) that fits runs: the player facing the actor within reach, standing in the trigger, or anywhere. When none does, the inventory's \"nothing happens\" line shows."
+                });
+            }
+            "object.move" => {
+                self.object(ui, e, id, false);
+                let all = model::scenes(self.p);
+                let opts: Vec<(String, String)> = all.iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();
+                let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                self.choose(ui, e, id, "scene", "To the scene", &o);
+                ui.horizontal(|ui| {
+                    ui.label("at");
+                    for k in ["x", "y"] {
+                        let mut v = e[k].as_i64().unwrap_or(0);
+                        let l = ui.label(k).id;
+                        if ui.add(DragValue::new(&mut v).range(0..=4095)).labelled_by(l).changed() {
+                            self.set(id, k, |e| e[k] = v.into());
+                        }
+                    }
+                });
+                ui.weak("Where its sprite's origin goes. In the scene playing it appears, or goes, at once.");
+            }
+            "object.reset" => {
+                ui.weak("Every object goes back where it started, and the player carries none: for a new game.");
+            }
+            "inventory.open" => {
+                let mut cancel = e["cancel"] != false;
+                if ui.checkbox(&mut cancel, "B closes it, picking nothing").changed() {
+                    self.set(id, "cancel", |e| {
+                        if cancel {
+                            e.as_object_mut().unwrap().remove("cancel");
+                        } else {
+                            e["cancel"] = false.into();
+                        }
+                    });
+                }
+                ui.weak("A menu of what the player carries, where Game settings' Inventory puts it. The one picked is \"the one picked in the inventory\" for Use and Put down, and in expressions (bone.used).");
+            }
+            "inventory.tap" => {
+                ui.weak("For a scene's \"when tapped elsewhere\" script: a tap on the player opens the inventory, or puts down the object in hand. A tap on a character within reach talks to it (an object: picks it up), or uses the object in hand on it. A tap anywhere else uses the object in hand there.");
+                if crate::objects::all(self.p).is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "The game has no objects yet: it needs some to carry.");
+                }
+            }
+            "collectable.if_all" | "collectable.reset" => {
+                let kinds = crate::collectables::kinds(self.p);
+                let cur = e["kind"].as_str().map(str::to_owned);
+                let every = ty == "collectable.reset";
+                let shown = match &cur {
+                    Some(k) => crate::collectables::kind_name(self.p, k),
+                    None if every => "every kind".into(),
+                    None => "(choose)".into(),
+                };
+                let l = ui.label("Kind").id;
+                ComboBox::from_id_salt("kind")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        if every && ui.selectable_label(cur.is_none(), "every kind").clicked() {
+                            self.set(id, "kind", |e| {
+                                e.as_object_mut().unwrap().remove("kind");
+                            });
+                        }
+                        for (k, v) in &kinds {
+                            if ui.selectable_label(cur.as_deref() == Some(k.as_str()), v["name"].as_str().unwrap_or(k)).clicked() {
+                                let k = k.clone();
+                                self.set(id, "kind", |e| e["kind"] = k.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                if every {
+                    ui.weak("Each one is back where it was placed, and none are counted collected: for a new game. In the scene playing they come back when it next starts.");
+                } else {
+                    self.choose(ui, e, id, "in", "In", &[("scene", "this scene"), ("world", "the whole game")]);
+                    ui.weak("Then runs when every one placed (in the scene playing, or in the whole game) has been collected; else Else.");
+                }
+                if kinds.is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "The game has no collectables yet: add one with New collectable on a scene's canvas.");
                 }
             }
             "raw.bytecode" => {

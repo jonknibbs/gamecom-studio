@@ -56,6 +56,11 @@ gold - price * 2
 | `rnd(n)` | a random number from 0 to n - 1 |
 | `player.x`, `self.y`, `old_man.direction`, `chest.visible` | an actor's position, facing or whether it's shown. `self` is the actor the script belongs to |
 | `engine.touch_col`, `engine.touch_row` | the cell of the last tap on the screen |
+| `engine.touch_held` | 1 while the stylus is on the screen, else 0 |
+| `key.carried`, `key.here`, `key.gone` | 1 if the object called Key is carried, in the scene playing, or out of the world |
+| `key.in(cellar)`, `key.near`, `key.used` | in the scene called Cellar; within 16 pixels of the player (`key.near(24)`: 24); the one picked in the inventory |
+| `gem.taken`, `gem.total`, `gem.left`, `gem.here` | how many of the kind of collectable called Gem have been collected, are placed, are left in the game, and are left in the scene playing ([Collectables](collectables.md)) |
+| `engine.carried`, `engine.room` | how many objects the player carries; the scene playing's number, as objects count them |
 | `engine.tick` | a count that goes up every tick |
 | `engine.scene` | the scene playing: `engine.scene == garden` is true in the scene called Garden |
 | `engine.choice` | the answer last picked in a question or a menu, counting from 0 (the cancel answer if B was pressed) |

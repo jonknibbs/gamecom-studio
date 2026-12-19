@@ -249,7 +249,10 @@ pub fn free_spot(p: &Project, scene: &str) -> (i64, i64) {
     if pj["start"]["scene"] == scene {
         taken.push((pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0)));
     }
-    for a in s["actors"].as_object().into_iter().flatten().map(|(_, a)| a) {
+    // Actors, and the collectables and objects here.
+    let objects = crate::objects::in_scene(p, scene).into_iter().map(|o| o.1);
+    let placed = crate::collectables::placed(s).into_iter().map(|c| c.1);
+    for a in s["actors"].as_object().into_iter().flatten().map(|(_, a)| a.clone()).chain(objects).chain(placed) {
         taken.push((a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0)));
     }
     // Clear across the sprite's width, from its head to a sprite's height below its feet:

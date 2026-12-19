@@ -7,7 +7,6 @@ use super::*;
 
 pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let sy = symbols(p, r)?;
-    let sv = save_layout(p, &sy.syms, r);
     check_project(p, r);
     if !r.errors.is_empty() {
         return None;
@@ -15,6 +14,10 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     let img = images(files, p, r)?;
     let names = names(p, r);
     let Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon } = img;
+    let sv = save_layout(p, &sy.syms, &scene_size, r);
+    if !r.errors.is_empty() {
+        return None;
+    }
     let baked: Vec<(String, Pens)> = p
         .scenes
         .iter()
@@ -24,10 +27,10 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, r)?;
-    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), r)?;
+    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, r);
-    let (s, data) = banks_and_data(p, s, chunks, &sv, &mut ib, r)?;
+    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
     b.baked = baked;
     Some(b)
@@ -93,6 +96,21 @@ fn symbols(p: &Project, r: &mut Report) -> Option<Symbols> {
             add(r, &s.file, &t.id, Sym::Other("touch region"));
         }
     }
+    if p.objects.len() > engine::ram::OBJ_MAX {
+        r.error("project.json", format!("{} objects is more than {}", p.objects.len(), engine::ram::OBJ_MAX));
+    }
+    for (i, o) in p.objects.iter().enumerate() {
+        add(r, "project.json", &o.id, Sym::Object(i as u8));
+        if o.scene != project::NOWHERE && !p.scenes.iter().any(|s| s.id == o.scene) {
+            r.error("project.json", format!("object \"{}\": there is no scene \"{}\"", o.id, o.scene));
+        }
+    }
+    for s in &p.scenes {
+        let starting = p.objects.iter().filter(|o| o.scene == s.id).count();
+        if starting > 0 && s.actors.len() + s.areas.len() + 1 + starting > engine::ram::MAX_ACTORS {
+            r.error(&s.file, format!("the player, actors, animated areas and the {starting} objects that start here take more than {} slots", engine::ram::MAX_ACTORS));
+        }
+    }
     for s in &p.sprites {
         add(r, &s.file, &s.id, Sym::Other("sprite"));
     }
@@ -117,13 +135,15 @@ fn symbols(p: &Project, r: &mut Report) -> Option<Symbols> {
 /// The save's and the password's entries: (width, bit 7 for a flag; variable index or flag
 /// number; minimum) per saved variable.
 struct SaveLayout {
-    save: Vec<(u8, u16, i32)>,
+    /// The save's: the middle is the variable's index or flag's number, or (bit 6 of the
+    /// width) the address of an object's place's byte, as assembly.
+    save: Vec<(u8, String, i32)>,
     pass: Vec<(u8, u16, i32)>,
     pass_bytes: usize,
     save_bits: usize,
 }
 
-fn save_layout(p: &Project, syms: &HashMap<String, Sym>, r: &mut Report) -> SaveLayout {
+fn save_layout(p: &Project, syms: &HashMap<String, Sym>, scene_size: &[(usize, usize)], r: &mut Report) -> SaveLayout {
     // (width, bit 7 for a flag; variable index or flag number; minimum) per saved variable.
     let entry = |v: &project::Var| match syms.get(&v.id) {
         Some(Sym::Flag(i)) => Some((0x81, *i, 0)),
@@ -133,12 +153,50 @@ fn save_layout(p: &Project, syms: &HashMap<String, Sym>, r: &mut Report) -> Save
         }),
         _ => None,
     };
-    let mut save: Vec<(u8, u16, i32)> = p.vars.iter().filter(|v| v.saved).filter_map(entry).collect();
+    let mut save: Vec<(u8, String, i32)> = p.vars.iter().filter(|v| v.saved).filter_map(entry).map(|(w, i, m)| (w, i.to_string(), m)).collect();
     // The level (0 to the number of levels) is variable $FFFF to the engine: cur_level sits
     // just below vars. It goes first in a save and a password.
     let level_entry = (save_width(0, p.levels.len() as i32), 0xFFFF, 0);
     if p.level_saved {
-        save.insert(0, level_entry);
+        save.insert(0, (level_entry.0, level_entry.1.to_string(), level_entry.2));
+    }
+    // Objects something moves (an event, or the player picking it up): each one's room (signed: out of the world and carried are -2
+    // and -1), then its cells, bytes in `objects` (engine/ram.s, docs/engine.md Objects).
+    let mut moved: BTreeSet<String> = p.objects.iter().filter(|o| o.carry).map(|o| o.id.clone()).collect();
+    for o in &p.objects {
+        for u in &o.uses {
+            match &u.then {
+                project::UseThen::Keep => {}
+                project::UseThen::Take => {
+                    moved.insert(o.id.clone());
+                }
+                project::UseThen::Swap(other) => {
+                    moved.insert(o.id.clone());
+                    moved.insert(other.clone());
+                }
+            }
+        }
+    }
+    for sc in all_scripts(p) {
+        for ty in ["object.move", "object.remove", "object.carry", "object.drop"] {
+            let mut evs = vec![];
+            events_of(&sc.events, ty, &mut evs);
+            for e in evs {
+                if let Some(json::Value::Str(o)) = e.get("object") {
+                    moved.insert(o.clone());
+                }
+            }
+        }
+    }
+    let rooms = p.scenes.len() as i32;
+    let (cols, rows) = scene_size.iter().fold((1, 1), |(c, r), &(w, h)| (c.max(w as i32 / 8), r.max(h as i32 / 8)));
+    for (i, o) in p.objects.iter().enumerate() {
+        if o.saved && moved.contains(&o.id) {
+            let at = |off: usize| format!("objects + {}", i * engine::ram::OBJ_SIZE as usize + off);
+            save.push((0x60 | save_width(-2, rooms - 1), at(0), -2));
+            save.push((0x40 | save_width(0, cols - 1), at(1), 0));
+            save.push((0x40 | save_width(0, rows - 1), at(2), 0));
+        }
     }
     // The password's variables, in the same packing (password.rs).
     let mut pass: Vec<(u8, u16, i32)> = vec![];
@@ -165,7 +223,12 @@ fn save_layout(p: &Project, syms: &HashMap<String, Sym>, r: &mut Report) -> Save
     let pass_bytes = password::bytes_for(pass_bits);
     let save_bits: usize = save.iter().map(|e| (e.0 & 0x1F) as usize).sum();
     if save_bits > SAVE_BITS {
-        r.error("project.json", format!("the saved variables take {save_bits} bits; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), or save fewer"));
+        let placed: usize = p.kinds.values().filter(|k| !k.comes_back).map(|k| k.placed.len()).sum();
+        let of = if placed > 0 { format!(", {placed} of them for the collectables placed (a bit each)") } else { String::new() };
+        r.error(
+            "project.json",
+            format!("the saved variables, objects and collectables take {save_bits} bits{of}; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), make a kind of collectable come back, or save fewer"),
+        );
     }
     if !save.is_empty() && p.program_id == 0 {
         r.error("project.json", "a game that saves needs a program id other than 0000 (Game settings): the BIOS keeps saves by program id".into());
@@ -381,6 +444,9 @@ struct Sprites {
     t: Tables,
     launch_sprites: HashMap<String, usize>,
     scene_actors: Vec<Vec<ActorRec>>,
+    /// The objects' table (`g_obj`, engine/ram.s GO_*): per object its sprite, actor flags,
+    /// home room and home cells, and its hitbox's height.
+    objects: Vec<(usize, &'static str, usize, i32, i32, i32)>,
 }
 
 fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(usize, usize)], names: &Names, r: &mut Report) -> Option<Sprites> {
@@ -477,10 +543,28 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
         }
         scene_actors.push(recs);
     }
+    let mut objects = vec![];
+    for o in &p.objects {
+        let Some(v) = variant(r, "project.json", &o.sprite, "idle") else { continue };
+        let (hx, hy, _, hh) = hitbox_of(&o.sprite);
+        let flags = if o.solid { "F_ACTIVE | F_VISIBLE | F_SOLID" } else { "F_ACTIVE | F_VISIBLE" };
+        // Starting out of the world: no room, until something gives it.
+        if o.scene == project::NOWHERE {
+            objects.push((v, flags, engine::ram::OB_GONE as usize, 0, 0, hh));
+            continue;
+        }
+        let Some(room) = p.scenes.iter().position(|s| s.id == o.scene) else { continue };
+        let (cx, cy) = crate::script::object_cell(o.x + hx, o.y + hy);
+        let (sw, sh) = scene_size[room];
+        if !(0..sw as i32 / 8).contains(&cx) || !(0..sh as i32 / 8).contains(&cy) {
+            r.error("project.json", format!("object \"{}\" is off scene \"{}\" ({}, {})", o.id, o.scene, o.x, o.y));
+        }
+        objects.push((v, flags, room, cx, cy, hh));
+    }
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Sprites { t, launch_sprites, scene_actors })
+    Some(Sprites { t, launch_sprites, scene_actors, objects })
 }
 
 /// Hands out 16 KiB image banks from $11 up, skipping the one holding a security-check byte.
@@ -634,7 +718,7 @@ struct Scripts {
     scene_init: Vec<Option<String>>,
 }
 
-fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, r: &mut Report) -> Option<Scripts> {
+fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], r: &mut Report) -> Option<Scripts> {
     let (syms, nglobal) = (&sy.syms, sy.nglobal);
     let (save, pass, pass_bytes) = (&sv.save, &sv.pass, sv.pass_bytes);
     let mut g = Gen::new(syms);
@@ -651,6 +735,37 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         }
     }
     g.launch_sprites = launch_sprites;
+    g.collectables = p.kinds.clone();
+    for (i, (s, (w, h))) in p.scenes.iter().zip(scene_size).enumerate() {
+        g.rooms.insert(s.id.clone(), i as u8);
+        g.room_cells.insert(s.id.clone(), (*w as i32 / 8, *h as i32 / 8));
+    }
+    for o in &p.objects {
+        let (hx, hy, ..) = p.sprites.iter().find(|s| s.id == o.sprite).map_or((0, 0, 1, 1), |s| s.hitbox);
+        g.object_hitbox.insert(o.id.clone(), (hx, hy));
+    }
+    // The inventory's menu: laid out for as many of the longest name as it holds.
+    let inv = &p.inventory;
+    let mut longest = String::new();
+    for o in p.objects.iter().filter(|o| o.carry) {
+        match script::layout_width(&o.name, 1, usize::MAX) {
+            Ok((b, ids)) if b.len() <= 15 && ids.is_empty() => {
+                if b.len() > longest.len() {
+                    longest = o.name.clone();
+                }
+            }
+            Ok(_) => r.error("project.json", format!("object \"{}\": a name carried shows in the inventory's menu, so it is at most 15 characters, without values", o.id)),
+            Err(e) => r.error("project.json", format!("object \"{}\": its name: {e}", o.id)),
+        }
+    }
+    if p.objects.iter().any(|o| o.carry) {
+        let texts = vec![longest.as_str(); inv.size as usize];
+        match script::menu_place(&texts, inv.column.map(usize::from), inv.row as usize, inv.two, 1) {
+            Ok(l) => g.inventory_menu = [l.column as u8, l.column2 as u8, l.row as u8, l.two as u8],
+            Err(e) => r.error("project.json", format!("inventory: {e}")),
+        }
+    }
+    g.no_room_text = inv.no_room_text.clone();
     g.saves = !save.is_empty();
     g.levels = p.levels.len();
     g.password = (!pass.is_empty()).then(|| (pass_bytes, password::chars_for(pass_bytes)));
@@ -667,6 +782,81 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
             Err(e) => fail(r, e),
         }
     }
+    g.use_text = inv.use_text.clone();
+    // Using objects (object.use): each Use table entry's script is a custom script of its
+    // own (`_use_<object>_<n>`), in its scene's context when it's on an actor or a trigger;
+    // each object's table is `_use_<object>`, and `_use_any` picks the table of the object
+    // last used in the inventory.
+    let syn = |events: String| project::Script { file: "project.json".into(), path: "objects".into(), events: json::parse(&events).expect("a generated script parses") };
+    for o in &p.objects {
+        let mut rows = vec![];
+        for (n, u) in o.uses.iter().enumerate() {
+            let what = format!("object \"{}\", use {}", o.id, n + 1);
+            let (on, scene) = match &u.on {
+                project::UseOn::Anywhere => (None, None),
+                project::UseOn::Actor(a) => match p.scenes.iter().enumerate().find_map(|(i, s)| s.actors.iter().position(|x| &x.id == a).map(|k| (i, s, k))) {
+                    Some((i, s, k)) => (Some((i as u8, 0, k as u8 + 1)), Some(s.id.as_str())),
+                    None => {
+                        r.error("project.json", format!("{what}: there is no actor \"{a}\""));
+                        continue;
+                    }
+                },
+                project::UseOn::Trigger(t) => match p.scenes.iter().enumerate().find_map(|(i, s)| s.triggers.iter().position(|x| &x.id == t).map(|k| (i, s, k))) {
+                    Some((i, s, k)) => (Some((i as u8, 1, k as u8)), Some(s.id.as_str())),
+                    None => {
+                        r.error("project.json", format!("{what}: there is no trigger \"{t}\""));
+                        continue;
+                    }
+                },
+            };
+            let swap = match &u.then {
+                project::UseThen::Swap(other) => match syms.get(other) {
+                    Some(Sym::Object(k)) => Some(*k),
+                    _ => {
+                        r.error("project.json", format!("{what}: \"{other}\" to swap it for is not an object"));
+                        continue;
+                    }
+                },
+                _ => None,
+            };
+            let call = match &u.script {
+                Some(sc) => {
+                    let id = format!("_use_{}_{n}", o.id);
+                    let cx = Ctx { scene, actor: None, custom: None };
+                    match g.compile(&cx, &format!("g_scr_{id}"), &[], Some(sc), End::Ret) {
+                        Ok(b) => {
+                            customs.insert(id.clone(), b);
+                        }
+                        Err(e) => fail(r, e),
+                    }
+                    Some(id)
+                }
+                None => None,
+            };
+            rows.push(script::UseRow { on, call, take: matches!(u.then, project::UseThen::Take | project::UseThen::Swap(_)), swap });
+        }
+        g.use_tables.insert(o.id.clone(), rows);
+    }
+    if !p.objects.is_empty() {
+        let cx = Ctx { scene: None, actor: None, custom: None };
+        for o in &p.objects {
+            let id = format!("_use_{}", o.id);
+            let table = syn(format!(r#"[{{ "id": "g_ut_{}", "type": "object.use_table", "object": "{}" }}]"#, o.id, o.id));
+            match g.compile(&cx, &format!("g_scr_{id}"), &[], Some(&table), End::Ret) {
+                Ok(b) => {
+                    customs.insert(id, b);
+                }
+                Err(e) => fail(r, e),
+            }
+        }
+        let any = syn(r#"[{ "id": "g_ut__any", "type": "object.use_any" }]"#.into());
+        match g.compile(&cx, "g_scr__use_any", &[], Some(&any), End::Ret) {
+            Ok(b) => {
+                customs.insert("_use_any".into(), b);
+            }
+            Err(e) => fail(r, e),
+        }
+    }
     let mut scene_init: Vec<Option<String>> = vec![];
     let mut owners: Vec<Option<usize>> = vec![];
     for (si, s) in p.scenes.iter().enumerate() {
@@ -679,6 +869,40 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         bodies.push((label.clone(), b));
         owners.push(p.scenes.iter().position(|s| s.file == file));
         entries.push((file, label));
+    }
+    // Each object carried has a pick-up script, its actor's talk script (the talk button,
+    // facing it): into the hands, or with them full, a word or a swap.
+    for o in p.objects.iter().filter(|o| o.carry) {
+        let label = format!("g_pick_{}", o.id);
+        let (id, size) = (&o.id, inv.size);
+        let full = format!(r#"{{ "op": ">=", "args": [{{ "engine": "carried" }}, {size}] }}"#);
+        let carry = format!(r#"{{ "id": "g_pk_{id}_c", "type": "object.carry", "object": "{id}" }}"#);
+        let text = |t: &str| format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"));
+        let events = if inv.swap {
+            format!(
+                r#"[{{ "id": "g_pk_{id}_s", "type": "control.if", "condition": {full}, "then": [
+                     {{ "id": "g_pk_{id}_m", "type": "inventory.open" }},
+                     {{ "id": "g_pk_{id}_u", "type": "control.if", "condition": {{ "op": "<", "args": [{{ "engine": "choice" }}, 8] }}, "then": [
+                       {{ "id": "g_pk_{id}_d", "type": "object.drop", "object": "$used" }} ] }} ] }},
+                   {{ "id": "g_pk_{id}_t", "type": "control.if", "condition": {{ "op": "not", "args": [{full}] }}, "then": [ {carry} ] }}]"#
+            )
+        } else {
+            format!(
+                r#"[{{ "id": "g_pk_{id}_s", "type": "control.if", "condition": {full},
+                     "then": [{{ "id": "g_pk_{id}_f", "type": "text.show", "pages": [{}] }}], "else": [ {carry} ] }}]"#,
+                text(&inv.full_text)
+            )
+        };
+        let script = project::Script { file: "project.json".into(), path: format!("objects.{id}"), events: json::parse(&events).expect("a pick-up script parses") };
+        let cx = Ctx { scene: None, actor: None, custom: None };
+        match g.compile(&cx, &label, &[], Some(&script), End::Stop) {
+            Ok(b) => {
+                bodies.push((label.clone(), b));
+                owners.push(None);
+                entries.push(("project.json".into(), label));
+            }
+            Err(e) => fail(r, e),
+        }
     }
     check_stack_depth(&bodies, &customs, &entries, r);
     r.warnings.append(&mut g.warnings);
@@ -816,7 +1040,9 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, bodies: &mut V
         }
     }
     let taps = s.touch_regions.iter().filter_map(|t| t.tap.as_ref().map(|sc| (format!("g_tap_{}", t.id), sc)));
-    for (label, sc) in taps.chain(s.touch.as_ref().map(|sc| (format!("g_st_{}", s.id), sc))) {
+    let lets = s.touch_regions.iter().filter_map(|t| t.release.as_ref().map(|sc| (format!("g_tlg_{}", t.id), sc)));
+    let own = s.touch.as_ref().map(|sc| (format!("g_st_{}", s.id), sc)).into_iter().chain(s.release.as_ref().map(|sc| (format!("g_slg_{}", s.id), sc)));
+    for (label, sc) in taps.chain(lets).chain(own) {
         match g.compile(&cx, &label, &[], Some(sc), End::Stop) {
             Ok(b) => bodies.push((label.clone(), b)),
             Err(e) => fail(r, e),
@@ -826,10 +1052,10 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, bodies: &mut V
     if threads > engine::ram::MAX_THREADS {
         r.error(&s.file, format!("{threads} scripts run at the start of the scene; the engine runs {}", engine::ram::MAX_THREADS));
     }
-    if s.init.is_some() || !pro.is_empty() {
+    if s.init.is_some() || s.show_name.is_some() || !pro.is_empty() {
         let label = format!("g_si_{}", s.id);
         let pro: Vec<&str> = pro.iter().map(String::as_str).collect();
-        match g.compile(&cx, &label, &pro, s.init.as_ref(), End::Stop) {
+        match g.compile_after(&cx, &label, &pro, s.show_name.as_ref(), s.init.as_ref(), End::Stop) {
             Ok(b) => bodies.push((label.clone(), b)),
             Err(e) => fail(r, e),
         }
@@ -927,6 +1153,12 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     match names.anims.get("run") {
         Some(n) => line(&format!("ANIM_RUN = {n}")),
         None => line("ANIM_RUN = ANIM_WALK"),
+    }
+    // The fixed jump (motion.s, move_platform) and the animation it rolls with.
+    line(&format!("JUMP_FIXED = {}", pf.jump_fixed as u8));
+    match names.anims.get("roll") {
+        Some(n) => line(&format!("ANIM_ROLL = {n}")),
+        None => line("ANIM_ROLL = ANIM_JUMP"),
     }
     // A shmup player's shot (engine.s, fire); SHOT_SPRITE $FF: none.
     match &p.shot {
@@ -1109,8 +1341,8 @@ fn scene_local(p: &Project, bodies: &[(String, Body)], owners: &[Option<usize>],
         let mut refs: Vec<String> = scene_init[si].iter().cloned().collect();
         refs.extend(sc.triggers.iter().flat_map(|t| [format!("g_te_{}", t.id), format!("g_tl_{}", t.id)]));
         refs.extend(w.scene_actors[si].iter().filter_map(|a| a.talk.clone()));
-        refs.push(format!("g_st_{}", sc.id));
-        refs.extend(sc.touch_regions.iter().map(|t| format!("g_tap_{}", t.id)));
+        refs.extend([format!("g_st_{}", sc.id), format!("g_slg_{}", sc.id)]);
+        refs.extend(sc.touch_regions.iter().flat_map(|t| [format!("g_tap_{}", t.id), format!("g_tlg_{}", t.id)]));
         for r in &refs {
             scan(r, Some(si));
         }
@@ -1138,6 +1370,7 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
     let (sw, sh) = scene_size[si];
     let (cols, blocks) = &bg_blocks[&w.scene_bg[si]];
     db(&mut l, &mut n, 4, format!(".dw {sw}, {sh}"));
+    db(&mut l, &mut n, 1, format!(".db {si}"));
     db(&mut l, &mut n, 1 + blocks.len(), format!(".db {cols}, {}", blocks.iter().map(|b| format!("${b:02X}")).collect::<Vec<_>>().join(", ")));
     db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &scene_grid[si]).unwrap()));
     db(&mut l, &mut n, 2, format!(".dw {}", scene_init[si].as_deref().unwrap_or("0")));
@@ -1162,13 +1395,14 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
         db(&mut l, &mut n, 1, format!(".db {}", a.dir as u8));
         db(&mut l, &mut n, 2, format!(".dw {}", a.talk.as_deref().unwrap_or("0")));
     }
-    // Touch: the scene's script for a tap outside the regions, then the regions.
-    db(&mut l, &mut n, 2, format!(".dw {}", sc.touch.as_ref().map_or("0".into(), |_| format!("g_st_{}", sc.id))));
+    // Touch: the scene's scripts for a tap and a let-go outside the regions, then the regions
+    // (each with its tap and let-go scripts).
+    let word = |s: &Option<project::Script>, label: String| if s.is_some() { label } else { "0".into() };
+    db(&mut l, &mut n, 4, format!(".dw {}, {}", word(&sc.touch, format!("g_st_{}", sc.id)), word(&sc.release, format!("g_slg_{}", sc.id))));
     db(&mut l, &mut n, 1, format!(".db {}", sc.touch_regions.len()));
     for t in &sc.touch_regions {
-        let tap = t.tap.as_ref().map_or("0".into(), |_| format!("g_tap_{}", t.id));
         db(&mut l, &mut n, 4, format!(".db {}, {}, {}, {}", t.col, t.row, t.cols, t.rows));
-        db(&mut l, &mut n, 2, format!(".dw {tap}"));
+        db(&mut l, &mut n, 4, format!(".dw {}, {}", word(&t.tap, format!("g_tap_{}", t.id)), word(&t.release, format!("g_tlg_{}", t.id))));
     }
     // The far pointers of its own scripts (scene_local), at scene_ram once it starts.
     for label in local {
@@ -1191,7 +1425,7 @@ struct DataBanks {
 
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, ib: &mut ImageBanks, r: &mut Report) -> Option<(String, DataBanks)> {
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1278,6 +1512,22 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     for (w, i, min) in pass {
         line(&format!("        .db ${w:02X}"));
         line(&format!("        .dw {i}, ${:04X}", *min as u16));
+    }
+    // The objects' table (engine/ram.s, GO_*), read by save.s in the save bank too.
+    line("g_obj:");
+    line(&format!("        .db {}", objects.len()));
+    for ((sprite, flags, room, cx, cy, h), o) in objects.iter().zip(&p.objects) {
+        // Its actor's talk script picks it up; its name is for the inventory's menu.
+        let (pick, name) = if o.carry { (format!("g_pick_{}", o.id), format!("g_oname_{}", o.id)) } else { ("0".into(), "0".into()) };
+        line(&format!("        .db {sprite}, {flags}, {room}, {cx}, {cy}"));
+        line(&format!("        .dw {pick}, {name}"));
+        line(&format!("        .db {h}"));
+    }
+    for o in p.objects.iter().filter(|o| o.carry) {
+        let (mut bytes, _) = script::layout_width(&o.name, 1, usize::MAX).unwrap_or_default();
+        bytes.push(0);
+        line(&format!("g_oname_{}:", o.id));
+        line(&script::db_string(&bytes));
     }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));

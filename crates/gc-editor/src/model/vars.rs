@@ -92,7 +92,7 @@ pub fn update_var(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project 
 }
 
 /// The save layout changed: old saves must read as no save.
-fn bump_layout(j: &mut Value) {
+pub fn bump_layout(j: &mut Value) {
     let v = j["save"]["layoutVersion"].as_u64().unwrap_or(0);
     j["save"]["layoutVersion"] = (v % 255 + 1).into();
 }
@@ -130,7 +130,7 @@ pub fn set_saved(p: &Project, id: &str, saved: bool) -> Project {
 }
 
 /// A game that starts saving with program id 0000 gets an id of its own.
-fn give_program_id(j: &mut Value) {
+pub fn give_program_id(j: &mut Value) {
     if j["cart"]["programId"].as_str().is_none_or(|s| s == "0000") {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let seed = format!("{}{nanos}", j["cart"]["name"]);

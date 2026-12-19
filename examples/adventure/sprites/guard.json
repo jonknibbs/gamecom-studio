@@ -1,0 +1,158 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_guard",
+  "name": "Guard",
+  "source": "sprites/guard.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -5,
+    "y": -6,
+    "w": 10,
+    "h": 6
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "down": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ],
+        "up": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 16,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ],
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 32,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "down": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 48,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 48,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          }
+        ],
+        "up": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 64,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 64,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          }
+        ],
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 80,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 80,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          }
+        ]
+      }
+    }
+  },
+  "from": {
+    "library": "studio",
+    "asset": "sprites/characters/guard",
+    "revision": 1
+  }
+}

@@ -1179,6 +1179,8 @@ impl App {
             if let Some(st) = &mut self.scene_ui {
                 st.sel = l.owner.as_ref().map(|(kind, id)| match kind.as_str() {
                     "actors" => scene::Sel::Actor(id.clone()),
+                    "objects" => scene::Sel::Object(id.clone()),
+                    "collectables" => scene::Sel::Collectable(id.clone()),
                     "triggers" => scene::Sel::Trigger(id.clone()),
                     _ => scene::Sel::Touch(id.clone()),
                 });
@@ -1457,7 +1459,7 @@ impl eframe::App for App {
                 self.midi.take(); // keys played away from the piano are dropped
             }
             match self.view.clone() {
-                View::Settings => settings::show(ui, &mut self.history, &mut self.images),
+                View::Settings => settings::show(ui, &mut self.history, &mut self.images, &mut self.scripts),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
                 View::Library => self.library_view(ui),
                 View::Script(id) => {
@@ -1527,6 +1529,14 @@ impl eframe::App for App {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
+                    if let Some((to, object)) = st.follow.take() {
+                        self.go(View::Scene(to));
+                        if let Some(st) = &mut self.scene_ui {
+                            st.sel = Some(scene::Sel::Object(object));
+                        }
+                        return;
+                    }
+                    let st = self.scene_ui.as_mut().unwrap();
                     if let Some(actor) = st.save_actor.take() {
                         self.save_actor_to_my_library(&id, &actor);
                     }

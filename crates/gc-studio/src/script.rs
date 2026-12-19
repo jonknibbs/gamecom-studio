@@ -10,6 +10,12 @@ use crate::engine::{GRID_COL, PT_COLS, PT_ROWS, TEXT_COLS, TEXT_LINES};
 use crate::json::Value;
 use crate::project::{LATER, N, Script};
 
+/// The cell (8x8 pixels) an object whose hitbox's top-left is at x, y is kept in: the
+/// nearest (objects sit on the cells; docs/engine.md, Objects).
+pub fn object_cell(x: i32, y: i32) -> (i32, i32) {
+    ((x + 4).div_euclid(8), (y + 4).div_euclid(8))
+}
+
 /// What an id names.
 #[derive(Debug, Clone)]
 pub enum Sym {
@@ -22,6 +28,8 @@ pub enum Sym {
     Scene(String),
     Script { label: String, params: usize },
     Actor { scene: String, index: u8 },
+    /// An object (project.json `objects`): its number in the engine's table.
+    Object(u8),
     Other(&'static str),
 }
 
@@ -75,6 +83,34 @@ pub struct Gen<'a> {
     /// Scripts compiled inside others (`input.attach`'s): each a thread entry of its own,
     /// with its far pointer's label, and the file it is in.
     pub inner: Vec<(String, String, Body)>,
+    /// Each scene's index, the room objects name (its place in the project's scenes).
+    pub rooms: HashMap<String, u8>,
+    /// Each scene's collision grid size in cells, to check an object put there is on it.
+    pub room_cells: HashMap<String, (i32, i32)>,
+    /// Each object's sprite's hitbox offset from its origin (objects are kept by their
+    /// hitbox's top-left cell).
+    pub object_hitbox: HashMap<String, (i32, i32)>,
+    /// The inventory's menu operands (column, column 2, row, flags), and what object.drop
+    /// says when no slot is free.
+    pub inventory_menu: [u8; 4],
+    pub no_room_text: String,
+    /// Each object's Use table, compiled: per entry where it fits (its room, and 0 an actor
+    /// faced or 1 a trigger stood in, and which; None: anywhere), the custom script it calls
+    /// (its id), and then whether the object goes, and what is carried in its place.
+    pub use_tables: HashMap<String, Vec<UseRow>>,
+    /// Said when using an object fits none of its Use table.
+    pub use_text: String,
+    /// Each kind of collectable's numbers (project.rs, expand_collectables).
+    pub collectables: BTreeMap<String, crate::project::KindInfo>,
+}
+
+/// One compiled Use table entry (Gen::use_tables).
+#[derive(Clone)]
+pub struct UseRow {
+    pub on: Option<(u8, u8, u8)>,
+    pub call: Option<String>,
+    pub take: bool,
+    pub swap: Option<u8>,
 }
 
 enum Item {
@@ -110,6 +146,14 @@ impl<'a> Gen<'a> {
             sprite_boxes: HashMap::new(),
             launch_sprites: HashMap::new(),
             inner: vec![],
+            rooms: HashMap::new(),
+            room_cells: HashMap::new(),
+            object_hitbox: HashMap::new(),
+            inventory_menu: [0, 0, 1, 0],
+            no_room_text: String::new(),
+            use_tables: HashMap::new(),
+            use_text: String::new(),
+            collectables: BTreeMap::new(),
         }
     }
 
@@ -120,7 +164,12 @@ impl<'a> Gen<'a> {
 
     /// Compile `prologue` (opcode lines, stack-neutral) then the script's events, then the end.
     pub fn compile(&mut self, cx: &Ctx, label: &str, prologue: &[&str], script: Option<&Script>, end: End) -> Result<Body, Diag> {
-        let file = script.map_or(String::new(), |s| s.file.clone());
+        self.compile_after(cx, label, prologue, None, script, end)
+    }
+
+    /// As compile, with the events of `before` (from the same file) ahead of the script's.
+    pub fn compile_after(&mut self, cx: &Ctx, label: &str, prologue: &[&str], before: Option<&Script>, script: Option<&Script>, end: End) -> Result<Body, Diag> {
+        let file = script.or(before).map_or(String::new(), |s| s.file.clone());
         let mut sc = Sc { g: self, cx, items: vec![], depth: 0, max: 0, calls: vec![], file: file.clone(), data: vec![], data_size: 0 };
         sc.items.push(Item::Label(label.to_owned()));
         for p in prologue {
@@ -130,7 +179,7 @@ impl<'a> Gen<'a> {
         }
         let top = sc.g.label();
         sc.items.push(Item::Label(top.clone()));
-        if let Some(s) = script {
+        for s in before.into_iter().chain(script) {
             sc.events(&s.node()).map_err(|message| Diag { file: file.clone(), message })?;
         }
         match end {
@@ -434,6 +483,58 @@ impl Sc<'_, '_, '_> {
                 }
             }
             "control.stop" => self.op("STOP", 0),
+            "collectable.if_all" => {
+                // All of a kind collected, in the scene playing or the whole world: none left.
+                let k = e.req("kind")?;
+                let what = match e.opt_str("in")? {
+                    None | Some("world") => "left",
+                    Some("scene") => "here",
+                    Some(o) => return Err(e.err(format!("in \"{o}\" is scene or world"))),
+                };
+                let (els, end) = (self.g.label(), self.g.label());
+                self.collectable_count(&k, k.str()?, what)?;
+                self.alu("NOT");
+                self.op("JZ", -1);
+                self.w(&els);
+                self.opt_events(e, "then")?;
+                if e.get("else").is_some() {
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&els);
+                    self.opt_events(e, "else")?;
+                    self.place(&end);
+                } else {
+                    self.place(&els);
+                }
+            }
+            "collectable.reset" => {
+                // Every one of a kind (or of every kind) not taken again: the ones in the scene
+                // playing come back when it next starts.
+                let kinds: Vec<String> = match e.get("kind") {
+                    Some(k) => {
+                        let id = k.str()?.to_owned();
+                        if !self.g.collectables.contains_key(&id) {
+                            return Err(k.err(format!("\"{id}\" is not a kind of collectable")));
+                        }
+                        vec![id]
+                    }
+                    None => self.g.collectables.keys().cloned().collect(),
+                };
+                for k in kinds {
+                    let info = self.g.collectables[&k].clone();
+                    for (_, c) in &info.placed {
+                        let f = crate::project::taken_flag(c);
+                        let Sym::Flag(i) = self.sym(e, &f)? else { unreachable!() };
+                        self.push_const(0);
+                        self.op("SETFLAG", -1);
+                        self.w(i.to_string());
+                    }
+                    let Sym::Global(i) = self.sym(e, &info.got)? else { unreachable!() };
+                    self.push_const(0);
+                    self.op("STORE", -1);
+                    self.b(i.to_string());
+                }
+            }
             "var.set" => {
                 self.expr(&e.req("value")?)?;
                 self.store(&e.req("var")?)?;
@@ -800,6 +901,9 @@ impl Sc<'_, '_, '_> {
                 if e.opt_bool("touch", false)? {
                     pad2 |= 0x80; // the engine reports a tap as pad2 bit 7
                 }
+                if e.opt_bool("release", false)? {
+                    pad2 |= 0x40; // and the stylus let go as pad2_new bit 6
+                }
                 for b in e.req("buttons")?.arr()? {
                     let name = b.str()?;
                     let &(_, p, p2) =
@@ -854,6 +958,217 @@ impl Sc<'_, '_, '_> {
                     self.place(&end);
                 }
             }
+            "object.move" | "object.remove" => {
+                let on = e.req("object")?;
+                let (k, oid) = self.object(&on)?;
+                self.op("OBJAT", 0);
+                self.b(k.to_string());
+                if t == "object.remove" {
+                    self.b("OB_GONE");
+                    self.b("0");
+                    self.b("0");
+                } else {
+                    let sn = e.req("scene")?;
+                    let sid = sn.str()?;
+                    let Some(&room) = self.g.rooms.get(sid) else {
+                        return Err(sn.err(format!("\"{sid}\" is not a scene")));
+                    };
+                    let (x, y) = (e.req("x")?.int_in(-32768, 32767)? as i32, e.req("y")?.int_in(-32768, 32767)? as i32);
+                    let (hx, hy) = self.g.object_hitbox[&oid];
+                    let (cx, cy) = object_cell(x + hx, y + hy);
+                    let (cols, rows) = self.g.room_cells[sid];
+                    if !(0..cols).contains(&cx) || !(0..rows).contains(&cy) {
+                        return Err(e.err(format!("{x}, {y} puts the object off scene \"{sid}\"")));
+                    }
+                    self.b(room.to_string());
+                    self.b(cx.to_string());
+                    self.b(cy.to_string());
+                }
+            }
+            "object.reset" => self.op("OBJRESET", 0),
+            "inventory.tap" => {
+                // The adventure's tap (in a scene's touch script): on the player, the
+                // inventory (or, with an object in hand, put it down); on an actor the player
+                // reaches once it faces it, talk to it (an object: pick it up) or use the one
+                // in hand on it; elsewhere, use the one in hand there. A use or a drop empties
+                // the hand.
+                if !self.g.syms.values().any(|s| matches!(s, Sym::Object(_))) {
+                    return Err(e.err("inventory.tap: the game has no objects to carry"));
+                }
+                let id = e.req("id")?.str()?;
+                let ev = |k: u32, rest: &str| format!(r#"{{ "id": "{id}_t{k}", {rest} }}"#);
+                let is = |v: &str, n: i32| format!(r#"{{ "op": "==", "args": [{{ "engine": "{v}" }}, {n}] }}"#);
+                let unhold = |k: u32| ev(k, r#""type": "_unhold""#);
+                let use_it = |k: u32| format!("{}, {}", ev(k, r#""type": "object.use", "object": "$used""#), unhold(k + 1));
+                let src = format!(
+                    "[{tap}, {player}]",
+                    tap = ev(1, r#""type": "_tap""#),
+                    player = ev(2, &format!(
+                        r#""type": "control.if", "condition": {c1}, "then": [{inv}], "else": [{reach}]"#,
+                        c1 = is("_tap", 1),
+                        inv = ev(3, &format!(
+                            r#""type": "control.if", "condition": {empty}, "then": [{open}], "else": [{drop}, {u}]"#,
+                            empty = is("_used", 255),
+                            open = ev(4, r#""type": "inventory.open""#),
+                            drop = ev(5, r#""type": "object.drop", "object": "$used""#),
+                            u = unhold(6),
+                        )),
+                        reach = ev(7, &format!(
+                            r#""type": "control.if", "condition": {c2}, "then": [{hand}], "else": [{there}]"#,
+                            c2 = is("_tap", 2),
+                            hand = ev(8, &format!(
+                                r#""type": "control.if", "condition": {empty}, "then": [{talk}], "else": [{u}]"#,
+                                empty = is("_used", 255),
+                                talk = ev(9, r#""type": "_talk""#),
+                                u = use_it(10),
+                            )),
+                            there = ev(12, &format!(
+                                r#""type": "control.if", "condition": {{ "op": "!=", "args": [{{ "engine": "_used" }}, 255] }}, "then": [{u}]"#,
+                                u = use_it(13),
+                            )),
+                        )),
+                    )),
+                );
+                let v = crate::json::parse(&src).map_err(|m| e.err(format!("inventory.tap: {m}")))?;
+                self.events(&N { v: &v, path: e.path.clone() })?;
+            }
+            "_tap" => self.op("TAP", 0),
+            "_talk" => self.op("TALK", 0),
+            "_unhold" => {
+                // The hand empty: the inventory's pick is none.
+                self.push_const(0xFF);
+                self.op("INVPICK", -1);
+            }
+            "object.use" => {
+                // The object's Use table (or, for $used, the table of the one last picked in
+                // the inventory), each a custom script of its own (compile.rs).
+                let on = e.req("object")?;
+                let id = if on.str()? == "$used" { "_use_any".to_owned() } else { format!("_use_{}", self.object(&on)?.1) };
+                self.calls.push((self.depth, id.clone()));
+                self.op("CALL", 0);
+                self.w(format!("g_scr_{id}"));
+            }
+            "object.use_table" => {
+                // Inside _use_<id>: the first entry that fits, else the default line.
+                let (k, oid) = self.object(&e.req("object")?)?;
+                let rows = self.g.use_tables.get(&oid).cloned().unwrap_or_default();
+                let end = self.g.label();
+                for row in rows {
+                    let next = self.g.label();
+                    if let Some((room, kind, n)) = row.on {
+                        self.op("ENGINE", 1);
+                        self.b("ENGINE_ROOM");
+                        self.push_const(room as i32);
+                        self.alu("EQ");
+                        self.op("JZ", -1);
+                        self.w(&next);
+                        self.op("USEON", 1);
+                        self.b(kind.to_string());
+                        self.b(n.to_string());
+                        self.op("JZ", -1);
+                        self.w(&next);
+                    }
+                    // Taken or swapped first, as the use begins: a script that changes scene
+                    // (an ending, a door it opens) ends there.
+                    if row.take {
+                        self.op("OBJAT", 0);
+                        for b in [k.to_string(), "OB_GONE".into(), "0".into(), "0".into()] {
+                            self.b(b);
+                        }
+                    }
+                    if let Some(o) = row.swap {
+                        self.op("OBJAT", 0);
+                        for b in [o.to_string(), "OB_CARRIED".into(), "0".into(), "0".into()] {
+                            self.b(b);
+                        }
+                    }
+                    if let Some(c) = &row.call {
+                        self.calls.push((self.depth, c.clone()));
+                        self.op("CALL", 0);
+                        self.w(format!("g_scr_{c}"));
+                    }
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&next);
+                }
+                let text = self.g.use_text.clone();
+                if !text.is_empty() {
+                    let (label, values) = self.text_of(e, &text, &[])?;
+                    self.op("TEXT", -values);
+                    self.w(label);
+                }
+                self.place(&end);
+            }
+            "object.use_any" => {
+                // Inside _use_any: the Use table of the object last picked in the inventory.
+                let end = self.g.label();
+                let objects: Vec<(u8, String)> = self
+                    .g
+                    .syms
+                    .iter()
+                    .filter_map(|(id, s)| match s {
+                        Sym::Object(k) => Some((*k, id.clone())),
+                        _ => None,
+                    })
+                    .collect::<std::collections::BTreeMap<_, _>>()
+                    .into_iter()
+                    .collect();
+                for (k, oid) in objects {
+                    let next = self.g.label();
+                    self.op("INV", 1);
+                    self.b("1");
+                    self.push_const(k as i32);
+                    self.alu("EQ");
+                    self.op("JZ", -1);
+                    self.w(&next);
+                    let id = format!("_use_{oid}");
+                    self.calls.push((self.depth, id.clone()));
+                    self.op("CALL", 0);
+                    self.w(format!("g_scr_{id}"));
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&next);
+                }
+                self.place(&end);
+            }
+            "object.carry" => {
+                let (k, _) = self.object(&e.req("object")?)?;
+                self.op("OBJAT", 0);
+                self.b(k.to_string());
+                self.b("OB_CARRIED");
+                self.b("0");
+                self.b("0");
+            }
+            "object.drop" => {
+                // Where the player stands; with no slot free, it stays carried and says so.
+                let on = e.req("object")?;
+                let k = if on.str()? == "$used" { "$FF".to_owned() } else { self.object(&on)?.0.to_string() };
+                self.op("OBJDROP", 1);
+                self.b(k);
+                let ok = self.g.label();
+                self.op("JNZ", -1);
+                self.w(&ok);
+                let text = self.g.no_room_text.clone();
+                if !text.is_empty() {
+                    let (label, values) = self.text_of(e, &text, &[])?;
+                    self.op("TEXT", -values);
+                    self.w(label);
+                }
+                self.place(&ok);
+            }
+            "inventory.open" => {
+                // The menu of the objects carried; the one picked is the object last used
+                // (none when B cancels, or nothing is carried).
+                let [col, col2, row, flags] = self.g.inventory_menu;
+                self.op("INVMENU", 1);
+                self.b("0");
+                self.b(col.to_string());
+                self.b(col2.to_string());
+                self.b(row.to_string());
+                self.b(flags.to_string());
+                self.b(if e.opt_bool("cancel", true)? { "$FE" } else { "$FF" });
+                self.op("INVPICK", -1);
+            }
             "save.save" | "save.load" | "save.erase" | "save.if_saved" => {
                 if !self.g.saves {
                     return Err(e.err("no variable is saved: tick \"saved\" on the ones a save keeps"));
@@ -867,6 +1182,23 @@ impl Sc<'_, '_, '_> {
                 self.w("g_save");
                 if t == "save.load" {
                     self.op("DROP", -1);
+                    // The scene playing's collectables the save says are taken go too (its
+                    // start removed the ones taken before the load).
+                    if let Some(sc) = self.cx.scene {
+                        let placed: Vec<String> = self.g.collectables.values().filter(|k| !k.comes_back).flat_map(|k| k.placed.iter().filter(|p| p.0 == sc).map(|p| p.1.clone())).collect();
+                        for c in placed {
+                            let f = crate::project::taken_flag(&c);
+                            let (Sym::Flag(i), Sym::Actor { index, .. }) = (self.sym(e, &f)?, self.sym(e, &c)?) else { unreachable!() };
+                            let skip = self.g.label();
+                            self.op("FLAG", 1);
+                            self.w(i.to_string());
+                            self.op("JZ", -1);
+                            self.w(&skip);
+                            self.op("AREMOVE", 0);
+                            self.b(INDEXES[index as usize]);
+                            self.place(&skip);
+                        }
+                    }
                 } else if t == "save.if_saved" {
                     let (els, end) = (self.g.label(), self.g.label());
                     self.op("JZ", -1);
@@ -918,6 +1250,15 @@ impl Sc<'_, '_, '_> {
     }
 
     /// The actor operand for an actorRef.
+    /// An object's number in the engine's table, and its id.
+    fn object(&self, n: &N) -> Result<(u8, String), String> {
+        let id = n.str()?;
+        match self.sym(n, id)? {
+            Sym::Object(k) => Ok((k, id.to_owned())),
+            _ => Err(n.err(format!("\"{id}\" is not an object"))),
+        }
+    }
+
     fn actor(&self, n: &N) -> Result<&'static str, String> {
         Ok(match n.str()? {
             "$self" => "SELF",
@@ -1043,6 +1384,12 @@ impl Sc<'_, '_, '_> {
 
     /// Push engine value `name` (engine.saved, engine.level, ...); `v` for errors.
     fn engine_value(&mut self, v: &N, name: &str) -> Result<(), String> {
+        if name == "carried" || name == "_used" {
+            // The objects carried; (inventory.tap's) the object in hand, $FF none.
+            self.op("INV", 1);
+            self.b(if name == "carried" { "0" } else { "1" });
+            return Ok(());
+        }
         if name == "saved" {
             // 1 if there's a save: HASSAVE, which needs the save table.
             if !self.g.saves {
@@ -1055,8 +1402,11 @@ impl Sc<'_, '_, '_> {
         let op = match name {
             "touch_col" => "ENGINE_TOUCH_COL",
             "touch_row" => "ENGINE_TOUCH_ROW",
+            "touch_held" => "ENGINE_HELD",
+            "_tap" => "ENGINE_TAP",
             "tick" => "ENGINE_TICK",
             "scene" => "ENGINE_SCENE",
+            "room" => "ENGINE_ROOM",
             "choice" => "ENGINE_CHOICE",
             "level" => "ENGINE_LEVEL",
             other => return Err(v.err(format!("the engine has no value \"{other}\""))),
@@ -1211,12 +1561,68 @@ impl Sc<'_, '_, '_> {
         if let Some(Ok(id)) = e.get("var").map(|v| v.str()) {
             return matches!(self.g.syms.get(id), Some(Sym::Flag(_)));
         }
-        matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
+        e.get("object").is_some() || matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
     }
 
     /// A condition: any value, tested against 0.
     fn cond(&mut self, e: &N) -> Result<(), String> {
         self.expr(e)
+    }
+
+    /// Push kind `k`'s count `what`: `taken` (its hidden count), `total` (how many are placed),
+    /// `left` (not taken, in the whole world) or `here` (not taken, in the scene playing).
+    fn collectable_count(&mut self, n: &N, k: &str, what: &str) -> Result<(), String> {
+        let Some(info) = self.g.collectables.get(k).cloned() else {
+            return Err(n.err(format!("\"{k}\" is not a kind of collectable")));
+        };
+        // n_S less the flags of scene S's taken ones.
+        let left_in = |me: &mut Self, scene: &str| -> Result<(), String> {
+            let flags: Vec<String> = info.placed.iter().filter(|p| p.0 == scene).map(|p| crate::project::taken_flag(&p.1)).collect();
+            me.push_const(flags.len() as i32);
+            for f in flags {
+                me.load(n, &f)?;
+                me.alu("SUB");
+            }
+            Ok(())
+        };
+        match what {
+            "taken" => self.load(n, &info.got)?,
+            "total" => self.push_const(info.total),
+            "left" => {
+                self.push_const(info.total);
+                for (_, c) in &info.placed {
+                    self.load(n, &crate::project::taken_flag(c))?;
+                    self.alu("SUB");
+                }
+            }
+            "here" => {
+                let mut scenes: Vec<&str> = vec![];
+                for (s, _) in &info.placed {
+                    if !scenes.contains(&s.as_str()) {
+                        scenes.push(s);
+                    }
+                }
+                match self.cx.scene {
+                    Some(sc) => left_in(self, sc)?,
+                    None => {
+                        // Not knowing the scene: each scene's count where engine.room is it.
+                        self.push_const(0);
+                        for s in scenes {
+                            let room = self.g.rooms.get(s).copied().unwrap_or(0);
+                            self.op("ENGINE", 1);
+                            self.b("ENGINE_ROOM");
+                            self.push_const(room as i32);
+                            self.alu("EQ");
+                            left_in(self, s)?;
+                            self.alu("MUL");
+                            self.alu("ADD");
+                        }
+                    }
+                }
+            }
+            other => return Err(n.err(format!("a collectable's count is taken, total, left or here, not \"{other}\""))),
+        }
+        Ok(())
     }
 
     /// Push an expression's value.
@@ -1244,6 +1650,50 @@ impl Sc<'_, '_, '_> {
         }
         if let Some(v) = e.get("engine") {
             return self.engine_value(&v, v.str()?);
+        }
+        if let Some(on) = e.get("object") {
+            // 1 if the object is near the player, or in a room ("here": this scene; carried;
+            // nowhere: out of the world), else 0.
+            let (k, _) = self.object(&on)?;
+            if e.get("used").is_some() {
+                // The object last picked in the inventory.
+                self.op("INV", 1);
+                self.b("1");
+                self.push_const(k as i32);
+                self.alu("EQ");
+                return Ok(());
+            }
+            if let Some(d) = e.get("near") {
+                let px = d.int_in(0, 255)?;
+                self.op("OBJNEAR", 1);
+                self.b(k.to_string());
+                self.b(px.to_string());
+                return Ok(());
+            }
+            let wn = e.req("in")?;
+            self.op("OBJWHERE", 1);
+            self.b(k.to_string());
+            match wn.str()? {
+                "here" => {
+                    self.op("ENGINE", 1);
+                    self.b("ENGINE_ROOM");
+                }
+                "carried" => self.push_const(0xFF),
+                "nowhere" => self.push_const(crate::engine::ram::OB_GONE as i32),
+                sid => match self.g.rooms.get(sid) {
+                    Some(&room) => self.push_const(room as i32),
+                    None => return Err(wn.err(format!("\"{sid}\" isn't a scene, here, carried or nowhere"))),
+                },
+            }
+            self.alu("EQ");
+            return Ok(());
+        }
+        if let Some(k) = e.get("collectable") {
+            let what = match e.get("count") {
+                Some(c) => c.str()?.to_owned(),
+                None => "taken".to_owned(),
+            };
+            return self.collectable_count(&k, k.str()?, &what);
         }
         if let Some(a) = e.get("actor") {
             let a = self.actor(&a)?;
@@ -1329,8 +1779,11 @@ impl Sc<'_, '_, '_> {
         let (body, ids) = layout_width(s, max_lines, cols).map_err(|m| n.err(m))?;
         // The engine pops the first value first, so push them last to first.
         for id in ids.iter().rev() {
+            let (head, what) = id.split_once('.').unwrap_or((id.as_str(), "taken"));
             match id.strip_prefix("engine.") {
                 Some(v) => self.engine_value(n, v)?,
+                // A kind of collectable: {$k_gem} its count taken, {$k_gem.total} and so on.
+                None if self.g.collectables.contains_key(head) => self.collectable_count(n, head, what)?,
                 None => self.load(n, id)?,
             }
         }

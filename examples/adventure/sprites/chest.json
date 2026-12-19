@@ -1,0 +1,59 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_chest",
+  "name": "Chest",
+  "source": "sprites/chest.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -8,
+    "y": -8,
+    "w": 16,
+    "h": 8
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ]
+      }
+    },
+    "open": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 16,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 255
+          }
+        ]
+      }
+    }
+  },
+  "from": {
+    "library": "studio",
+    "asset": "sprites/objects/chest",
+    "revision": 1
+  }
+}

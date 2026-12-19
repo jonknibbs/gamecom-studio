@@ -1,0 +1,40 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_key",
+  "name": "Key",
+  "source": "sprites/key.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -3,
+    "y": -3,
+    "w": 6,
+    "h": 6
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 8,
+              "h": 8
+            },
+            "origin": {
+              "x": 4,
+              "y": 4
+            },
+            "duration": 255
+          }
+        ]
+      }
+    }
+  },
+  "from": {
+    "library": "studio",
+    "asset": "sprites/collectables/key",
+    "revision": 1
+  }
+}

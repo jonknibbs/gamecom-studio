@@ -10,6 +10,7 @@
 - [A locked door](tutorials/locked-door.md)
 - [A title screen and levels](tutorials/title-and-levels.md)
 - [A game from the library](tutorials/from-the-library.md)
+- [Items and puzzles](tutorials/items-and-puzzles.md)
 
 # Guide
 
@@ -18,6 +19,8 @@
 - [Characters](guide/actors.md)
 - [Events](guide/events.md)
 - [Variables and expressions](guide/variables.md)
+- [Objects and puzzles](guide/objects.md)
+- [Collectables](guide/collectables.md)
 - [Pictures and animation](guide/art.md)
 - [The library](guide/library.md)
 - [Music and sound](guide/sound.md)

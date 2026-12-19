@@ -101,13 +101,34 @@ OP_MENU = 68                    ; actor, count, column, column 2, row, flags (MN
                                 ; the options shown (bit n: option n); push the option picked
 OP_LEVEL = 69                   ; pop n: go to level n (cur_level = n) or, if n is 0 or past the
                                 ; last, to the scene after the last (cur_level = 0)
-VM_OP_COUNT = 70
+OP_OBJAT = 70                   ; object, room, cell x, cell y: the object goes there (room
+                                ; OB_GONE: out of the world; save.s, ob_at)
+OP_OBJWHERE = 71                ; object: push its room (a scene's index, OB_CARRIED, OB_GONE)
+OP_OBJNEAR = 72                 ; object, pixels: push 1 if it's in this scene within that many
+                                ; pixels of the player, else 0
+OP_OBJRESET = 73                ; every object back at its home
+OP_OBJDROP = 74                 ; object ($FF: the one last picked in the inventory): put it
+                                ; where the player stands; push 1, or 0 if no slot is free
+OP_INVMENU = 75                 ; actor, column, column 2, row, flags, cancel: MENU of the
+                                ; objects carried (save.s, iv_menu); push the option picked
+OP_INV = 76                     ; what: push 0 the objects carried, 1 the one last picked
+OP_INVPICK = 77                 ; pop the inventory menu's pick: the object last picked
+OP_USEON = 78                   ; kind, n: push 1 if the player faces actor n (kind 0, as
+                                ; talking needs) or stands in trigger n (kind 1), else 0
+OP_TAP = 79                     ; what the last tap was on (save.s, ob_tap: tap_res, tap_actor);
+                                ; an actor: the player turns to face it
+OP_TALK = 80                    ; the actor TAP found starts its talk script, as the talk button
+                                ; starts it
+VM_OP_COUNT = 81
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
 ENGINE_SCENE = 3                ; the scene playing (its word)
 ENGINE_CHOICE = 4               ; the option last picked in a choice
 ENGINE_LEVEL = 5                ; the level playing (1-based; 0 before any or after the last)
+ENGINE_ROOM = 6                 ; the scene playing's index, the room objects name
+ENGINE_HELD = 7                 ; 1 while the stylus is held, else 0
+ENGINE_TAP = 8                  ; what the last TAP found (tap_res)
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -325,7 +346,9 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
-        .dw op_print, op_cleartxt, op_menu, op_level
+        .dw op_print, op_cleartxt, op_menu, op_level, op_objat, op_objwhere, op_objnear
+        .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick, op_useon, op_tap
+        .dw op_talk
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:
@@ -997,6 +1020,20 @@ op_engine:
         mov r1, last_choice
         cmp r4, #ENGINE_CHOICE
         jmp z, push_next
+        mov r1, cur_room
+        cmp r4, #ENGINE_ROOM
+        jmp z, push_next
+        mov r1, tap_res
+        cmp r4, #ENGINE_TAP
+        jmp z, push_next
+        cmp r4, #ENGINE_HELD
+        br nz, .scene
+        clr r1
+        mov r2, pad2
+        bbc r2, #PAD2_TAP, .up
+        inc r1
+.up:    jmp push_next
+.scene:
         movw rr0, cur_scene
         cmp r4, #ENGINE_SCENE
         jmp z, push_next

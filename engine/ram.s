@@ -121,6 +121,7 @@ PAD2_B = 0
 PAD2_C = 1
 PAD2_D = 3
 PAD2_TAP = 7                    ; the touch screen, as a button
+PAD2_UP = 6                     ; pad2_new only: the stylus let go this tick
 
 ; Script threads (vm.s)
 MAX_THREADS = 8
@@ -197,7 +198,7 @@ save_bit:   .ds 2               ; the bit being read or written
 save_mask:  .ds 2               ; save_get's bit in the value
 save_idx:   .ds 2               ; the variable or flag being loaded
 save_n:     .ds 1               ; table entries left
-scene_touch: .ds 2              ; the scene's touch script (word), then its regions
+scene_touch: .ds 2              ; the scene's tap and let-go scripts (words), then its regions
 touch_col:  .ds 1               ; the last cell touched
 touch_row:  .ds 1
 tick_count: .ds 2               ; ticks since power-on
@@ -214,6 +215,7 @@ plat_new:   .ds 1               ; and newly pressed
 plat_dirs:  .ds 1               ; the directions it walks or climbs this tick
 plat_y:     .ds 1               ; its y before a pixel's move
 plat_run:   .ds 1               ; non-zero while the run button (RUN_MASK in pad2) is held
+plat_jump:  .ds 1               ; JUMP_FIXED: bit 7 in a jump, and the way it keeps (PAD_LEFT, PAD_RIGHT)
 ride:       .ds 1               ; move_ride: 1 the player stands on the platform, 2 carried
 player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
 hit_now:    .ds 2               ; check_hits: the actors touching this one now
@@ -356,3 +358,41 @@ mn_sel:     .ds 1               ; the slot the cursor is at
 mn_opt:     .ds MENU_MAX        ; each slot's option
 mn_w:       .ds MENU_MAX        ; each slot's text length
 mn_end:
+
+; Objects (save.s; docs/engine.md, Objects): things that stay where they were left, across
+; scenes and in the save. The game's table `g_obj` (in the save bank) holds each one's fixed
+; part; this holds where each is: OBJ_SIZE bytes an object, in the table's order.
+OBJ_MAX = 64
+OBJ_SIZE = 4
+OB_ROOM = 0                     ; the scene's index (scene data), or OB_CARRIED or OB_GONE
+OB_CX = 1                       ; its hitbox's top-left, in 8x8 cells
+OB_CY = 2
+OB_SLOT = 3                     ; its actor in the scene playing ($FF: none)
+OB_CARRIED = $FF
+OB_GONE = $FE
+GO_SIZE = 10                    ; g_obj: a count, then per object its sprite, actor flags
+GO_SPRITE = 0                   ;   (F_*), home room and home cells, the talk script its
+GO_FLAGS = 1                    ;   actor gets (word: picking it up; 0 none), its name in the
+GO_ROOM = 2                     ;   inventory (word: a string in the save bank; 0 none) and
+GO_TALK = 5                     ;   its hitbox's height
+GO_NAME = 7
+GO_H = 9
+INV_MAX = 8                     ; the most objects carried
+INV_NAME = 16                   ; a name in the inventory's menu: 15 characters, then 0
+cur_room:   .ds 1               ; the scene playing's index (scene data): engine.room
+ob_left:    .ds 1               ; objects still to look at (ob_spawn)
+objects:    .ds OBJ_SIZE * OBJ_MAX
+objects_end:
+ob_i:       .ds 1               ; the object an opcode names (ob_ptrs)
+inv_n:      .ds 1               ; objects carried
+inv_used:   .ds 1               ; the object last picked in the inventory ($FF: none)
+inv_list:   .ds INV_MAX         ; the objects carried, in the order they were picked up
+inv_pc:     .ds 2               ; INVMENU: the script's PC while the menu reads inv_ops
+inv_ops:    .ds 10 + 2 * INV_MAX ; MENU's operands for the carried objects
+inv_text:   .ds INV_NAME * INV_MAX ; their names
+inv_end:
+tap_res:    .ds 1               ; TAP: what the tap was on (0 nothing, 1 the player, 2 an actor
+                                ;   in reach, 3 one out of reach): engine.tap
+tap_actor:  .ds 1               ; TAP: that actor's slot, for TALK
+tap_d:      .ds 2               ; TAP: how far the nearest actor so far is
+tap_end:

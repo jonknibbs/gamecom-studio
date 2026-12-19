@@ -210,3 +210,56 @@ fn no_one_talks_without_a_player() {
     c.frames(10);
     assert_eq!(c.var("v_count"), 50, "the check above means something");
 }
+
+#[test]
+fn letting_go_of_the_stylus_runs_the_let_go_scripts() {
+    // The left region and the scene have let-go scripts (+10, +100); the right region has a
+    // tap script only. The init waits for a tap, then for the let-go. Every tick v_held is
+    // engine.touch_held.
+    let mut f = project("pointclick");
+    let s = String::from_utf8(f.0["scenes/menu.json"].clone())
+        .unwrap()
+        .replace(
+            r#"{ "id": "l3", "type": "var.set", "var": "v_row", "value": { "engine": "touch_row" } }
+    ] } },"#,
+            r#"{ "id": "l3", "type": "var.set", "var": "v_row", "value": { "engine": "touch_row" } }
+    ], "release": [{ "id": "l9", "type": "var.add", "var": "v_count", "value": 10 }] } },"#,
+        )
+        .replace(
+            r#"{ "id": "i2", "type": "var.set", "var": "v_waited", "value": 1 }
+    ],"#,
+            r#"{ "id": "i2", "type": "var.set", "var": "v_waited", "value": 1 },
+      { "id": "i3", "type": "input.wait", "buttons": [], "release": true },
+      { "id": "i4", "type": "var.set", "var": "v_waited", "value": 2 }
+    ],
+    "update": [{ "id": "u1", "type": "var.set", "var": "v_held", "value": { "engine": "touch_held" } }],
+    "release": [{ "id": "s9", "type": "var.add", "var": "v_count", "value": 100 }],"#,
+        );
+    f.0.insert("scenes/menu.json".into(), s.into_bytes());
+    let p = String::from_utf8(f.0["project.json"].clone())
+        .unwrap()
+        .replace(r#""v_tick": { "name": "tick", "kind": "number" }"#, r#""v_tick": { "name": "tick", "kind": "number" }, "v_held": { "name": "held", "kind": "number" }"#);
+    f.0.insert("project.json".into(), p.into_bytes());
+    let mut c = Console::launch(&compiled(&f));
+
+    c.sys.input_mut().stylus = Some((1, 1));
+    c.frames(10);
+    assert_eq!((c.var("v_waited"), c.var("v_held"), c.var("v_count")), (1, 1, 0), "held: tapped, not let go");
+    c.sys.input_mut().stylus = None;
+    c.frames(10);
+    assert_eq!((c.var("v_waited"), c.var("v_held"), c.var("v_count")), (2, 0, 10), "let go in the left region");
+
+    c.tap(6, 5, 4);
+    assert_eq!(c.var("v_count"), 110, "let go elsewhere: the scene's let-go script");
+    c.tap(12, 9, 4);
+    assert_eq!(c.var("v_count"), 111, "the right region's tap, and no let-go script of its own");
+}
+
+#[test]
+fn the_inventory_tap_needs_objects() {
+    let mut f = project("topdown");
+    let s = String::from_utf8(f.0["scenes/menu.json"].clone()).unwrap().replacen(r#""touch": ["#, r#""touch": [{ "id": "it", "type": "inventory.tap" },"#, 1);
+    f.0.insert("scenes/menu.json".into(), s.into_bytes());
+    let e = build(&f).err().map(|f| f.errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+    assert!(e.contains("inventory.tap: the game has no objects to carry"), "{e}");
+}
