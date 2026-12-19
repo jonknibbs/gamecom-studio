@@ -778,7 +778,7 @@ fn settle_one(before: &Project, after: &Project, path: &str) -> Project {
     let Some(src) = v["source"].as_str() else { return after.clone() };
     let old = before.read_json(path);
     let missing = !after.files.contains_key(src);
-    let same_source = old.as_ref().is_some_and(|o| o["source"] == v["source"]) && before.files.get(src).map(|d| std::sync::Arc::as_ptr(d)) == after.files.get(src).map(|d| std::sync::Arc::as_ptr(d));
+    let same_source = old.as_ref().is_some_and(|o| o["source"] == v["source"]) && before.files.get(src).map(std::sync::Arc::as_ptr) == after.files.get(src).map(std::sync::Arc::as_ptr);
     let changed = old.as_ref().is_none_or(|o| inputs(before, o) != inputs(after, &v));
     if !missing && !(changed && same_source) {
         return after.clone();
@@ -801,7 +801,7 @@ fn settle_one(before: &Project, after: &Project, path: &str) -> Project {
 pub fn settle(before: &Project, after: &Project) -> Project {
     let mut q = after.clone();
     for path in after.files_in("backgrounds").into_iter().filter(|f| f.ends_with(".json")) {
-        let same_json = before.files.get(&path).map(|d| std::sync::Arc::as_ptr(d)) == after.files.get(&path).map(|d| std::sync::Arc::as_ptr(d));
+        let same_json = before.files.get(&path).map(std::sync::Arc::as_ptr) == after.files.get(&path).map(std::sync::Arc::as_ptr);
         let Some(v) = q.read_json(&path) else { continue };
         if !is_layered(&v) {
             continue;
@@ -998,7 +998,7 @@ mod tests {
         other.px.fill(2);
         // Saved by another program: settle leaves it alone.
         let changed = settle(&p, &p.with_file(&src, Some(gc_studio::image::encode_png(&other, false))));
-        assert_eq!(stale(&changed), [id.clone()]);
+        assert_eq!(stale(&changed), std::slice::from_ref(&id));
         let (kept, _) = keep_source(&changed, &id).unwrap();
         assert!(stale(&kept).is_empty());
         assert_eq!(source_pens(&kept, &id).at(0, 0), 2, "kept as a layer on top");

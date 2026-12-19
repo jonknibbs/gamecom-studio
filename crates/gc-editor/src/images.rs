@@ -61,8 +61,11 @@ pub struct Images {
     originals: HashMap<String, (usize, Arc<Result<Rgba, String>>)>,
     /// A background layer's picture, as `layers::picture_pens` makes it, by (path, import
     /// settings).
-    layers: HashMap<(String, String), (usize, Arc<Result<Pens, String>>)>,
+    layers: HashMap<(String, String), Cached<Pens>>,
 }
+
+/// A picture made once and kept, with the project version it was made for.
+type Cached<T> = (usize, Arc<Result<T, String>>);
 
 impl Images {
     /// `path` converted with the import settings of `owner` (its background or sprite JSON).
