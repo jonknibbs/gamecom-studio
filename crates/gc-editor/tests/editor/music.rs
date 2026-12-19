@@ -17,9 +17,7 @@ fn harness() -> Harness<'static, App> {
     Harness::builder().with_size((1300.0, 860.0)).with_max_steps(16).wgpu().build_eframe(|_| App::new(Some(demo)))
 }
 
-/// One render at a time: on Windows without a GPU, wgpu runs on WARP (d3d10warp.dll), which
-/// crashes when tests render side by side.
-static RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+use crate::RENDER; // one render at a time (main.rs)
 
 fn shot(h: &mut Harness<App>, name: &str) {
     let _one = RENDER.lock().unwrap_or_else(|e| e.into_inner());
@@ -1330,7 +1328,7 @@ fn a_midi_keyboard_plays_the_piano_and_writes_on_the_score() {
 fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
     let mut h = harness();
     h.run();
-    h.state_mut().import_midi("clean-room.mid", include_bytes!("../testdata/clean-room.mid"));
+    h.state_mut().import_midi("clean-room.mid", include_bytes!("../../testdata/clean-room.mid"));
     h.run();
     assert!(h.query_by_label("Import a MIDI file").is_some());
     for change in [
@@ -1374,7 +1372,7 @@ fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
     }
 
     // Again, into that music after its end, on beats, with the hi-hat left out.
-    h.state_mut().import_midi("clean-room.mid", include_bytes!("../testdata/clean-room.mid"));
+    h.state_mut().import_midi("clean-room.mid", include_bytes!("../../testdata/clean-room.mid"));
     h.run();
     h.get_by_label("Into").click();
     h.run();

@@ -142,7 +142,7 @@ fn a_photo_is_cropped_adjusted_and_imported() {
 fn a_jpeg_is_scaled_to_the_screen_and_cancel_adds_nothing() {
     let mut h = harness();
     h.run();
-    let jpg = include_bytes!("../../gc-studio/testdata/two-tone.jpg").to_vec();
+    let jpg = include_bytes!("../../../gc-studio/testdata/two-tone.jpg").to_vec();
     let before = h.state().project().files.len();
     h.state_mut().import(Kind::Background, "two-tone.jpg", jpg.clone());
     h.run();

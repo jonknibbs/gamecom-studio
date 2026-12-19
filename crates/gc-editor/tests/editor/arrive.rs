@@ -157,7 +157,7 @@ fn whats_new_shows_once_after_an_update() {
     let mut h = start(file.clone());
     assert!(h.query_by_label(&heading).is_some(), "after an update");
     // Its section's first line, whatever the version.
-    let log = include_str!("../../../CHANGELOG.md");
+    let log = include_str!("../../../../CHANGELOG.md");
     let section = log.split(&format!("## {} ", env!("CARGO_PKG_VERSION"))).nth(1).expect("this version is in CHANGELOG.md");
     let first = section.lines().skip(1).map(str::trim).find(|l| !l.is_empty()).unwrap();
     assert!(h.query_by_label_contains(first).is_some(), "its section of the changelog: {first}");

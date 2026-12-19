@@ -3,11 +3,9 @@
 //! against the schemas in schemas/ (gc-studio's tests/schemas.rs checks the examples and the
 //! schemas themselves).
 
-#[path = "../../gc-studio/tests/schema_check/mod.rs"]
-mod schema_check;
 
 use gc_editor::template::{CARDS, add_card, blank_project};
-use schema_check::Schemas;
+use crate::schema_check::Schemas;
 
 #[test]
 fn a_new_project_validates() {

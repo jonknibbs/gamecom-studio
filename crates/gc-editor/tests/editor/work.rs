@@ -55,8 +55,7 @@ impl Drop for Place {
     }
 }
 
-/// One render at a time: wgpu on WARP crashes when tests render side by side.
-static RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+use crate::RENDER; // one render at a time (main.rs)
 
 /// A screenshot in the temp folder, gcstudio-work-<name>.png.
 fn shot(h: &mut Harness<App>, name: &str) {
