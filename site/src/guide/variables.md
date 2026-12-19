@@ -59,6 +59,7 @@ gold - price * 2
 | `engine.touch_held` | 1 while the stylus is on the screen, else 0 |
 | `key.carried`, `key.here`, `key.gone` | 1 if the object called Key is carried, in the scene playing, or out of the world |
 | `key.in(cellar)`, `key.near`, `key.used` | in the scene called Cellar; within 16 pixels of the player (`key.near(24)`: 24); the one picked in the inventory |
+| `gem.taken`, `gem.total`, `gem.left`, `gem.here` | how many of the kind of collectable called Gem have been collected, are placed, are left in the game, and are left in the scene playing ([Collectables](collectables.md)) |
 | `engine.carried`, `engine.room` | how many objects the player carries; the scene playing's number, as objects count them |
 | `engine.tick` | a count that goes up every tick |
 | `engine.scene` | the scene playing: `engine.scene == garden` is true in the scene called Garden |

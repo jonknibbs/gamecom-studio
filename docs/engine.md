@@ -1161,6 +1161,27 @@ stubs and the let-go. `tests/touch.rs` holds and lets go in regions and outside 
 with a tap on it, uses an object where nothing fits, puts one down with a tap on the player,
 and talks to the dog with a tap, under both BIOSes.
 
+## Collectables (phase 16, milestone 8, 2026-12-19)
+
+Coins, gems and hearts counted across the world, in every kind of scene. Milestone 0 (c)
+gave each a flag in the save; that is how they are built, by the compiler alone, with no
+engine code (`docs/studio.md`, Collectables). Each one placed is an actor of its scene (not
+solid, hit by the player: AHIT runs its hit script) with a flag, and each kind a count, both
+ordinary variables, saved unless the kind comes back. Each scene's init begins by removing
+the ones already taken (`actor.remove`, so the slot is free), or, for a kind that comes back,
+by clearing their flags. A collectable's hit script hides it at once, so it can't be taken
+twice in a tick, sets its flag, counts it, calls its kind's On collect and removes it. The
+counts the expression `{ "collectable" }` asks for are sums of the flags (`here` in a script
+that isn't a scene's: a sum for each scene with collectables, picked by `engine.room`).
+
+The cost: a flag (of 1024) for each one placed, the kind's count, a few events in its scene's
+init, and an actor slot while its scene plays, taken or not until the init removes it. A save
+of only collectables holds about 460 (472 bits, less the counts' bits).
+`crates/gc-studio/tests/collectables.rs` takes them in top-down, platformer and shmup scenes,
+leaves and comes back (a gem stays taken, a coin is back), keeps them through a save and a
+power cycle, counts them, tests all taken in the scene and the world, resets them, and checks
+the compiler's errors, under both BIOSes.
+
 ## Milestone 1 (2026-11-30)
 
 `gcs demo` builds `engine/demo.s`: one room, a player moved by the D-pad and a standing NPC.

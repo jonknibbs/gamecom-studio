@@ -80,6 +80,11 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
             } else {
                 s.name().to_owned()
             };
+            // Its collectables, under its name.
+            let label = match crate::collectables::count_line(&p, &s.scene) {
+                Some(line) => format!("{label}\n{line}"),
+                None => label,
+            };
             // Wrapped to the tile: the scenes may sit close together.
             let colour = if shelved { ui.visuals().weak_text_color() } else { ui.visuals().text_color() };
             let galley = painter.layout(label, FontId::proportional(12.0), colour, r.width());

@@ -38,6 +38,8 @@ struct Item {
     path: String,
     /// A mark at the row's end: its icon and what it says.
     mark: Option<(&'static str, &'static str)>,
+    /// A scene's collectables: how many, and what they are ("3 Gems, 1 Coin").
+    count: Option<(usize, String)>,
 }
 
 /// One kind: its title, icon, its + (accessible name, tooltip) and its rows.
@@ -92,19 +94,21 @@ impl App {
                 } else {
                     None
                 };
-                Item { view: View::Scene(s.id().into()), name: s.name().into(), path: s.path.clone(), mark }
+                let n = crate::collectables::placed(&s.scene).len();
+                let count = crate::collectables::count_line(p, &s.scene).map(|line| (n, line));
+                Item { view: View::Scene(s.id().into()), name: s.name().into(), path: s.path.clone(), mark, count }
             })
             .collect();
         scenes.sort_by_key(|s| !matches!(&s.view, View::Scene(id) if *id == start)); // the start first
         let scripts = model::custom_scripts(p)
             .into_iter()
-            .map(|s| Item { view: View::Script(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: shelved(s.id()).then_some(ON_SHELF) })
+            .map(|s| Item { view: View::Script(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: shelved(s.id()).then_some(ON_SHELF), count: None })
             .collect();
         let mark = |id: &str, v: &serde_json::Value| if shelved(id) { Some(ON_SHELF) } else { newer(v).then_some(NEWER) };
         let sounds = |music: bool| {
             music::all(p, music)
                 .into_iter()
-                .map(|s| Item { view: View::Music(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: mark(s.id(), &s.value) })
+                .map(|s| Item { view: View::Music(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: mark(s.id(), &s.value), count: None })
                 .collect::<Vec<_>>()
         };
         let pictures = |kind: Kind| {
@@ -116,6 +120,7 @@ impl App {
                     name: a.name().into(),
                     path: a.path.clone(),
                     mark: mark(a.id(), &a.v),
+                    count: None,
                 })
                 .collect::<Vec<_>>()
         };
@@ -337,6 +342,19 @@ impl App {
         let playing = it.mark.is_some_and(|m| m.0 == icons::PLAY);
         let label = if playing { format!("{} (playing)", it.name) } else { it.name.clone() };
         let r = row(ui, glyph, &it.name, &label, on || playing, it.mark);
+        // A scene's collectables: the coin and how many, at the row's end.
+        let r = match &it.count {
+            Some((n, line)) => {
+                let pal = theme::palette(ui);
+                let end = r.rect.right_center() - egui::vec2(if it.mark.is_some() { 26.0 } else { theme::space::S }, 0.0);
+                let small = egui::FontId::proportional(theme::size::SMALL);
+                let w = ui.painter().text(end, egui::Align2::RIGHT_CENTER, n.to_string(), small, pal.weak).width();
+                let icon = egui::FontId::new(theme::size::SMALL, egui::FontFamily::Name(theme::ICONS.into()));
+                ui.painter().text(end - egui::vec2(w + 2.0, 0.0), egui::Align2::RIGHT_CENTER, icons::COIN, icon, pal.weak);
+                r.on_hover_text(format!("Collectables: {line}"))
+            }
+            None => r,
+        };
         let r = theme::hint(r, "Click to open; double-click to rename; right-click for more");
         // A sprite dragged onto a scene's canvas is placed there as a prop.
         if let View::Sprite(sid) = &it.view {

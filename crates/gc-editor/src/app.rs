@@ -1180,6 +1180,7 @@ impl App {
                 st.sel = l.owner.as_ref().map(|(kind, id)| match kind.as_str() {
                     "actors" => scene::Sel::Actor(id.clone()),
                     "objects" => scene::Sel::Object(id.clone()),
+                    "collectables" => scene::Sel::Collectable(id.clone()),
                     "triggers" => scene::Sel::Trigger(id.clone()),
                     _ => scene::Sel::Touch(id.clone()),
                 });
@@ -1458,7 +1459,7 @@ impl eframe::App for App {
                 self.midi.take(); // keys played away from the piano are dropped
             }
             match self.view.clone() {
-                View::Settings => settings::show(ui, &mut self.history, &mut self.images),
+                View::Settings => settings::show(ui, &mut self.history, &mut self.images, &mut self.scripts),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
                 View::Library => self.library_view(ui),
                 View::Script(id) => {

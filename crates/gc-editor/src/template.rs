@@ -543,48 +543,47 @@ pub fn add_checkpoint(p: &Project, id: &str, x: i64, y: i64) -> Project {
 }
 
 /// The Coin sprite: the library's spinning coin.
-fn coin_sprite(p: &Project) -> (Project, String) {
-    crate::library::sprite(p, "sprites/collectables/coin", &[])
+/// The game's coins: the kind of collectable named Coin, made if it has none, and the
+/// variable `coins` (0), what the player has to spend (a shop takes from it). Coins come back
+/// each time their scene starts. Collecting one adds one to `coins` and prints COINS n at the
+/// top right; in a game with lives, every 100 is a life. A start with no player (a title
+/// card) puts `coins` back to 0, for a new game. (the project, the kind, `coins`)
+pub fn coin_kind(p: &Project) -> (Project, String, String) {
+    let (q, coins) = global_or_new(p, "coins", 0, "Coins to spend; every 100 collected is a life.");
+    let q = reset_at_start(&q, &coins, 0);
+    if let Some((k, _)) = crate::collectables::kinds(&q).into_iter().find(|(_, k)| k["name"] == "Coin") {
+        return (q, k, coins);
+    }
+    let (q, k) = crate::collectables::add_kind(&q, "Coin");
+    let mut body = vec![json!({ "id": "", "type": "var.add", "var": coins, "value": 1 }), coin_print(&coins)];
+    if let Some((l, _)) = lives_var(&q) {
+        body.push(json!({ "id": "", "type": "control.if",
+            "condition": { "op": "==", "args": [{ "op": "%", "args": [{ "var": coins }, 100] }, 0] },
+            "then": [
+                { "id": "", "type": "var.add", "var": l, "value": 1 },
+                lives_print(&l) ] }));
+    }
+    let mut script = Value::Array(body);
+    number(&q, &mut script);
+    let q = crate::collectables::update_kind(&q, &k, |v| {
+        v["comesBack"] = true.into();
+        v["script"] = script;
+    });
+    (q, k, coins)
 }
 
-/// A coin in scene `id` at x, y. The game gets `coins` (0) and the custom script Collect a
-/// coin, which counts it, prints COINS n at the top right, and every 100 gives a life (in a
-/// game with lives); the scene prints the count as it starts. The coin is touched by the
-/// player (not solid): it calls the script and goes.
+/// "COINS n" at the top right.
+fn coin_print(coins: &str) -> Value {
+    json!({ "id": "", "type": "text.print", "text": format!("COINS {{${coins}}}"), "row": 0, "column": 21 })
+}
+
+/// A coin in scene `id` at x, y: one of the game's coins (`coin_kind`), and the scene prints
+/// the count as it starts.
 pub fn add_coin(p: &Project, id: &str, x: i64, y: i64) -> Project {
-    let (q, sprite) = coin_sprite(p);
-    let (q, coins) = global_or_new(&q, "coins", 0, "Coins collected; every 100 is a life.");
-    let q = reset_at_start(&q, &coins, 0);
-    let print = json!({ "id": "", "type": "text.print", "text": format!("COINS {{${coins}}}"), "row": 0, "column": 21 });
-    let lives = lives_var(&q).map(|l| l.0);
-    let (c2, p2) = (coins.clone(), print.clone());
-    let (q, script) = custom_or_new(&q, "Collect a coin", move |_| {
-        let mut body = vec![json!({ "id": "", "type": "var.add", "var": c2, "value": 1 }), p2];
-        if let Some(l) = lives {
-            body.push(json!({ "id": "", "type": "control.if",
-                "condition": { "op": "==", "args": [{ "op": "%", "args": [{ "var": c2 }, 100] }, 0] },
-                "then": [
-                    { "id": "", "type": "var.add", "var": l, "value": 1 },
-                    lives_print(&l) ] }));
-        }
-        Value::Array(body)
-    });
+    let (q, k, coins) = coin_kind(p);
     let printed = crate::model::scene_by_id(&q, id).is_some_and(|s| s.scene["scripts"]["init"].to_string().contains(&format!("{{${coins}}}")));
-    let q = if printed { q } else { add_events(&q, id, "init", vec![print], true) };
-    let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
-    let mut hit = json!([
-        { "id": "", "type": "control.call", "script": script },
-        { "id": "", "type": "actor.remove", "actor": "$self" }
-    ]);
-    number(&q, &mut hit);
-    let n = crate::model::scene_by_id(&q, id).map_or(1, |s| s.scene["actors"].as_object().map_or(1, |a| a.values().filter(|a| a["sprite"] == sprite.as_str()).count()));
-    crate::model::update_scene(&q, id, |s| {
-        let a = &mut s["actors"][&aid];
-        a["name"] = if n <= 1 { "Coin".into() } else { format!("Coin {n}").into() };
-        a["solid"] = false.into();
-        a["hitBy"] = json!(["player"]);
-        a["scripts"] = json!({ "hit": hit });
-    })
+    let q = if printed { q } else { add_events(&q, id, "init", vec![coin_print(&coins)], true) };
+    crate::collectables::place(&q, id, &k, x, y).0
 }
 
 /// "Name", or "Name n" for the nth actor of `sprite` in scene `id`.
@@ -1302,11 +1301,12 @@ mod tests {
     #[test]
     fn coins_count_and_every_hundred_is_a_life() {
         let p = add_coin(&blank_project("T"), "sc_start", 124, 86);
+        let p = add_coin(&p, "sc_start", 140, 86);
+        let (_, k, _) = coin_kind(&p);
+        assert!(crate::collectables::comes_back(&crate::collectables::kind(&p, &k).unwrap()), "coins come back");
         let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
-        let coin = room["actors"].as_object().unwrap().iter().find(|(_, a)| a["name"] == "Coin").unwrap().0.clone();
-        let (p, copy) = duplicate_actor(&p, "sc_start", &coin).unwrap();
-        let a = &crate::model::scene_by_id(&p, "sc_start").unwrap().scene["actors"][&copy];
-        assert_eq!((a["name"].as_str(), a["x"].as_i64()), (Some("Coin 2"), Some(140)));
+        assert_eq!(crate::collectables::count_line(&p, &room).as_deref(), Some("2 Coins"));
+        assert_eq!(room["scripts"]["init"].to_string().matches("COINS").count(), 1, "printed once");
         let mut g = Game::start(&p);
         assert_eq!(g.row(0), "COINS 0");
         g.hold(gc_core::button::RIGHT, 30);

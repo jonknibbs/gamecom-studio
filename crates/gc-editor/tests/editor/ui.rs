@@ -1441,7 +1441,11 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
         kit(&mut h, b);
     }
     assert_eq!(names(&h, "triggers"), ["Checkpoint", "Door to the garden", "Pit"]);
-    assert!(names(&h, "actors").contains(&"Coin".to_owned()) && names(&h, "actors").contains(&"Coin 2".to_owned()));
+    let coins = room(&h)["collectables"].as_object().cloned().unwrap_or_default();
+    let kinds = h.state().project().read_json("project.json").unwrap()["collectables"].clone();
+    assert_eq!(coins.len(), 2, "two coins placed: collectables");
+    assert!(coins.values().all(|c| kinds[c["kind"].as_str().unwrap()]["name"] == "Coin"), "of one kind, Coin");
+    assert_eq!(kinds.as_object().unwrap().len(), 1);
     let init = room(&h)["scripts"]["init"].to_string();
     assert_eq!(init.matches("COINS").count(), 1, "the count printed once as the scene starts");
     assert_eq!(init.matches("\"prop\":\"x\"").count(), 1, "the respawn point set once, for the pit and checkpoint both");

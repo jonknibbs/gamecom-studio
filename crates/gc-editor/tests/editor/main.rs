@@ -16,6 +16,7 @@ mod areas;
 mod arrive;
 mod assets;
 mod background;
+mod collectables;
 mod events;
 mod feedback;
 mod first_time;

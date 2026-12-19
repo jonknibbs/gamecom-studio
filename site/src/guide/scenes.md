@@ -180,12 +180,13 @@ characters).
 
 ## Coins
 
-**Coin**, in **Add to the scene**, adds a coin (an 8 by 8 sprite, **Coin**, made the first time) in a free spot.
-Add it again for another, or select one and **Duplicate** it, and drag each where you want
-it. Touching a coin calls the custom script **Collect a coin**, which adds one to the game's
-**coins** variable and prints COINS and the number at the top right; in a game with lives,
-every 100 coins is a life. The scene prints the count as it starts, and a start with no
-player puts it back to 0. Change the sprite and the script as you like.
+**Coin**, in **Add to the scene**, places a coin, a [collectable](collectables.md), in a free
+spot. Add it again for another, and drag each where you want it. The first makes the kind
+**Coin**, which comes back each time its scene starts, and the game's **coins** variable.
+Touching a coin adds one to **coins** and prints COINS and the number at the top right; in a
+game with lives, every 100 coins is a life. The scene prints the count as it starts, and a
+start with no player puts it back to 0. Change what a coin does in Game settings'
+**Collectables**.
 
 ## Swords, enemies, keys and hearts
 

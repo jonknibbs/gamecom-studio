@@ -48,6 +48,21 @@
       "additionalProperties": { "$ref": "#/$defs/actor" },
       "maxProperties": 15
     },
+    "collectables": {
+      "description": "The collectables placed in this scene, keyed by id (unique in the project). Each takes an actor slot while it is there: with the actors, at most 15.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": { "description": "One of project.json's collectables.", "$ref": "common.schema.json#/$defs/id" },
+          "x": { "description": "Its sprite's origin.", "$ref": "common.schema.json#/$defs/int16" },
+          "y": { "$ref": "common.schema.json#/$defs/int16" }
+        },
+        "required": ["kind", "x", "y"],
+        "additionalProperties": false
+      }
+    },
     "triggers": {
       "type": "object",
       "propertyNames": { "$ref": "common.schema.json#/$defs/id" },

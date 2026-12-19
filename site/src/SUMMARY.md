@@ -20,6 +20,7 @@
 - [Events](guide/events.md)
 - [Variables and expressions](guide/variables.md)
 - [Objects and puzzles](guide/objects.md)
+- [Collectables](guide/collectables.md)
 - [Pictures and animation](guide/art.md)
 - [The library](guide/library.md)
 - [Music and sound](guide/sound.md)

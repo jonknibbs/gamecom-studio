@@ -49,6 +49,9 @@ pub struct Scope {
     /// The game's objects by expression name (`Old key` is `old_key`): (name, id), for
     /// `key.carried`, `key.in(garden)` and the rest.
     pub objects: Vec<(String, String)>,
+    /// The kinds of collectable: (expression name, id, name as text shows it), for
+    /// `gem.taken` and `{$Gem}`.
+    pub kinds: Vec<(String, String, String)>,
 }
 
 /// Words that can't be variable names.
@@ -58,6 +61,8 @@ const PROPS: [&str; 4] = ["x", "y", "direction", "visible"];
 const ENGINE: [&str; 11] = ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried"];
 /// What an object can be asked: where it is, and whether it was picked in the inventory.
 const OBJECT_PROPS: [&str; 6] = ["carried", "here", "gone", "used", "near", "in"];
+/// What a kind of collectable can be asked: how many.
+const KIND_PROPS: [&str; 4] = ["taken", "total", "left", "here"];
 /// `key.near` without a distance: within this many pixels of the player.
 pub const NEAR: i64 = 16;
 
@@ -113,6 +118,10 @@ impl Scope {
         }
         for (id, o) in pj["objects"].as_object().into_iter().flatten() {
             s.objects.push((ident(o["name"].as_str().unwrap_or(id)), id.clone()));
+        }
+        for (id, k) in pj["collectables"].as_object().into_iter().flatten() {
+            let name = k["name"].as_str().unwrap_or(id);
+            s.kinds.push((ident(name), id.clone(), name.to_owned()));
         }
         if at.actor.is_some() {
             s.actors.push(("self".into(), "$self".into(), "this actor".into()));
@@ -178,6 +187,13 @@ fn each_ref(text: &str, f: impl Fn(&str) -> Option<String>) -> String {
 /// variable again (a closer variable with the same name keeps the id).
 pub fn text_names(text: &str, scope: &Scope) -> String {
     each_ref(text, |id| {
+        // A kind of collectable's count: `{$k_1.total}` reads `{$Gem.total}`.
+        let (kid, prop) = id.split_once('.').map_or((id, None), |(a, b)| (a, Some(b)));
+        if let Some(k) = scope.kinds.iter().find(|k| k.1 == kid)
+            && scope.vars.iter().all(|v| v.name != k.2)
+        {
+            return Some(prop.map_or(k.2.clone(), |p| format!("{}.{p}", k.2)));
+        }
         let v = scope.var(id)?;
         let back = scope.vars.iter().find(|w| w.name == v.name)?;
         (back.id == id && !v.name.starts_with("engine.")).then(|| v.name.clone())
@@ -191,6 +207,12 @@ pub fn text_ids(text: &str, scope: &Scope) -> String {
         let n = n.trim();
         if n.starts_with("engine.") || scope.var(n).is_some() {
             return None;
+        }
+        let (kn, prop) = n.split_once('.').map_or((n, None), |(a, b)| (a, Some(b)));
+        if scope.vars.iter().all(|v| v.name != n)
+            && let Some(k) = scope.kinds.iter().find(|k| k.2 == kn || k.1 == kn).or_else(|| scope.kinds.iter().find(|k| k.2.eq_ignore_ascii_case(kn)))
+        {
+            return Some(prop.map_or(k.1.clone(), |p| format!("{}.{p}", k.1)));
         }
         let v = scope.vars.iter().find(|v| v.name == n).or_else(|| scope.vars.iter().find(|v| v.name.eq_ignore_ascii_case(n)))?;
         Some(v.id.clone())
@@ -416,6 +438,12 @@ impl Parser<'_> {
             if let Some(o) = self.scope.objects.iter().find(|o| o.0 == n).filter(|_| OBJECT_PROPS.contains(&prop.as_str()) || !self.scope.actors.iter().any(|a| a.0 == n)) {
                 return self.object(o.1.clone(), &prop);
             }
+            if let Some(k) = self.scope.kinds.iter().find(|k| k.0 == n).filter(|_| KIND_PROPS.contains(&prop.as_str()) || !self.scope.actors.iter().any(|a| a.0 == n)) {
+                if !KIND_PROPS.contains(&prop.as_str()) {
+                    return Err(format!("collectables have {}, not \"{prop}\"", KIND_PROPS.join(", ")));
+                }
+                return Ok(json!({ "collectable": k.1, "count": prop }));
+            }
             let Some(a) = self.scope.actors.iter().find(|a| a.0 == n) else {
                 return Err(format!("no actor or object called \"{n}\" here"));
             };
@@ -435,6 +463,9 @@ impl Parser<'_> {
         }
         if self.scope.actors.iter().any(|a| a.0 == n) {
             return Err(format!("\"{n}\" is an actor: use {n}.x, {n}.y, {n}.direction or {n}.visible"));
+        }
+        if self.scope.kinds.iter().any(|k| k.0 == n) {
+            return Err(format!("\"{n}\" is a kind of collectable: use {n}.taken, {n}.total, {n}.left or {n}.here"));
         }
         if self.scope.objects.iter().any(|o| o.0 == n) {
             return Err(format!("\"{n}\" is an object: use {n}.carried, {n}.here, {n}.gone, {n}.used, {n}.near or {n}.in(scene)"));
@@ -561,6 +592,11 @@ fn write(v: &Value, scope: &Scope, min: u8, out: &mut String) {
         out.push_str(&format!("{name}.{what}"));
         return;
     }
+    if let Some(k) = v["collectable"].as_str() {
+        let name = scope.kinds.iter().find(|x| x.1 == k).map_or_else(|| format!("?{k}"), |x| x.0.clone());
+        out.push_str(&format!("{name}.{}", v["count"].as_str().unwrap_or("taken")));
+        return;
+    }
     let Some(o) = v["op"].as_str() else {
         out.push('?');
         return;
@@ -650,6 +686,25 @@ mod tests {
         for t in ["{$talks} and {$visits}", "no refs", "{$", "{$}", "{$talks"] {
             assert_eq!(text_names(&text_ids(t, &s), &s), t, "{t}");
         }
+    }
+
+    #[test]
+    fn collectables_are_counted() {
+        let p = crate::model::update_project_json(&example(), |j| {
+            j["collectables"] = json!({ "k_1": { "name": "Extra life", "sprite": "sp_hero" } })
+        });
+        let s = Scope::new(&p, &Place { scene: Some("sc_room".into()), actor: None, custom: None });
+        let q = |t: &str| parse(t, &s).unwrap();
+        assert_eq!(q("extra_life.taken"), json!({ "collectable": "k_1", "count": "taken" }));
+        assert_eq!(q("extra_life.here == 0"), json!({ "op": "==", "args": [{ "collectable": "k_1", "count": "here" }, 0] }));
+        for t in ["extra_life.taken", "extra_life.total - extra_life.left", "extra_life.here"] {
+            assert_eq!(print(&parse(t, &s).unwrap(), &s), t);
+        }
+        assert_eq!(print(&json!({ "collectable": "k_1" }), &s), "extra_life.taken");
+        assert!(parse("extra_life", &s).unwrap_err().contains("is a kind of collectable"));
+        assert!(parse("extra_life.x", &s).unwrap_err().contains("collectables have"));
+        assert_eq!(text_ids("{$Extra life} of {$extra life.total}", &s), "{$k_1} of {$k_1.total}");
+        assert_eq!(text_names("{$k_1} of {$k_1.total}, {$k_1.here} here", &s), "{$Extra life} of {$Extra life.total}, {$Extra life.here} here");
     }
 
     #[test]

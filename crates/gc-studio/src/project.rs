@@ -254,6 +254,10 @@ pub struct Project {
     /// In the order of the engine's table (`g_obj`).
     pub objects: Vec<Object>,
     pub inventory: Inventory,
+    /// The kinds of collectable, in project.json's order.
+    pub collectables: Vec<Kind>,
+    /// Each kind's numbers, made by `load` (expand_collectables).
+    pub kinds: BTreeMap<String, KindInfo>,
     /// Written into the save record; old saves with another version read as no save.
     pub save_version: u8,
     /// The variables a password holds (save.password), in order.
@@ -309,6 +313,8 @@ pub struct Scene {
     /// Its props in drawing order, each with whether it's still (drawn into the background);
     /// the animated ones are in `areas` too.
     pub props: Vec<(crate::props::Prop, bool)>,
+    /// The collectables placed in it (made actors by `load`).
+    pub collectables: Vec<Placed>,
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -650,6 +656,134 @@ pub struct Background {
     pub areas: Vec<Area>,
 }
 
+/// A kind of collectable (`collectables` in project.json; docs/studio.md, Collectables): a
+/// coin, a gem, a heart.
+pub struct Kind {
+    pub id: String,
+    pub name: String,
+    pub sprite: String,
+    /// Back each time a scene starts (as coins were), instead of staying taken across
+    /// scenes and in the save.
+    pub comes_back: bool,
+    /// Runs when one is collected (`script`).
+    pub script: Option<Script>,
+}
+
+/// A collectable placed in a scene (a scene's `collectables`): its id, kind and where (its
+/// sprite's origin).
+pub struct Placed {
+    pub id: String,
+    pub kind: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// What the compiler keeps of a kind of collectable: how many are placed, whether they come
+/// back, the count taken (a hidden variable) and each one's scene and flag.
+#[derive(Clone, Debug)]
+pub struct KindInfo {
+    pub total: i32,
+    pub comes_back: bool,
+    pub got: String,
+    pub placed: Vec<(String, String)>,
+}
+
+/// The hidden variable counting kind `k` taken, the flag of collectable `c` (on once taken),
+/// and the custom script of kind `k`'s On collect.
+pub fn got_var(k: &str) -> String {
+    format!("_got_{k}")
+}
+pub fn taken_flag(c: &str) -> String {
+    format!("_has_{c}")
+}
+pub fn collect_script(k: &str) -> String {
+    format!("_collect_{k}")
+}
+
+/// Collectables made of what the engine has (no engine code; docs/engine.md, Collectables):
+/// each placed one an actor of its scene, touched by the player, with a flag that is set once
+/// it's taken (saved, unless its kind comes back); each kind a hidden count of those taken
+/// (saved with them), and its On collect a custom script. As a scene starts, the ones already
+/// taken are removed, or, for a kind that comes back, their flags cleared. Returns each
+/// kind's KindInfo, for expressions.
+fn expand_collectables(p: &mut Project, r: &mut Report) -> BTreeMap<String, KindInfo> {
+    let mut info = BTreeMap::new();
+    let parse = |s: String| crate::json::parse(&s).expect("generated events parse");
+    for k in &p.collectables {
+        let placed: Vec<(String, String)> =
+            p.scenes.iter().flat_map(|s| s.collectables.iter().filter(|c| c.kind == k.id).map(|c| (s.id.clone(), c.id.clone()))).collect();
+        let total = placed.len() as i32;
+        p.vars.push(Var { id: got_var(&k.id), name: got_var(&k.id), flag: false, initial: 0, saved: !k.comes_back, range: (!k.comes_back).then_some((0, total.max(1))) });
+        for (_, c) in &placed {
+            p.vars.push(Var { id: taken_flag(c), name: taken_flag(c), flag: true, initial: 0, saved: !k.comes_back, range: None });
+        }
+        if let Some(s) = &k.script {
+            p.customs.push(Custom { id: collect_script(&k.id), params: vec![], body: Script { file: "project.json".into(), path: s.path.clone(), events: s.events.clone() } });
+        }
+        info.insert(k.id.clone(), KindInfo { total, comes_back: k.comes_back, got: got_var(&k.id), placed });
+    }
+    for s in &mut p.scenes {
+        let mut start = vec![];
+        for c in std::mem::take(&mut s.collectables) {
+            let Some(k) = p.collectables.iter().find(|k| k.id == c.kind) else {
+                r.error(&s.file, format!("collectable \"{}\": there is no kind of collectable \"{}\"", c.id, c.kind));
+                continue;
+            };
+            let (id, flag) = (c.id.clone(), taken_flag(&c.id));
+            // Touched: gone at once, counted, its kind's On collect, then its actor removed.
+            let call = if k.script.is_some() { format!(r#"{{ "id": "_{id}_s", "type": "control.call", "script": "{}" }},"#, collect_script(&k.id)) } else { String::new() };
+            let hit = parse(format!(
+                r#"[{{ "id": "_{id}_h", "type": "actor.hide", "actor": "$self" }},
+                    {{ "id": "_{id}_f", "type": "flag.set", "flag": "{flag}", "value": true }},
+                    {{ "id": "_{id}_n", "type": "var.add", "var": "{}", "value": 1 }},
+                    {call}
+                    {{ "id": "_{id}_r", "type": "actor.remove", "actor": "$self" }}]"#,
+                got_var(&k.id)
+            ));
+            start.push(parse(if k.comes_back {
+                format!(r#"{{ "id": "_{id}_b", "type": "flag.set", "flag": "{flag}", "value": false }}"#)
+            } else {
+                format!(r#"{{ "id": "_{id}_t", "type": "control.if", "condition": {{ "var": "{flag}" }}, "then": [{{ "id": "_{id}_g", "type": "actor.remove", "actor": "{id}" }}] }}"#)
+            }));
+            s.actors.push(Actor {
+                id: c.id,
+                sprite: k.sprite.clone(),
+                x: c.x,
+                y: c.y,
+                dir: Dir::Down,
+                animation: None,
+                solid: false,
+                visible: true,
+                vars: vec![],
+                palette: None,
+                init: None,
+                interact: None,
+                update: None,
+                anim_end: None,
+                hit: Some(Script { file: s.file.clone(), path: format!("collectables.{id}"), events: hit }),
+                stomped: None,
+                movement: MoveKind::Static,
+                speed: 0,
+                group: 0,
+                hit_by: GROUP_PLAYER,
+                width: DEFAULT_SWAY,
+            });
+        }
+        if !start.is_empty() {
+            let (path, rest) = match s.init.take() {
+                Some(i) => (i.path, match i.events {
+                    Value::Arr(a) => a,
+                    other => vec![other],
+                }),
+                None => ("scripts.init".to_owned(), vec![]),
+            };
+            start.extend(rest);
+            s.init = Some(Script { file: s.file.clone(), path, events: Value::Arr(start) });
+        }
+    }
+    info
+}
+
 pub struct Custom {
     pub id: String,
     pub params: Vec<String>,
@@ -968,6 +1102,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
             Err(e) => r.error(&path, e),
         }
     }
+    project.kinds = expand_collectables(&mut project, r);
     // A background's animated areas play in every scene using it.
     for s in &mut project.scenes {
         if let Some(b) = project.backgrounds.iter().find(|b| b.id == s.background) {
@@ -1183,6 +1318,23 @@ fn load_project(n: &N) -> Result<Project, String> {
         vars,
         objects,
         inventory,
+        collectables: match n.get("collectables") {
+            None => vec![],
+            Some(ks) => ks
+                .obj()?
+                .into_iter()
+                .map(|(id, k)| {
+                    Ok(Kind {
+                        id: id.to_owned(),
+                        name: k.req("name")?.str()?.to_owned(),
+                        sprite: k.req("sprite")?.str()?.to_owned(),
+                        comes_back: k.opt_bool("comesBack", false)?,
+                        script: script("project.json", k.get("script")),
+                    })
+                })
+                .collect::<Result<_, String>>()?,
+        },
+        kinds: BTreeMap::new(),
         save_version: match n.get("save") {
             Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
             None => 1,
@@ -1397,6 +1549,16 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         player_hit: slot("playerHit"),
         player_hit_by: group_mask(n.get("playerHitBy"), 2 | 4 | 8)?,
         props: crate::props::parse(n)?.into_iter().map(|p| (p, true)).collect(),
+        collectables: match n.get("collectables") {
+            None => vec![],
+            Some(cs) => cs
+                .obj()?
+                .into_iter()
+                .map(|(id, c)| {
+                    Ok(Placed { id: id.to_owned(), kind: c.req("kind")?.str()?.to_owned(), x: c.req("x")?.int_in(-32768, 32767)? as i32, y: c.req("y")?.int_in(-32768, 32767)? as i32 })
+                })
+                .collect::<Result<_, String>>()?,
+        },
     })
 }
 

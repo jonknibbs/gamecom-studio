@@ -106,7 +106,7 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
-`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `raw.bytecode`. Disabled events are left out.
+`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `raw.bytecode`. Disabled events are left out.
 
 Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
 by id, each a `name`, a `sprite`, a home `scene` with `x` and `y` (its sprite's origin; it is
@@ -142,6 +142,27 @@ gathering the scenes reached, the objects got and the uses that can happen, and 
 an object that can never be got (`objects.<id>`) or an entry of its Use table that can never
 happen (`objects.<id>.uses[n]`), as when the only way to it is through the door it opens.
 What it can't follow counts as possible, so it only warns about what can never happen.
+
+Collectables (phase 16, milestone 8; `docs/engine.md`, Collectables): `collectables` in
+project.json, keyed by id, are the kinds, each a `name`, a `sprite`, `comesBack` (false when
+left out) and an On collect `script`; a scene's `collectables`, keyed by ids unique in the
+project, place them, each a `kind`, `x` and `y` (its sprite's origin). They need no engine
+code: `load` (`project::expand_collectables`) makes each one placed an actor of the scene
+with its id (not solid, hit by the player), a hidden flag `_has_<id>`, and each kind a hidden
+number `_got_<kind>` (0 to how many are placed) and its script a custom script
+`_collect_<kind>`. Touched, a collectable hides, sets its flag, adds one to its kind's count,
+calls the kind's script and goes. Each scene's init starts with one event for each placed in
+it: one taken goes at once, or, of a kind that comes back, its flag is cleared. The flags and
+counts of a kind that doesn't come back are saved (a bit each, and the count's range); of one
+that does, nothing is, and its count goes on up. `save.load` in a scene also takes away that
+scene's ones the save has taken. The expression `{ "collectable": kind, "count" }` is `taken`
+(the default), `total`, `left` or `here` (left in the scene playing: its own flags in a
+scene's scripts, else each scene's by `engine.room`); text shows `{$kind}`, `{$kind.total}`,
+`{$kind.left}` and `{$kind.here}`. `collectable.if_all` (a `kind`, `in` `scene` or `world`,
+`then` and `else`) and `collectable.reset` (a `kind`, or every kind) clear the flags and the
+count; the ones in the scene playing come back when it next starts. Past the save's bits the
+error says how many are collectables. `crates/gc-studio/tests/collectables.rs`, under both
+BIOSes.
 
 Platformers (phase 7): `platformer` scenes, whose player runs, jumps with A (higher while it
 is held) and climbs, pulled down by gravity, and talks with B; collision cells `-` (one-way:
@@ -230,10 +251,10 @@ an error; so is `then` on an animation that isn't `once`.
 | the engine and the game's tables | 16,352 bytes (banks `$20`-`$21`); about 7.3 KB are free with the demo |
 | global variables plus the largest scene's variables | 256 |
 | flags | 1024 |
-| saved variables and objects | 472 bits (59 bytes of the BIOS's 64-byte record) |
+| saved variables, objects and collectables | 472 bits (59 bytes of the BIOS's 64-byte record) |
 | a password's variables | 88 bits (20 characters) |
 | a sample | 65,535 bytes: about 26 seconds at 4.88 kHz, 4 bits a sample (and the image banks it fills) |
-| actors per scene (player, actors, animated areas, and the objects in it) | 16 |
+| actors per scene (player, actors, animated areas, and the objects and collectables in it) | 16 |
 | objects | 64 |
 | triggers per scene | 16 |
 | touch regions per scene | 32 |

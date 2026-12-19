@@ -101,6 +101,8 @@ says what using it does ([Objects and puzzles](objects.md)).
 | Put every object back | Every object goes back where it started, and the player carries none: for a new game |
 | Open the inventory | A menu of what the player carries. The one picked is "the one picked in the inventory" for Use and Put down, and `key.used` in expressions. **B closes it** can be turned off |
 | The adventure's tap | For a scene's **When tapped elsewhere** script: a tap on the player opens the inventory, or puts down the object in hand; a tap on a character within reach talks to it (an object: picks it up), or uses the object in hand on it; a tap anywhere else uses the object in hand there |
+| If all are collected | Runs **Then** if every one of a kind of collectable has been collected, in this scene or the whole game; else **Else** ([Collectables](collectables.md)) |
+| Put collectables back | Every collectable of a kind, or of every kind, is back where it was placed, and none are counted collected: for a new game |
 
 ## Scene
 

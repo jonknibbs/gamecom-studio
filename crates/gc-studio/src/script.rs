@@ -100,6 +100,8 @@ pub struct Gen<'a> {
     pub use_tables: HashMap<String, Vec<UseRow>>,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
+    /// Each kind of collectable's numbers (project.rs, expand_collectables).
+    pub collectables: BTreeMap<String, crate::project::KindInfo>,
 }
 
 /// One compiled Use table entry (Gen::use_tables).
@@ -151,6 +153,7 @@ impl<'a> Gen<'a> {
             no_room_text: String::new(),
             use_tables: HashMap::new(),
             use_text: String::new(),
+            collectables: BTreeMap::new(),
         }
     }
 
@@ -480,6 +483,58 @@ impl Sc<'_, '_, '_> {
                 }
             }
             "control.stop" => self.op("STOP", 0),
+            "collectable.if_all" => {
+                // All of a kind collected, in the scene playing or the whole world: none left.
+                let k = e.req("kind")?;
+                let what = match e.opt_str("in")? {
+                    None | Some("world") => "left",
+                    Some("scene") => "here",
+                    Some(o) => return Err(e.err(format!("in \"{o}\" is scene or world"))),
+                };
+                let (els, end) = (self.g.label(), self.g.label());
+                self.collectable_count(&k, k.str()?, what)?;
+                self.alu("NOT");
+                self.op("JZ", -1);
+                self.w(&els);
+                self.opt_events(e, "then")?;
+                if e.get("else").is_some() {
+                    self.op("JMP", 0);
+                    self.w(&end);
+                    self.place(&els);
+                    self.opt_events(e, "else")?;
+                    self.place(&end);
+                } else {
+                    self.place(&els);
+                }
+            }
+            "collectable.reset" => {
+                // Every one of a kind (or of every kind) not taken again: the ones in the scene
+                // playing come back when it next starts.
+                let kinds: Vec<String> = match e.get("kind") {
+                    Some(k) => {
+                        let id = k.str()?.to_owned();
+                        if !self.g.collectables.contains_key(&id) {
+                            return Err(k.err(format!("\"{id}\" is not a kind of collectable")));
+                        }
+                        vec![id]
+                    }
+                    None => self.g.collectables.keys().cloned().collect(),
+                };
+                for k in kinds {
+                    let info = self.g.collectables[&k].clone();
+                    for (_, c) in &info.placed {
+                        let f = crate::project::taken_flag(c);
+                        let Sym::Flag(i) = self.sym(e, &f)? else { unreachable!() };
+                        self.push_const(0);
+                        self.op("SETFLAG", -1);
+                        self.w(i.to_string());
+                    }
+                    let Sym::Global(i) = self.sym(e, &info.got)? else { unreachable!() };
+                    self.push_const(0);
+                    self.op("STORE", -1);
+                    self.b(i.to_string());
+                }
+            }
             "var.set" => {
                 self.expr(&e.req("value")?)?;
                 self.store(&e.req("var")?)?;
@@ -1127,6 +1182,23 @@ impl Sc<'_, '_, '_> {
                 self.w("g_save");
                 if t == "save.load" {
                     self.op("DROP", -1);
+                    // The scene playing's collectables the save says are taken go too (its
+                    // start removed the ones taken before the load).
+                    if let Some(sc) = self.cx.scene {
+                        let placed: Vec<String> = self.g.collectables.values().filter(|k| !k.comes_back).flat_map(|k| k.placed.iter().filter(|p| p.0 == sc).map(|p| p.1.clone())).collect();
+                        for c in placed {
+                            let f = crate::project::taken_flag(&c);
+                            let (Sym::Flag(i), Sym::Actor { index, .. }) = (self.sym(e, &f)?, self.sym(e, &c)?) else { unreachable!() };
+                            let skip = self.g.label();
+                            self.op("FLAG", 1);
+                            self.w(i.to_string());
+                            self.op("JZ", -1);
+                            self.w(&skip);
+                            self.op("AREMOVE", 0);
+                            self.b(INDEXES[index as usize]);
+                            self.place(&skip);
+                        }
+                    }
                 } else if t == "save.if_saved" {
                     let (els, end) = (self.g.label(), self.g.label());
                     self.op("JZ", -1);
@@ -1497,6 +1569,62 @@ impl Sc<'_, '_, '_> {
         self.expr(e)
     }
 
+    /// Push kind `k`'s count `what`: `taken` (its hidden count), `total` (how many are placed),
+    /// `left` (not taken, in the whole world) or `here` (not taken, in the scene playing).
+    fn collectable_count(&mut self, n: &N, k: &str, what: &str) -> Result<(), String> {
+        let Some(info) = self.g.collectables.get(k).cloned() else {
+            return Err(n.err(format!("\"{k}\" is not a kind of collectable")));
+        };
+        // n_S less the flags of scene S's taken ones.
+        let left_in = |me: &mut Self, scene: &str| -> Result<(), String> {
+            let flags: Vec<String> = info.placed.iter().filter(|p| p.0 == scene).map(|p| crate::project::taken_flag(&p.1)).collect();
+            me.push_const(flags.len() as i32);
+            for f in flags {
+                me.load(n, &f)?;
+                me.alu("SUB");
+            }
+            Ok(())
+        };
+        match what {
+            "taken" => self.load(n, &info.got)?,
+            "total" => self.push_const(info.total),
+            "left" => {
+                self.push_const(info.total);
+                for (_, c) in &info.placed {
+                    self.load(n, &crate::project::taken_flag(c))?;
+                    self.alu("SUB");
+                }
+            }
+            "here" => {
+                let mut scenes: Vec<&str> = vec![];
+                for (s, _) in &info.placed {
+                    if !scenes.contains(&s.as_str()) {
+                        scenes.push(s);
+                    }
+                }
+                match self.cx.scene {
+                    Some(sc) => left_in(self, sc)?,
+                    None => {
+                        // Not knowing the scene: each scene's count where engine.room is it.
+                        self.push_const(0);
+                        for s in scenes {
+                            let room = self.g.rooms.get(s).copied().unwrap_or(0);
+                            self.op("ENGINE", 1);
+                            self.b("ENGINE_ROOM");
+                            self.push_const(room as i32);
+                            self.alu("EQ");
+                            left_in(self, s)?;
+                            self.alu("MUL");
+                            self.alu("ADD");
+                        }
+                    }
+                }
+            }
+            other => return Err(n.err(format!("a collectable's count is taken, total, left or here, not \"{other}\""))),
+        }
+        Ok(())
+    }
+
     /// Push an expression's value.
     fn expr(&mut self, e: &N) -> Result<(), String> {
         if let Some(v) = self.fold(e) {
@@ -1559,6 +1687,13 @@ impl Sc<'_, '_, '_> {
             }
             self.alu("EQ");
             return Ok(());
+        }
+        if let Some(k) = e.get("collectable") {
+            let what = match e.get("count") {
+                Some(c) => c.str()?.to_owned(),
+                None => "taken".to_owned(),
+            };
+            return self.collectable_count(&k, k.str()?, &what);
         }
         if let Some(a) = e.get("actor") {
             let a = self.actor(&a)?;
@@ -1644,8 +1779,11 @@ impl Sc<'_, '_, '_> {
         let (body, ids) = layout_width(s, max_lines, cols).map_err(|m| n.err(m))?;
         // The engine pops the first value first, so push them last to first.
         for id in ids.iter().rev() {
+            let (head, what) = id.split_once('.').unwrap_or((id.as_str(), "taken"));
             match id.strip_prefix("engine.") {
                 Some(v) => self.engine_value(n, v)?,
+                // A kind of collectable: {$k_gem} its count taken, {$k_gem.total} and so on.
+                None if self.g.collectables.contains_key(head) => self.collectable_count(n, head, what)?,
                 None => self.load(n, id)?,
             }
         }

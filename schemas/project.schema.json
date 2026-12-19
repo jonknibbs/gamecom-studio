@@ -143,6 +143,22 @@
         "additionalProperties": false
       }
     },
+    "collectables": {
+      "description": "Kinds of collectable (a coin, a gem, a heart), keyed by id. Each one a scene places stays taken once taken: across scenes, in the save (a bit each) and after a Game over, until collectable.reset; a kind that comes back is there again each time its scene starts, and isn't saved. docs/engine.md, Collectables.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/name" },
+          "sprite": { "$ref": "common.schema.json#/$defs/id" },
+          "comesBack": { "description": "Back each time its scene starts, like a coin; not kept in the save.", "type": "boolean", "default": false },
+          "script": { "description": "On collect: runs each time the player takes one, after it is counted (a sound, a score, an extra life).", "$ref": "common.schema.json#/$defs/script" }
+        },
+        "required": ["name", "sprite"],
+        "additionalProperties": false
+      }
+    },
     "inventory": {
       "description": "What the player carries (docs/engine.md, Objects).",
       "type": "object",

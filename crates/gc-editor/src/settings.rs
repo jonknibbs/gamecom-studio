@@ -1,5 +1,6 @@
 //! Game settings (project.json): the cart's name, id and icon, where the game starts, the player's
-//! speed, how a platformer's player jumps and falls, a shmup's shot, and the level list.
+//! speed, how a platformer's player jumps and falls, a shmup's shot, the kinds of collectable,
+//! and the level list.
 
 use egui::{ComboBox, DragValue, TextEdit, Ui};
 
@@ -9,10 +10,11 @@ use crate::model::{self, DIRS, WAYS, project_json, scenes, sprites, update_proje
 
 const SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
 
-pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images) {
+pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, su: &mut crate::script_ui::ScriptUi) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.set_max_width(640.0);
         settings(ui, h, images);
+        section(ui, "Collectables", |ui| crate::collectables::settings(ui, h, su));
         section(ui, "Levels", |ui| levels(ui, h));
     });
 }

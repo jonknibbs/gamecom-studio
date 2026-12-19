@@ -61,6 +61,8 @@ pub const KINDS: &[Kind] = &[
     k("object.reset", "Put every object back", "Objects"),
     k("inventory.open", "Open the inventory", "Objects"),
     k("inventory.tap", "The adventure's tap", "Objects"),
+    k("collectable.if_all", "If all are collected", "Objects"),
+    k("collectable.reset", "Put collectables back", "Objects"),
     k("scene.change", "Go to a scene", "Scene"),
     k("scene.shake", "Shake the screen", "Scene"),
     k("level.next", "Go to the next level", "Scene"),
@@ -90,7 +92,7 @@ pub fn kind(ty: &str) -> Option<&'static Kind> {
 /// The keys of an event that hold nested event lists, in display order.
 pub fn bodies(ty: &str) -> &'static [&'static str] {
     match ty {
-        "control.if" | "save.if_saved" | "password.enter" => &["then", "else"],
+        "control.if" | "save.if_saved" | "password.enter" | "collectable.if_all" => &["then", "else"],
         "control.loop" | "control.while" => &["body"],
         "input.attach" => &["script"],
         _ => &[],
@@ -161,6 +163,8 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "input.wait" => json!({ "buttons": ["a"] }),
         "object.carry" | "object.remove" => json!({ "object": object }),
         "object.drop" | "object.use" => json!({ "object": "$used" }),
+        "collectable.if_all" => json!({ "kind": crate::collectables::kinds(p).first().map_or(String::new(), |k| k.0.clone()), "in": "scene", "then": [] }),
+        "collectable.reset" => json!({}),
         "object.move" => {
             let scene = scope.scenes.first().map_or(String::new(), |s| s.0.clone());
             json!({ "object": object, "scene": scene, "x": 100, "y": 80 })
@@ -205,7 +209,8 @@ fn quote(s: &str, n: usize) -> String {
 
 /// Text with `{$id}` shown as `{name}`.
 fn named(text: &str, scope: &Scope) -> String {
-    scope.vars.iter().fold(text.to_owned(), |t, v| t.replace(&format!("{{${}}}", v.id), &format!("{{{}}}", v.name)))
+    let t = scope.vars.iter().fold(text.to_owned(), |t, v| t.replace(&format!("{{${}}}", v.id), &format!("{{{}}}", v.name)));
+    scope.kinds.iter().fold(t, |t, k| t.replace(&format!("{{${}}}", k.1), &format!("{{{}}}", k.2)).replace(&format!("{{${}.", k.1), &format!("{{{}.", k.2)))
 }
 
 /// The object an event names: its name, or the one picked in the inventory (`$used`).
@@ -383,6 +388,14 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "inventory.open" => if e["cancel"] == false { "Open the inventory (B doesn't close it)".into() } else { "Open the inventory".into() },
         "inventory.tap" => "The adventure's tap: the inventory, talking, using and putting down".into(),
         "password.enter" => "If a password is entered".into(),
+        "collectable.if_all" => {
+            let k = crate::collectables::kind_name(p, e["kind"].as_str().unwrap_or(""));
+            if e["in"] == "scene" { format!("If every {k} in this scene is collected") } else { format!("If every {k} in the game is collected") }
+        }
+        "collectable.reset" => match e["kind"].as_str() {
+            Some(k) => format!("Put every {} back, none collected", crate::collectables::kind_name(p, k)),
+            None => "Put every collectable back, none collected".into(),
+        },
         other => format!("{other} (the engine can't run this yet)"),
     }
 }
@@ -632,6 +645,10 @@ pub fn slots(p: &Project) -> Vec<Slot> {
             out.push(Slot { file: "project.json".into(), list: format!("/objects/{id}/uses/{i}/script"), place, at });
         }
     }
+    for (id, k) in crate::collectables::kinds(p) {
+        let place = format!("{}, on collect", k["name"].as_str().unwrap_or(&id));
+        out.push(Slot { file: "project.json".into(), list: format!("/collectables/{id}/script"), place, at: expr::Place::default() });
+    }
     for c in model::custom_scripts(p) {
         let at = expr::Place { custom: Some(c.id().to_owned()), ..Default::default() };
         out.push(Slot { file: c.path.clone(), list: "/script".into(), place: format!("script {}", c.name()), at });
@@ -645,7 +662,7 @@ pub fn mentions(e: &Value, id: &str) -> bool {
     let nested = bodies(e["type"].as_str().unwrap_or(""));
     fn any(v: &Value, id: &str) -> bool {
         match v {
-            Value::String(s) => s == id || s.contains(&format!("{{${id}}}")),
+            Value::String(s) => s == id || s.contains(&format!("{{${id}}}")) || s.contains(&format!("{{${id}.")),
             Value::Array(a) => a.iter().any(|x| any(x, id)),
             Value::Object(o) => o.values().any(|x| any(x, id)),
             _ => false,
@@ -725,6 +742,7 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
     let mut node = &root;
     let mut owner_ptr = String::new();
     let mut slots: &[(&str, &str)] = &SCENE_SLOTS;
+    let mut stepped = false;
     if file.starts_with("scenes/") {
         names.push(root["name"].as_str().unwrap_or(file).to_owned());
         loc.scene = root["id"].as_str().map(str::to_owned);
@@ -770,8 +788,26 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
                 if key(toks.peek()).as_deref() == Some("script") {
                     toks.next();
                     node = &o["uses"][i];
+                    stepped = true;
                 }
             }
+        }
+    } else if file == "project.json" && key(toks.peek()).as_deref() == Some("collectables") {
+        // A kind's On collect: `collectables.k_1.script[2]`, opened on one placed, in its scene.
+        toks.next();
+        let id = key(toks.peek())?;
+        toks.next();
+        let k = root.get("collectables")?.get(&id)?;
+        names.push(format!("collectable {}", k["name"].as_str().unwrap_or(&id)));
+        names.push("on collect".into());
+        if let Some((s, c)) = model::scenes(p).into_iter().find_map(|s| crate::collectables::placed(&s.scene).into_iter().find(|c| c.1["kind"] == id.as_str()).map(|c| (s.id().to_owned(), c.0))) {
+            loc.scene = Some(s);
+            loc.owner = Some(("collectables".into(), c));
+        }
+        if key(toks.peek()).as_deref() == Some("script") {
+            toks.next();
+            node = k;
+            stepped = true;
         }
     } else {
         return None;
@@ -791,8 +827,8 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
             toks.next();
             root.get("script")
         }
-        // An object's use entry: its script, already stepped into.
-        _ if loc.owner.as_ref().is_some_and(|o| o.0 == "objects") => node.get("script"),
+        // An object's use entry or a kind of collectable: its script, already stepped into.
+        _ if stepped => node.get("script"),
         _ => None,
     };
     if let Some(mut list) = list {
@@ -912,7 +948,10 @@ mod tests {
         pj["levels"] = json!({ "list": [{ "scene": "sc_room", "x": 40, "y": 40 }] });
         let q = q.with_json("project.json", &pj);
         // ...and the object events, an object.
-        let (mut q, _) = crate::objects::add(&q, "sc_room", 40, 40);
+        let (q, _) = crate::objects::add(&q, "sc_room", 40, 40);
+        // ...and the collectable events, a kind placed.
+        let (q, gem) = crate::collectables::add_kind(&q, "Gem");
+        let (mut q, _) = crate::collectables::place(&q, "sc_room", &gem, 60, 40);
         for k in KINDS {
             let e = new_event(&q, k.ty, &sc);
             assert!(!summary(&e, &sc, &q).contains("can't run"), "{}", k.ty);

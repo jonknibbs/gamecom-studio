@@ -1525,6 +1525,43 @@ impl Cx<'_> {
                     ui.colored_label(ui.visuals().warn_fg_color, "The game has no objects yet: it needs some to carry.");
                 }
             }
+            "collectable.if_all" | "collectable.reset" => {
+                let kinds = crate::collectables::kinds(self.p);
+                let cur = e["kind"].as_str().map(str::to_owned);
+                let every = ty == "collectable.reset";
+                let shown = match &cur {
+                    Some(k) => crate::collectables::kind_name(self.p, k),
+                    None if every => "every kind".into(),
+                    None => "(choose)".into(),
+                };
+                let l = ui.label("Kind").id;
+                ComboBox::from_id_salt("kind")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        if every && ui.selectable_label(cur.is_none(), "every kind").clicked() {
+                            self.set(id, "kind", |e| {
+                                e.as_object_mut().unwrap().remove("kind");
+                            });
+                        }
+                        for (k, v) in &kinds {
+                            if ui.selectable_label(cur.as_deref() == Some(k.as_str()), v["name"].as_str().unwrap_or(k)).clicked() {
+                                let k = k.clone();
+                                self.set(id, "kind", |e| e["kind"] = k.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                if every {
+                    ui.weak("Each one is back where it was placed, and none are counted collected: for a new game. In the scene playing they come back when it next starts.");
+                } else {
+                    self.choose(ui, e, id, "in", "In", &[("scene", "this scene"), ("world", "the whole game")]);
+                    ui.weak("Then runs when every one placed (in the scene playing, or in the whole game) has been collected; else Else.");
+                }
+                if kinds.is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "The game has no collectables yet: add one with New collectable on a scene's canvas.");
+                }
+            }
             "raw.bytecode" => {
                 self.text(ui, e, id, "hex", "Bytes, in hex", false, |t| t.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().into());
                 ui.weak("For engine work: inserted as is (engine/vm.s has the opcodes).");

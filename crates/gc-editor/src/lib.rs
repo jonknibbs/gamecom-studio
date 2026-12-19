@@ -9,6 +9,7 @@ pub mod assets;
 pub mod assets_ui;
 pub mod audio;
 pub mod cart_icon;
+pub mod collectables;
 pub mod config;
 pub mod duplicate;
 pub mod events;

@@ -223,7 +223,12 @@ fn save_layout(p: &Project, syms: &HashMap<String, Sym>, scene_size: &[(usize, u
     let pass_bytes = password::bytes_for(pass_bits);
     let save_bits: usize = save.iter().map(|e| (e.0 & 0x1F) as usize).sum();
     if save_bits > SAVE_BITS {
-        r.error("project.json", format!("the saved variables and objects take {save_bits} bits; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), or save fewer"));
+        let placed: usize = p.kinds.values().filter(|k| !k.comes_back).map(|k| k.placed.len()).sum();
+        let of = if placed > 0 { format!(", {placed} of them for the collectables placed (a bit each)") } else { String::new() };
+        r.error(
+            "project.json",
+            format!("the saved variables, objects and collectables take {save_bits} bits{of}; a save holds {SAVE_BITS}. Give numbers a smaller range (min and max), make a kind of collectable come back, or save fewer"),
+        );
     }
     if !save.is_empty() && p.program_id == 0 {
         r.error("project.json", "a game that saves needs a program id other than 0000 (Game settings): the BIOS keeps saves by program id".into());
@@ -730,6 +735,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
         }
     }
     g.launch_sprites = launch_sprites;
+    g.collectables = p.kinds.clone();
     for (i, (s, (w, h))) in p.scenes.iter().zip(scene_size).enumerate() {
         g.rooms.insert(s.id.clone(), i as u8);
         g.room_cells.insert(s.id.clone(), (*w as i32 / 8, *h as i32 / 8));
