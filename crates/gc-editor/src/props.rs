@@ -575,6 +575,60 @@ mod tests {
         model::scene_by_id(p, "sc_start").unwrap().scene
     }
 
+    /// A background drawn in layers (a line on one, a stamp on a stamp layer, a hidden
+    /// layer of dark) builds as its flattened picture: the canvas's stack whichever layer is
+    /// chosen, the props baked over it as the canvas shows them, and the same cart and budget
+    /// as that picture without layers.
+    #[test]
+    fn a_background_in_layers_builds_as_the_canvas_shows_it() {
+        use crate::assets::{self, Kind};
+        use crate::layers;
+        let p = blank_project("T");
+        let bg = scene(&p)["background"].as_str().unwrap().to_owned();
+        let (w, h) = layers::size(&p, &assets::find(&p, Kind::Background, &bg).unwrap().v).unwrap();
+        let (p, line) = layers::add(&p, &bg, None, false).unwrap();
+        let mut pens = Pens { w, h, px: vec![layers::CLEAR; w * h] };
+        for x in 0..w {
+            pens.px[30 * w + x] = 3;
+        }
+        let p = layers::save_pens(&p, &bg, &line, &pens).unwrap();
+        let mut tree = Pens::new(8, 8);
+        tree.px.fill(2);
+        let p = p.with_file("stamps/tree.png", Some(crate::stamps::encode_masked(&tree, &[true; 64])));
+        let (p, st) = layers::add(&p, &bg, None, true).unwrap();
+        let p = layers::set_items(&p, &bg, &st, vec![layers::Placed { stamp: "stamps/tree.png".into(), x: 100, y: 100, flip: false, variant: 0 }]).unwrap();
+        let (p, dark) = layers::add(&p, &bg, None, false).unwrap();
+        let p = layers::save_pens(&p, &bg, &dark, &Pens { w, h, px: vec![2; w * h] }).unwrap();
+        let p = layers::set_hidden(&p, &bg, &dark, true).unwrap();
+        let p = layers::settle(&Project::default(), &p);
+        let (p, a) = add(&p, "sc_start", "sp_old_man", (40, 60));
+        let p = set_frame(&p, "sc_start", &a, Some(0));
+
+        let v = assets::find(&p, Kind::Background, &bg).unwrap().v;
+        let flat = layers::flatten(&p, &v).unwrap();
+        assert_eq!(crate::images::convert_pens(&p, &v).unwrap(), flat, "the source is the flattened layers");
+        assert_eq!((flat.at(5, 30), flat.at(101, 101)), (3, 2));
+        let ground = layers::layer_pens(&p, &layers::list(&v)[0], w, h).unwrap();
+        assert!((0..w).all(|x| flat.at(x, 150) == ground.at(x, 150)), "the hidden layer is left out");
+        assert!(ground.px.contains(&0) || ground.px.contains(&1) || ground.px.contains(&3), "the ground isn't all the hidden layer's shade");
+        for l in layers::list(&v) {
+            let (below, above) = layers::stack(&p, &v, &l.id).unwrap();
+            let own = layers::layer_pens(&p, &l, w, h).unwrap();
+            let seen = if l.hidden { layers::compose(&below, &Pens { w, h, px: vec![layers::CLEAR; w * h] }, &above) } else { layers::compose(&below, &own, &above) };
+            assert_eq!(seen, flat, "the canvas with {} chosen", l.name);
+        }
+        let built = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        assert_eq!(built.baked.len(), 1);
+        assert_eq!(baked(&p, &scene(&p)).unwrap(), built.baked[0].1, "the canvas's picture is the cart's");
+        // Without its layers, the same picture: the same cart, the same cost.
+        let one = assets::update(&p, Kind::Background, &bg, |v| {
+            v.as_object_mut().unwrap().shift_remove("layers");
+        });
+        let plain = gc_studio::build(&one.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        assert_eq!(plain.usage, built.usage);
+        assert!(plain.rom == built.rom, "the same cart");
+    }
+
     fn actor(p: &Project, sprite: &str, (x, y): (i64, i64), f: impl FnOnce(&mut Value)) -> (Project, String) {
         let (p, id) = model::add_actor(p, "sc_start", sprite, x, y);
         let p = model::update_scene(&p, "sc_start", |s| f(&mut s["actors"][&id]));

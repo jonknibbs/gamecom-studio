@@ -3,5 +3,22 @@
   "version": 1,
   "id": "bg_house_inside",
   "name": "House inside",
-  "source": "backgrounds/house_inside.png"
+  "source": "backgrounds/house_inside.flat.png",
+  "layers": [
+    {
+      "id": "ly_floor",
+      "name": "Floor",
+      "picture": "backgrounds/house_inside.layers/ly_floor.png"
+    },
+    {
+      "id": "ly_walls",
+      "name": "Walls",
+      "picture": "backgrounds/house_inside.layers/ly_walls.png"
+    },
+    {
+      "id": "ly_furniture",
+      "name": "Furniture",
+      "picture": "backgrounds/house_inside.layers/ly_furniture.png"
+    }
+  ]
 }

@@ -27,6 +27,12 @@ pub struct BackgroundUi {
     pub frame: usize,
     /// The area plays beside its timeline.
     pub playing: bool,
+    /// A layer being dragged in the Layers list (its place, bottom first), and where the
+    /// rows were drawn (top first).
+    layer_drag: Option<usize>,
+    pub layer_rows: Vec<Rect>,
+    /// The chosen layer's name as it's typed.
+    layer_name: Option<(String, String)>,
 }
 
 impl BackgroundUi {
@@ -45,6 +51,9 @@ impl BackgroundUi {
             area_paint: Default::default(),
             frame: 0,
             playing: true,
+            layer_drag: None,
+            layer_rows: vec![],
+            layer_name: None,
         }
     }
 }
@@ -89,6 +98,10 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
                 ui.colored_label(ui.visuals().error_fg_color, m);
             }
             common(ui, h, &p, images, Kind::Background, &a.v, &mut st.problem, &mut st.open_import, &mut st.open_outside);
+            // Drawing an animated area: its own frames, not the layers.
+            if st.area.is_none() {
+                layers_section(ui, h, &p, &a.v, st);
+            }
             let (bw, bh) = crate::model::background_size(&p, &st.id);
             crate::theme::section(ui, "In the game", true, |ui| {
                 ui.weak(format!("{bw}x{bh} pixels; {} bytes of ROM (2 bits a pixel).", bw * bh / 4));
@@ -194,6 +207,192 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
         }
     }
     None
+}
+
+/// The background's layers in its inspector, top first: each shown or hidden, locked or not,
+/// chosen to draw on, dragged to reorder; the chosen one renamed, copied, merged down,
+/// deleted or moved; new layers, drawn, of stamps or imported.
+fn layers_section(ui: &mut Ui, h: &mut History, p: &Project, v: &Value, st: &mut BackgroundUi) {
+    use crate::layers;
+    let id = st.id.clone();
+    let list = layers::list(v);
+    let chosen = st.paint.layer.clone().filter(|l| list.iter().any(|x| &x.id == l)).unwrap_or_else(|| list.last().map_or(String::new(), |l| l.id.clone()));
+    let at = list.iter().position(|l| l.id == chosen).unwrap_or(0);
+    let apply = |h: &mut History, st: &mut BackgroundUi, r: Result<Project, String>, then: Option<String>| match r {
+        Ok(q) => {
+            h.apply(q, None);
+            if then.is_some() {
+                st.paint.layer = then;
+            }
+            st.problem = None;
+        }
+        Err(e) => st.problem = Some(e),
+    };
+    crate::theme::section(ui, "Layers", true, |ui| {
+        if !layers::is_layered(v) {
+            ui.weak("One picture. Add a layer to draw paths, houses or trees above it, each kept apart so it can be moved or changed without touching the rest.");
+        }
+        let mut rows = vec![];
+        for (k, l) in list.iter().enumerate().rev() {
+            let r = ui.horizontal(|ui| {
+                let grip = ui.add(egui::Label::new(crate::theme::icon(crate::icons::GRIP).color(crate::theme::palette(ui).weak)).sense(Sense::drag()));
+                grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Drag {} to reorder", l.name)));
+                if grip.drag_started() {
+                    st.layer_drag = Some(k);
+                }
+                let (glyph, tip) = if l.hidden { (crate::icons::EYE_SLASH, format!("Show {}", l.name)) } else { (crate::icons::EYE, format!("Hide {}", l.name)) };
+                if crate::theme::icon_button(ui, glyph, &tip).clicked() {
+                    apply(h, st, layers::set_hidden(p, &id, &l.id, !l.hidden), None);
+                }
+                let (glyph, tip) = if l.locked { (crate::icons::LOCK, format!("Unlock {}", l.name)) } else { (crate::icons::LOCK_OPEN, format!("Lock {}", l.name)) };
+                if crate::theme::icon_button(ui, glyph, &tip).clicked() {
+                    apply(h, st, layers::set_locked(p, &id, &l.id, !l.locked), None);
+                }
+                let mut text = RichText::new(&l.name);
+                if l.hidden {
+                    text = text.weak();
+                }
+                let kind = if l.is_stamps() { "stamps" } else if l.imported() { "imported picture" } else { "" };
+                let r = ui.selectable_label(l.id == chosen, text);
+                let label = format!("Layer {}", l.name);
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, l.id == chosen, &label));
+                if !kind.is_empty() {
+                    ui.weak(kind);
+                }
+                if r.on_hover_text("Draw on this layer").clicked() {
+                    st.paint.layer = Some(l.id.clone());
+                    st.layer_name = None;
+                    if l.is_stamps() && !matches!(st.paint.tool, crate::paint::Tool::Stamp | crate::paint::Tool::Select) {
+                        st.paint.tool = crate::paint::Tool::Stamp;
+                    }
+                }
+            });
+            rows.push(r.response.rect);
+        }
+        // A row dragged: a line where it will go, and there when let go.
+        if let Some(from) = st.layer_drag
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+        {
+            // Rows are top first; places are bottom first.
+            let above = rows.iter().position(|r| pos.y < r.center().y).unwrap_or(rows.len());
+            let to = list.len() - above;
+            let y = match (above.checked_sub(1).and_then(|k| rows.get(k)), rows.get(above)) {
+                (Some(a), Some(b)) => (a.max.y + b.min.y) / 2.0,
+                (None, Some(b)) => b.min.y,
+                (Some(a), None) => a.max.y,
+                (None, None) => 0.0,
+            };
+            if let Some(r) = rows.first() {
+                ui.painter().line_segment([pos2(r.min.x, y), pos2(r.max.x, y)], Stroke::new(2.0, Color32::from_rgb(240, 120, 40)));
+            }
+            if ui.input(|i| i.pointer.any_released()) {
+                st.layer_drag = None;
+                let to = if to > from { to - 1 } else { to };
+                if to != from {
+                    let lid = list[from].id.clone();
+                    apply(h, st, layers::move_to(p, &id, &lid, to), Some(lid));
+                }
+            }
+        }
+        st.layer_rows = rows;
+        let Some(l) = list.get(at).cloned() else { return };
+        // The chosen layer: its name, then what can be done to it.
+        if layers::is_layered(v) {
+            let l_id = crate::theme::row(ui, "Layer name", |ui| {
+                let typed = st.layer_name.as_ref().filter(|(lid, _)| *lid == l.id).map_or(l.name.clone(), |(_, t)| t.clone());
+                let mut name = typed;
+                let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY));
+                if r.changed() {
+                    st.layer_name = Some((l.id.clone(), name.clone()));
+                    if !name.trim().is_empty() {
+                        apply(h, st, layers::rename(p, &id, &l.id, &name), None);
+                    }
+                }
+                r
+            });
+            let _ = l_id;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("+ Layer").on_hover_text("A new empty layer over this one, to draw on").clicked() {
+                match layers::add(p, &id, Some(&l.id), false) {
+                    Ok((q, n)) => apply(h, st, Ok(q), Some(n)),
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+            if ui.button("+ Stamp layer").on_hover_text("A layer that keeps each stamp put on it, to move or delete any time").clicked() {
+                match layers::add(p, &id, Some(&l.id), true) {
+                    Ok((q, n)) => {
+                        apply(h, st, Ok(q), Some(n));
+                        st.paint.tool = crate::paint::Tool::Stamp;
+                    }
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+            if ui.button("Import as a layer...").on_hover_text("A picture, adjusted in the import window, as a layer over this one").clicked()
+                && let Some(file) = pick_file("A picture for a layer", exts(Kind::Background))
+            {
+                match file {
+                    Ok(f) => st.open_import = Some(Request { kind: Kind::Background, target: Target::Layer(id.clone(), Some(l.id.clone())), file: Some(f) }),
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+        });
+        if !layers::is_layered(v) {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Duplicate").on_hover_text("A copy of this layer over it").clicked() {
+                match layers::duplicate(p, &id, &l.id) {
+                    Ok((q, n)) => apply(h, st, Ok(q), Some(n)),
+                    Err(e) => st.problem = Some(e),
+                }
+            }
+            if ui.add_enabled(at > 0, egui::Button::new("Merge down")).on_hover_text("Put this layer into the one below it, as one picture").clicked() {
+                let below = list[at - 1].id.clone();
+                apply(h, st, layers::merge_down(p, &id, &l.id), Some(below));
+            }
+            if ui.add_enabled(list.len() > 1, egui::Button::new(RichText::new("Delete layer").color(crate::theme::palette(ui).danger))).clicked() {
+                let next = list.get(at + 1).or(at.checked_sub(1).and_then(|k| list.get(k))).map(|x| x.id.clone());
+                apply(h, st, layers::delete(p, &id, &l.id), next);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Move layer").on_hover_text("Move everything on it; Shift moves 8 pixels");
+            let step = if ui.input(|i| i.modifiers.shift) { 8 } else { 1 };
+            for (name, dx, dy, arrow) in [("Move layer left", -1, 0, "←"), ("Move layer right", 1, 0, "→"), ("Move layer up", 0, -1, "↑"), ("Move layer down", 0, 1, "↓")] {
+                let r = ui.add_enabled(!l.locked, egui::Button::new(arrow)).on_hover_text(format!("{name}: a pixel, or 8 with Shift"));
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !l.locked, name));
+                if r.clicked() {
+                    apply(h, st, layers::nudge(p, &id, &l.id, dx * step, dy * step), None);
+                }
+            }
+        });
+        if let Some(path) = l.picture() {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Replace picture...").on_hover_text("Pick a new picture for this layer; you can crop and adjust it first").clicked()
+                    && let Some(file) = pick_file("A new picture for the layer", exts(Kind::Background))
+                {
+                    match file {
+                        Ok(f) => st.open_import = Some(Request { kind: Kind::Background, target: Target::ReplaceLayer(id.clone(), l.id.clone()), file: Some(f) }),
+                        Err(e) => st.problem = Some(e),
+                    }
+                }
+                if ui.button("Adjust the picture...").on_hover_text("Its size and crop, and how its colours become the four shades").clicked() {
+                    st.open_import = Some(Request { kind: Kind::Background, target: Target::AdjustLayer(id.clone(), l.id.clone()), file: None });
+                }
+                if ui.button("Open in another program").on_hover_text(format!("Open {path} with the program your computer opens PNGs with: it reloads here each time that program saves it")).clicked() {
+                    st.open_outside = true;
+                }
+            });
+        }
+        if l.is_stamps() {
+            ui.weak("Stamp places a stamp; click one to choose it, drag it to move it.");
+            if ui.button("Turn into pixels").on_hover_text("Make it an ordinary layer of what its stamps draw, to draw on").clicked() {
+                apply(h, st, layers::turn_into_pixels(p, &id, &l.id), None);
+            }
+        }
+        ui.checkbox(&mut st.paint.alone, "Show this layer alone").on_hover_text("Hide the others while you look at this one; see-through parts show the checker");
+    });
 }
 
 /// The background's animated areas in its inspector: each to draw, where it plays, what it

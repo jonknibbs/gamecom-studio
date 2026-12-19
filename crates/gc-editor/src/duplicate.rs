@@ -271,6 +271,14 @@ fn copy_picture(p: &Project, kind: Kind, a: &assets::Asset, name: &str, f: impl 
     copy["name"] = name.into();
     copy["source"] = src.clone().into();
     f(&mut copy);
+    // A layered background's layers get pictures of their own.
+    if kind == Kind::Background && crate::layers::is_layered(&a.v) {
+        let stem = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".json").to_owned();
+        copy["source"] = a.v["source"].clone();
+        let (q, mut v) = crate::layers::copy_files(p, &copy, p.clone(), &stem);
+        v["id"] = copy["id"].clone();
+        return Ok((q.with_json(&path, &v), new));
+    }
     Ok((p.with_file(&src, Some(data)).with_json(&path, &copy), new))
 }
 

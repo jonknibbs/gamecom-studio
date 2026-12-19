@@ -18,6 +18,7 @@ pub mod icons;
 pub mod images;
 pub mod instance;
 pub mod keys;
+pub mod layers;
 pub mod library;
 pub mod library_ui;
 pub mod import_ui;

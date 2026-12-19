@@ -189,6 +189,13 @@ fn broken_copies_are_rejected() {
             }),
         ),
         ("path escaping the project", broken("backgrounds/house.json", |d| set(d, "", "source", json!("../house.png")))),
+        ("no layers", broken("backgrounds/house.json", |d| set(d, "", "layers", json!([])))),
+        ("layer without a name", broken("backgrounds/house.json", |d| remove(d, "/layers/1", "name"))),
+        ("layer with a picture and stamps", broken("backgrounds/house.json", |d| set(d, "/layers/1", "stamps", json!([])))),
+        ("layer with neither", broken("backgrounds/house.json", |d| remove(d, "/layers/1", "picture"))),
+        ("stamp layer with import settings", broken("backgrounds/house.json", |d| set(d, "/layers/2", "import", json!({})))),
+        ("placed stamp without a place", broken("backgrounds/house.json", |d| remove(d, "/layers/2/stamps/0", "x"))),
+        ("placed stamp not a PNG", broken("backgrounds/house.json", |d| set(d, "/layers/2/stamps/0", "stamp", json!("stamps/table.aseprite")))),
     ];
     let schemas = Schemas::load();
     let accepted: Vec<&str> = cases.iter().filter(|(_, doc)| schemas.errors(doc).is_empty()).map(|(label, _)| *label).collect();

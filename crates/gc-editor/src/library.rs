@@ -316,6 +316,12 @@ fn picture_part(a: &Asset) -> Option<(Vec<u8>, String)> {
     Some((bytes(a, f)?, to.clone()))
 }
 
+/// An asset's files where a project puts them, as a project of their own.
+pub fn placed(a: &Asset) -> Project {
+    let files = a.files.iter().filter_map(|(f, to)| Some((to.clone(), Arc::new(bytes(a, f)?)))).collect();
+    Project { name: a.name.clone(), files: Arc::new(files) }
+}
+
 /// The studio's library as a project whose files keep their library paths (`sprites/
 /// enemies/slime/slime.png`), made once, so the editor's pictures can be made and kept
 /// from it.
@@ -340,7 +346,13 @@ pub fn json(a: &Asset) -> Option<Value> {
 /// The library paths of an asset's pictures, in order (a stamp set has one a stamp), in
 /// `project_of(a)`.
 pub fn pictures(a: &Asset) -> Vec<String> {
-    a.files.iter().filter(|(f, _)| f.ends_with(".png") || assets::is_aseprite(f)).map(|(f, _)| format!("{}/{f}", a.local)).collect()
+    let mut out: Vec<String> = a.files.iter().filter(|(f, _)| f.ends_with(".png") || assets::is_aseprite(f)).map(|(f, _)| format!("{}/{f}", a.local)).collect();
+    // A layered background shows its flattened picture, not a layer's.
+    if a.kind == "background" {
+        out.sort_by_key(|f| !f.ends_with(".flat.png"));
+        out.retain(|f| !f.contains("/stamps/"));
+    }
+    out
 }
 
 /// The heading an asset is listed under in the Library view: My library's all under one.
@@ -605,9 +617,15 @@ fn picture(p: &Project, a: &Asset, kind: Kind, ids: &mut Vec<(String, String)>) 
     let (src, path) = assets::free_paths(p, dir, &assets::stem_of(&name), ext);
     v["id"] = new.clone().into();
     v["name"] = name.into();
-    v["source"] = src.clone().into();
     v["from"] = from_of(a);
     ids.push((old, new.clone()));
+    // A layered background: each layer's picture and the stamps it places come too.
+    if kind == Kind::Background && crate::layers::is_layered(&v) {
+        let stem = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".json").to_owned();
+        let (q, v) = crate::layers::take_files(&placed(a), &v, p.clone(), &stem);
+        return Ok((q.with_json(&path, &v), new));
+    }
+    v["source"] = src.clone().into();
     Ok((p.with_file(&src, Some(pic)).with_json(&path, &v), new))
 }
 
@@ -775,6 +793,39 @@ mod tests {
         let s = assets::find(&p, Kind::Sprite, &hero2).unwrap();
         assert_eq!(s.name(), "Hero 3", "the demo had a Hero, the library's was Hero 2");
         assert!(s.source().ends_with("hero_3.png"), "{}", s.source());
+        gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
+    /// The library's backgrounds are drawn in layers (the ground, then paths and water, then
+    /// scenery): each comes into a game with its own layer files, flattening to its picture,
+    /// and its scenery can be moved off the ground with the ground whole under it.
+    #[test]
+    fn the_library_backgrounds_come_in_layers() {
+        let mut p = example("demo");
+        for a in assets().iter().filter(|a| a.kind == "background" && !a.mine) {
+            let (q, id) = add(&p, &a.id).unwrap();
+            p = q;
+            let b = assets::find(&p, Kind::Background, &id).unwrap();
+            let list = crate::layers::list(&b.v);
+            assert!(crate::layers::is_layered(&b.v) && list.len() >= 2, "{}: {} layers", a.id, list.len());
+            for f in crate::layers::files_of(&b.v) {
+                assert!(p.files.contains_key(&f), "{}: {f}", a.id);
+            }
+            assert!(pictures(a)[0].ends_with(".flat.png"), "{}: its card shows the whole picture", a.id);
+            let flat = crate::layers::flatten(&p, &b.v).unwrap();
+            assert_eq!(crate::images::convert_pens(&p, &b.v).unwrap(), flat, "{}", a.id);
+            // The top layer (scenery) moved away: the ground under it is whole.
+            let top = list.last().unwrap();
+            let moved = crate::layers::nudge(&p, &id, &top.id, 400, 0).unwrap();
+            let moved = crate::layers::settle(&p, &moved);
+            let under = crate::layers::flatten(&moved, &assets::find(&moved, Kind::Background, &id).unwrap().v).unwrap();
+            let ground = crate::layers::layer_pens(&p, &list[0], flat.w, flat.h).unwrap();
+            assert!(!under.px.contains(&crate::layers::CLEAR), "{}: no holes", a.id);
+            if list.len() == 2 {
+                assert_eq!(under, ground, "{}: only the ground left", a.id);
+            }
+        }
+        assert!(crate::layers::stale(&p).is_empty());
         gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     }
 

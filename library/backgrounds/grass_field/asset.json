@@ -10,9 +10,12 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
-    "grass_field.png": "backgrounds/grass_field.png",
+    "grass_field.flat.png": "backgrounds/grass_field.flat.png",
+    "grass_field.ly_grass.png": "backgrounds/grass_field.layers/ly_grass.png",
+    "grass_field.ly_path_and_pond.png": "backgrounds/grass_field.layers/ly_path_and_pond.png",
+    "grass_field.ly_trees_and_rocks.png": "backgrounds/grass_field.layers/ly_trees_and_rocks.png",
     "grass_field.json": "backgrounds/grass_field.json"
   }
 }

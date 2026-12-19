@@ -10,9 +10,12 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
-    "castle_hall.png": "backgrounds/castle_hall.png",
+    "castle_hall.flat.png": "backgrounds/castle_hall.flat.png",
+    "castle_hall.ly_floor.png": "backgrounds/castle_hall.layers/ly_floor.png",
+    "castle_hall.ly_walls_and_carpet.png": "backgrounds/castle_hall.layers/ly_walls_and_carpet.png",
+    "castle_hall.ly_throne_and_pillars.png": "backgrounds/castle_hall.layers/ly_throne_and_pillars.png",
     "castle_hall.json": "backgrounds/castle_hall.json"
   }
 }

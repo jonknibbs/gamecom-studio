@@ -10,9 +10,12 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
-    "village.png": "backgrounds/village.png",
+    "village.flat.png": "backgrounds/village.flat.png",
+    "village.ly_grass.png": "backgrounds/village.layers/ly_grass.png",
+    "village.ly_paths_and_fences.png": "backgrounds/village.layers/ly_paths_and_fences.png",
+    "village.ly_houses_and_trees.png": "backgrounds/village.layers/ly_houses_and_trees.png",
     "village.json": "backgrounds/village.json"
   }
 }
