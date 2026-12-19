@@ -231,3 +231,76 @@ fn a_flattened_picture_changed_elsewhere_is_kept_as_a_layer() {
     assert_eq!(gc_editor::images::convert_pens(h.state().project(), &v).unwrap().at(5, 5), 2, "the change is kept");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A background drawn in layers plays on the console exactly as the canvas shows it, under
+/// the open BIOS and, when they're found, the console's own dumps.
+#[test]
+fn a_background_in_layers_plays_as_the_canvas_shows_it() {
+    use gc_editor::play::{BiosChoice, Console};
+    let p = gc_editor::template::blank_project("Layers");
+    let sc = gc_editor::model::scene_by_id(&p, "sc_start").unwrap().scene;
+    let bg = sc["background"].as_str().unwrap().to_owned();
+    let v = assets::find(&p, Kind::Background, &bg).unwrap().v;
+    let (w, hh) = layers::size(&p, &v).unwrap();
+    // A line on a layer, a stamp on a stamp layer, a hidden layer of dark.
+    let (p, line) = layers::add(&p, &bg, None, false).unwrap();
+    let mut pens = Pens { w, h: hh, px: vec![layers::CLEAR; w * hh] };
+    for x in 0..w {
+        pens.px[120 * w + x] = 3;
+    }
+    let p = layers::save_pens(&p, &bg, &line, &pens).unwrap();
+    let mut tree = Pens::new(8, 8);
+    tree.px.fill(2);
+    let p = p.with_file("stamps/tree.png", Some(gc_editor::stamps::encode_masked(&tree, &[true; 64])));
+    let (p, st) = layers::add(&p, &bg, None, true).unwrap();
+    let p = layers::set_items(&p, &bg, &st, vec![layers::Placed { stamp: "stamps/tree.png".into(), x: 40, y: 136, flip: false, variant: 0 }]).unwrap();
+    let (p, dark) = layers::add(&p, &bg, None, false).unwrap();
+    let p = layers::save_pens(&p, &bg, &dark, &Pens { w, h: hh, px: vec![2; w * hh] }).unwrap();
+    let p = layers::set_hidden(&p, &bg, &dark, true).unwrap();
+    let p = layers::settle(&gc_editor::project::Project::default(), &p);
+    let v = assets::find(&p, Kind::Background, &bg).unwrap().v;
+    let (below, above) = layers::stack(&p, &v, &line).unwrap();
+    let shown = layers::compose(&below, &pens, &above);
+    assert_eq!((shown.at(5, 120), shown.at(41, 137)), (3, 2));
+
+    let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    let mut bioses = vec![BiosChoice::Open];
+    if let Some(d) = gc_editor::play::default_bios_dir() {
+        bioses.push(BiosChoice::Dumps(d));
+    }
+    for bios in bioses {
+        let mut c = Console::new(&bios, &b.rom).unwrap();
+        while !c.launched() {
+            c.launch_step();
+        }
+        for _ in 0..10 {
+            c.frame();
+        }
+        let pal = gc_core::system::lcd_palette(c.sys.peek(gc_core::regs::LCDC));
+        let fb = c.sys.framebuffer();
+        // Away from the player and the actors.
+        for y in 110..160 {
+            for x in 0..w {
+                assert_eq!(fb[y * w + x], pal[shown.at(x, y) as usize], "{bios:?}: pixel ({x},{y})");
+            }
+        }
+    }
+}
+
+/// A background made before layers, opened and saved unchanged, keeps its files as they were.
+#[test]
+fn an_old_background_saved_unchanged_keeps_its_files() {
+    let dir = demo("old");
+    let before = gc_editor::project::read_folder(&dir).unwrap();
+    let mut h = harness(dir.clone());
+    h.run();
+    h.get_all_by_label("Room").last().unwrap().click();
+    h.run();
+    assert!(h.state().view().starts_with("background:"));
+    assert!(h.query_by_label("Layer Picture").is_some(), "one layer");
+    h.state_mut().save();
+    h.run();
+    let after = gc_editor::project::read_folder(&dir).unwrap();
+    assert_eq!(gc_editor::project::changed_paths(&before, &after), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -547,6 +547,9 @@ fn tutorial_4_a_game_from_the_library() {
     // 6. A dirt path across the field, with the terrain brush.
     click_label(&mut h, "Grass field", 0); // the background's row, under Backgrounds
     assert!(h.state().view().starts_with("background:"), "{}", h.state().view());
+    // On the field's path layer, over the grass and under the trees.
+    h.get_by_label("Layer Path and pond").click();
+    h.run();
     h.get_by_label("Terrain brush").click();
     h.run();
     click_label(&mut h, "Dirt path, in the library", 0);
@@ -577,7 +580,44 @@ fn tutorial_4_a_game_from_the_library() {
     assert!(h.state().project().files.contains_key("stamps/dirt_path.png"), "the terrain came into the game");
     shot(&mut h, "library-07-path");
 
-    // 7. Play: up to the path, right along it through the door, along to the shopkeeper,
+    // 7. A tree moved on its layer, the grass whole where it stood: the tree at the
+    // bottom right (150, 112, 32 by 32) selected and dragged 30 pixels left.
+    let layer = |h: &Harness<App>, name: &str| {
+        let a = gc_editor::assets::find(h.state().project(), gc_editor::assets::Kind::Background, &bg).unwrap();
+        let l = gc_editor::layers::list(&a.v).into_iter().find(|l| l.name == name).unwrap();
+        gc_editor::layers::layer_pens(h.state().project(), &l, 200, 160).unwrap()
+    };
+    let grass = layer(&h, "Grass");
+    h.get_by_label("Layer Trees and rocks").click();
+    h.run();
+    h.get_by_label("Select").click();
+    h.run();
+    let press_drag = |h: &mut Harness<App>, a: (i64, i64), b: (i64, i64)| {
+        let (pa, pb) = (on(h, a.0, a.1), on(h, b.0, b.1));
+        h.event(Event::PointerMoved(pa));
+        mouse(h, pa, true);
+        h.run();
+        for i in 1..=8 {
+            h.event(Event::PointerMoved(pa.lerp(pb, i as f32 / 8.0)));
+            h.run();
+        }
+        mouse(h, pb, false);
+        h.run();
+    };
+    press_drag(&mut h, (150, 112), (181, 143));
+    press_drag(&mut h, (166, 128), (136, 128));
+    h.key_press(egui::Key::Escape);
+    h.run();
+    let now = pens(&h);
+    assert_eq!(layer(&h, "Grass"), grass, "the grass layer untouched");
+    for y in 112..144 {
+        for x in 152..182 {
+            assert_eq!(now.at(x, y), grass.at(x, y), "the grass where the tree stood ({x},{y})");
+        }
+    }
+    shot(&mut h, "library-08-tree");
+
+    // 8. Play: up to the path, right along it through the door, along to the shopkeeper,
     // up to face him, A.
     let (mut c, b) = console(&h);
     walk_to_y(&mut c, 76);
@@ -587,5 +627,5 @@ fn tutorial_4_a_game_from_the_library() {
     hold(&mut c, button::UP, 4);
     hold(&mut c, button::A, 2);
     assert!(text_open(&c, &b), "the shopkeeper talks: arrived at {arrived:?}, now {:?}", player(&c));
-    game_shot(&c, "library-08-talking");
+    game_shot(&c, "library-09-talking");
 }

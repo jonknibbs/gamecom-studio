@@ -74,6 +74,10 @@ path on the right, for two crates side by side. Placing one added its sprite to 
 Back in the grass field, a path down from the road would be nice. Click **Grass field** under
 **Backgrounds** in the sidebar to open its picture.
 
+The field is drawn in **layers**, listed in the inspector on the right: the **Grass** at the
+bottom, the **Path and pond** over it, the **Trees and rocks** on top. What you draw goes on the
+layer you've chosen, so click **Path and pond**: the dirt path belongs with the road.
+
 Click the **Terrain brush** in the tools beside the picture (or press **T** twice). The
 library's terrains are listed on the right: click the **Dirt path**. Then drag down from the
 road to the bottom of the picture, and once more beside it to make the path wider.
@@ -83,12 +87,24 @@ road to the bottom of the picture, and once more beside it to make the path wide
 The brush fits the path's edges and corners as you paint, and its **Ground** is grass, the
 field's own. Painting with it copied the dirt path into your game, under **In the game**.
 
-## 7. Play it
+## 7. Move a tree
+
+The tree at the bottom right is in the way of nothing, but it would look better nearer the
+path. Click **Trees and rocks** in the Layers list, then the **Select** tool (or press **M**).
+Drag a box round the tree, then drag from inside the box to the left.
+
+![The tree moved, the grass whole where it stood](../images/library-08-tree.png)
+
+The tree moved on its own layer, so the grass where it stood is still there: no hole to paint
+over. Each layer can be hidden with its eye, or locked so nothing draws on it by mistake. The
+game sees one picture, the layers flattened, so they cost nothing more.
+
+## 8. Play it
 
 Press **Play**. Walk up to the road, then right along it and off the edge. You arrive in the
 village. Walk on to the shopkeeper, face him and press **Z**.
 
-![The shopkeeper asks if you want a potion](../images/library-08-talking.png)
+![The shopkeeper asks if you want a potion](../images/library-09-talking.png)
 
 Pick *Yes*. He says *You need 5 coins*: you have none yet. In the editor, his **If coins >=
 5** is the price check. Make your game's coins worth more, or the potion cheaper, and he'll sell
@@ -104,6 +120,8 @@ you one. Press **Stop** to go back to editing.
   library's actors with its scripts, or one of its characters.
 - **Props** put pictures on the background; the **Terrain brush** paints paths and water that
   fit their own edges.
+- A background can be drawn in **layers**: what's drawn on one never touches the others, so
+  a tree or a house can be moved with the ground whole under it.
 
 [The library](../guide/library.md) covers everything the library holds, and how to keep
 your own pieces in **My library** for every game you make.

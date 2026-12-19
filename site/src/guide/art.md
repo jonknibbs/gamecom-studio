@@ -35,6 +35,44 @@ The picture is kept in the project as it was, with these settings, so **Adjust t
 picture...** in the background's view opens the window again to change them. **Replace
 picture...** opens it with a new picture. Pick a scene's background in its inspector.
 
+## Layers
+
+A background can be drawn in **layers**, a stack of pictures listed under **Layers** in its
+inspector, top first: the ground at the bottom, then paths and water, then buildings and
+trees. A layer's unpainted pixels are see-through, so the ones under it show. What you draw,
+stamp, erase or move goes on the chosen layer only (its name is highlighted; click another to
+choose it), so a house can be moved across the field and the grass is still there under where
+it stood. The library's backgrounds come in layers like this.
+
+Each row has an **eye** to hide the layer and a **lock** so nothing draws on it by mistake;
+drag a row by its handle to put it higher or lower. Under the list:
+
+- **+ Layer** adds an empty layer over the chosen one; **Import as a layer...** adds a picture
+  through the import window. **Layer name** renames the chosen one.
+- **Duplicate**, **Merge down** (into the layer below, as one picture) and **Delete layer**.
+- **Move layer** moves everything on it a pixel at a time, 8 with Shift.
+- **Replace picture...**, **Adjust the picture...** and **Open in another program** act on the
+  chosen layer's picture.
+- **Show this layer alone** hides the others while you look at it.
+
+On a layer above the bottom one the **eraser** makes pixels see-through; on the bottom one it
+paints the lightest shade. **Fill**, **Pick a shade** and **Select** use the layer's own pixels,
+or with **Sample all layers** ticked, what's seen. A selection lifts the chosen layer's pixels
+only.
+
+**+ Stamp layer** adds a layer that keeps each stamp as you put it down. With the **Stamp** tool
+a click places one; with any other tool, click a stamp to choose it (it's outlined) and drag it
+to move it. The bar above the picture flips it, puts it in front or behind, copies or deletes
+it; the arrow keys nudge it and Delete removes it. Change a stamp in the game and every copy
+placed on a stamp layer changes too. A stamp placed on a stamp layer can't be deleted until
+it's taken off. **Turn into pixels** makes a stamp layer an ordinary one to draw on.
+
+The game sees one picture: each change flattens the shown layers into the background's
+picture file (`backgrounds/<name>.flat.png`), so layers cost nothing more on the cartridge.
+Hidden layers are left out. If another program changes that flattened picture, the editor
+asks whether to keep the change as a layer of its own or to put back the picture the layers
+make.
+
 ## Shades
 
 A picture with 4 colours or fewer maps each colour to a shade, and you can change which

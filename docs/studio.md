@@ -424,8 +424,9 @@ always under every actor and area, since it is part of the background.
 
 ## Background layers (phase 29)
 
-Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`). Nothing is built yet. Nothing
-here changes the compiler, the engine or a cart: **the editor flattens the layers into the
+Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`) and built in the editor the same
+day (`crates/gc-editor/src/layers.rs`, the Layers section of the background view; the book's
+Pictures and animation, Layers). Nothing here changes the compiler, the engine or a cart: **the editor flattens the layers into the
 background's `source` every time it saves**, and everything else reads `source` as before.
 
 ### The format
@@ -462,6 +463,13 @@ When a background first gains `layers`, its picture becomes the bottom layer **w
 picture layers are `backgrounds/<stem>.layers/<layer id>.png`. Rename, Duplicate, Delete, the
 shelf, My library and the library's assets carry the `.flat.png` and the `.layers/` folder
 with the background, as they carry its picture now (milestone 1).
+
+A library folder holds no folders (`schemas/asset.schema.json`, `files`), so there a layer's
+picture is `<stem>.<layer id>.png` and a stamp a stamp layer places is `stamp.<name>.png`, each
+mapped by `files` to its place in a project (`backgrounds/<stem>.layers/<layer id>.png`,
+`stamps/<name>.png`). The stamp comes into a game that hasn't one of that name. The studio's
+library backgrounds are layered this way (revision 2: the ground, then paths, water and walls,
+then scenery; `library/tools/bg_art.py`), and flatten to the pictures they were.
 
 ### Flattening
 
